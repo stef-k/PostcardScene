@@ -5,8 +5,8 @@
 A single Chromium SceneCanvas remains preferred. Outcome B (a native common
 compositor) is deferred. 1080p30 H.264 and VP9 are the approved **first
 qualification baseline**, not a final V0 limit or a support claim. HEVC and 4K
-video remain intended requirements. Pre-conversion, persistent proxies, duplicate
-media libraries, and requiring users to prepare compatible versions are not
+video remain intended requirements. Pre-conversion, persistent proxies,
+duplicated media, and requiring users to prepare compatible versions are not
 accepted product paths.
 
 The next evidence unit is standalone HEVC decoding with maintained Raspberry Pi
@@ -74,8 +74,9 @@ stream-copy excerpt starting at 249 s from Big Buck Bunny, 2160p30 H.264 High,
 - The #62/#63 session was ready on the packaged `/run/postcardscene-wayland`
   socket, but the Canonical snap could not use it. The physical playback arm
   used the same #62 launcher and #64 controller with PAM's `/run/user/<uid>`,
-  a private snap profile and a probe-only bounded initial CDP retry. No browser
-  sandbox or AppArmor override. This was not a passed production launch.
+  a private snap profile and a probe-only bounded initial CDP retry. The browser
+  sandbox and AppArmor policy were not overridden. This was not a passed
+  production launch.
   [Snap Wayland policy](https://github.com/canonical/snapd/blob/master/interfaces/builtin/wayland.go)
 
 ## Follow-up on the same Ubuntu target
