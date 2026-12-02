@@ -1,18 +1,15 @@
 # #189 Raspberry Pi SceneCanvas evidence
 
-## Maintainer direction
+## Decision context
 
-A single Chromium SceneCanvas remains preferred. Outcome B (a native common
-compositor) is deferred. 1080p30 H.264 and VP9 are the approved **first
-qualification baseline**, not a final V0 limit or a support claim. HEVC and 4K
-video remain intended requirements. Pre-conversion, persistent proxies,
-duplicated media, and requiring users to prepare compatible versions are not
-accepted product paths.
-
-The next evidence unit is standalone HEVC decoding with maintained Raspberry Pi
-OS packages on separate removable media. A standalone result cannot qualify
-Chromium, 4K browser rendering, or 4K HDMI. #189, #66, and #31 remain open.
-This record does not change renderer contracts or unblock #58, #76, or #93.
+The [revised #189 decision](../architecture/rendering.md#scenecanvas-189)
+selects Chromium SceneCanvas. H.264/MP4 and VP9/WebM at 1080p30 are the first
+qualification candidates, not a support statement. Native 4K video and HEVC are
+not required for V0. Native 4K HDMI output is still required and is not qualified
+by either run. The previously proposed standalone Pi OS HEVC test is superseded.
+No decoder experiment, spare boot media or OS migration is required to conclude
+the investigation. The packaged Wayland path still needs its #66 fix and
+physical verification, and integrated production video is qualified in #76.
 
 ## Reference target and provenance
 

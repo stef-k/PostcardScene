@@ -96,7 +96,7 @@ The web interface is the control plane. The long-running runtime/player is the d
 - Keep authorization simple initially; do not build enterprise-style permission machinery without a concrete requirement.
 - Keep core source, catalog, player, scene, layout, scheduling, media, and hardware decision logic in ordinary Python modules that do not depend unnecessarily on Flask.
 - Keep the web/control process and runtime/player process independently restartable.
-- Chromium is the preferred rich scene renderer; mpv is the preferred video/audio playback engine.
+- Use one Chromium HTML/CSS/JavaScript SceneCanvas for PostcardScene-owned imagery and video across V0–V2. Do not use standalone mpv or native video windows as a product fallback. Preserve separate untrusted web authority.
 - Use Linux/systemd integration for long-running services and display/media system integration.
 - Do not introduce Docker as a requirement unless a later concrete deployment reason justifies it.
 - Do not introduce Redis, Celery, RabbitMQ, a distributed queue, or a third always-on worker service without demonstrated need and an architecture update.
@@ -160,9 +160,9 @@ SQLite is shared application state, not a distributed coordination service.
 
 ### Video and audio
 
-- Use mpv through a supervised, validated subprocess boundary.
+- Use an ordinary HTML video layer under the supervised trusted Chromium controller, with narrowly scoped access to one pinned media file.
 - Do not promise every codec/container; base support on the validated platform/runtime.
-- Do not introduce automatic transcoding as an implicit V0 requirement.
+- Qualify reliable composable 1080p video. Native 4K video is optional and separate from required native 4K HDMI output. Do not add a transcoder, persistent proxy, duplicate originals or a user media-preparation requirement.
 - Bound media load/start failure.
 - Audio state is explicit: enabled/muted/volume and intended output where supported.
 - No video/audio may outlive the scene that owns it.
@@ -183,7 +183,7 @@ PostcardScene owns a Linux graphical display session; this is separate from phys
 
 - Follow the graphics/session model selected by #31.
 - Do not add a general desktop environment or interactive display manager unless the issue's evidence requires it.
-- Chromium and mpv must target the same intended display/session predictably.
+- Chromium and the transient appliance controls must target the same intended display/session predictably.
 - Treat 1080p and 4K as support/evidence baselines, not rendering coordinate systems. PostcardScene-owned Scene/media layout must derive from the active logical viewport/region and must not fork geometry by output resolution.
 - Preserve safe blank/background behavior while renderers are unavailable.
 - Handle boot without a display and later hotplug/reconnect according to the supported runtime contract.
@@ -319,7 +319,7 @@ Do not create a large frontend framework or browser-test matrix merely for these
 
 ## Reliability and observability
 
-The display is intended to run unattended for long periods. Design for process crashes/restarts, host reboot/power loss, display hotplug, temporary NAS outages/hangs, malformed media, Chromium/mpv failure, renderer stalls, background/catalog interruption, future provider outages, and low disk space/cache/log growth.
+The display is intended to run unattended for long periods. Design for process crashes/restarts, host reboot/power loss, display hotplug, temporary NAS outages/hangs, malformed media, Chromium failure, renderer stalls, background/catalog interruption, future provider outages, and low disk space/cache/log growth.
 
 Observability is shared by owning layers:
 

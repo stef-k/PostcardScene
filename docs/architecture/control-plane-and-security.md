@@ -398,3 +398,13 @@ Do not expose that journal, private profiles or process command lines as a publi
 status feed. #66/#116/#127 retain real package, seat, device, HDMI and panel evidence;
 software tests and the installed-Linux lane cannot close those gates. #135 retains
 exact-candidate security/dependency closure.
+
+### SceneCanvas video authority (#189)
+
+The audit above describes the existing software, including the mpv reference.
+#93 must preserve pinned file and process ownership when replacing native IPC
+with the [trusted SceneCanvas media endpoint](rendering.md#composable-video-contract).
+Only the selected asset is reachable for the life of its presentation. Neither
+the admin app nor the separate untrusted URL context gains media, browser or
+process authority. #66 and #93 must verify the installed session and video
+changes without treating the existing #134 audit as proof of the new paths.

@@ -211,6 +211,11 @@ Renderer lifecycle and shared surfaces remain #64/#65.
 
 ## Isolated Chromium control (#64)
 
+For the production snap integration defect and its resolution scope, see
+[Production browser session](../architecture/graphics-and-panel.md#production-browser-session-18966).
+This guide describes the existing controller. The probe workaround is not an
+operator installation instruction.
+
 The implemented controller lives in `postcardscene.graphics.chromium`. It is not
 yet started by the runtime CLI: #58 owns image-adapter integration, #82 web
 URL/session policy and #83 web rendering, #65 shared Chromium/mpv/overlay surfaces, and #8 playback.
@@ -441,6 +446,11 @@ installation support. #66 must supply that evidence; #92 supplies software contr
 #6 video, #7 web policy and #10 panel power/protection.
 
 ### Supervised video capability (#73)
+
+The following mpv notes describe the historical reference implementation. The
+appliance does not use a standalone native video fallback under #189. See
+[video compatibility](../composition.md#video-compatibility) for the V0
+SceneCanvas target and the distinction between source video and HDMI output.
 
 `video_player.MpvController(session, command=(absolute_mpv_launcher, ...))` is the
 real video owner beneath `ContentSurfaces`; `MpvSurfaceProbe` remains inert.

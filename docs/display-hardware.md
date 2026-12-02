@@ -83,15 +83,20 @@ If either candidate, or another display, becomes reference hardware, record at l
 - Raspberry Pi/host model and OS/kernel/graphics stack;
 - successful 1080p and intended 4K resolution/refresh operation;
 - the same PostcardScene Scene/layout configuration remains correctly viewport-driven at the tested 1080p and 4K modes, without resolution-specific layout profiles;
-- Chromium and mpv targeting the intended display;
+- Chromium SceneCanvas and transient controls targeting the intended display;
 - HDMI-CEC standby, wake, and reported-state behaviour where supported;
 - HDMI disconnect/reconnect behaviour;
 - boot-without-display and later-connect recovery;
 - HDMI audio behaviour where applicable;
-- observed hardware acceleration/video decode state;
+- observed graphics acceleration, without treating it as proof of hardware video decode;
 - obvious brightness, reflection, colour, viewing-angle, or scaling limitations relevant to normal PostcardScene use.
 
 Only after such evidence exists should a candidate move into a tested/known-compatible hardware record.
+
+Native 4K HDMI output is a display requirement, not a native 4K video claim.
+The #189 probe used a physical 1080p60 display that advertised no 4K timing.
+See the [video compatibility notes](composition.md#video-compatibility) for
+the separate source-playback boundary.
 
 ## Hardware-status terminology
 

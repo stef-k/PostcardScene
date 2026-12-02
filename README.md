@@ -12,7 +12,7 @@ configuration, everyday use and appliance operations.
 ## Goals
 
 - Run comfortably on a Raspberry Pi-class Linux device connected to a modern TV or monitor.
-- Target at least 1080p, with a physically validated 4K path as the preferred display target.
+- Require native 1080p and a physically qualified native 4K HDMI display path, independently of video source resolution.
 - Keep PostcardScene-owned scene presentation viewport-driven and resolution-agnostic; 1080p and 4K are support/qualification baselines, not separate layout implementations.
 - Play high-quality images and videos from local storage and mounted network storage.
 - Maintain a bounded media catalog so large local/NAS libraries do not need to be rescanned for every scene transition.
@@ -57,8 +57,7 @@ The current design direction is deliberately lightweight on the control side whi
 - `requests`
 - `feedparser`
 - Pillow
-- Chromium in kiosk mode for rich HTML/CSS/JavaScript scene rendering
-- mpv for video/audio playback
+- Chromium in kiosk mode for one HTML/CSS/JavaScript SceneCanvas across V0–V2, with photos and video as ordinary composable layers
 - systemd for services and unattended operation
 - Linux SMB/NFS mounts for network storage
 - HDMI-CEC, DDC/CI, and DRM/KMS display-power control where available
@@ -89,7 +88,13 @@ Wayfarer is expected to have a richer native integration in addition to ordinary
 
 ## Display appliance behavior
 
-PostcardScene owns more than playback. V0 includes a deliberate Linux graphics-session boundary so Chromium and mpv target the intended HDMI display without depending on a general desktop/login session. 1080p is the minimum target and the supported 4K path must be proven on representative Raspberry Pi-class ARM64 hardware before being claimed as supported.
+PostcardScene owns more than playback. The V0 Chromium SceneCanvas targets the
+intended HDMI display through Wayland/labwc without a general desktop or
+interactive login. Native 1080p and native 4K HDMI output require separate
+physical qualification from video playback. Reliable composable 1080p video is
+the release baseline. Native 4K video is optional and is not qualified. The
+[video compatibility notes](docs/composition.md#video-compatibility) distinguish
+prototype observations from tested product support.
 
 Display power management is separate from graphics rendering. The application should support configurable schedules and attempt physical panel standby using the best available method:
 

@@ -71,7 +71,7 @@ belongs to #19/#20; runtime dwell, order/shuffle, history and global transport
 
 ### Video and audio playback
 
-- mpv integration
+- ordinary HTML video layers in the shared Chromium SceneCanvas
 - local/network video files through the common catalog
 - play-full-duration behavior
 - controlled skip/failure/load-timeout behavior
@@ -82,20 +82,18 @@ belongs to #19/#20; runtime dwell, order/shuffle, history and global transport
 - no orphan audio after scene change, skip, sleep, or player restart
 - honest supported codec/container boundary rather than universal-format claims
 
-#71 implements DB-backed video configuration/selection: immutable Source-relative
-identity and size/mtime snapshots, bounded catalog lookup/pages, no filesystem
-scan/open or decoder-support promise. Image metadata and catalog `duration_ms` are
-not prerequisites; active duration comes from the player. Intended audio-device
-selection remains a trusted runtime input. #8 owns order/shuffle/history and global
-transport UI. #73 implements supervised playback and #74 adds live state,
-idempotent pause/resume and bounded seek beneath #8 controls. Physical support
-claims remain gated by #66/#76. #72 adds fresh pinned read-only FD authority,
-including bounded spawned mounted safe-open and private opened-FD transfer.
-#73 consumes pinned descriptors in a fresh mpv child; #8 still owns runtime integration.
-#75 adds opt-in audio, capped initial/transient volume, mute, trusted automatic/explicit
-device policy and fail-silent retirement. No-track/device failures preserve silent
-video where mpv can continue. #10 sleep integration and #66/#76 physical HDMI/audio
-evidence remain open.
+#93 integrates the video layer using #71 catalog selection and #72 fresh pinned
+file authority. Keep #73–#75's bounded playback, transport and fail-silent audio
+semantics. The standalone mpv implementation is a completed reference, not a
+production surface. #8 owns order/shuffle/history and global transport.
+#10 owns sleep suppression.
+
+Reliable composable 1080p video is required. H.264/MP4 and VP9/WebM at 1080p30
+are first qualification candidates only. #76 establishes the physical
+codec/container/resolution/frame-rate boundary, including HDMI audio where
+supported. Native 4K video is optional and is not qualified. No transcoding,
+persistent proxy or alternate native window. Preserve originals and skip
+unsupported content safely.
 
 ### Basic web scenes
 
@@ -141,10 +139,10 @@ membership cycles, per-Widget media streams with 32 consumed recent identities,
 caller-owned portrait lookahead, and 32 revalidated Previous/Next history steps.
 It adds no runtime worker, timer, rendering or controls; #89 owns execution.
 
-The portrait pair is one Widget in a `single` Scene. Existing split layouts remain
-valid persistence but are explicitly non-executable in V0. Generic multi-region
-execution belongs to V1 rich composition. Playback, controls and composition UI
-remain later #8 children; #93/#94 retain their image/physical prerequisite gates.
+The portrait pair is one Widget in a `single` Scene. V0 single-Widget media
+Scenes and V1/V2 layered Scenes use one Chromium SceneCanvas. Existing split
+layouts remain valid persistence but are non-executable in V0. Multi-Widget
+authoring belongs to V1. #93/#94 retain their image/physical prerequisites.
 
 ### Operating schedule
 
@@ -210,13 +208,13 @@ protection/playback enforcement, Display UI and physical evidence remain later
 - standard runtime user/group and durable-state/cache/log/device ownership expectations
 - shared native Wayland/labwc session on Raspberry Pi 4/5 ARM64 with Ubuntu Server LTS and Raspberry Pi OS 64-bit as primary V0 targets (#62)
 - dedicated non-root user, distro-appropriate logind/libseat or seatd authority, no full desktop/display manager; provisioning remains #26
-- Chromium and mpv target the same intended HDMI display/session
+- Chromium and transient appliance controls target the same intended HDMI display/session
 - safe blank/background state during boot/renderer restart
 - EDID/display discovery and deterministic mode selection
-- 1080p minimum and physically validated supported 4K baseline
+- physically qualified native 1080p and 4K HDMI output (#31/#66), independent of native 4K source video
 - output-mode qualification remains separate from renderer geometry; PostcardScene-owned presentation derives from the active logical viewport and must not assume fixed 1080p/4K coordinates
 - boot with no display connected plus later hotplug/reconnect
-- hardware acceleration/video decode/audio-output baseline
+- graphics acceleration and audio-output baseline in #66, video decode evidence in #76
 - bounded cache/log growth and disk-space diagnostics
 - host reboot/power-loss and runtime failure recovery
 - representative Raspberry Pi-class ARM64 physical evidence for hardware-specific support claims
@@ -243,7 +241,7 @@ This work owns the behavior of an already-installed runtime. Physical panel stan
 - standard native-Linux installation layout separating payload, configuration/secrets, durable state, cache/runtime state, and backups
 - managed installation/bootstrap path using an isolated project-owned Python environment or equivalent supported mechanism
 - dedicated runtime user/device-group/directory creation
-- dependency checks for Python, graphics stack, Chromium, mpv, and display tools
+- dependency checks for Python, graphics stack, maintained distro browser packages, and display tools
 - first-run administrator setup
 - explicit database migration on install/update
 - previous-release migration/upgrade testing once more than one release exists
@@ -412,6 +410,7 @@ Include:
 
 - multiple widgets per scene
 - layered/region layouts
+- photos and video as ordinary SceneCanvas layers, including backgrounds with responsive geometry, opacity and stacking
 - reusable layout definitions or templates where useful
 - per-widget configuration
 - richer transitions

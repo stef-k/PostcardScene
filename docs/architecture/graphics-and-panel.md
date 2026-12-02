@@ -38,13 +38,52 @@ only fixed safe vocabulary. Systemd owns restart and bounded TERM/KILL cleanup;
 RuntimeHost remains application lifecycle authority. Renderers must be runtime
 children, never labwc autostart jobs. No generic supervisor is added.
 
+### Production browser session (#189/#66)
+
+The Canonical Chromium snap could not use `/run/postcardscene-wayland` on
+the reference Pi. The physical playback probe worked when labwc exposed the
+socket in PAM's `/run/user/<uid>`, with a snap-writable profile and a
+probe-only bounded CDP startup retry. That is a diagnosis, not a production
+pass. The alternative Chrome package only passed startup on the old socket
+and did not fix the observed HEVC limitation.
+
+#66 first corrects the installed session contract. Use the existing
+unattended PAM/logind graphics service to provide the dedicated appliance
+UID's systemd-owned `/run/user/<uid>/wayland-0` on the Ubuntu snap path.
+Resolve one validated socket for labwc, #63, #64, panel signal control,
+overlay and input consumers. Seat selection remains independent from
+runtime-directory lifetime. Native distro Chromium can read the same
+session contract; differences belong in #26 provisioning, not renderer
+logic. On Ubuntu, provision `/home/postcardscene` as the dedicated non-login
+account's snap-compatible home, with two private, distinct profile roots
+under its Chromium per-user common data. Keep the account UID, durable state
+paths and web UID unchanged. The browser storage is replaceable and not a
+backup input.
+
+Use the official stable packages and their existing sandbox/interface
+permissions. No hand-created session directories, socket forwarding,
+personal profiles, system-wide confinement changes or desktop login.
+Validate ownership and peer identity, including across restart. If CDP
+discovery reproduces the startup race, fix only bounded readiness inside
+the original deadline. Verify the actual installed systemd boot, profile
+separation, restart and cleanup on Pi before claiming production support.
+The [Pi evidence](../evidence/189-pi-scenecanvas.md),
+[Snap Wayland interface](https://snapcraft.io/docs/reference/interfaces/wayland-interface/),
+[Snap home requirements](https://snapcraft.io/docs/explanation/how-snaps-work/home-outside-home/)
+and [systemd runtime lifetime](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html)
+inform this scope. The current #62 paths remain implementation descriptions
+until that change lands.
+
+### Qualification boundaries
+
 [Operations](../operations/display.md#linux-graphical-session-62) owns the service/PAM/seat
 provisioning contract, readiness semantics and evidence limits. #63 implements
 connector/EDID/mode/hotplug policy below; #64 owns Chromium isolation/control, #65 shared
 surfaces/overlay/input capability, and #66 representative physical validation on
 both primary distro paths. Package availability and headless Linux smoke do not
 prove Pi/HDMI/4K, non-root seat permissions, acceleration or audio support. #31
-remains open until those children and its umbrella acceptance contract are met.
+requires native 1080p and native 4K HDMI evidence, including viewport and hotplug,
+regardless of whether the source video is 1080p. #76 alone qualifies video formats.
 
 ### One-display output policy (#63)
 
@@ -143,6 +182,10 @@ prevents replacement. Systemd remains outer supervision. #65 owns shared surface
 
 ### Shared surfaces and transient overlay/input (#65)
 
+`MpvSurfaceProbe` below is the original software proof. Under #189 it is not
+a shipping content owner. #93 retains the serialized switching, black fallback,
+private input and overlay contracts for the trusted SceneCanvas and isolated web.
+
 `graphics.surfaces.ContentSurfaces` is the serialized content-class ownership
 seam. It consumes the existing trusted/untrusted `ChromiumController` instances
 and `MpvSurfaceProbe` on the same `WaylandSession`; it duplicates neither browser
@@ -190,7 +233,7 @@ to five seconds. This does not construct or modify RuntimeHost/content execution
 
 [Operations](../operations/display.md#shared-surface-and-overlay-capability-65) records the
 protocol, software smoke and limits. #8 owns runtime/control UI integration, #6
-real mpv playback, #7 web policy, #10 panel protection, #26 system provisioning,
+video behavior, #7 web policy, #10 panel protection, #26 system provisioning,
 and #66 representative physical/package evidence on both distro paths.
 
 ## Display power management

@@ -113,7 +113,13 @@ A stale or foreign membership never selects another occurrence. Storage errors
 propagate separately. Content-specific Widget/Source resolution stays with
 #56/#71/#82; these snapshots neither select media nor authorize rendering.
 
-V0 executes only `single` Scenes through #65's one active content surface.
+V0 executes only `single` Scenes through #65's one-active-surface contract.
+#93 uses the common trusted Chromium SceneCanvas for image and video layers and
+the separate #83 owner for untrusted web content. It does not activate a native
+video window. Unplayable media returns a bounded failure to #89, which retains
+skip and safe-idle ownership. #93 connects managed playback configuration
+using #66's provisioned browser/session authority before #76 tests the installed
+path. It does not wait on release-epic closure to become usable on that path.
 A `portrait_image_pair` Widget in the `main` region satisfies side-by-side
 portraits. Persisted `split_vertical` and `split_horizontal` remain valid,
 round-trip configuration for V1 rich composition, but return unsupported-layout
