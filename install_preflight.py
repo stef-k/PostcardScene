@@ -376,7 +376,7 @@ def storage_check(host, installation="clean", *, roots=ROOTS):
                 or info.st_uid != 0
                 or info.st_mode & 0o022
                 or ancestor == Path("/home")
-                and not info.st_mode & 0o001
+                and info.st_mode & 0o011 != 0o011
             ):
                 raise Rejected("unsafe_install_root")
         if installation == "clean" and root != "/home" and host.exists(root):

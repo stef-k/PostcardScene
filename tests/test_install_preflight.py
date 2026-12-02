@@ -257,7 +257,7 @@ def test_missing_home_parent_is_rejected_before_provisioning():
     assert pf.preflight(host).reasons == ("unsafe_install_root",)
 
 
-@pytest.mark.parametrize("mode,ready", [(0o711, True), (0o750, False)])
+@pytest.mark.parametrize("mode,ready", [(0o711, True), (0o750, False), (0o701, False)])
 def test_home_parent_must_be_searchable_by_the_service_uid(mode, ready):
     host = FixtureHost()
     host.stats["/home"] = SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | mode)
