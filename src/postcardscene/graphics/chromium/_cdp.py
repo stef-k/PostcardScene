@@ -95,6 +95,7 @@ class PageControl:
         self._sequence = 0
         self._session = None
         self._target = None
+        self._frame_document = None
 
     def attach(self, deadline: Deadline):
         version, _ = self._call("Browser.getVersion", {}, deadline, Failure.CDP_STARTUP)
@@ -146,6 +147,15 @@ class PageControl:
         pages = self._pages(deadline, failure)
         if len(pages) != 1 or pages[0].get("targetId") != self._target:
             raise ChromiumError(Failure.CDP_FAILED)
+
+    def check_frame(self, url, deadline):
+        self.check(deadline)
+        # Target metadata can outlive a crashed renderer. Require a reply
+        # from the attached main frame and verify that it is still current.
+        current = self._main_frame(deadline, Failure.CDP_FAILED)
+        identity = current.get("id"), current.get("loaderId")
+        if self._frame_url(current) != url or identity != self._frame_document:
+            raise ChromiumError(Failure.NAVIGATION_FAILED)
 
     def _check(self, deadline: Deadline, failure: Failure) -> float:
         if self.process.exited():
@@ -214,7 +224,8 @@ class PageControl:
                     raise ChromiumError(Failure.CDP_FAILED)
                 events.append(reply)
 
-    def navigate(self, url: str, deadline: Deadline) -> str:
+    def navigate(self, url: str, deadline: Deadline, *, milestone="load") -> str:
+        self._frame_document = None
         failure = Failure.NAVIGATION_TIMEOUT
         result, events = self._call("Page.navigate", {"url": url}, deadline, failure)
         if result.get("errorText") or result.get("isDownload"):
@@ -231,41 +242,52 @@ class PageControl:
             if event.get("sessionId") != self._session:
                 continue
             params = event.get("params", {})
-            if self._loaded(event.get("method"), params, frame, loader, url):
+            if self._loaded(event.get("method"), params, frame, loader, url, milestone):
                 break
         # Verify that load belongs to the still-active main document; browser
         # error pages and a later competing navigation aren't successful content.
-        result, _ = self._call("Page.getFrameTree", {}, deadline, failure)
-        tree = result.get("frameTree")
-        current = tree.get("frame") if isinstance(tree, dict) else None
-        if (
-            not isinstance(current, dict)
-            or current.get("id") != frame
-            or current.get("unreachableUrl")
-        ):
+        current = self._main_frame(deadline, failure)
+        if current.get("id") != frame:
             raise ChromiumError(Failure.NAVIGATION_FAILED)
         if loader is not None and current.get("loaderId") != loader:
             raise ChromiumError(Failure.NAVIGATION_FAILED)
-        final_url = current.get("url")
-        fragment = current.get("urlFragment", "")
-        if not isinstance(final_url, str) or not isinstance(fragment, str):
-            raise ChromiumError(Failure.CDP_FAILED)
-        final_url += fragment
+        final_url = self._frame_url(current)
         if (loader is None and final_url != url) or (
             url == BLACK_PAGE and final_url != BLACK_PAGE
         ):
             raise ChromiumError(Failure.NAVIGATION_FAILED)
         self.check(deadline, failure)
+        if milestone == "DOMContentLoaded":
+            # A reload of the same URL is not the document the helper decoded.
+            if loader is None:
+                raise ChromiumError(Failure.NAVIGATION_FAILED)
+            self._frame_document = frame, loader
         return final_url
 
+    def _main_frame(self, deadline, failure):
+        result, _ = self._call("Page.getFrameTree", {}, deadline, failure)
+        tree = result.get("frameTree")
+        frame = tree.get("frame") if isinstance(tree, dict) else None
+        if not isinstance(frame, dict) or frame.get("unreachableUrl"):
+            raise ChromiumError(Failure.NAVIGATION_FAILED)
+        return frame
+
     @staticmethod
-    def _loaded(method, params, frame, loader, url):
+    def _frame_url(frame):
+        url = frame.get("url")
+        fragment = frame.get("urlFragment", "")
+        if not isinstance(url, str) or not isinstance(fragment, str):
+            raise ChromiumError(Failure.CDP_FAILED)
+        return url + fragment
+
+    @staticmethod
+    def _loaded(method, params, frame, loader, url, milestone):
         if method in ("Page.javascriptDialogOpening", "Page.interstitialShown"):
             raise ChromiumError(Failure.NAVIGATION_FAILED)
         if method == "Page.lifecycleEvent":
             return (
                 loader is not None
-                and params.get("name") == "load"
+                and params.get("name") == milestone
                 and params.get("frameId") == frame
                 and params.get("loaderId") == loader
             )

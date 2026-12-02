@@ -143,9 +143,35 @@ class ChromiumController:
     ):
         self._navigate(BLACK_PAGE, Deadline(timeout_seconds, cancelled))
 
-    def _navigate(self, url, deadline):
+    def navigate_frame(self, url, *, cancelled=None, timeout_seconds=10):
+        """Load the trusted frame document, independently of image transfers."""
+        self._validate_frame_url(url)
+        self._navigate(url, Deadline(timeout_seconds, cancelled), frame=True)
+
+    def check_frame(self, url, *, cancelled=None, timeout_seconds=10):
+        """Check the existing frame target without launching or navigating."""
+        self._validate_frame_url(url)
+        if self._control is None:
+            raise ChromiumError(Failure.BROWSER_EXITED)
+        self._control.check_frame(url, Deadline(timeout_seconds, cancelled))
+
+    def _validate_frame_url(self, url):
+        if self.context != BrowserContext.TRUSTED_IMAGE:
+            raise ChromiumError(Failure.INVALID_SPEC)
+        _validate_url(url, self.context)
+
+    def _navigate(self, url, deadline, *, frame=False):
         try:
             self._start(deadline)
+            if frame:
+                # The fixed frame HTML has no load-blocking subresources.
+                # Its images can outlive this document navigation deadline.
+                final_url = self._control.navigate(
+                    url, deadline, milestone="DOMContentLoaded"
+                )
+                if final_url != url:
+                    raise ChromiumError(Failure.NAVIGATION_FAILED)
+                return
             final_url = self._control.navigate(url, deadline)
             if url != BLACK_PAGE:
                 try:

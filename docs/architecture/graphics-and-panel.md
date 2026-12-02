@@ -185,10 +185,14 @@ Navigation follows the [CDP Page contract](https://chromedevtools.github.io/devt
 command acceptance alone is insufficient. A matching main-frame/loader load event
 (or same-document event) and fresh frame state must agree. Browser error pages,
 downloads, dialogs, timeouts and cancellations cannot count as loaded content.
+`navigate_frame` is trusted-only and verifies the exact frame URL after
+DOMContentLoaded without waiting for image transfers. `check_frame` requires
+a response from the same document, not just browser target metadata. #58 uses both with #57's
+separate decode and progress assertion.
 `blank` verifies the fixed black document. Failures retire the browser to expose
-labwc's black background; #57 image decode readiness remains a separate assertion
-for #58 to compose. Operations expose only `ChromiumError.reason` and a separate
-`cleanup_failed` flag, never URLs/tokens, CDP endpoints, stderr or profile data.
+labwc's black background. Operations expose only `ChromiumError.reason` and a
+separate `cleanup_failed` flag, never URLs/tokens, CDP endpoints, stderr or
+profile data.
 
 Launch uses `start_new_session=True`, never `preexec_fn`. Cleanup retains the
 unreaped leader until the final process-group signal, preventing PID reuse even

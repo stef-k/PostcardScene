@@ -14,6 +14,7 @@ class FrameFailure(StrEnum):
     UNAVAILABLE = "unavailable"
     TIMEOUT = "timeout"
     HELPER = "helper"
+    DISCONNECTED = "disconnected"
     PRESENTATION = "presentation"
     CANCELLED = "cancelled"
 
@@ -23,6 +24,7 @@ class ImageDeliveryError(Exception):
 
     def __init__(self, reason: FrameFailure):
         self.reason = reason
+        self.pending_cleanup = None
         super().__init__(f"Image frame delivery failed: {reason.value}.")
 
 

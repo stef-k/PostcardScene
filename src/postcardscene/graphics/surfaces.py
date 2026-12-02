@@ -41,6 +41,7 @@ class ContentSurfaces:
             owner.stop()
         self.active = ContentClass.NONE
         self._retiring = False
+        self._retire_delivery = None
         self.reason = "ready"
         self.capabilities = {
             content: CapabilityStatus(False, "not_probed") for content in self._owners
@@ -70,12 +71,13 @@ class ContentSurfaces:
             raise error from None
 
     @contextmanager
-    def operation(self, content):
+    def operation(self, content, *, retire_delivery=None):
         """Lend the exact owner for a serialized content operation.
 
         This does not switch content classes or start a controller. The caller
         may use its bounded content methods; this coordinator retains retirement
-        authority on failure. Global switching still uses select/stop.
+        authority on failure. An attached delivery is retired with the surface,
+        even when browser retirement fails. Global switching uses select/stop.
         """
         if not isinstance(content, ContentClass) or content == ContentClass.NONE:
             raise CapabilityError("invalid_spec")
@@ -83,6 +85,10 @@ class ContentSurfaces:
             raise CapabilityError("cleanup_failed")
         if self.active not in (ContentClass.NONE, content):
             raise CapabilityError("content_busy")
+        if retire_delivery is not None:
+            if self._retire_delivery not in (None, retire_delivery):
+                raise CapabilityError("content_busy")
+            self._retire_delivery = retire_delivery
         self.active = content
         try:
             yield self._owners[content]
@@ -101,11 +107,20 @@ class ContentSurfaces:
         if self.active == ContentClass.NONE:
             return
         self._retiring = True
+        failed = False
         try:
             self._owners[self.active].stop()
         except (ChromiumError, CapabilityError):
+            failed = True
+        if self._retire_delivery is not None:
+            try:
+                self._retire_delivery()
+            except CapabilityError:
+                failed = True
+        if failed:
             self.reason = "cleanup_failed"
             raise CapabilityError("cleanup_failed") from None
+        self._retire_delivery = None
         self.active = ContentClass.NONE
         self._retiring = False
         self.reason = "ready"

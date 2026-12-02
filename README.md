@@ -115,9 +115,9 @@ probe are implemented in #62. See [graphical session operations](docs/operations
 provisioning ownership and validation limits. #63 implements the shared one-HDMI
 mode policy, bounded hotplug polling seam and safe diagnostics; #124 runs one
 monitor in RuntimeHost, serialized with intentional signal power operations. #64 provides one packaging-neutral isolated Chromium
-lifecycle/navigation controller; image/web adapters and runtime playback are not
-yet connected. Managed installation and physical support evidence remain with
-their owning issues.
+lifecycle/navigation controller. #58 and #83 provide the trusted image and
+isolated web adapters, respectively. #93 connects them to runtime playback.
+Managed installation and physical support evidence remain with their owning issues.
 
 ## V0 operational boundary
 

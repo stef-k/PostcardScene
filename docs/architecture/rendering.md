@@ -134,9 +134,30 @@ uninterruptible kernel sleep can still prevent timely final reaping.
 `ImageDeliveryError.reason` distinguishes invalid context, unsafe/stale item,
 unavailable Source, timeout, helper/protocol failure, presentation failure and
 cancellation without raw diagnostics or catalog mutation. #8 owns skip/fallback
-and global controls. Controlled HTTP tests prove this protocol only: #58 must
-prove real supervised Chromium navigation/readiness and frame retention after
-helper exit; #59 owns actual format/color/quality evidence.
+and global controls. #58 consumes the protocol below; #59 owns actual
+format/color/quality evidence.
+
+### Trusted image renderer (#58)
+
+`ImageRenderer(surfaces).show(frame, source, policy, cancelled=...)` borrows
+the trusted Chromium owner from #65. It blanks previous content, starts the
+#57 helper and navigates to that helper's exact tokenized URL. The trusted
+document checkpoint is DOMContentLoaded, not the full subresource load. The
+adapter then waits for #57's actual browser decode assertion with a
+lack-of-progress bound while checking the live browser target. After readiness
+it reaps the helper and confirms the same browser page remains current. Success
+returns an immutable `ImagePresentation` and leaves the decoded page visible.
+
+The adapter exposes typed delivery or browser failures without paths or tokens.
+Queued failure or EOF can explain a failed navigation when a helper has exited.
+An asset disconnect triggers a browser check rather than counting as a decode
+assertion. A failed replacement retires to compositor black. If the browser or
+a pending helper cannot be reaped, #65 retains the owner and blocks replacement
+across content classes until retirement is confirmed. Cleanup does not mask the
+original failure. Clear blanks just the trusted Canvas, and stop retires its
+browser and delivery idempotently. The caller serializes these synchronous calls
+outside DB transactions. #93 adds video layers to this same browser lifecycle
+and wires playback into RuntimeHost.
 
 ### Presentation and quality boundaries
 

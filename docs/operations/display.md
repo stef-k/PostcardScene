@@ -221,9 +221,9 @@ For the production snap integration defect and its resolution scope, see
 This guide describes the existing controller. The probe workaround is not an
 operator installation instruction.
 
-The implemented controller lives in `postcardscene.graphics.chromium`. It is not
-yet started by the runtime CLI: #58 owns image-adapter integration, #82 web
-URL/session policy and #83 web rendering, #65 shared surfaces and overlay, and #8 playback.
+The controller lives in `postcardscene.graphics.chromium`. #58 uses it for
+trusted images and #83 for isolated web rendering, both under #65's shared
+surface ownership. #93 wires their use into runtime playback.
 
 #26 must supply `ChromiumLaunchSpec(command, profile_root, environment={})` from
 trusted host configuration. `command` is a tuple whose first element is an
