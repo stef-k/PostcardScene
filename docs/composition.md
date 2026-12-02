@@ -45,8 +45,8 @@ Saving a Video Widget does not test its files. Catalog entries and filename
 extensions are not playback guarantees. V0 targets reliable composable 1080p
 video. H.264 in MP4 and VP9 in WebM at 1080p/30 fps worked in short reference-Pi
 probes, but no production video combinations are qualified yet. Native 4K video
-and HEVC are not supported claims. Native 4K HDMI output is qualified separately
-and does not require the video source to be 4K.
+and HEVC are not supported claims. Native 4K HDMI output still needs separate
+physical qualification and does not require the video source to be 4K.
 
 The integrated player will skip an unsupported or failed video and continue
 with eligible content, or blank the display if none remains. PostcardScene

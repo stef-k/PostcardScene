@@ -24,8 +24,8 @@ module is separate from platform-neutral application/runtime behavior.
 Package evidence: [Ubuntu package index](https://packages.ubuntu.com/search?keywords=labwc),
 [Raspberry Pi OS documentation](https://www.raspberrypi.com/documentation/computers/os.html).
 Package availability is not Pi/HDMI validation. #66 must record exact OS/kernel,
-package versions and non-root seat/device smoke on both distro families before
-physical support claims are made. Do not substitute a different renderer stack
+package versions and non-root seat/device smoke on the Ubuntu reference path
+and on each additional distro before advertising its support. Do not substitute a different renderer stack
 when one distro needs provisioning corrections.
 
 ### Ownership and boot provisioning contract

@@ -32,7 +32,7 @@ The [Pi evidence](../evidence/189-pi-scenecanvas.md) demonstrates real DOM
 composition with short 1080p samples and records why neither 4K decoder probes
 nor alternate engines justify replacing that foundation. Native 1080p and 4K HDMI
 output remain separate requirements under #31/#66. The installed Ubuntu/Pi
-1080p prerequisite in #66 unlocks #58/#93 while those issues stay open for final
+1080p prerequisite in #66 unlocks #58/#93 while #66/#31 stay open for final
 graphics evidence. #76 can qualify video and publish the tested 1080p boundary
 after #93, independently of native 4K HDMI.
 

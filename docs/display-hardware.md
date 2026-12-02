@@ -42,7 +42,9 @@ Advertised HDMI-CEC support must not be treated as proof that PostcardScene can 
 
 Issue #31 owns the primary Linux graphics/session and 4K hardware evidence. Issue #10 owns physical display-power behaviour and its supported backends.
 
-The [#189 Pi SceneCanvas evidence](evidence/189-pi-scenecanvas.md) records the Ubuntu reference tests and open decoder and 4K gates. It is not a hardware support list.
+The [#189 Pi SceneCanvas evidence](evidence/189-pi-scenecanvas.md) records the
+Ubuntu prototype decoder observations and the open native 4K HDMI gate.
+It is not a hardware support list.
 
 ## Image-display qualities
 
