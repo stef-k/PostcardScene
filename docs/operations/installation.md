@@ -156,6 +156,8 @@ This is the managed target matrix, not proof of Raspberry Pi model or HDMI suppo
 
 For production, #66 must verify the installed
 [snap-compatible Wayland session and private browser profiles](../architecture/graphics-and-panel.md#production-browser-session-18966).
+Real Ubuntu/Pi 1080p evidence unblocks implementation, not release. A second
+OS is tested only if it will be advertised as supported.
 The table and apt set below describe the current installer, including its
 reference mpv dependency. mpv is not a SceneCanvas release requirement.
 Native 1080p and 4K HDMI output require physical tests separate from the

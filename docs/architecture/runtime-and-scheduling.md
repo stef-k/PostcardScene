@@ -120,6 +120,9 @@ video window. Unplayable media returns a bounded failure to #89, which retains
 skip and safe-idle ownership. #93 connects managed playback configuration
 using #66's provisioned browser/session authority before #76 tests the installed
 path. It does not wait on release-epic closure to become usable on that path.
+Start #58/#93 only after #66's installed Ubuntu/Pi 1080p prerequisite is recorded.
+Neither integration nor #76's 1080p qualification waits for native 4K HDMI or a
+second OS installation.
 A `portrait_image_pair` Widget in the `main` region satisfies side-by-side
 portraits. Persisted `split_vertical` and `split_horizontal` remain valid,
 round-trip configuration for V1 rich composition, but return unsupported-layout

@@ -106,8 +106,9 @@ The host remains running while the panel sleeps so the web interface, scheduler,
 
 Panel protection also includes bounded static-content dwell, renderer/player watchdogs, safe blanking, and eventual standby behavior where appropriate.
 
-The shared session foundation targets Raspberry Pi 4/5 ARM64 on **both Ubuntu
-Server LTS and Raspberry Pi OS 64-bit**, using native Wayland/labwc. Versioned
+The shared session foundation uses native Wayland/labwc on Raspberry Pi 4/5
+ARM64. **Ubuntu Server LTS** is qualified first. Raspberry Pi OS 64-bit stays
+unqualified until tested on hardware and is not an implementation prerequisite. Versioned
 appliance configuration, service/PAM templates and a bounded Python readiness
 probe are implemented in #62. See [graphical session operations](docs/operations/display.md#linux-graphical-session-62) for
 provisioning ownership and validation limits. #63 implements the shared one-HDMI

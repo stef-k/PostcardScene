@@ -90,8 +90,9 @@ production surface. #8 owns order/shuffle/history and global transport.
 
 Reliable composable 1080p video is required. H.264/MP4 and VP9/WebM at 1080p30
 are first qualification candidates only. #76 establishes the physical
-codec/container/resolution/frame-rate boundary, including HDMI audio where
-supported. Native 4K video is optional and is not qualified. No transcoding,
+codec/container/resolution/frame-rate boundary on the installed Ubuntu 1080p
+path after #93, including HDMI audio where supported. Native 4K video is optional
+and is not qualified. No transcoding,
 persistent proxy or alternate native window. Preserve originals and skip
 unsupported content safely.
 
@@ -142,7 +143,8 @@ It adds no runtime worker, timer, rendering or controls; #89 owns execution.
 The portrait pair is one Widget in a `single` Scene. V0 single-Widget media
 Scenes and V1/V2 layered Scenes use one Chromium SceneCanvas. Existing split
 layouts remain valid persistence but are non-executable in V0. Multi-Widget
-authoring belongs to V1. #93/#94 retain their image/physical prerequisites.
+authoring belongs to V1. #66's installed Ubuntu/Pi 1080p evidence unlocks #58
+and then #93 without closing #66/#31. #94 retains the final physical release joins.
 
 ### Operating schedule
 
@@ -206,7 +208,7 @@ protection/playback enforcement, Display UI and physical evidence remain later
 - separate `postcardscene-web.service` and `postcardscene-runtime.service` systemd services
 - service ordering and restart behavior
 - standard runtime user/group and durable-state/cache/log/device ownership expectations
-- shared native Wayland/labwc session on Raspberry Pi 4/5 ARM64 with Ubuntu Server LTS and Raspberry Pi OS 64-bit as primary V0 targets (#62)
+- shared native Wayland/labwc session on Raspberry Pi 4/5 ARM64, qualifying Ubuntu Server LTS first (#62/#66); qualify Raspberry Pi OS physically only before advertising its support
 - dedicated non-root user, distro-appropriate logind/libseat or seatd authority, no full desktop/display manager; provisioning remains #26
 - Chromium and transient appliance controls target the same intended HDMI display/session
 - safe blank/background state during boot/renderer restart

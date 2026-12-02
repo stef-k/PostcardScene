@@ -9,7 +9,8 @@ not required for V0. Native 4K HDMI output is still required and is not qualifie
 by either run. The previously proposed standalone Pi OS HEVC test is superseded.
 No decoder experiment, spare boot media or OS migration is required to conclude
 the investigation. The packaged Wayland path still needs its #66 fix and
-physical verification, and integrated production video is qualified in #76.
+installed Ubuntu 1080p verification before #58/#93. That prerequisite does not
+close the native 4K HDMI gate. #76 qualifies integrated production video.
 
 ## Reference target and provenance
 

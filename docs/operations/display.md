@@ -10,7 +10,8 @@ and schedules are in [Runtime and services](runtime.md).
 ## Linux graphical session (#62)
 
 Raspberry Pi 4/5-class ARM64 is the primary V0 hardware class. **Ubuntu Server LTS
-ARM64 on Raspberry Pi and Raspberry Pi OS 64-bit are both primary targets** using
+ARM64 on Raspberry Pi is the first qualification target**. Raspberry Pi OS
+64-bit remains an installation target to qualify before advertising support, using
 one native Wayland/labwc implementation. Windows is outside V0; the graphics
 module is separate from platform-neutral application/runtime behavior.
 
@@ -144,7 +145,8 @@ after exit. A 1280x720 capture confirmed a black background with the default
 pointer; pointer visibility/overlay behavior remains #65. This is software/session
 evidence only; headless backends are not
 production launch options. Pi ARM64, unattended boot/logind/seatd authority,
-HDMI/4K, input behavior and both-distro physical evidence remain with #66.
+HDMI/4K, input behavior and physical evidence for claimed platforms remain
+with #66.
 
 
 ## HDMI output reconciliation (#63)
@@ -317,7 +319,8 @@ Deterministic process/CDP tests and a real loopback WebSocket peer validate the
 software boundary. No suitable local Chromium/labwc installation was available
 for #64's optional browser smoke. Actual packaged Chromium plus private native
 Wayland, sandboxing, profile permissions and process-group behavior must still be
-validated on both Ubuntu Server and Raspberry Pi OS under #66. This is not a
+validated on the installed Ubuntu 1080p path under #66 before integration,
+and on any additional platform before advertising it. This is not a
 physical Pi/GPU/HDMI/4K support claim.
 
 
