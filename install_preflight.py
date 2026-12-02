@@ -339,6 +339,8 @@ def python_check(host):
 
 
 def storage_check(host, installation="clean"):
+    if not host.exists("/home"):
+        raise Rejected("unsafe_install_root")
     mounts = []
     for line in host.read("/proc/self/mountinfo").splitlines():
         fields = line.split()
@@ -465,13 +467,13 @@ def service_check(host, seat, installation="clean"):
                 raise Rejected("managed_graphics_conflict")
         elif state["LoadState"] == "loaded":
             actions.append(action)
-    if seat == "logind":
+    if seat is not None:
         state = service_state(host, "systemd-logind.service")
         if state["LoadState"] != "loaded" or state["ActiveState"] != "active":
             raise Rejected("logind_required")
         if not host.exists("/etc/pam.d/common-session"):
             raise Rejected("pam_required")
-    else:
+    if seat == "seatd":
         actions.append("provision_seatd_socket_access")
     return tuple(actions)
 

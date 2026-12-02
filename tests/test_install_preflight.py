@@ -36,6 +36,7 @@ class FixtureHost:
             "/usr",
             "/usr/bin",
             "/etc",
+            "/home",
             "/etc/pam.d/common-session",
             "/usr/bin/python3",
         }
@@ -250,6 +251,12 @@ def test_clean_preflight_does_not_adopt_an_existing_home(release):
     assert pf.preflight(host).reasons == ("existing_installation_unrecognized",)
 
 
+def test_missing_home_parent_is_rejected_before_provisioning():
+    host = FixtureHost()
+    host.present.remove("/home")
+    assert pf.preflight(host).reasons == ("unsafe_install_root",)
+
+
 @pytest.mark.parametrize("client", ["wlr-randr", "wlopm"])
 def test_installed_wayland_client_version_does_not_require_a_compositor(client):
     host = FixtureHost()
@@ -371,10 +378,25 @@ def test_preflight_mutation_sentinel(monkeypatch, tmp_path):
     assert "secret" not in json.dumps(asdict(pf.preflight(host)))
 
 
-def test_missing_pam_logind_and_foreign_account():
+@pytest.mark.parametrize("seat", ["logind", "seatd"])
+def test_missing_pam_logind_and_foreign_account(seat):
     host = FixtureHost()
+    command = (
+        "/usr/bin/systemctl",
+        "show",
+        "systemd-logind.service",
+        "--no-pager",
+        "--all",
+        "--property=LoadState,ActiveState,UnitFileState",
+    )
+    host.overrides[command] = (
+        0,
+        "LoadState=masked\nActiveState=inactive\nUnitFileState=masked\n",
+    )
+    assert pf.preflight(host, seat=seat).reasons == ("logind_required",)
+    del host.overrides[command]
     host.present.remove("/etc/pam.d/common-session")
-    assert pf.preflight(host).reasons == ("pam_required",)
+    assert pf.preflight(host, seat=seat).reasons == ("pam_required",)
     host.present.add("/etc/pam.d/common-session")
     host.files["/etc/passwd"] += "postcardscene:x:1000:1000:secret:/secret:/bin/sh\n"
     assert pf.preflight(host).reasons == ("existing_installation_unrecognized",)

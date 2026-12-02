@@ -173,8 +173,9 @@ The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `mpv`, `ddcutil`,
 `v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `systemd`,
 `systemd-sysv`, `libpam-systemd` and `libseat1`, plus Ubuntu `snapd` or Debian
 `chromium`. Other native tool paths are `/usr/bin/<tool>`. Default seat authority
-is active logind plus PAM; `--seat seatd` explicitly adds `seatd` and a socket
-access provisioning action, without automatic fallback. The packaged #62 PAM/VT
+is logind; both seat choices require active logind/PAM for the user runtime
+directory. `--seat seatd` explicitly adds `seatd` and a socket access
+provisioning action, without automatic fallback. The packaged #62 PAM/VT
 and seatd templates remain authority for later installation.
 
 `/usr/bin/python3` must already provide distro-owned CPython 3.11–3.14 and
