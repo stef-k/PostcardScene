@@ -71,7 +71,7 @@ startup succeed. Keep the directory's ancestors under trusted host control.
 
 `postcardscene.graphics.WaylandSession` is the shared ordinary-Python seam.
 `client_environment()` validates ownership/mode and returns only the explicit
-Wayland/runtime-directory and toolkit variables. Later Chromium/mpv launchers
+Wayland/runtime-directory and toolkit variables. Chromium launchers
 compose these with their own narrow environment and native-Wayland engine
 arguments. Do not merge the parent's full environment: omit `DISPLAY` and
 `WAYLAND_SOCKET`, and never import the administrator's desktop activation state.
@@ -220,7 +220,7 @@ operator installation instruction.
 
 The implemented controller lives in `postcardscene.graphics.chromium`. It is not
 yet started by the runtime CLI: #58 owns image-adapter integration, #82 web
-URL/session policy and #83 web rendering, #65 shared Chromium/mpv/overlay surfaces, and #8 playback.
+URL/session policy and #83 web rendering, #65 shared surfaces and overlay, and #8 playback.
 
 #26 must supply `ChromiumLaunchSpec(command, profile_root, environment={})` from
 trusted host configuration. `command` is a tuple whose first element is an
@@ -326,14 +326,19 @@ physical Pi/GPU/HDMI/4K support claim.
 
 ## Shared surface and overlay capability (#65)
 
+For production, #93 will use the trusted SceneCanvas and isolated web Chromium
+contexts with #65 switching, black fallback, overlay and private input.
+The inert mpv probe below is historical software evidence only. Do not provision
+or select it for production playback.
+
 The ordinary-Python APIs are `ContentSurfaces.select/reconcile/stop`,
 `MpvSurfaceProbe.ensure_started/stop`, `Overlay.start/show/hide/receive/stop`,
 and `InputChannel.start/receive/stop` under `postcardscene.graphics`. They are
 serialized capabilities for the later runtime owner, not an installed player
 loop or end-user controls. Use one `WaylandSession` and the existing #63 output
-policy. Supply the two #64 Chromium contexts and the inert mpv probe to one
-`ContentSurfaces`; do not independently start those owners thereafter. Consumers
-may navigate the selected browser through #64's existing API.
+policy. The original software proof supplied the two #64 Chromium contexts and
+the inert mpv probe to one `ContentSurfaces`. Consumers do not independently
+start owned surfaces and may navigate the selected browser through #64's API.
 
 Selection stops the old group before starting another class. `none` leaves
 labwc's black background. A crash check retires the failed owner without
@@ -344,9 +349,9 @@ process-tree supervision. Do not launch helpers through labwc autostart.
 
 ### Host launch and toolkit boundary
 
-#26 provisions absolute, trusted host launchers. `MpvSurfaceProbe(session,
-command=(absolute_mpv_launcher, ...))` accepts package invocation words, never a
-shell command or caller-provided mpv options. Launchers must exec or wait and
+The historical `MpvSurfaceProbe(session, command=(absolute_mpv_launcher, ...))`
+accepts absolute, trusted package invocation words, never a shell command or
+caller-provided mpv options. Launchers must exec or wait and
 keep descendants in the owned process group. The probe uses `--no-config`,
 `--gpu-context=wayland`, `--vo=gpu`, immediate force-window/idle/fullscreen,
 no border, no audio, no default bindings/OSC and no scripts. It loads no media

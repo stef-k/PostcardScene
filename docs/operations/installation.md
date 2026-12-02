@@ -159,7 +159,8 @@ For production, #66 must verify the installed
 Real Ubuntu/Pi 1080p evidence unblocks implementation, not release. A second
 OS is tested only if it will be advertised as supported.
 The table and apt set below describe the current installer, including its
-reference mpv dependency. mpv is not a SceneCanvas release requirement.
+reference mpv dependency. #93 owns removing it from clean-install and update
+preflight requirements. mpv is not a SceneCanvas release requirement.
 Native 1080p and 4K HDMI output require physical tests separate from the
 [video compatibility matrix](../composition.md#video-compatibility), which is pending #76.
 
