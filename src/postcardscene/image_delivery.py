@@ -95,6 +95,20 @@ class ImageFrameHandle:
         self._receive(startup=False, check=check)
         self._ready = True
 
+    def pending_failure(self):
+        """Check already queued delivery evidence after a navigation failure."""
+        try:
+            for _ in range(32):
+                message = self._message(0)
+                if message is _NO_MESSAGE:
+                    return None
+                kind, _ = self._frame_event(message, startup=False)
+                if kind == "ready":
+                    return None
+        except ImageDeliveryError as error:
+            return error.reason
+        return None
+
     def wait_ready(self):
         """Wait for the browser assertion and reap the disposable helper."""
         try:

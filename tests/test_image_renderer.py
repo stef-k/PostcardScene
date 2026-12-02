@@ -48,7 +48,10 @@ class Canvas:
 
     def navigate_frame(self, url, *, cancelled, timeout_seconds):
         assert self.url is None
-        assert request(url)[0] == 200
+        try:
+            assert request(url)[0] == 200
+        except OSError:
+            raise ChromiumError(Failure.NAVIGATION_FAILED) from None
         self.url = url
         self.on_load(url)
 
@@ -230,3 +233,38 @@ def test_pipe_exhaustion_is_a_typed_failure_and_retires_surface(rendering, monke
     assert not caught.value.cleanup_failed
     assert surfaces.active == ContentClass.NONE
     assert browser.url is None
+
+
+@pytest.mark.parametrize("helper_exits", [True, False])
+def test_navigation_rejection_distinguishes_dead_helper(
+    rendering, monkeypatch, helper_exits
+):
+    renderer, surfaces, browser, args = rendering
+    start = image_renderer.start_image_frame
+    if helper_exits:
+
+        def exit_after_bind(*args, **kwargs):
+            helper = start(*args, **kwargs)
+            helper._process.kill()
+            helper._process.join(1)
+            return helper
+
+        monkeypatch.setattr(image_renderer, "start_image_frame", exit_after_bind)
+    else:
+
+        def reject(_url):
+            raise ChromiumError(Failure.NAVIGATION_FAILED)
+
+        browser.on_load = reject
+    before = multiprocessing.active_children()
+    with pytest.raises(ImageRendererError) as caught:
+        renderer.show(*args)
+    expected = FrameFailure.HELPER if helper_exits else ImageFailure.BROWSER_UNAVAILABLE
+    assert caught.value.reason == expected
+    assert not caught.value.cleanup_failed
+    assert surfaces.active == ContentClass.NONE
+    assert browser.url is None
+    assert multiprocessing.active_children() == before
+    monkeypatch.setattr(image_renderer, "start_image_frame", start)
+    browser.on_load = decoded
+    renderer.show(*args)

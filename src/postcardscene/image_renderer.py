@@ -87,9 +87,7 @@ class ImageRenderer:
                 timeout_seconds=self._timeout,
             )
             url = self._helper.url
-            browser.navigate_frame(
-                url, cancelled=cancelled, timeout_seconds=self._timeout
-            )
+            self._navigate(browser, url, cancelled)
             check = partial(
                 browser.check_frame,
                 url,
@@ -105,6 +103,28 @@ class ImageRenderer:
             # Report delivery failures inside the shared ownership operation,
             # so a browser that already navigated cannot retain partial content.
             raise ImageRendererError(error.reason) from None
+
+    def _navigate(self, browser, url, cancelled):
+        try:
+            browser.navigate_frame(
+                url, cancelled=cancelled, timeout_seconds=self._timeout
+            )
+        except ChromiumError as error:
+            if (
+                error.reason in (Failure.NAVIGATION_FAILED, Failure.NAVIGATION_TIMEOUT)
+                and not error.cleanup_failed
+            ):
+                # The frame server may have exited after publishing its URL.
+                # An undecorated navigation failure cannot distinguish that
+                # from a browser failure. A disconnect alone proves neither.
+                failure = self._helper.pending_failure()
+                if failure in (
+                    FrameFailure.HELPER,
+                    FrameFailure.UNSAFE,
+                    FrameFailure.UNAVAILABLE,
+                ):
+                    raise ImageRendererError(failure) from None
+            raise
 
     def _close_helper(self):
         if self._helper is None:

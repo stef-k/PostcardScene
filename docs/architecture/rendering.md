@@ -149,7 +149,9 @@ it reaps the helper and confirms the same browser page remains current. Success
 returns an immutable `ImagePresentation` and leaves the decoded page visible.
 
 The adapter exposes typed delivery or browser failures without paths or tokens.
-A failed replacement retires to compositor black. If the browser or a pending
+If navigation fails, queued helper failure or EOF can distinguish a dead helper
+from an unavailable browser. A failed replacement retires to compositor black.
+If the browser or a pending
 helper cannot be reaped, #65 retains the owner and blocks replacement across
 content classes until retirement is confirmed. Cleanup does not mask the
 original failure. Clear blanks just the trusted Canvas, and stop retires its
