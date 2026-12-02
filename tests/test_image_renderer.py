@@ -268,3 +268,33 @@ def test_navigation_rejection_distinguishes_dead_helper(
     monkeypatch.setattr(image_renderer, "start_image_frame", start)
     browser.on_load = decoded
     renderer.show(*args)
+
+
+@pytest.mark.parametrize("crashed", [True, False])
+def test_asset_disconnect_distinguishes_crashed_browser(
+    rendering, monkeypatch, crashed
+):
+    renderer, surfaces, browser, args = rendering
+    start = image_renderer.start_image_frame
+
+    def start_with_disconnect(*args, **kwargs):
+        helper = start(*args, **kwargs)
+
+        def disconnected(*, check):
+            check()  # The browser responds before the transport drops.
+            if crashed:
+                browser.failure = Failure.BROWSER_EXITED
+            raise ImageDeliveryError(FrameFailure.DISCONNECTED)
+
+        helper.wait_for_decode = disconnected
+        return helper
+
+    monkeypatch.setattr(image_renderer, "start_image_frame", start_with_disconnect)
+    with pytest.raises(ImageRendererError) as caught:
+        renderer.show(*args)
+    expected = (
+        ImageFailure.BROWSER_UNAVAILABLE if crashed else FrameFailure.DISCONNECTED
+    )
+    assert caught.value.reason == expected
+    assert surfaces.active == ContentClass.NONE
+    assert browser.url is None

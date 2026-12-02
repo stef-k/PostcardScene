@@ -94,7 +94,7 @@ class ImageRenderer:
                 cancelled=cancelled,
                 timeout_seconds=self._timeout,
             )
-            self._helper.wait_for_decode(check=check)
+            self._wait_for_decode(check)
             self._close_helper()
             check()
         except ImageDeliveryError as error:
@@ -103,6 +103,16 @@ class ImageRenderer:
             # Report delivery failures inside the shared ownership operation,
             # so a browser that already navigated cannot retain partial content.
             raise ImageRendererError(error.reason) from None
+
+    def _wait_for_decode(self, check):
+        try:
+            self._helper.wait_for_decode(check=check)
+        except ImageDeliveryError as error:
+            if error.reason == FrameFailure.DISCONNECTED:
+                # Socket loss can be a symptom of browser death. An actual
+                # decode assertion, unlike a disconnect, is not ambiguous.
+                check()
+            raise
 
     def _navigate(self, browser, url, cancelled):
         try:

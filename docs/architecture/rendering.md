@@ -149,11 +149,11 @@ it reaps the helper and confirms the same browser page remains current. Success
 returns an immutable `ImagePresentation` and leaves the decoded page visible.
 
 The adapter exposes typed delivery or browser failures without paths or tokens.
-If navigation fails, queued helper failure or EOF can distinguish a dead helper
-from an unavailable browser. A failed replacement retires to compositor black.
-If the browser or a pending
-helper cannot be reaped, #65 retains the owner and blocks replacement across
-content classes until retirement is confirmed. Cleanup does not mask the
+Queued failure or EOF can explain a failed navigation when a helper has exited.
+An asset disconnect triggers a browser check rather than counting as a decode
+assertion. A failed replacement retires to compositor black. If the browser or
+a pending helper cannot be reaped, #65 retains the owner and blocks replacement
+across content classes until retirement is confirmed. Cleanup does not mask the
 original failure. Clear blanks just the trusted Canvas, and stop retires its
 browser and delivery idempotently. The caller serializes these synchronous calls
 outside DB transactions. #93 adds video layers to this same browser lifecycle

@@ -14,6 +14,7 @@ class FrameFailure(StrEnum):
     UNAVAILABLE = "unavailable"
     TIMEOUT = "timeout"
     HELPER = "helper"
+    DISCONNECTED = "disconnected"
     PRESENTATION = "presentation"
     CANCELLED = "cancelled"
 

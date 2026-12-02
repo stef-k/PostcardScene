@@ -121,7 +121,7 @@ class FrameRequest(BaseHTTPRequestHandler):
                     self.server.progress()
                     remaining -= len(chunk)
         except (BrokenPipeError, ConnectionResetError):
-            self.server.finish(FrameFailure.PRESENTATION.value)
+            self.server.finish(FrameFailure.DISCONNECTED.value)
         except InvalidSource:
             self.server.finish(FrameFailure.UNSAFE.value)
         except (SourceUnavailable, OSError, RuntimeError):
