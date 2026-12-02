@@ -167,7 +167,8 @@ gate. See the [display qualification status](../display-hardware.md#qualificatio
 and the separate [video compatibility notes](../composition.md#video-compatibility).
 
 Clean preflight rejects any existing entry at `/home/postcardscene` before
-mutation. It does not adopt an existing home or provision profiles by itself.
+mutation. The existing `/home` parent must be local, root-controlled and
+searchable by the service UID. Preflight does not create a home or profiles.
 
 The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `mpv`, `ddcutil`,
 `v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `systemd`,

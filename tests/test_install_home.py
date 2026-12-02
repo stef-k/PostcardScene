@@ -17,6 +17,7 @@ def managed_home(bundle, tmp_path, monkeypatch):
     installer.load_support(bundle)
     home = sys.modules["postcardscene_install_home"]
     monkeypatch.setattr(home, "HOME", tmp_path / "postcardscene")
+    monkeypatch.setattr(home, "check_storage", lambda: None)
     monkeypatch.setattr(home.host, "trusted_parent", lambda _: None)
     account = SimpleNamespace(
         pw_dir=str(home.host.DATABASE.parent), pw_uid=1001, pw_gid=1002

@@ -30,6 +30,12 @@ def directories(root):
     yield from (root / COMMON / name for name in CONTEXTS)
 
 
+def check_storage():
+    import postcardscene_install_preflight as preflight
+
+    preflight.storage_check(preflight.Host(), "preserved", roots=(str(HOME),))
+
+
 def inspect(identities):
     """Distinguish old authority, a published transition, and completed authority."""
     runtime, _, shared, _ = identities
@@ -39,10 +45,10 @@ def inspect(identities):
     legacy = account.pw_dir == str(host.DATABASE.parent)
     if not legacy and account.pw_dir != str(HOME):
         raise InstallError("managed_home_identity_changed")
-    host.trusted_parent(HOME)
+    check_storage()
+    host.require_unmounted(HOME)
     if not os.path.lexists(HOME):
         return "legacy" if legacy else "missing"
-    host.require_unmounted(HOME)
     for path in directories(HOME):
         host.metadata(path, runtime, shared, 0o700, stat.S_ISDIR)
     record = HOME / RECORD

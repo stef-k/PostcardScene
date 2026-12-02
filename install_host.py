@@ -465,8 +465,13 @@ def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
                 resolved = path.resolve(strict=not allow_missing_links)
                 if not resolved.is_relative_to(root) and not (
                     path.parent.name == "bin"
-                    and path.name.startswith("python")
                     and resolved.parent == Path("/usr/bin")
+                    and (
+                        path.name.startswith("python")
+                        # CPython 3.14 creates this additional venv launcher.
+                        or path == root / "venv/bin/𝜋thon"
+                        and re.fullmatch(r"python3(?:\.\d+)?", resolved.name)
+                    )
                 ):
                     raise InstallError("unsafe_removal_tree")
             elif not (
@@ -551,6 +556,7 @@ def classify(version, wheel, preflight):
     import postcardscene_install_home as home
 
     try:
+        home.check_storage()
         roots = tuple(Path(p) for p in preflight.ROOTS)
         assets = (*map(Path, ASSETS.values()), *DROPINS, TMPFILES)
         present = any(os.path.lexists(p) for p in (*roots, *assets))

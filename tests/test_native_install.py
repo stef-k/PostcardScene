@@ -528,6 +528,19 @@ def test_nested_same_device_mount_is_not_a_removable_tree(tmp_path, monkeypatch)
     assert data.read_bytes() == b"keep"
 
 
+def test_python_314_venv_alias_is_allowed_only_to_system_python(tmp_path):
+    bin_path = tmp_path / "venv/bin"
+    bin_path.parent.mkdir(mode=0o755)
+    bin_path.mkdir(mode=0o755)
+    alias = bin_path / "𝜋thon"
+    alias.symlink_to("/usr/bin/python3")
+    host.validate_tree(tmp_path, host.os.geteuid(), host.os.getegid(), payload=True)
+    alias.unlink()
+    alias.symlink_to("/usr/bin/true")
+    with pytest.raises(host.InstallError, match="unsafe_removal_tree"):
+        host.validate_tree(tmp_path, host.os.geteuid(), host.os.getegid(), payload=True)
+
+
 @pytest.mark.parametrize("extra", ["dropin", "unit"])
 def test_foreign_effective_service_authority_rejected(extra):
     observer = SimpleNamespace(

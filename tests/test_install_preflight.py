@@ -257,6 +257,26 @@ def test_missing_home_parent_is_rejected_before_provisioning():
     assert pf.preflight(host).reasons == ("unsafe_install_root",)
 
 
+@pytest.mark.parametrize("mode,ready", [(0o711, True), (0o750, False)])
+def test_home_parent_must_be_searchable_by_the_service_uid(mode, ready):
+    host = FixtureHost()
+    host.stats["/home"] = SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | mode)
+    assert pf.preflight(host).ok is ready
+
+
+def test_network_home_rejected_without_probing_it(monkeypatch):
+    host = FixtureHost()
+    host.files["/proc/self/mountinfo"] += "3 1 0:2 / /home rw - nfs4 server:/home rw\n"
+    exists = host.exists
+
+    def exists_without_home(path):
+        assert not Path(path).is_relative_to("/home")
+        return exists(path)
+
+    monkeypatch.setattr(host, "exists", exists_without_home)
+    assert pf.preflight(host).reasons == ("unsupported_install_storage",)
+
+
 @pytest.mark.parametrize("client", ["wlr-randr", "wlopm"])
 def test_installed_wayland_client_version_does_not_require_a_compositor(client):
     host = FixtureHost()

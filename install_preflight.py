@@ -338,17 +338,15 @@ def python_check(host):
     return ".".join(map(str, version))
 
 
-def storage_check(host, installation="clean"):
-    if not host.exists("/home"):
-        raise Rejected("unsafe_install_root")
+def storage_check(host, installation="clean", *, roots=ROOTS):
     mounts = []
     for line in host.read("/proc/self/mountinfo").splitlines():
         fields = line.split()
         separator = fields.index("-")
         path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
         mounts.append((path, fields[separator + 1], "rw" in fields[5].split(",")))
-    for root in ROOTS:
-        filesystem = max(
+    for root in ("/home", *roots):
+        _, filesystem, writable = max(
             (
                 (p, fs, writable)
                 for p, fs, writable in mounts
@@ -357,16 +355,16 @@ def storage_check(host, installation="clean"):
             key=lambda item: len(item[0]),
             default=("", "unknown", False),
         )
-        if not filesystem[2]:
-            raise Rejected("unsupported_install_storage")
-        filesystem = filesystem[1]
         allowed = LOCAL_FILESYSTEMS | ({"tmpfs"} if root.startswith("/run/") else set())
-        if filesystem not in allowed:
+        if not writable or filesystem not in allowed:
             raise Rejected("unsupported_install_storage")
-
+        if root == "/home" and not host.exists(root):
+            raise Rejected("unsafe_install_root")
         path = Path(root)
         for ancestor in reversed(
-            path.parents if installation != "clean" else (path, *path.parents)
+            path.parents
+            if installation != "clean" and root != "/home"
+            else (path, *path.parents)
         ):
             if not host.exists(str(ancestor)):
                 continue
@@ -375,9 +373,11 @@ def storage_check(host, installation="clean"):
                 not stat.S_ISDIR(info.st_mode)
                 or info.st_uid != 0
                 or info.st_mode & 0o022
+                or ancestor == Path("/home")
+                and not info.st_mode & 0o001
             ):
                 raise Rejected("unsafe_install_root")
-        if installation == "clean" and host.exists(root):
+        if installation == "clean" and root != "/home" and host.exists(root):
             # Standalone inspection never adopts even empty roots.
             raise Rejected("existing_installation_unrecognized")
 
