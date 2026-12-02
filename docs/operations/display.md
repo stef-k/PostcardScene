@@ -72,7 +72,7 @@ removes the record with the service runtime directory.
 
 `postcardscene.graphics.WaylandSession` is the shared ordinary-Python seam.
 `client_environment()` validates ownership/mode and returns only the explicit
-Wayland/runtime-directory and toolkit variables. Later Chromium/mpv launchers
+Wayland/runtime-directory and toolkit variables. Chromium launchers
 compose these with their own narrow environment and native-Wayland engine
 arguments. Do not merge the parent's full environment: omit `DISPLAY` and
 `WAYLAND_SOCKET`, and never import the administrator's desktop activation state.
@@ -144,10 +144,10 @@ the packaged appliance configuration. It answered the real sync probe, loaded
 no default key/mouse bindings, exited zero on SIGTERM, and became unavailable
 after exit. A 1280x720 capture confirmed a black background with the default
 pointer; pointer visibility/overlay behavior remains #65. This is software/session
-evidence only; headless backends are not
-production launch options. Pi ARM64, unattended boot/logind/seatd authority,
-HDMI/4K, input behavior and physical evidence for claimed platforms remain
-with #66.
+evidence only. Headless backends are not production launch options. #66
+retains real Pi ARM64 boot, seat, 1080p HDMI and input evidence for V0.
+See the [display qualification status](../display-hardware.md#qualification-status)
+for the deferred physical 4K work.
 
 
 ## HDMI output reconciliation (#63)
@@ -176,8 +176,9 @@ closed. Non-HDMI outputs are ignored and no output is switched off by this polic
 The preference is advertised 4K60-class, then 1080p60-class, then safe preferred
 or current <=60.2 Hz. Scale 1, position 0,0 and normal transform are enforced.
 Unsupported high-refresh-only/ambiguous timings remain degraded. Successful
-application requires fresh matching Wayland state. This does not prove physical
-panel power, visible pixels, cable bandwidth or validated 4K operation.
+application requires fresh matching Wayland state. There is no 1080p cap.
+Advertised/selected 4K timings are not proof of visible pixels, cable bandwidth
+or qualified 4K operation. Signal state does not establish physical panel power.
 
 A runtime-owned consumer can iterate `monitor_display(session, stop_event)`.
 It reconciles immediately and waits interruptibly for one second between calls,
@@ -208,8 +209,9 @@ loss. No monitor serial, model/description text, raw EDID, environment or comman
 output is retained. Snapshots and this policy have no durable state to back up.
 
 Unit/process tests prove software decisions and bounded tool behavior. Physical
-Pi/HDMI/4K/hotplug claims remain #66. Panel standby/wake stays with #10; #124
-suspends and serializes this reconciliation against intentional signal sleep.
+Pi/1080p HDMI/hotplug claims remain #66. Native 4K physical qualification is
+separate (#194). Panel standby/wake stays with #10. #124 suspends and serializes
+this reconciliation against intentional signal sleep.
 Renderer lifecycle and shared surfaces remain #64/#65.
 
 ## Isolated Chromium control (#64)
@@ -221,7 +223,7 @@ operator installation instruction.
 
 The implemented controller lives in `postcardscene.graphics.chromium`. It is not
 yet started by the runtime CLI: #58 owns image-adapter integration, #82 web
-URL/session policy and #83 web rendering, #65 shared Chromium/mpv/overlay surfaces, and #8 playback.
+URL/session policy and #83 web rendering, #65 shared surfaces and overlay, and #8 playback.
 
 #26 must supply `ChromiumLaunchSpec(command, profile_root, environment={})` from
 trusted host configuration. `command` is a tuple whose first element is an
@@ -327,14 +329,19 @@ physical Pi/GPU/HDMI/4K support claim.
 
 ## Shared surface and overlay capability (#65)
 
+For production, #93 will use the trusted SceneCanvas and isolated web Chromium
+contexts with #65 switching, black fallback, overlay and private input.
+The inert mpv probe below is historical software evidence only. Do not provision
+or select it for production playback.
+
 The ordinary-Python APIs are `ContentSurfaces.select/reconcile/stop`,
 `MpvSurfaceProbe.ensure_started/stop`, `Overlay.start/show/hide/receive/stop`,
 and `InputChannel.start/receive/stop` under `postcardscene.graphics`. They are
 serialized capabilities for the later runtime owner, not an installed player
 loop or end-user controls. Use one `WaylandSession` and the existing #63 output
-policy. Supply the two #64 Chromium contexts and the inert mpv probe to one
-`ContentSurfaces`; do not independently start those owners thereafter. Consumers
-may navigate the selected browser through #64's existing API.
+policy. The original software proof supplied the two #64 Chromium contexts and
+the inert mpv probe to one `ContentSurfaces`. Consumers do not independently
+start owned surfaces and may navigate the selected browser through #64's API.
 
 Selection stops the old group before starting another class. `none` leaves
 labwc's black background. A crash check retires the failed owner without
@@ -345,9 +352,9 @@ process-tree supervision. Do not launch helpers through labwc autostart.
 
 ### Host launch and toolkit boundary
 
-#26 provisions absolute, trusted host launchers. `MpvSurfaceProbe(session,
-command=(absolute_mpv_launcher, ...))` accepts package invocation words, never a
-shell command or caller-provided mpv options. Launchers must exec or wait and
+The historical `MpvSurfaceProbe(session, command=(absolute_mpv_launcher, ...))`
+accepts absolute, trusted package invocation words, never a shell command or
+caller-provided mpv options. Launchers must exec or wait and
 keep descendants in the owned process group. The probe uses `--no-config`,
 `--gpu-context=wayland`, `--vo=gpu`, immediate force-window/idle/fullscreen,
 no border, no audio, no default bindings/OSC and no scripts. It loads no media

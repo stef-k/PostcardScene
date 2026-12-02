@@ -12,8 +12,8 @@ configuration, everyday use and appliance operations.
 ## Goals
 
 - Run comfortably on a Raspberry Pi-class Linux device connected to a modern TV or monitor.
-- Require native 1080p and a physically qualified native 4K HDMI display path, independently of video source resolution.
-- Keep PostcardScene-owned scene presentation viewport-driven and resolution-agnostic; 1080p and 4K are support/qualification baselines, not separate layout implementations.
+- Require physical native 1080p HDMI qualification for V0. Native 4K HDMI remains intended but physically unqualified and is not a V0 release gate.
+- Keep PostcardScene-owned scene presentation viewport-driven and resolution-agnostic; 1080p and 4K are reference display sizes, not separate layout implementations.
 - Play high-quality images and videos from local storage and mounted network storage.
 - Maintain a bounded media catalog so large local/NAS libraries do not need to be rescanned for every scene transition.
 - Pair consecutive portrait images side-by-side when that makes better use of a landscape display.
@@ -90,9 +90,10 @@ Wayfarer is expected to have a richer native integration in addition to ordinary
 
 PostcardScene owns more than playback. The V0 Chromium SceneCanvas targets the
 intended HDMI display through Wayland/labwc without a general desktop or
-interactive login. Native 1080p and native 4K HDMI output require separate
-physical qualification from video playback. Reliable composable 1080p video is
-the release baseline. Native 4K video is optional and is not qualified. The
+interactive login. The [display hardware guide](docs/display-hardware.md)
+distinguishes tested configurations from intended compatibility. Display output
+is separate from video source support. Reliable composable 1080p video is the
+V0 baseline. Native 4K video is optional and unqualified. The
 [video compatibility notes](docs/composition.md#video-compatibility) distinguish
 prototype observations from tested product support.
 

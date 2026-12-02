@@ -795,7 +795,7 @@ The V0 tracker/release issue owns exact-candidate closure evidence for:
 - CI/test/lint/security state
 - schema/migration identity
 - clean installation
-- physical graphics/4K claims
+- physical native 1080p graphics and evidence for any additional advertised configurations (deferred 4K is not a V0 gate)
 - backup/restore
 - security review
 - operator docs/license/notices
