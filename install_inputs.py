@@ -123,6 +123,7 @@ SUPPORT_NAMES = (
     "install_inputs.py",
     "install_command.py",
     "install_host.py",
+    "install_home.py",
     "install_services.py",
     "install_preflight.py",
     "install_update.py",

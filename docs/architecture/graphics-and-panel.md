@@ -57,11 +57,12 @@ validated Wayland socket. The private control channel stays separate in
 runtime-directory lifetime. Native distro Chromium can read the same session
 contract; differences belong in #26 provisioning, not renderer logic.
 
-The browser profile provisioning slice still needs `/home/postcardscene` as the dedicated non-login
-account's snap-compatible home, with two private, distinct profile roots
-under its Chromium per-user common data. Keep the account UID, durable state
-paths and web UID unchanged. The browser storage is replaceable and not a
-backup input.
+The [managed home contract](installation-recovery-and-operations.md#managed-chromium-home-66)
+provides `/home/postcardscene` and two private profile roots below Chromium's
+per-user common data. `ChromiumController.managed(context)` selects the official
+package and fixed profile for the installed runtime UID on the pinned Wayland
+session. Missing or invalid authority does not fall back to another profile,
+browser or session.
 
 Use the official stable packages and their existing sandbox/interface
 permissions. No hand-created session directories, socket forwarding,
@@ -150,11 +151,12 @@ display. No runtime loop, output monitor or renderer adapter is started here.
 
 `ChromiumLaunchSpec` supplies a trusted absolute package launcher and optional
 package invocation words, private profile root and small non-secret environment
-overlay. Browser options are code-owned: native Wayland/Ozone, kiosk, suppressed
+overlay. Managed launches use the account home and context-specific XDG config
+and cache paths. Browser options are code-owned: native Wayland/Ozone, kiosk, suppressed
 first-run/restore UI, disabled extensions/plugins, no sandbox weakening or broad
-file access, and one fixed black data page. There is no default Chromium path,
-distro branch or parent-environment inheritance. #26 provisions actual launchers;
-#66 must validate each launcher against this same contract.
+file access, and one fixed black data page. The controller does not inherit the
+parent environment or fork behavior by distro. Package selection is confined to
+the managed launch specification.
 
 `BrowserContext.TRUSTED_IMAGE` accepts only explicit-port `http://127.0.0.1/`
 caller URLs with an absolute path and no userinfo/fragment. `UNTRUSTED_WEB` accepts

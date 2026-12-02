@@ -11,6 +11,7 @@ import pwd
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 from pathlib import Path
@@ -101,6 +102,11 @@ def lost_host(entrypoint, bundle, host, preflight, version, wheel):
     ):
         assert root.is_dir() and not root.is_symlink()
         shutil.rmtree(root)
+    home = Path("/home/postcardscene")
+    if os.path.lexists(home):
+        support = sys.modules["postcardscene_install_home"]
+        assert support.inspect(host.preserved_identities()) == "ready"
+        shutil.rmtree(home)
     for account in ("postcardscene-web", "postcardscene"):
         host.command(("/usr/sbin/userdel", account))
     # userdel may remove the now-unused same-named private group itself.

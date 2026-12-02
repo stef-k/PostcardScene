@@ -76,6 +76,55 @@ def test_session_unavailable_prevents_launch(browser, session):
     assert browser._process is None
 
 
+def test_managed_contexts_use_pinned_session_and_separate_snap_compatible_profiles(
+    tmp_path, monkeypatch, session
+):
+    from postcardscene.graphics import WaylandSession
+    from postcardscene.graphics.chromium import _managed
+
+    home = tmp_path / "postcardscene"
+    monkeypatch.setattr(_managed, "HOME", home)
+    monkeypatch.setattr(
+        _managed.platform, "freedesktop_os_release", lambda: {"ID": "ubuntu"}
+    )
+    monkeypatch.setattr(
+        _managed.pwd,
+        "getpwnam",
+        lambda _: SimpleNamespace(pw_uid=os.geteuid(), pw_dir=str(home)),
+    )
+    monkeypatch.setattr(WaylandSession, "managed", lambda: session)
+    original_stat = Path.stat
+
+    def stat(path, **kwargs):
+        if path == Path("/snap/bin/chromium"):
+            return original_stat(Path("/usr/bin/true"))
+        return original_stat(path, **kwargs)
+
+    original_access = os.access
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr(
+        os,
+        "access",
+        lambda path, mode: path == "/snap/bin/chromium" or original_access(path, mode),
+    )
+    for subpath in reversed(Path(_managed.COMMON).parents):
+        (home / subpath).mkdir(mode=0o700)
+    parent = home / _managed.COMMON
+    parent.mkdir(mode=0o700)
+    for context in BrowserContext:
+        (parent / context.value).mkdir(mode=0o700)
+    image = ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+    web = ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
+    assert image.session is web.session is session
+    assert image.spec.command == web.spec.command == ("/snap/bin/chromium",)
+    assert image.spec.home == web.spec.home == home
+    assert image.spec.profile_root == parent / "trusted_image"
+    assert web.spec.profile_root == parent / "untrusted_web"
+    web.spec.profile_root.chmod(0o750)
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
+
+
 def test_missing_executable_is_typed_and_releases_profile(browser, session):
     controller = ChromiumController(
         session,

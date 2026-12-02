@@ -114,6 +114,11 @@ def update_drill(
         stopped(host, preflight)
         assert ACTIVE.readlink() == RELEASES / version / "venv"
         assert all(p.read_bytes() == b for p, b in old_assets.items())
+        assert not Path("/home/postcardscene").exists()
+        invoke(target, destination, "home")
+        assert json.loads(PHASE.read_text())["phase"] == "committed"
+        assert pwd.getpwnam("postcardscene").pw_dir == "/var/lib/postcardscene"
+        stopped(host, preflight)
         invoke(target, destination, "committed")
         assert json.loads(PHASE.read_text())["phase"] == "committed"
         stopped(host, preflight)
@@ -128,6 +133,9 @@ def update_drill(
     version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
     assert host.classify(version, wheel, preflight) == "installed_managed"
     assert host.preserved_identities() == identities
+    runtime = pwd.getpwnam("postcardscene")
+    assert runtime.pw_dir == "/home/postcardscene"
+    assert sys.modules["postcardscene_install_home"].inspect(identities) == "ready"
     assert (
         not PHASE.exists()
         and not PHASE.with_name(PHASE.name + ".postcardscene-update.new").exists()

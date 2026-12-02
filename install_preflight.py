@@ -22,6 +22,7 @@ ROOTS = (
     "/var/cache/postcardscene",
     "/run/postcardscene",
     "/run/postcardscene-wayland",
+    "/home/postcardscene",
 )
 TOOLS = (
     ("labwc", "labwc"),
@@ -337,14 +338,14 @@ def python_check(host):
     return ".".join(map(str, version))
 
 
-def storage_check(host, roots, installation):
+def storage_check(host, installation="clean"):
     mounts = []
     for line in host.read("/proc/self/mountinfo").splitlines():
         fields = line.split()
         separator = fields.index("-")
         path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
         mounts.append((path, fields[separator + 1], "rw" in fields[5].split(",")))
-    for root in roots:
+    for root in ROOTS:
         filesystem = max(
             (
                 (p, fs, writable)
@@ -490,8 +491,8 @@ def tool_check(host, package, executable):
     owned(host, package, path)
     if not host.lstat(host.realpath(path)).st_mode & 0o111:
         raise Rejected("tool_unavailable")
-    if executable == "chromium":
-        # Browser wrappers can create per-user state even for version queries.
+    if executable in ("chromium", "wlr-randr", "wlopm"):
+        # Browser wrappers can write per-user state; Wayland clients may connect.
         status, output = host.command(
             (
                 "/usr/bin/dpkg-query",
@@ -541,7 +542,7 @@ def chromium_snap(host):
         raise Rejected("unsupported_tool_authority")
     if host.lstat("/snap/bin/chromium").st_uid != 0:
         raise Rejected("unsupported_tool_authority")
-    if host.realpath("/snap/bin/chromium") != "/usr/bin/snap":
+    if host.realpath("/snap/bin/chromium") != host.realpath("/usr/bin/snap"):
         raise Rejected("unsupported_tool_authority")
     return Tool("chromium", "/snap/bin/chromium", "installed")
 
@@ -558,10 +559,7 @@ def preflight(host=None, *, seat="logind", installation="clean"):
         distro, release = identity(host)
         platform_check(host)
         python_version = python_check(host)
-        roots = ROOTS
-        if distro == "ubuntu" and installation == "clean":
-            roots += ("/home/postcardscene",)
-        storage_check(host, roots, installation)
+        storage_check(host, installation)
         actions = service_check(host, seat, installation)
         packages = BASE_PACKAGES + (("snapd",) if distro == "ubuntu" else ("chromium",))
         seat_packages = ("seatd",) if seat == "seatd" else ()

@@ -166,8 +166,8 @@ Native 4K HDMI remains intended but physically unqualified and is not a V0
 gate. See the [display qualification status](../display-hardware.md#qualification-status)
 and the separate [video compatibility notes](../composition.md#video-compatibility).
 
-Clean Ubuntu preflight rejects an existing `/home/postcardscene` before mutation.
-It does not adopt that directory or provision Chromium profiles by itself.
+Clean preflight rejects any existing entry at `/home/postcardscene` before
+mutation. It does not adopt an existing home or provision profiles by itself.
 
 The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `mpv`, `ddcutil`,
 `v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `systemd`,
@@ -189,8 +189,9 @@ locally supplied package versions require explicit operator resolution.
 
 Installed executable authority is checked against dpkg ownership/integrity and
 root-controlled paths before bounded version probes. Modified packages, missing
-installed executables and malformed versions fail closed. Chromium uses package
-or local snap metadata, never a browser launch. Ubuntu's `chromium-browser` is
+installed executables and malformed versions fail closed. Chromium and the two
+Wayland clients use package or local snap metadata so preflight needs no
+browser launch or compositor. Ubuntu's `chromium-browser` is
 only a transition to the snap; its wrapper alone cannot satisfy Chromium.
 Installed labwc retains #62's 0.7.1 floor; no new media/panel version minimum is
 invented. Package presence cannot prove seat, codec, audio, CEC or DDC behavior.
@@ -296,6 +297,7 @@ The mutation sequence is:
 | `/etc/postcardscene`, `config.py` | root:postcardscene 0750 / 0640 |
 | `/var/lib/postcardscene` | postcardscene:postcardscene 2770; SQLite/WAL/SHM 0660 |
 | `/var/lib/postcardscene-web`, `session.key` | postcardscene-web:postcardscene-web 0700; web-owned key 0600 |
+| `/home/postcardscene` and its fixed Chromium profile roots | postcardscene:postcardscene 0700; managed-home record root-owned |
 | `/var/cache/postcardscene` | postcardscene:postcardscene 0700 |
 | `/run/postcardscene` | postcardscene:postcardscene 0750; panel socket 0660 |
 | `/run/postcardscene-wayland` | graphics unit-owned 0700, independent of shared IPC |
@@ -404,6 +406,7 @@ and `partial_or_unknown`. Only the first accepts initial installation. Only
 /etc/postcardscene/config.py                existing config authority
 /var/lib/postcardscene/                     existing DB and durable state
 /var/lib/postcardscene-web/                 existing private signing authority
+/home/postcardscene/                        existing managed Chromium home, if provisioned
 postcardscene + postcardscene-web           existing users and groups
 ```
 
@@ -439,6 +442,12 @@ conflict record from current host state, reserves graphics and activates service
 Operator getty/display-manager changes made while removed become the state
 restored by the next removal. Installing older bytes is not database rollback;
 unproven compatibility requires the documented update/restore workflow.
+
+The private Chromium home and profiles survive ordinary remove/reinstall but
+are not backed up. Reinstalling a compatible bundle over previously removed
+legacy state creates the home only after the DB and key checks. It changes only
+the runtime account's passwd home, not its UID, groups, login restrictions or
+the location or contents of `/var/lib/postcardscene`.
 
 On any failure, preserve config, DB, key, marker and remaining assets. Inspect
 protected service/package diagnostics and reconcile the reported phase manually;
@@ -769,6 +778,12 @@ asset and the active symlink through exact reserved `.postcardscene-update.new`
 siblings and atomic replacement. Foreign bytes or unsafe scratch are refused;
 preserve them for manual inspection. An interrupted incomplete scratch write is
 not an authorized target sibling and is not silently repaired.
+
+The first update from a legacy runtime home checks that `/home/postcardscene`
+is unoccupied before disruption. After database commit, finish-forward publishes
+the managed home and changes only the runtime account's passwd home. If it is
+interrupted between those steps, rerun the same verified target bundle. Never
+move the database directory or manually adopt a different home.
 
 Target services and installation-critical doctor checks must succeed before the
 old release is retired. Partial old-release deletion resumes only for the exact

@@ -59,7 +59,8 @@ class FixtureHost:
 
     def realpath(self, path):
         return {
-            "/snap/bin/chromium": "/usr/bin/snap",
+            "/snap/bin/chromium": "/usr/lib/snapd/snapd",
+            "/usr/bin/snap": "/usr/lib/snapd/snapd",
             "/usr/bin/python3": "/usr/bin/python3.12",
         }.get(path, path)
 
@@ -240,15 +241,24 @@ def test_unknown_installation_and_service_rejected():
     assert pf.preflight(host).reasons == ("existing_service_unrecognized",)
 
 
-def test_clean_ubuntu_does_not_adopt_an_existing_snap_home():
-    occupied = "/home/postcardscene"
-    ubuntu = FixtureHost()
-    ubuntu.present.add(occupied)
-    assert pf.preflight(ubuntu).reasons == ("existing_installation_unrecognized",)
+@pytest.mark.parametrize(
+    "release", [("ubuntu", "26.04", "resolute"), ("debian", "13", "trixie")]
+)
+def test_clean_preflight_does_not_adopt_an_existing_home(release):
+    host = FixtureHost(*release)
+    host.present.add("/home/postcardscene")
+    assert pf.preflight(host).reasons == ("existing_installation_unrecognized",)
 
-    debian = FixtureHost("debian", "13", "trixie")
-    debian.present.add(occupied)
-    assert pf.preflight(debian).ok
+
+@pytest.mark.parametrize("client", ["wlr-randr", "wlopm"])
+def test_installed_wayland_client_version_does_not_require_a_compositor(client):
+    host = FixtureHost()
+    path = "/usr/bin/" + client
+    host.present.add(path)
+    host.installed.add(client)
+    host.overrides[(path, "--version")] = (1, "failed to connect to display")
+    assert pf.tool_check(host, client, client).state == "installed"
+    assert (path, "--version") not in host.commands
 
 
 def test_service_competition_is_explicit_action_and_seat_is_selected():

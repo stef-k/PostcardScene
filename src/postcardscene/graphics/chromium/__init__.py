@@ -59,6 +59,13 @@ def _validate_url(url: str, context: BrowserContext):
 
 
 class ChromiumController:
+    @classmethod
+    def managed(cls, context: BrowserContext):
+        """Use only the installed package, profiles and pinned compositor."""
+        from ._managed import managed_spec
+
+        return cls(WaylandSession.managed(), context, managed_spec(context))
+
     def __init__(
         self, session: WaylandSession, context: BrowserContext, spec: ChromiumLaunchSpec
     ):
@@ -108,7 +115,7 @@ class ChromiumController:
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
             **self.spec.environment,
-            "HOME": str(self.spec.profile_root),
+            "HOME": str(self.spec.home),
             "XDG_CONFIG_HOME": str(self.spec.profile_root / "config"),
             "XDG_CACHE_HOME": str(self.spec.profile_root / "cache"),
             **environment,

@@ -77,6 +77,9 @@ def managed(bundle, tmp_path, monkeypatch):
     # Existing durable and systemd seams have their own tests; forbid any live
     # database or service invocation in this payload/state authority fixture.
     monkeypatch.setattr(host, "preserved_authority", lambda: (0, 0, 0, 0))
+    monkeypatch.setattr(
+        sys.modules["postcardscene_install_home"], "inspect", lambda _: "ready"
+    )
     monkeypatch.setattr(host, "conflict_record", lambda pf: {})
     monkeypatch.setattr(host, "service_authority", lambda pf: None)
     monkeypatch.setattr(host, "require_auxiliary_installed", lambda pf: None)

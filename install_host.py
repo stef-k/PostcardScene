@@ -104,7 +104,7 @@ def provision_identities(run):
         "--password=!",
     )
     for user, home in (
-        ("postcardscene", "/var/lib/postcardscene"),
+        ("postcardscene", "/home/postcardscene"),
         ("postcardscene-web", "/var/lib/postcardscene-web"),
     ):
         run((*useradd, "--home-dir", home, user))
@@ -336,10 +336,13 @@ def preserved_identities():
         or os.getgrouplist(web.pw_name, shared.gr_gid) != [shared.gr_gid]
     ):
         raise InstallError("managed_authority_invalid")
-    for account, home in ((runtime, DATABASE.parent), (web, KEY.parent)):
+    for account, homes in (
+        (runtime, (str(DATABASE.parent), "/home/postcardscene")),
+        (web, (str(KEY.parent),)),
+    ):
         if (
             account.pw_gid != shared.gr_gid
-            or account.pw_dir != str(home)
+            or account.pw_dir not in homes
             or account.pw_shell != "/usr/sbin/nologin"
             or not shadow[account.pw_name].startswith(("!", "*"))
         ):
@@ -432,8 +435,7 @@ def asset_bytes(wheel):
     return assets
 
 
-def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
-    # No mount crossing, hardlinks, devices or service-controlled symlink traversal.
+def require_unmounted(root):
     for line in (
         read_regular(Path("/proc/self/mountinfo"), 1024 * 1024).decode().splitlines()
     ):
@@ -442,6 +444,11 @@ def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
         )
         if mounted == root or mounted.is_relative_to(root):
             raise InstallError("unsafe_removal_tree")
+
+
+def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
+    # No mount crossing, hardlinks, devices or service-controlled symlink traversal.
+    require_unmounted(root)
     device = root.lstat().st_dev
     count = 0
     for parent, directories, files in os.walk(root, followlinks=False):
@@ -480,7 +487,13 @@ def validate_asset(path, content):
 
 
 def installed_authority(version, wheel, *, extra_releases=(), extra_roots=()):
-    runtime, _, shared, _ = preserved_authority()
+    import postcardscene_install_home as home
+
+    identities = preserved_authority()
+    runtime, _, shared, _ = identities
+    expected = "ready" if home.uses_managed_home(wheel) else "legacy"
+    if home.inspect(identities) != expected:
+        raise InstallError("managed_home_authority_invalid")
     release = RELEASES / version
     if set(RELEASES.iterdir()) != {release, *extra_releases}:
         raise InstallError("managed_authority_invalid")
@@ -535,6 +548,8 @@ def require_no_processes(identities):
 
 
 def classify(version, wheel, preflight):
+    import postcardscene_install_home as home
+
     try:
         roots = tuple(Path(p) for p in preflight.ROOTS)
         assets = (*map(Path, ASSETS.values()), *DROPINS, TMPFILES)
@@ -551,7 +566,11 @@ def classify(version, wheel, preflight):
         conflict_record(preflight)
         absent = (ROOT / "venv", RELEASES, *assets, CACHE, *TRANSIENTS)
         if not any(os.path.lexists(p) for p in absent):
-            if set(ROOT.iterdir()) != {MARKER}:
+            if set(ROOT.iterdir()) != {MARKER} or home.inspect(identities) not in (
+                "legacy",
+                "published",
+                "ready",
+            ):
                 return "partial_or_unknown"
             preflight.service_check(preflight.Host(), None, "preserved")
             require_no_processes(identities)

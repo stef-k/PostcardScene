@@ -5,6 +5,7 @@ import os
 import shutil
 import stat
 
+import postcardscene_install_home as home
 import postcardscene_install_host as host
 import postcardscene_install_update as update
 import postcardscene_install_update_assets as assets
@@ -40,7 +41,11 @@ def recognize(target, preflight):
         schema=state.from_schema,
     )
     update.require_state_target(state, current, target)
-    runtime, _, shared, _ = host.preserved_authority()
+    identities = host.preserved_authority()
+    runtime, _, shared, _ = identities
+    home_state = home.inspect(identities)
+    if home_state == "missing":
+        raise InstallError("managed_home_authority_invalid")
     host.metadata(host.RELEASES, mode=0o755, kind=stat.S_ISDIR)
     identity, wheel = update.stored_release(target.version)
     if identity != target.identity or wheel != target.wheel:
@@ -57,6 +62,8 @@ def recognize(target, preflight):
     # Old bytes are needed only for unfinished asset convergence. Once every
     # asset and link is target-exact, interrupted retirement needs no old wheel.
     all_target = all(host.read_regular(p) == b for p, b in target_assets.items())
+    if coherent and all_target and home_state != "ready":
+        raise InstallError("managed_home_authority_invalid")
     old_assets = {}
     if coherent and all_target and os.path.lexists(old):
         host.validate_tree(old, 0, 0, payload=True, allow_missing_links=True)
@@ -140,6 +147,7 @@ def finish_locked(state, target, preflight, run):
     old_assets = {}
     if not coherent:
         transaction.quiesce(preflight, run)
+        home.provision(host.preserved_authority(), run)
         _, old_wheel = update.stored_release(state.from_version)
         old_assets = host.asset_bytes(old_wheel)
     for path, content in host.asset_bytes(target.wheel).items():

@@ -336,6 +336,31 @@ Linux CI proves real distinct-UID SQLite/WAL/SHM and panel socket cooperation,
 private-key/Wayland/device separation and canonical runtime/web service identity.
 It does not establish ARM64 provisioning, graphics boot or physical HDMI support.
 
+### Managed Chromium home (#66)
+
+New managed installs use the locked runtime account's private
+`/home/postcardscene` home. Both packages use two sibling profile roots below
+`snap/chromium/common/postcardscene` in that home so the Ubuntu snap can access
+them across snap revisions. The native package does not depend on Snap. The
+installer reserves the entire home, never adopts an existing tree, and publishes
+a complete directory with a root-owned ownership record before any browser starts.
+The web account and `/var/lib/postcardscene` durable SQLite authority do not change.
+
+The exact older managed layout has the legacy passwd home and no new home.
+An authenticated forward update checks for collisions before disruption. Only
+after DB commit, under the same recovery lock with both UIDs quiesced, does
+finish-forward publish the new home and change the runtime passwd home without
+moving files. A committed retry can finish an absent or already-published home
+transition. Nothing before DB commit changes the passwd home or browser paths.
+
+Removal keeps the private home with its accounts, outside the payload, cache and
+portable backup. A compatible reinstall reuses the recognized home, or makes the
+same transition from exact legacy preserved state after DB/key compatibility and
+process retirement checks. Interrupted ordinary installation/reinstall still
+follows its existing fail-closed staging/activation rules. Unknown paths or
+authority are never fixed by recursive repair. Browser data is private,
+replaceable local state, not portable recovery authority.
+
 ### Managed removal and reinstall (#142)
 
 `install.py` owns lifecycle dispatch and staged-application compatibility checks;

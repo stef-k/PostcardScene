@@ -49,6 +49,7 @@ def bundle(tmp_path):
         "postcardscene/" + name: (ROOT / "src/postcardscene" / name).read_bytes()
         for name in (
             *host.ASSETS,
+            "graphics/chromium/_managed.py",
             "graphics/labwc/rc.xml",
             "graphics/labwc/autostart",
             "migrations/env.py",
@@ -175,6 +176,8 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
         host, "stage_payload", lambda *a: step("payload") or "/staged/bin/python"
     )
     monkeypatch.setattr(host, "provision_identities", lambda *a: (11, 12, 13, 14))
+    home = sys.modules["postcardscene_install_home"]
+    monkeypatch.setattr(home, "provision", lambda *a, **kw: step("home"))
     monkeypatch.setattr(host, "install_assets", lambda *a: step("assets"))
     monkeypatch.setattr(host, "reserve_graphics", lambda *a: step("conflicts"))
     monkeypatch.setattr(host, "require_stopped", lambda *a: step("stopped"))
@@ -199,7 +202,10 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
     else:
         operation.install()
         assert (
-            events.index("payload") < events.index("config") < events.index("bootstrap")
+            events.index("payload")
+            < events.index("home")
+            < events.index("config")
+            < events.index("bootstrap")
         )
         assert (
             events.index("stopped")
