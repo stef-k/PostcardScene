@@ -451,6 +451,7 @@ def test_malformed_control_metadata_is_bounded_and_redacted(browser, raw):
 
 def test_stale_metadata_is_removed_and_symlinks_are_not_followed(browser, tmp_path):
     browser._profile.metadata.write_text("123\n/devtools/browser/stale")
+    browser._profile.metadata.chmod(0o600)
     with pytest.raises(ChromiumError, match="cdp_startup"):
         browser.ensure_started(timeout_seconds=0.05)
     assert not browser._profile.metadata.exists()
@@ -618,7 +619,7 @@ def test_same_document_navigation_requires_matching_event_and_frame(
     browser.navigate("http://127.0.0.1:123/frame/same")
 
 
-@pytest.mark.parametrize("response", ["normal", "oversized", "eof"])
+@pytest.mark.parametrize("response", ["normal", "late_handshake", "oversized", "eof"])
 def test_real_loopback_websocket_is_private_bounded_and_survives_idle(
     browser, monkeypatch, response
 ):
@@ -627,8 +628,16 @@ def test_real_loopback_websocket_is_private_bounded_and_survives_idle(
     from postcardscene.graphics.chromium import _cdp
     from postcardscene.graphics.chromium._errors import Deadline
 
+    attempts = 0
+
+    def handshake(_connection, _request):
+        nonlocal attempts
+        attempts += 1
+        if response == "late_handshake" and attempts == 1:
+            time.sleep(0.4)  # First TCP connection is up, CDP isn't answering yet.
+
     def handler(socket):
-        if response == "normal":
+        if response in ("normal", "late_handshake"):
             # Longer than the startup I/O slice: socket receive must not retain
             # the TCP connect timeout after the handshake.
             time.sleep(0.1)
@@ -640,18 +649,29 @@ def test_real_loopback_websocket_is_private_bounded_and_survives_idle(
 
     monkeypatch.setenv("http_proxy", "http://unrelated.invalid:9999")
     with serve(
-        handler, "127.0.0.1", 0, close_timeout=0.1, logger=_cdp._LOGGER
+        handler,
+        "127.0.0.1",
+        0,
+        process_request=handshake,
+        close_timeout=0.1,
+        logger=_cdp._LOGGER,
     ) as server:
         thread = Thread(target=server.serve_forever)
         thread.start()
         port = server.socket.getsockname()[1]
         browser._profile.metadata.write_text(f"{port}\n/devtools/browser/test")
+        browser._profile.metadata.chmod(0o600)
         process = SimpleNamespace(exited=lambda: False)
-        connection = _cdp.connect_browser(browser._profile, process, Deadline(2, None))
+        connection = None
         try:
+            connection = _cdp.connect_browser(
+                browser._profile, process, Deadline(2, None)
+            )
             assert connection.socket.getpeername() == ("127.0.0.1", port)
             control = _cdp.PageControl(connection, process)
-            if response == "normal":
+            if response == "late_handshake":
+                assert attempts >= 2
+            if response in ("normal", "late_handshake"):
                 assert (
                     control._receive(Deadline(1, None), _cdp.Failure.CDP_FAILED)[
                         "result"
@@ -662,6 +682,7 @@ def test_real_loopback_websocket_is_private_bounded_and_survives_idle(
                 with pytest.raises(ChromiumError, match="cdp_failed"):
                     control._receive(Deadline(1, None), _cdp.Failure.CDP_FAILED)
         finally:
-            connection.close()
+            if connection is not None:
+                connection.close()
             server.shutdown()
             thread.join(2)

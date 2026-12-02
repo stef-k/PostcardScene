@@ -67,10 +67,11 @@ browser or session.
 Use the official stable packages and their existing sandbox/interface
 permissions. No hand-created session directories, socket forwarding,
 personal profiles, system-wide confinement changes or desktop login.
-Validate ownership and peer identity, including across restart. If CDP
-discovery reproduces the startup race, fix only bounded readiness inside
-the original deadline. Verify the actual installed systemd boot, profile
-separation, restart and cleanup on Pi before claiming production support.
+Validate ownership and peer identity, including across restart. Installed
+Chromium reproduced a late CDP handshake after publishing its endpoint.
+Only connection timeouts retry within the original deadline. Verify installed
+systemd boot, profile separation, restart and cleanup on Pi before claiming
+production support.
 The [Pi evidence](../evidence/189-pi-scenecanvas.md),
 [Snap Wayland interface](https://snapcraft.io/docs/reference/interfaces/wayland-interface/),
 [Snap home requirements](https://snapcraft.io/docs/explanation/how-snaps-work/home-outside-home/)

@@ -44,6 +44,7 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
         # redirect, DNS, proxy or inherited proxy environment participates.
         endpoint = f"ws://127.0.0.1:{match[1]}{match[2]}"
         transport = None
+        connection = None
         try:
             pause = deadline.check(Failure.CDP_STARTUP, interval=0.25)
             transport = socket.create_connection(
@@ -55,7 +56,7 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
                 socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("ll", 0, 50000)
             )
             transport.settimeout(None)  # The library owns receive deadlines.
-            return connect(
+            connection = connect(
                 endpoint,
                 sock=transport,
                 proxy=None,
@@ -67,14 +68,18 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
                 max_queue=8,
                 logger=_LOGGER,
             )
-        except (OSError, WebSocketException, TimeoutError):
-            if transport is not None:
-                transport.close()
+            return connection
+        except TimeoutError:
+            # The installed browser can publish metadata and accept TCP
+            # before its WebSocket handler responds. Stay inside the same
+            # deadline and recheck cancellation and process ownership.
+            pass
+        except (OSError, WebSocketException):
             raise ChromiumError(Failure.CDP_STARTUP) from None
-        except ChromiumError:
-            if transport is not None:
+        finally:
+            if transport is not None and connection is None:
                 transport.close()
-            raise
+        time.sleep(deadline.check(Failure.CDP_STARTUP))
 
 
 def _identifier(value) -> str:
