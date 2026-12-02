@@ -87,6 +87,8 @@ retention, isolated contexts and recovery. Once that evidence is recorded, #58
 and then #93 may proceed while #66 and #31 remain open. #76 can qualify video on
 the installed Ubuntu 1080p path after #93. Headless/CI and the earlier probe
 cannot satisfy the installed 1080p prerequisite.
+See the [installed Phase A evidence](../evidence/66-pi-phase-a.md) for the
+qualified reference and its limits.
 
 [Operations](../operations/display.md#linux-graphical-session-62) owns the service/PAM/seat
 provisioning contract, readiness semantics and evidence limits. #63 implements
