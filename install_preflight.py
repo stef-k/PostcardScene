@@ -339,17 +339,19 @@ def python_check(host):
 
 
 def storage_check(host, installation="clean", *, roots=ROOTS):
-    mounts = []
+    mounts = {}
     for line in host.read("/proc/self/mountinfo").splitlines():
         fields = line.split()
         separator = fields.index("-")
         path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
-        mounts.append((path, fields[separator + 1], "rw" in fields[5].split(",")))
+        # A stacked mount is ambiguous here. Never probe beneath it.
+        writable = path not in mounts and "rw" in fields[5].split(",")
+        mounts[path] = fields[separator + 1], writable
     for root in ("/home", *roots):
         _, filesystem, writable = max(
             (
                 (p, fs, writable)
-                for p, fs, writable in mounts
+                for p, (fs, writable) in mounts.items()
                 if root == p or root.startswith(p.rstrip("/") + "/")
             ),
             key=lambda item: len(item[0]),

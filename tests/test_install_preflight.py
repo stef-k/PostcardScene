@@ -264,9 +264,16 @@ def test_home_parent_must_be_searchable_by_the_service_uid(mode, ready):
     assert pf.preflight(host).ok is ready
 
 
-def test_network_home_rejected_without_probing_it(monkeypatch):
+@pytest.mark.parametrize("stacked", [False, True])
+def test_network_home_rejected_without_probing_it(monkeypatch, stacked):
     host = FixtureHost()
-    host.files["/proc/self/mountinfo"] += "3 1 0:2 / /home rw - nfs4 server:/home rw\n"
+    if stacked:
+        host.files["/proc/self/mountinfo"] += (
+            "3 1 8:2 / /home rw - ext4 /dev/local rw\n"
+        )
+    host.files["/proc/self/mountinfo"] += (
+        f"4 {3 if stacked else 1} 0:2 / /home rw - nfs4 server:/home rw\n"
+    )
     exists = host.exists
 
     def exists_without_home(path):
