@@ -7,6 +7,35 @@ the overview and linked subsystem documents form the architecture authority.
 
 Session, controller and surface ownership are in [Graphics and panel](graphics-and-panel.md); playback execution is in [Runtime and scheduling](runtime-and-scheduling.md).
 
+## SceneCanvas (#189)
+
+Use one durable Chromium HTML/CSS/JavaScript SceneCanvas across V0–V2. A
+photograph or local `<video>` is an ordinary layer that can be a background
+beneath another Widget. Layers share responsive regions, stacking order and
+opacity in one page. V0's single-Widget Scene is the simplest instance of this
+model, not a separate renderer. This decision adds neither a multi-Widget
+schema nor a V1 editor or provider.
+
+Labwc owns the display session, not Widget layout. GTK layer-shell remains
+outside the Canvas for transient appliance controls only. Untrusted URL Scenes
+remain isolated top-level presentations in a different process/profile, not
+iframes in the trusted Canvas. The supervisor retires the prior owner before
+switching. This is a trust boundary, not a second composition engine.
+
+#58 adds the trusted image adapter to the common path. It preserves #56
+selection and grouping and #57 decode readiness, frame retention and responsive
+fit. #93 adds the trusted video layer and one RuntimeHost presenter for images,
+video and isolated URL Scenes. A standalone mpv window is comparison evidence
+only, not a product fallback or an installer/runtime requirement for SceneCanvas.
+
+The [Pi evidence](../evidence/189-pi-scenecanvas.md) demonstrates real DOM
+composition with short 1080p samples and records why neither 4K decoder probes
+nor alternate engines justify replacing that foundation. Native 1080p and 4K HDMI
+output remain separate requirements under #31/#66. The installed Ubuntu/Pi
+1080p prerequisite in #66 unlocks #58/#93 while #66/#31 stay open for final
+graphics evidence. #76 can qualify video and publish the tested 1080p boundary
+after #93, independently of native 4K HDMI.
+
 ## Image behavior
 
 ### Image Widget semantics and selection (#56)
@@ -112,10 +141,10 @@ helper exit; #59 owns actual format/color/quality evidence.
 
 ### Presentation and quality boundaries
 
-Chromium/HTML/CSS is the V0 image compositor selected by #5; mpv remains the video
-engine. #57 implements trusted disposable image delivery and the HTML/CSS frame; #31
-owns the production graphics session, Chromium supervision and common overlay/input
-mechanism; #58 adapts image frames to that controller. No renderer is added by #56.
+Images use the same Chromium SceneCanvas as video. #57 implements trusted
+disposable image delivery and its HTML/CSS frame. #31 owns the production session,
+Chromium supervision and common overlay/input. #58 adapts the frame to that
+controller and keeps #56 responsible for selection, not rendering.
 
 Image presentation must respect EXIF orientation, preserve original bytes/profile
 data and useful 1080p/validated-4K quality without ordinary recompression, and bound
@@ -151,14 +180,14 @@ nonnegative integer `size_bytes` and integer `mtime_ns` (including pre-epoch val
 It carries no ORM/session, absolute path, file descriptor, bytes or playback state.
 Selection does no filesystem scan/open, reconciliation, decoder probe or catalog
 mutation. #72 revalidates and pins current file authority as described below.
-Catalog video classification identifies candidates, not actual mpv/container/codec
+Catalog video classification identifies candidates, not actual browser/container/codec
 support; unsupported media remains catalog knowledge. Progress/duration comes
 from the active player without catalog-wide duration indexing.
 
 #8 owns order/shuffle/history, Previous/Next, global Play/Pause and transport UI;
-row-ID pagination here defines none of those behaviors. #72–#75 own file authority,
-mpv and active-player controls/audio. End-user playback is not implemented by #71;
-physical format/HDMI/hwdec claims remain gated by #66/#76.
+row-ID pagination here defines none of those behaviors. #72 owns file authority.
+#73–#75 inform active-player controls and audio. End-user playback is not
+implemented by #71. Physical claims remain gated by #66/#76.
 
 ### Pinned video file authority (#72)
 
@@ -196,6 +225,10 @@ during preparation, so the safe-open context can close independently. No player
 is launched by #72, and physical NAS/codec/HDMI support remains unproven.
 
 ### Supervised video process (#73)
+
+This section and the #74/#75 sections describe the completed mpv reference
+implementation. Preserve its tested semantics, not its process/IPC design.
+The [production video contract](#composable-video-contract) supersedes it.
 
 `video_player.MpvController` consumes the same Wayland session and implements the
 `ContentSurfaces` VIDEO owner contract. Construct the coordinator first, then
@@ -295,29 +328,37 @@ retains degraded ownership and reports `cleanup_failed`, not confirmed silence.
 #8 must retire video before changing display steps; #10 must use this same stop
 primitive for sleep/off. Neither runtime integration nor panel policy is added here.
 
-Video playback should use mpv where practical because codec support, hardware acceleration, control, and failure isolation benefit from a dedicated player.
+### Composable video contract
 
-V0 should support:
+Resolve the exact #71 catalog identity and use #72's fresh pinned read-only file
+authority, including its bounded mounted-source seam. A runtime-owned,
+presentation-scoped loopback endpoint serves only that asset via an unguessable
+token and validated single HTTP byte ranges. The trusted page and video endpoint
+share a private origin without cross-origin access for URL Scenes. The endpoint
+reads from the pinned file, not a reopened path, and retires it with the layer.
+Malformed or out-of-range requests must fail safely. No public media API,
+broad `file:` access, persistent proxy, copy, transcoding or user conversion is
+part of this design. Trusted page controls are narrow, not general CDP or
+arbitrary DOM access.
 
-- local/network video files through the common catalog
-- full-duration playback where configured
-- bounded load/start timeouts
-- controlled skip/failure behavior
-- supervised player recovery
-- hardware decoding where the validated runtime supports it
-- an honest supported codec/container boundary
+Use real browser media state for readiness, progress, duration, EOF,
+pause/resume and capability-aware seek. An audio clock or a successful HTTP
+request does not prove a decoded video frame. Start silent and respect a
+start-paused presentation before any sound. Audio remains opt-in, with
+transient mute and bounded 0–100 volume. Intended output is trusted host
+policy where qualified. If no track or no verified intended output exists,
+video can remain silent. Stop, skip, EOF, crash, output suppression and
+shutdown retire media and audio. Cleanup uncertainty is fatal to the
+presenter, not confirmation of silence.
 
-V0 does not require automatic transcoding.
-
-Audio is explicit appliance state rather than an accidental mpv default. The system must define at least:
-
-- audio enabled/muted
-- bounded configured volume when enabled
-- intended audio output where practical, including HDMI on validated hardware
-- safe behavior with no audio track/device
-- immediate silence when the owning scene is skipped/stopped or the panel is put to sleep
-
-No orphan audio may continue after a scene transition, player restart, or scheduled display-off state.
+#76 qualifies codec, container, source resolution and frame rate on the
+integrated production path. H.264/MP4 and VP9/WebM at 1080p30 are the first
+qualification candidates, not published support. Do not promise native
+4K video, HEVC or hardware decode from the prototype. Unsupported, corrupt,
+stalled or unavailable items are distinct bounded failures, not ordinary EOF.
+Preserve original bytes and catalog rows. Retire the item and let #89
+skip to eligible content or settle on safe black if none remains. Advertise
+only qualified combinations and enable controls only for actual capabilities.
 
 ## Scene composition and rendering
 
@@ -329,7 +370,7 @@ For V0 image presentation, a single image sizes against its current region and a
 
 Fixed logical-pixel values remain valid for intentional local details such as bounded spacing, minimums, typography, or an edge reveal target; they must not encode an assumed output resolution or become whole-Scene/media bounds. Automated renderer/composition checks should include the supported reference viewports plus at least one non-reference viewport where a practical test seam exists, so accidental 1080p/4K hard-coding is caught before physical qualification.
 
-Rich scenes should primarily be rendered with Chromium using HTML/CSS/JavaScript.
+Rich scenes extend the same Chromium SceneCanvas using HTML/CSS/JavaScript.
 
 This provides a flexible composition surface for:
 
@@ -343,10 +384,8 @@ This provides a flexible composition surface for:
 - lightweight animations
 - image presentation effects where appropriate
 
-Chromium is the V0 image compositor selected by #5; image content consumes the
-shared #31 graphics/controller boundary rather than a dedicated native stack.
-
-The runtime/player service coordinates the active scene and Chromium/mpv processes.
+The runtime/player service coordinates the active Scene and the supervised
+trusted or untrusted Chromium owner.
 
 ## Web-content isolation
 

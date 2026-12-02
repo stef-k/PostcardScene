@@ -154,6 +154,16 @@ does not authorize derivatives. Machine ARM64, 64-bit bootstrap userland and dpk
 `arm64` must agree. Containers, WSL and hosts without systemd PID 1 are rejected.
 This is the managed target matrix, not proof of Raspberry Pi model or HDMI support.
 
+For production, #66 must verify the installed
+[snap-compatible Wayland session and private browser profiles](../architecture/graphics-and-panel.md#production-browser-session-18966).
+Real Ubuntu/Pi 1080p evidence unblocks implementation, not release. A second
+OS is tested only if it will be advertised as supported.
+The table and apt set below describe the current installer, including its
+reference mpv dependency. #93 owns removing it from clean-install and update
+preflight requirements. mpv is not a SceneCanvas release requirement.
+Native 1080p and 4K HDMI output require physical tests separate from the
+[video compatibility matrix](../composition.md#video-compatibility), which is pending #76.
+
 The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `mpv`, `ddcutil`,
 `v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `systemd`,
 `systemd-sysv`, `libpam-systemd` and `libseat1`, plus Ubuntu `snapd` or Debian

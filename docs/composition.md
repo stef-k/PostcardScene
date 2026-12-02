@@ -39,6 +39,22 @@ to replace image behavior with video or web behavior, create a new Widget and
 reassign the Scene. A missing compatible Source prevents saving and links back to
 Sources; saving never creates a placeholder Source.
 
+### Video compatibility
+
+Saving a Video Widget does not test its files. Catalog entries and filename
+extensions are not playback guarantees. V0 targets reliable composable 1080p
+video. H.264 in MP4 and VP9 in WebM at 1080p/30 fps worked in short reference-Pi
+probes, but no production video combinations are qualified yet. Native 4K video
+and HEVC are not supported claims. Native 4K HDMI output still needs separate
+physical qualification and does not require the video source to be 4K.
+
+The integrated player will skip an unsupported or failed video and continue
+with eligible content, or blank the display if none remains. PostcardScene
+leaves originals intact. It does not convert them or require prepared copies.
+#76 will publish the supported codec, container, resolution and frame-rate
+combinations after physical qualification. The [Pi probe record](evidence/189-pi-scenecanvas.md)
+describes the results and limits of the earlier investigation.
+
 ## Configure a single Scene
 
 Open **Scenes → Add single Scene**. Enter a name, choose one existing Widget for
@@ -104,7 +120,7 @@ Each Settings button saves only its own setting.
 
 The playback worker consumes active/composition changes at its next display-step
 or bounded idle reevaluation. Configuration saves do not send commands to the
-runtime or launch/stop Chromium, mpv or media; they do not promise an instant
+runtime or launch/stop Chromium or media; they do not promise an instant
 on-screen change. Real content wiring remains #93's responsibility.
 
 ## Disable and delete

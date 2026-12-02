@@ -19,7 +19,12 @@ Photography is the primary use case and travel is an important part of the proje
 - generic remote data
 - future information widgets
 
-The initial target is a Raspberry Pi-class ARM64 Linux host connected to a modern television or monitor. 1080p is the minimum intended display resolution. A 4K path is preferred but must be physically validated on representative hardware before being described as supported.
+The initial target is a Raspberry Pi-class ARM64 Linux host connected to a modern
+television or monitor. V0 requires native 1080p and native 4K HDMI output
+qualified on representative hardware (#31/#66). That gate is independent of
+video source resolution. Reliable composable 1080p video is required. Native
+4K video is optional and may be claimed only after separate physical playback
+qualification (#76).
 
 The implementation should remain portable enough to run on other supported Linux systems instead of hard-coding application logic to Raspberry Pi hardware.
 
@@ -89,7 +94,6 @@ Runtime/system components:
 
 ```text
 Chromium
-mpv
 systemd
 SMB / NFS mounts
 Linux graphics stack selected by #31
@@ -138,12 +142,11 @@ SQLite keeps installation and recovery simple. Original media remains in filesys
                                                         |
                                            filesystem MediaItems
                                                         |
-                              +-------------------------+------------------+
-                              |                         |                  |
-                         Chromium                     mpv          Display power
-                      rich/image/web scenes        video/audio      CEC/DDC/DRM
-                              |                         |
-                              +------------+------------+
+                              +------------+------------------+
+                              |                               |
+                       Chromium controller             Display power
+                 trusted SceneCanvas / isolated web      CEC/DDC/DRM
+                              |
                                            |
                                   Linux graphics session
                                            |
@@ -160,7 +163,12 @@ device authority. #26 retains installation and provisioning ownership. #124 conn
 output monitor with [serialized signal-power coordination](architecture/graphics-and-panel.md#shared-display-mutation-124);
 physical graphics validation remains #66.
 
-A Chromium, mpv, cataloging, source, or media failure must be recoverable without losing access to the web administration interface. Restarting the control plane should not unnecessarily destroy the active display session.
+A Chromium, cataloging, source, or media failure must be recoverable without losing access to the web administration interface. Restarting the control plane should not unnecessarily destroy the active display session.
+
+#189 selects one durable [SceneCanvas](architecture/rendering.md#scenecanvas-189)
+for V0 single-Widget playback and later layered Scenes. Photos and local video
+are ordinary HTML layers. Configured third-party web pages retain their isolated
+profile and top-level surface. Neither mpv nor labwc is a second Scene engine.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status/test socket](architecture/control-plane-and-security.md#local-panel-control-113).
@@ -216,7 +224,7 @@ The following are intentionally unresolved until the owning issue has enough evi
 5. **Wayfarer native integration** — API endpoints/authentication and whether Wayfarer provides a dedicated display-oriented page.
 6. **Provider/plugin registration** — whether a formal plugin mechanism ever becomes worthwhile.
 7. **Frontend enhancement** — whether HTMX or another small enhancement is justified after the basic Flask/Jinja UI exists.
-9. **Graphics output and renderer integration** — Wayland/labwc session, output/hotplug policy and shared Chromium control and surface/overlay/input capability are frozen by #62–#65; physical validation remains with #66.
+9. **Graphics output and renderer integration** — #189 selects Chromium SceneCanvas. The [#66 installed Ubuntu/Pi 1080p prerequisite](architecture/graphics-and-panel.md#qualification-boundaries) unlocks implementation without closing #66/#31. Native 4K HDMI remains a release gate. #76 qualifies video after #93.
 10. **Kiosk authenticated-session persistence** — whether V0 persists third-party web-session cookies and how that state is isolated/recovered.
 11. **Release artifact format** — frozen by #138: one pure-Python wheel plus hash-locked runtime requirements, inside a future GitHub Release native archive. See the [release-input contract](architecture/installation-recovery-and-operations.md#deterministic-release-inputs-138); #140/#143 retain installer/manifest/publication ownership.
 12. **Production web serving/network boundary** — frozen by #131: Waitress, loopback direct HTTP or one same-host HTTPS proxy, mandatory trusted Hosts and separate web UID/private signing authority. See the [control-plane contract](architecture/control-plane-and-security.md#production-serving-131); #125 owns supervision and #26 provisioning.

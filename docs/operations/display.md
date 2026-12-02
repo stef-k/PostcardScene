@@ -10,7 +10,8 @@ and schedules are in [Runtime and services](runtime.md).
 ## Linux graphical session (#62)
 
 Raspberry Pi 4/5-class ARM64 is the primary V0 hardware class. **Ubuntu Server LTS
-ARM64 on Raspberry Pi and Raspberry Pi OS 64-bit are both primary targets** using
+ARM64 on Raspberry Pi is the first qualification target**. Raspberry Pi OS
+64-bit remains an installation target to qualify before advertising support, using
 one native Wayland/labwc implementation. Windows is outside V0; the graphics
 module is separate from platform-neutral application/runtime behavior.
 
@@ -23,8 +24,8 @@ module is separate from platform-neutral application/runtime behavior.
 Package evidence: [Ubuntu package index](https://packages.ubuntu.com/search?keywords=labwc),
 [Raspberry Pi OS documentation](https://www.raspberrypi.com/documentation/computers/os.html).
 Package availability is not Pi/HDMI validation. #66 must record exact OS/kernel,
-package versions and non-root seat/device smoke on both distro families before
-physical support claims are made. Do not substitute a different renderer stack
+package versions and non-root seat/device smoke on the Ubuntu reference path
+and on each additional distro before advertising its support. Do not substitute a different renderer stack
 when one distro needs provisioning corrections.
 
 ### Ownership and boot provisioning contract
@@ -70,7 +71,7 @@ startup succeed. Keep the directory's ancestors under trusted host control.
 
 `postcardscene.graphics.WaylandSession` is the shared ordinary-Python seam.
 `client_environment()` validates ownership/mode and returns only the explicit
-Wayland/runtime-directory and toolkit variables. Later Chromium/mpv launchers
+Wayland/runtime-directory and toolkit variables. Chromium launchers
 compose these with their own narrow environment and native-Wayland engine
 arguments. Do not merge the parent's full environment: omit `DISPLAY` and
 `WAYLAND_SOCKET`, and never import the administrator's desktop activation state.
@@ -144,7 +145,8 @@ after exit. A 1280x720 capture confirmed a black background with the default
 pointer; pointer visibility/overlay behavior remains #65. This is software/session
 evidence only; headless backends are not
 production launch options. Pi ARM64, unattended boot/logind/seatd authority,
-HDMI/4K, input behavior and both-distro physical evidence remain with #66.
+HDMI/4K, input behavior and physical evidence for claimed platforms remain
+with #66.
 
 
 ## HDMI output reconciliation (#63)
@@ -211,9 +213,14 @@ Renderer lifecycle and shared surfaces remain #64/#65.
 
 ## Isolated Chromium control (#64)
 
+For the production snap integration defect and its resolution scope, see
+[Production browser session](../architecture/graphics-and-panel.md#production-browser-session-18966).
+This guide describes the existing controller. The probe workaround is not an
+operator installation instruction.
+
 The implemented controller lives in `postcardscene.graphics.chromium`. It is not
 yet started by the runtime CLI: #58 owns image-adapter integration, #82 web
-URL/session policy and #83 web rendering, #65 shared Chromium/mpv/overlay surfaces, and #8 playback.
+URL/session policy and #83 web rendering, #65 shared surfaces and overlay, and #8 playback.
 
 #26 must supply `ChromiumLaunchSpec(command, profile_root, environment={})` from
 trusted host configuration. `command` is a tuple whose first element is an
@@ -312,20 +319,26 @@ Deterministic process/CDP tests and a real loopback WebSocket peer validate the
 software boundary. No suitable local Chromium/labwc installation was available
 for #64's optional browser smoke. Actual packaged Chromium plus private native
 Wayland, sandboxing, profile permissions and process-group behavior must still be
-validated on both Ubuntu Server and Raspberry Pi OS under #66. This is not a
+validated on the installed Ubuntu 1080p path under #66 before integration,
+and on any additional platform before advertising it. This is not a
 physical Pi/GPU/HDMI/4K support claim.
 
 
 ## Shared surface and overlay capability (#65)
+
+For production, #93 will use the trusted SceneCanvas and isolated web Chromium
+contexts with #65 switching, black fallback, overlay and private input.
+The inert mpv probe below is historical software evidence only. Do not provision
+or select it for production playback.
 
 The ordinary-Python APIs are `ContentSurfaces.select/reconcile/stop`,
 `MpvSurfaceProbe.ensure_started/stop`, `Overlay.start/show/hide/receive/stop`,
 and `InputChannel.start/receive/stop` under `postcardscene.graphics`. They are
 serialized capabilities for the later runtime owner, not an installed player
 loop or end-user controls. Use one `WaylandSession` and the existing #63 output
-policy. Supply the two #64 Chromium contexts and the inert mpv probe to one
-`ContentSurfaces`; do not independently start those owners thereafter. Consumers
-may navigate the selected browser through #64's existing API.
+policy. The original software proof supplied the two #64 Chromium contexts and
+the inert mpv probe to one `ContentSurfaces`. Consumers do not independently
+start owned surfaces and may navigate the selected browser through #64's API.
 
 Selection stops the old group before starting another class. `none` leaves
 labwc's black background. A crash check retires the failed owner without
@@ -336,9 +349,9 @@ process-tree supervision. Do not launch helpers through labwc autostart.
 
 ### Host launch and toolkit boundary
 
-#26 provisions absolute, trusted host launchers. `MpvSurfaceProbe(session,
-command=(absolute_mpv_launcher, ...))` accepts package invocation words, never a
-shell command or caller-provided mpv options. Launchers must exec or wait and
+The historical `MpvSurfaceProbe(session, command=(absolute_mpv_launcher, ...))`
+accepts absolute, trusted package invocation words, never a shell command or
+caller-provided mpv options. Launchers must exec or wait and
 keep descendants in the owned process group. The probe uses `--no-config`,
 `--gpu-context=wayland`, `--vo=gpu`, immediate force-window/idle/fullscreen,
 no border, no audio, no default bindings/OSC and no scripts. It loads no media
@@ -441,6 +454,11 @@ installation support. #66 must supply that evidence; #92 supplies software contr
 #6 video, #7 web policy and #10 panel power/protection.
 
 ### Supervised video capability (#73)
+
+The following mpv notes describe the historical reference implementation. The
+appliance does not use a standalone native video fallback under #189. See
+[video compatibility](../composition.md#video-compatibility) for the V0
+SceneCanvas target and the distinction between source video and HDMI output.
 
 `video_player.MpvController(session, command=(absolute_mpv_launcher, ...))` is the
 real video owner beneath `ContentSurfaces`; `MpvSurfaceProbe` remains inert.

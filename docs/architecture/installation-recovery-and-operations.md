@@ -98,7 +98,7 @@ The runtime must tolerate:
 - NAS temporarily offline or unresponsive
 - internet/provider outage
 - Chromium crash/hang
-- mpv crash/hang
+- browser media load failure or stalled video
 - malformed/unsupported media
 - missing files
 - renderer stall
