@@ -8,8 +8,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-RUNTIME_DIRECTORY = Path("/run/postcardscene-wayland")
+CONTROL_DIRECTORY = Path("/run/postcardscene-wayland")
+USER_RUNTIME_ROOT = Path("/run/user")
 WAYLAND_DISPLAY = "wayland-0"
+COMPOSITOR_RECORD = "compositor.pid"
 
 
 @dataclass(frozen=True)
@@ -38,7 +40,13 @@ class WaylandSession:
     authority. A probe is a point-in-time capability check, not output/panel health.
     """
 
-    runtime_directory: Path = RUNTIME_DIRECTORY
+    runtime_directory: Path = CONTROL_DIRECTORY
+    control_directory: Path | None = None
+
+    @classmethod
+    def managed(cls):
+        """Use the dedicated UID's PAM runtime, never the caller's environment."""
+        return cls(USER_RUNTIME_ROOT / str(os.geteuid()), CONTROL_DIRECTORY)
 
     def __post_init__(self):
         path = Path(self.runtime_directory)
@@ -47,19 +55,63 @@ class WaylandSession:
         if len(os.fsencode(path / WAYLAND_DISPLAY)) >= 108:
             raise ValueError("Wayland socket path is too long.")
         object.__setattr__(self, "runtime_directory", path)
+        if self.control_directory is None:
+            object.__setattr__(self, "control_directory", path)
 
     @property
     def socket_path(self) -> Path:
         return self.runtime_directory / WAYLAND_DISPLAY
 
     def validate_directory(self) -> None:
-        info = self.runtime_directory.lstat()
+        self._validate_private_directory(self.runtime_directory)
+
+    def validate_control_directory(self) -> None:
+        self._validate_private_directory(self.control_directory)
+
+    def record_compositor(self, pid: int) -> None:
+        """Publish the exec-only launcher's PID for this service generation."""
+        self.validate_control_directory()
+        fd = os.open(
+            self.control_directory / COMPOSITOR_RECORD,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o600,
+        )
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(f"{pid}\n".encode("ascii"))
+
+    def _recorded_pid(self) -> int:
+        self.validate_control_directory()
+        fd = os.open(
+            self.control_directory / COMPOSITOR_RECORD,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_nlink != 1
+                or not 1 < info.st_size <= 11
+            ):
+                raise ValueError("Invalid compositor record.")
+            data = stream.read(12)
+        if not data.endswith(b"\n") or not data[:-1].isdigit():
+            raise ValueError("Invalid compositor record.")
+        pid = int(data)
+        if not 0 < pid < 2**31:
+            raise ValueError("Invalid compositor record.")
+        return pid
+
+    @staticmethod
+    def _validate_private_directory(path: Path) -> None:
+        info = path.lstat()
         if (
             os.geteuid() == 0
             or not stat.S_ISDIR(info.st_mode)
             or info.st_uid != os.geteuid()
             or stat.S_IMODE(info.st_mode) != 0o700
-            or self.runtime_directory.resolve() != self.runtime_directory
+            or path.resolve() != path
         ):
             raise ValueError(
                 "Runtime directory requires non-root ownership and mode 0700."
@@ -84,8 +136,8 @@ class WaylandSession:
     def inspect(self, *, compositor_pid: int | None = None) -> SessionStatus:
         """Bounded responsiveness and peer identity check (at most 250 ms I/O).
 
-        Supply systemd's MainPID when available to reject a different compositor.
-        No PID file, cached ready flag, environment import or distro branch exists.
+        Managed clients pin the peer to the graphics service's exec-only PID.
+        An explicit MainPID must agree with the recorded owner, when present.
         """
         if compositor_pid is not None and (
             type(compositor_pid) is not int or compositor_pid <= 0
@@ -95,6 +147,14 @@ class WaylandSession:
             self.validate_directory()
         except (OSError, ValueError):
             return SessionStatus(False, "unknown", False, "invalid_runtime_directory")
+        if self.runtime_directory != self.control_directory:
+            try:
+                claimed_pid = self._recorded_pid()
+            except (OSError, ValueError):
+                return SessionStatus(False, "unavailable", True, "compositor_unclaimed")
+            if compositor_pid not in (None, claimed_pid):
+                return SessionStatus(False, "unavailable", True, "unexpected_peer")
+            compositor_pid = claimed_pid
         if compositor_pid is not None:
             try:
                 os.kill(compositor_pid, 0)

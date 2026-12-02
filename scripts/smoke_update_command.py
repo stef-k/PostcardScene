@@ -8,6 +8,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import pwd
 import signal
 import sys
 from pathlib import Path
@@ -74,6 +75,18 @@ def instrument(host, preflight, selected):
 
     def run(args, **options):
         nonlocal graphics_active, created
+        if args[:2] == ("/usr/sbin/usermod", "--home"):
+            lock_owned(True)
+            assert phases.read().phase == "committed"
+            assert args == (
+                "/usr/sbin/usermod",
+                "--home",
+                "/home/postcardscene",
+                "postcardscene",
+            )
+            assert pwd.getpwnam("postcardscene").pw_dir == "/var/lib/postcardscene"
+            assert Path("/home/postcardscene/.postcardscene-managed-home").is_file()
+            interrupt("home", selected)
         if args[0] == "/usr/bin/systemctl" and len(args) >= 3:
             action, unit = args[1:3]
             if action in {"stop", "disable", "enable", "start"}:

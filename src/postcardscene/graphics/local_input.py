@@ -16,7 +16,7 @@ SOCKET_NAME = "postcardscene-input.sock"
 class InputChannel:
     def __init__(self, session):
         self.session = session
-        self.path = session.runtime_directory / SOCKET_NAME
+        self.path = session.control_directory / SOCKET_NAME
         self._socket = None
         self._identity = None
         self.status = CapabilityStatus(False, "stopped")
@@ -26,7 +26,7 @@ class InputChannel:
             return
         connection = None
         try:
-            self.session.validate_directory()
+            self.session.validate_control_directory()
             connection = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             connection.bind(str(self.path))  # Never unlink a stale/foreign owner.
             info = self.path.lstat()
@@ -91,8 +91,8 @@ def emit(session, event):
     if not isinstance(event, str) or event not in {action.value for action in Action}:
         raise CapabilityError("invalid_event")
     try:
-        session.validate_directory()
-        path = session.runtime_directory / SOCKET_NAME
+        session.validate_control_directory()
+        path = session.control_directory / SOCKET_NAME
         info = path.lstat()
         if (
             not stat.S_ISSOCK(info.st_mode)
@@ -133,7 +133,7 @@ def main():
     if len(sys.argv) != 2:
         return 1
     try:
-        emit(WaylandSession(), sys.argv[1])
+        emit(WaylandSession.managed(), sys.argv[1])
     except CapabilityError:
         return 1
     return 0

@@ -25,17 +25,18 @@ and libseat; seatd is an explicit provisioning alternative. Distro differences
 are limited to package/user/seat/device provisioning owned by #26. No managed
 installer, application service or renderer is introduced here.
 
-The exec-only launcher gives labwc a private, systemd-owned 0700 local runtime
-directory `/run/postcardscene-wayland`, with the first socket `wayland-0`. It uses
-packaged configuration rather than the administrator's desktop profile, rejects
-stale socket state, and passes an allowlisted environment. Inert bindings prevent
+The managed exec-only launcher uses the dedicated UID's PAM runtime directory,
+`/run/user/<uid>`, for `wayland-0`. It uses packaged configuration rather than the
+administrator's desktop profile, rejects a competing listener or invalid socket
+metadata, and passes an allowlisted environment. Inert bindings prevent
 older labwc from loading desktop defaults. Empty composition clears to black
 without a wallpaper utility; native Wayland clients receive no X display.
 
 `WaylandSession` validates runtime-directory ownership/mode and returns explicit
-child graphics variables. Its bounded core Wayland sync probe reports compositor
-availability separately from process activation and physical display state;
-optional MainPID matching rejects a different peer. Public diagnostics contain
+child graphics variables. Managed clients also require the kernel peer PID to
+match the exec-only launcher's record in the service-owned control directory.
+The bounded core Wayland sync probe reports compositor availability separately
+from process activation and physical display state. Public diagnostics contain
 only fixed safe vocabulary. Systemd owns restart and bounded TERM/KILL cleanup;
 RuntimeHost remains application lifecycle authority. Renderers must be runtime
 children, never labwc autostart jobs. No generic supervisor is added.
@@ -49,32 +50,34 @@ probe-only bounded CDP startup retry. That is a diagnosis, not a production
 pass. The alternative Chrome package only passed startup on the old socket
 and did not fix the observed HEVC limitation.
 
-#66 first corrects the installed session contract. Use the existing
-unattended PAM/logind graphics service to provide the dedicated appliance
-UID's systemd-owned `/run/user/<uid>/wayland-0` on the Ubuntu snap path.
-Resolve one validated socket for labwc, #63, #64, panel signal control,
-overlay and input consumers. Seat selection remains independent from
-runtime-directory lifetime. Native distro Chromium can read the same
-session contract; differences belong in #26 provisioning, not renderer
-logic. On Ubuntu, provision `/home/postcardscene` as the dedicated non-login
-account's snap-compatible home, with two private, distinct profile roots
-under its Chromium per-user common data. Keep the account UID, durable state
-paths and web UID unchanged. The browser storage is replaceable and not a
-backup input.
+#66's shared session slice uses the existing unattended PAM/logind graphics
+service for both package paths. Labwc and its managed clients use the same
+validated Wayland socket. The private control channel stays separate in
+`/run/postcardscene-wayland`. Seat selection remains independent from PAM
+runtime-directory lifetime. Native distro Chromium can read the same session
+contract; differences belong in #26 provisioning, not renderer logic.
+
+The [managed home contract](installation-recovery-and-operations.md#managed-chromium-home-66)
+provides `/home/postcardscene` and two private profile roots below Chromium's
+per-user common data. `ChromiumController.managed(context)` selects the official
+package and fixed profile for the installed runtime UID on the pinned Wayland
+session. Missing or invalid authority does not fall back to another profile,
+browser or session.
 
 Use the official stable packages and their existing sandbox/interface
 permissions. No hand-created session directories, socket forwarding,
 personal profiles, system-wide confinement changes or desktop login.
-Validate ownership and peer identity, including across restart. If CDP
-discovery reproduces the startup race, fix only bounded readiness inside
-the original deadline. Verify the actual installed systemd boot, profile
-separation, restart and cleanup on Pi before claiming production support.
+Validate ownership and peer identity, including across restart. Installed
+Chromium reproduced a late CDP handshake after publishing its endpoint.
+Only connection timeouts retry within the original deadline. Verify installed
+systemd boot, profile separation, restart and cleanup on Pi before claiming
+production support.
 The [Pi evidence](../evidence/189-pi-scenecanvas.md),
 [Snap Wayland interface](https://snapcraft.io/docs/reference/interfaces/wayland-interface/),
 [Snap home requirements](https://snapcraft.io/docs/explanation/how-snaps-work/home-outside-home/)
 and [systemd runtime lifetime](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html)
-inform this scope. The current #62 paths remain implementation descriptions
-until that change lands.
+inform this scope. The shared session change alone is not an installed
+Chromium/HDMI pass.
 
 ### Qualification boundaries
 
@@ -84,6 +87,8 @@ retention, isolated contexts and recovery. Once that evidence is recorded, #58
 and then #93 may proceed while #66 and #31 remain open. #76 can qualify video on
 the installed Ubuntu 1080p path after #93. Headless/CI and the earlier probe
 cannot satisfy the installed 1080p prerequisite.
+See the [installed Phase A evidence](../evidence/66-pi-phase-a.md) for the
+qualified reference and its limits.
 
 [Operations](../operations/display.md#linux-graphical-session-62) owns the service/PAM/seat
 provisioning contract, readiness semantics and evidence limits. #63 implements
@@ -149,11 +154,12 @@ display. No runtime loop, output monitor or renderer adapter is started here.
 
 `ChromiumLaunchSpec` supplies a trusted absolute package launcher and optional
 package invocation words, private profile root and small non-secret environment
-overlay. Browser options are code-owned: native Wayland/Ozone, kiosk, suppressed
+overlay. Managed launches use the account home and context-specific XDG config
+and cache paths. Browser options are code-owned: native Wayland/Ozone, kiosk, suppressed
 first-run/restore UI, disabled extensions/plugins, no sandbox weakening or broad
-file access, and one fixed black data page. There is no default Chromium path,
-distro branch or parent-environment inheritance. #26 provisions actual launchers;
-#66 must validate each launcher against this same contract.
+file access, and one fixed black data page. The controller does not inherit the
+parent environment or fork behavior by distro. Package selection is confined to
+the managed launch specification.
 
 `BrowserContext.TRUSTED_IMAGE` accepts only explicit-port `http://127.0.0.1/`
 caller URLs with an absolute path and no userinfo/fragment. `UNTRUSTED_WEB` accepts

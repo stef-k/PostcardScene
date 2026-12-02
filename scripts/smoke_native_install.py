@@ -536,6 +536,7 @@ def main():
         "/var/cache/postcardscene",
         "/run/postcardscene",
         "/run/postcardscene-wayland",
+        "/home/postcardscene",
         str(DEVICE),
     ):
         assert not os.path.lexists(path), "Disposable clean VM required"
@@ -551,6 +552,9 @@ def main():
         installer.command,
     )
     runtime, web, shared, private = installer.provision_identities(installer.command)
+    sys.modules["postcardscene_install_home"].provision(
+        (runtime, web, shared, private), installer.command, fresh=True
+    )
     installer.directory(Path("/etc/postcardscene"), gid=shared, mode=0o750)
     installer.write_new(
         Path("/etc/postcardscene/config.py"), installer.CONFIG, 0o640, shared

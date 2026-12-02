@@ -15,10 +15,11 @@ from pathlib import Path
 # Reviewed #138/#139 input pins, checked against source by release-input validation.
 # These are installer inputs, not a release manifest or published-bundle schema.
 INPUT_HASHES = {
-    "install_inputs.py": "99adeb5e24ab1311ef4538e0b331b8bc0f3a70548f2738c27bc9bd67961efe9a",
+    "install_inputs.py": "d8e8050e9bbca696691dddd6a1c69e6e7d31d0196523cc3c56fb813b1c3eda94",
     "install_services.py": "0974c2f102098dfcb5a6ab1a71d18930bd1b28bb02f4eab8e62e7065a2245ee8",
-    "install_host.py": "fdeaa2523f1aef35a607bcf88131bb118bf2f01136f5ff44c3c769fdeb7e9cee",
-    "install_preflight.py": "634d686f7267e56a297b129a92acbcc7a28ca4b6ebf6532ef85de5334aa63b2f",
+    "install_host.py": "8f9a167b9cf79e733606d923c24b78ee250dd4b3c410bc6b7c12765cfc241d6d",
+    "install_home.py": "24838d9bd0fd0fef2f63a0d019060e7db31f403a0894670c66a335ab29d74961",
+    "install_preflight.py": "fa668f201e99cd52a781646d624a93a03ddbd319ee3435de1ab0ded399408a66",
     "install_update_state.py": "5979eea7b598c27b157e5f8f91230453d8d2430c1e2c613ea2f8ef3b53ece5d9",
     "install_update.py": "8565bcb3d9ed68b416e3b23c82c1a0dc7fb89a31299e7030b0e4e623305c7e58",
     "runtime-requirements.txt": "ad6fd58dc71d7fe2b6da10432cf8bd4ed3f485231f1ed72392aad9624de78deb",
@@ -26,7 +27,7 @@ INPUT_HASHES = {
     "install_update_database.py": "6a165ead4c9911578be1d297d29aae8cfc7139287659197d1abfc4410cd9bc3a",
     "install_update_transaction.py": "0424baf5491f6f76147de1b0c40d8460f545fac579f1d3abaf37cb4dbba9cf2e",
     "install_update_assets.py": "073f31cd9c404f5f9749eeb4583cc76425685df949b1625a109e690e80646a6c",
-    "install_update_finish.py": "a8c4e665cb4ad6a24788696776deb02844b5939f9b1b7a103c09372441219b61",
+    "install_update_finish.py": "c5c051c3eae172ec55418722a34ab1277a5fa2ce248472310506fa10fc9b25cc",
     "install_command.py": "dbacdbca6c89f46ea4d4cfd52c72cc3a74e4111cbaaf0de51dd74479d770a653",
 }
 
@@ -61,6 +62,7 @@ def load_support(bundle):
         "install_services.py",
         "install_command.py",
         "install_host.py",
+        "install_home.py",
         "install_preflight.py",
         "install_update_state.py",
         "install_update.py",
@@ -184,7 +186,11 @@ class Installation:
             self.release, wheel_name, wheel, requirements, result.plan, self.run
         )
         self.phase = "identities_and_roots"
-        runtime, web, shared, private = host.provision_identities(self.run)
+        identities = host.provision_identities(self.run)
+        runtime, web, shared, private = identities
+        sys.modules["postcardscene_install_home"].provision(
+            identities, self.run, fresh=True
+        )
         host.directory(Path("/etc/postcardscene"), gid=shared, mode=0o750)
         host.write_new(Path("/etc/postcardscene/config.py"), host.CONFIG, 0o640, shared)
         host.directory(Path("/var/lib/postcardscene"), runtime, shared, 0o2770)
@@ -234,9 +240,11 @@ class Installation:
         )
         self.phase = "preserved_compatibility"
         validate_preserved_application(python, self.run)
-        runtime, _, shared, _ = host.preserved_authority()
-        host.require_no_processes(host.preserved_identities())
+        identities = host.preserved_authority()
+        runtime, _, shared, _ = identities
+        host.require_no_processes(identities)
         self.phase = "reprovisioning"
+        sys.modules["postcardscene_install_home"].provision(identities, self.run)
         # From here installed assets may refer to the staged payload. Preserve it
         # on failure and stop services; durable data is never bootstrapped.
         self.durable = True

@@ -75,12 +75,12 @@ def invoke(bundle, destination, boundary="complete"):
     )
 
 
-def stopped(host, preflight):
+def stopped(host, preflight, identities):
     for unit in (*host.SERVICES, host.AUXILIARY_UNITS[1]):
         values = host.service_state(preflight, unit)
         assert values["ActiveState"] == "inactive", (unit, values)
         assert values["UnitFileState"] == "disabled", (unit, values)
-    host.require_no_processes(host.preserved_identities())
+    host.require_no_processes(identities)
 
 
 def update_drill(
@@ -111,12 +111,18 @@ def update_drill(
             assert host.service_state(preflight, unit)["ActiveState"] == "active"
         invoke(target, destination, "migrating")
         assert json.loads(PHASE.read_text())["phase"] == "migrating"
-        stopped(host, preflight)
+        stopped(host, preflight, identities)
         assert ACTIVE.readlink() == RELEASES / version / "venv"
         assert all(p.read_bytes() == b for p, b in old_assets.items())
+        assert not Path("/home/postcardscene").exists()
+        invoke(target, destination, "home")
+        assert json.loads(PHASE.read_text())["phase"] == "committed"
+        assert pwd.getpwnam("postcardscene").pw_dir == "/var/lib/postcardscene"
+        stopped(host, preflight, identities)
         invoke(target, destination, "committed")
         assert json.loads(PHASE.read_text())["phase"] == "committed"
-        stopped(host, preflight)
+        assert pwd.getpwnam("postcardscene").pw_dir == "/home/postcardscene"
+        stopped(host, preflight, identities)
         assert ACTIVE.readlink() == RELEASES / version / "venv"
         assert ACTIVE.with_name("venv.postcardscene-update.new").is_symlink()
     pairs = {p: p.read_bytes() for p in destination.iterdir()}
@@ -128,6 +134,9 @@ def update_drill(
     version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
     assert host.classify(version, wheel, preflight) == "installed_managed"
     assert host.preserved_identities() == identities
+    runtime = pwd.getpwnam("postcardscene")
+    assert runtime.pw_dir == "/home/postcardscene"
+    assert sys.modules["postcardscene_install_home"].inspect(identities) == "ready"
     assert (
         not PHASE.exists()
         and not PHASE.with_name(PHASE.name + ".postcardscene-update.new").exists()

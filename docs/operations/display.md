@@ -50,8 +50,8 @@ administrator's normal desktop profile. Verify the session is active on seat0
 with `loginctl session-status` on the target hardware.
 
 Where seatd is the appropriate distro-supported authority, install the packaged
-`systemd/seatd.conf` as a service drop-in. It clears PAM session creation and sets
-`LIBSEAT_BACKEND=seatd`; provision seatd and permission to its standard local
+`systemd/seatd.conf` as a service drop-in. It retains PAM runtime-directory
+ownership and sets `LIBSEAT_BACKEND=seatd`. Provision seatd and permission to its standard local
 socket through the distro's seat-access group. It uses the same user, VT, labwc
 files and Python capability. No application-level distro detection chooses a
 backend. Inspect actual udev/group policy before granting render/video/audio
@@ -59,13 +59,14 @@ access needed by later clients; never solve device access by running Flask,
 labwc, the runtime or renderers as root. Do not apply `PrivateDevices` or other
 hardening that hides required devices/session authority without validating it.
 
-Systemd creates `/run/postcardscene-wayland` owned by the graphical user, mode
-`0700`, with `UMask=0077`. This local, replaceable directory is independent of
-PAM's general `/run/user/<uid>` directory. The exec-only launcher validates it,
-rejects leftover `wayland-*` entries, and supplies it as `XDG_RUNTIME_DIR`.
-Labwc allocates its first socket, `wayland-0`, in that private directory. Systemd
-owns directory removal; the application never unlinks a foreign socket to make
-startup succeed. Keep the directory's ancestors under trusted host control.
+PAM/systemd owns the dedicated UID's private `/run/user/<uid>` directory. The
+managed launcher requires that exact PAM directory, and labwc creates
+`wayland-0` there. It rejects a competing listener, bad metadata or an unexpected
+Wayland slot. Libwayland can recover a dead, owned socket with an available
+lock. The launcher does not unlink sockets. The separate graphics-owned 0700
+`/run/postcardscene-wayland` directory still owns the appliance input channel.
+The exec-only launcher records its PID there before starting labwc. Systemd
+removes the record with the service runtime directory.
 
 ### Environment, readiness and lifecycle
 
@@ -79,9 +80,9 @@ This issue starts neither renderer nor the application RuntimeHost.
 
 `inspect(compositor_pid=...)` returns a frozen `SessionStatus`: availability,
 compositor state, runtime-directory validity and a fixed diagnostic reason.
-The optional PID is the compositor service's `MainPID`; a different socket peer
-is rejected. Without it, the probe still requires the current non-root user's
-private directory and owned socket. Readiness requires a core Wayland sync reply
+On managed services, the kernel socket peer must match the launcher's record.
+An explicit `MainPID` must also agree with that record. A missing record reports
+`compositor_unclaimed` and never authorizes rendering. Readiness requires a core Wayland sync reply
 within 250 ms, not merely a socket file, accepting listener or cached ready flag.
 The probe does not establish a connected output, visible frame, acceleration or
 physical panel state. Public diagnostics contain only fixed fields/vocabulary,
@@ -152,7 +153,7 @@ for the deferred physical 4K work.
 ## HDMI output reconciliation (#63)
 
 The graphical/runtime user calls
-`postcardscene.graphics.output.reconcile_display(WaylandSession())` to inspect
+`postcardscene.graphics.output.reconcile_display(WaylandSession.managed())` to inspect
 and, when necessary, configure the one HDMI output. This is a mutating Python
 operation, not a read-only doctor command. Its frozen `DisplayStatus` has
 `public_diagnostics()` for safe serialization; the existing session CLI remains

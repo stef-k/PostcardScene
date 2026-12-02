@@ -36,6 +36,7 @@ class FixtureHost:
             "/usr",
             "/usr/bin",
             "/etc",
+            "/home",
             "/etc/pam.d/common-session",
             "/usr/bin/python3",
         }
@@ -59,7 +60,8 @@ class FixtureHost:
 
     def realpath(self, path):
         return {
-            "/snap/bin/chromium": "/usr/bin/snap",
+            "/snap/bin/chromium": "/usr/lib/snapd/snapd",
+            "/usr/bin/snap": "/usr/lib/snapd/snapd",
             "/usr/bin/python3": "/usr/bin/python3.12",
         }.get(path, path)
 
@@ -240,6 +242,59 @@ def test_unknown_installation_and_service_rejected():
     assert pf.preflight(host).reasons == ("existing_service_unrecognized",)
 
 
+@pytest.mark.parametrize(
+    "release", [("ubuntu", "26.04", "resolute"), ("debian", "13", "trixie")]
+)
+def test_clean_preflight_does_not_adopt_an_existing_home(release):
+    host = FixtureHost(*release)
+    host.present.add("/home/postcardscene")
+    assert pf.preflight(host).reasons == ("existing_installation_unrecognized",)
+
+
+def test_missing_home_parent_is_rejected_before_provisioning():
+    host = FixtureHost()
+    host.present.remove("/home")
+    assert pf.preflight(host).reasons == ("unsafe_install_root",)
+
+
+@pytest.mark.parametrize("mode,ready", [(0o711, True), (0o750, False), (0o701, False)])
+def test_home_parent_must_be_searchable_by_the_service_uid(mode, ready):
+    host = FixtureHost()
+    host.stats["/home"] = SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | mode)
+    assert pf.preflight(host).ok is ready
+
+
+@pytest.mark.parametrize("stacked", [False, True])
+def test_network_home_rejected_without_probing_it(monkeypatch, stacked):
+    host = FixtureHost()
+    if stacked:
+        host.files["/proc/self/mountinfo"] += (
+            "3 1 8:2 / /home rw - ext4 /dev/local rw\n"
+        )
+    host.files["/proc/self/mountinfo"] += (
+        f"4 {3 if stacked else 1} 0:2 / /home rw - nfs4 server:/home rw\n"
+    )
+    exists = host.exists
+
+    def exists_without_home(path):
+        assert not Path(path).is_relative_to("/home")
+        return exists(path)
+
+    monkeypatch.setattr(host, "exists", exists_without_home)
+    assert pf.preflight(host).reasons == ("unsupported_install_storage",)
+
+
+@pytest.mark.parametrize("client", ["wlr-randr", "wlopm"])
+def test_installed_wayland_client_version_does_not_require_a_compositor(client):
+    host = FixtureHost()
+    path = "/usr/bin/" + client
+    host.present.add(path)
+    host.installed.add(client)
+    host.overrides[(path, "--version")] = (1, "failed to connect to display")
+    assert pf.tool_check(host, client, client).state == "installed"
+    assert (path, "--version") not in host.commands
+
+
 def test_service_competition_is_explicit_action_and_seat_is_selected():
     host = FixtureHost()
     for unit in ("getty@tty1.service", "display-manager.service"):
@@ -350,10 +405,25 @@ def test_preflight_mutation_sentinel(monkeypatch, tmp_path):
     assert "secret" not in json.dumps(asdict(pf.preflight(host)))
 
 
-def test_missing_pam_logind_and_foreign_account():
+@pytest.mark.parametrize("seat", ["logind", "seatd"])
+def test_missing_pam_logind_and_foreign_account(seat):
     host = FixtureHost()
+    command = (
+        "/usr/bin/systemctl",
+        "show",
+        "systemd-logind.service",
+        "--no-pager",
+        "--all",
+        "--property=LoadState,ActiveState,UnitFileState",
+    )
+    host.overrides[command] = (
+        0,
+        "LoadState=masked\nActiveState=inactive\nUnitFileState=masked\n",
+    )
+    assert pf.preflight(host, seat=seat).reasons == ("logind_required",)
+    del host.overrides[command]
     host.present.remove("/etc/pam.d/common-session")
-    assert pf.preflight(host).reasons == ("pam_required",)
+    assert pf.preflight(host, seat=seat).reasons == ("pam_required",)
     host.present.add("/etc/pam.d/common-session")
     host.files["/etc/passwd"] += "postcardscene:x:1000:1000:secret:/secret:/bin/sh\n"
     assert pf.preflight(host).reasons == ("existing_installation_unrecognized",)

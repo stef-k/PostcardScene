@@ -37,11 +37,13 @@ class ChromiumLaunchSpec:
     command: tuple[str, ...]
     profile_root: Path
     environment: Mapping[str, str] = field(default_factory=dict)
+    home: Path | None = None
 
     def __post_init__(self):
         try:
             command = tuple(self.command)
             root = Path(self.profile_root)
+            home = root if self.home is None else Path(self.home)
             overlay = dict(self.environment)
             valid = (
                 not isinstance(self.command, str)
@@ -55,6 +57,9 @@ class ChromiumLaunchSpec:
                 and root.is_absolute()
                 and ".." not in root.parts
                 and "\0" not in str(root)
+                and home.is_absolute()
+                and ".." not in home.parts
+                and "\0" not in str(home)
                 and overlay.keys() <= ENVIRONMENT_KEYS
                 and all(
                     isinstance(value, str) and len(value) <= 4096 and "\0" not in value
@@ -67,6 +72,7 @@ class ChromiumLaunchSpec:
             raise ChromiumError(Failure.INVALID_SPEC)
         object.__setattr__(self, "command", command)
         object.__setattr__(self, "profile_root", root)
+        object.__setattr__(self, "home", home)
         object.__setattr__(self, "environment", MappingProxyType(overlay))
 
 
@@ -207,6 +213,7 @@ class OwnedProcess:
                 shell=False,
                 start_new_session=True,
                 close_fds=True,
+                umask=0o077,
             )
         except OSError:
             raise ChromiumError(Failure.STARTUP_FAILED) from None

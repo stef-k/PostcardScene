@@ -49,6 +49,7 @@ def bundle(tmp_path):
         "postcardscene/" + name: (ROOT / "src/postcardscene" / name).read_bytes()
         for name in (
             *host.ASSETS,
+            "graphics/chromium/_managed.py",
             "graphics/labwc/rc.xml",
             "graphics/labwc/autostart",
             "migrations/env.py",
@@ -175,6 +176,8 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
         host, "stage_payload", lambda *a: step("payload") or "/staged/bin/python"
     )
     monkeypatch.setattr(host, "provision_identities", lambda *a: (11, 12, 13, 14))
+    home = sys.modules["postcardscene_install_home"]
+    monkeypatch.setattr(home, "provision", lambda *a, **kw: step("home"))
     monkeypatch.setattr(host, "install_assets", lambda *a: step("assets"))
     monkeypatch.setattr(host, "reserve_graphics", lambda *a: step("conflicts"))
     monkeypatch.setattr(host, "require_stopped", lambda *a: step("stopped"))
@@ -199,7 +202,10 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
     else:
         operation.install()
         assert (
-            events.index("payload") < events.index("config") < events.index("bootstrap")
+            events.index("payload")
+            < events.index("home")
+            < events.index("config")
+            < events.index("bootstrap")
         )
         assert (
             events.index("stopped")
@@ -520,6 +526,19 @@ def test_nested_same_device_mount_is_not_a_removable_tree(tmp_path, monkeypatch)
     with pytest.raises(host.InstallError, match="unsafe_removal_tree"):
         host.validate_tree(tmp_path, tmp_path.stat().st_uid, tmp_path.stat().st_gid)
     assert data.read_bytes() == b"keep"
+
+
+def test_python_314_venv_alias_is_allowed_only_to_system_python(tmp_path):
+    bin_path = tmp_path / "venv/bin"
+    bin_path.parent.mkdir(mode=0o755)
+    bin_path.mkdir(mode=0o755)
+    alias = bin_path / "𝜋thon"
+    alias.symlink_to("/usr/bin/python3")
+    host.validate_tree(tmp_path, host.os.geteuid(), host.os.getegid(), payload=True)
+    alias.unlink()
+    alias.symlink_to("/usr/bin/true")
+    with pytest.raises(host.InstallError, match="unsafe_removal_tree"):
+        host.validate_tree(tmp_path, host.os.geteuid(), host.os.getegid(), payload=True)
 
 
 @pytest.mark.parametrize("extra", ["dropin", "unit"])

@@ -39,6 +39,8 @@ def committed(managed, monkeypatch, tmp_path):
     private.mkdir(mode=0o700)
     monkeypatch.setattr(host, "KEY", private / "session.key")
     monkeypatch.setattr(host, "preserved_identities", lambda: (0, 0, 0, 0))
+    home = sys.modules["postcardscene_install_home"]
+    monkeypatch.setattr(home, "inspect", lambda _: "ready")
     monkeypatch.setattr(host, "require_no_processes", lambda _: None)
     states = {
         u: dict(

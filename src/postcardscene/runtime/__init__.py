@@ -62,7 +62,7 @@ class RuntimeHost:
 
         self.output_monitor = None
         mutation_guard = DisplayMutationGuard()
-        session = WaylandSession() if config is not None else None
+        session = WaylandSession.managed() if config is not None else None
         self.panel_coordinator = None
         self.panel_control = None
         if config is not None and config.get("PANEL_POWER_RUNTIME_ENABLED", False):

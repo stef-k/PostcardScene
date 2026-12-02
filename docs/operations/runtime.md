@@ -44,7 +44,8 @@ not completion of application startup checks.
 | `/var/lib/postcardscene-web` | Private durable web signing authority; web-owned 0700, key 0600. |
 | `/var/cache/postcardscene` | Replaceable/regenerable application caches; later children own bounded use/cleanup. |
 | `/run/postcardscene` | Transient state including panel-control socket; systemd/installer ownership, never durable or backed up. |
-| `/run/postcardscene-wayland` | Independent graphics-service runtime directory. |
+| `/run/postcardscene-wayland` | Independent graphics-service input channel directory. |
+| `/run/user/<runtime-uid>/wayland-0` | Compositor socket in the dedicated PAM-owned runtime directory. |
 | Logs | Journald only in V0; no duplicate application `/var/log/postcardscene` tree. |
 
 Application startup never recursively creates, changes ownership of, or deletes
