@@ -240,6 +240,17 @@ def test_unknown_installation_and_service_rejected():
     assert pf.preflight(host).reasons == ("existing_service_unrecognized",)
 
 
+def test_clean_ubuntu_does_not_adopt_an_existing_snap_home():
+    occupied = "/home/postcardscene"
+    ubuntu = FixtureHost()
+    ubuntu.present.add(occupied)
+    assert pf.preflight(ubuntu).reasons == ("existing_installation_unrecognized",)
+
+    debian = FixtureHost("debian", "13", "trixie")
+    debian.present.add(occupied)
+    assert pf.preflight(debian).ok
+
+
 def test_service_competition_is_explicit_action_and_seat_is_selected():
     host = FixtureHost()
     for unit in ("getty@tty1.service", "display-manager.service"):

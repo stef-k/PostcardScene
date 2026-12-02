@@ -166,6 +166,9 @@ Native 4K HDMI remains intended but physically unqualified and is not a V0
 gate. See the [display qualification status](../display-hardware.md#qualification-status)
 and the separate [video compatibility notes](../composition.md#video-compatibility).
 
+Clean Ubuntu preflight rejects an existing `/home/postcardscene` before mutation.
+It does not adopt that directory or provision Chromium profiles by itself.
+
 The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `mpv`, `ddcutil`,
 `v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `systemd`,
 `systemd-sysv`, `libpam-systemd` and `libseat1`, plus Ubuntu `snapd` or Debian

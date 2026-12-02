@@ -337,14 +337,14 @@ def python_check(host):
     return ".".join(map(str, version))
 
 
-def storage_check(host, installation="clean"):
+def storage_check(host, roots, installation):
     mounts = []
     for line in host.read("/proc/self/mountinfo").splitlines():
         fields = line.split()
         separator = fields.index("-")
         path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
         mounts.append((path, fields[separator + 1], "rw" in fields[5].split(",")))
-    for root in ROOTS:
+    for root in roots:
         filesystem = max(
             (
                 (p, fs, writable)
@@ -558,7 +558,10 @@ def preflight(host=None, *, seat="logind", installation="clean"):
         distro, release = identity(host)
         platform_check(host)
         python_version = python_check(host)
-        storage_check(host, installation)
+        roots = ROOTS
+        if distro == "ubuntu" and installation == "clean":
+            roots += ("/home/postcardscene",)
+        storage_check(host, roots, installation)
         actions = service_check(host, seat, installation)
         packages = BASE_PACKAGES + (("snapd",) if distro == "ubuntu" else ("chromium",))
         seat_packages = ("seatd",) if seat == "seatd" else ()
