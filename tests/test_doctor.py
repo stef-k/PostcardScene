@@ -215,8 +215,8 @@ def test_config_never_executes_or_discloses_python(tmp_path, monkeypatch):
 def test_graphics_no_display_and_foreign_uid_do_not_reconcile(monkeypatch):
     monkeypatch.setattr(live, "identities", lambda: (os.geteuid(), 1234, 1235, 1236))
     monkeypatch.setattr(
-        live,
-        "WaylandSession",
+        live.WaylandSession,
+        "managed",
         lambda: SimpleNamespace(inspect=lambda: SimpleNamespace(available=True)),
     )
     monkeypatch.setattr(live, "read_connectors", lambda: ())

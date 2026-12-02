@@ -1,8 +1,12 @@
 """Exec-only labwc launch and bounded systemd readiness; no restart supervisor."""
 
 import argparse
+import errno
+import fcntl
 import json
 import os
+import socket
+import stat
 import sys
 import time
 from pathlib import Path
@@ -12,12 +16,54 @@ from postcardscene.graphics import WaylandSession
 ASSETS = Path(__file__).parent
 
 
+def _validate_socket_slot(session: WaylandSession) -> None:
+    """Allow libwayland to reclaim its own abandoned slot after a crash."""
+    path = session.socket_path
+    lock = path.with_suffix(".lock")
+    entries = set(session.runtime_directory.glob("wayland-*"))
+    if not entries:
+        return
+    if lock not in entries or entries - {path, lock}:
+        raise ValueError("Unexpected Wayland socket state.")
+    fd = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
+            raise ValueError("Unexpected Wayland lock.")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if path in entries:
+            _require_stale_socket(path)
+    finally:
+        os.close(fd)
+
+
+def _require_stale_socket(path: Path) -> None:
+    info = path.lstat()
+    if (
+        not stat.S_ISSOCK(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) != 0o700
+    ):
+        raise ValueError("Unexpected Wayland socket.")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        peer.settimeout(0.1)
+        try:
+            peer.connect(str(path))
+        except OSError as error:
+            if error.errno == errno.ECONNREFUSED:
+                return
+            raise
+    raise ValueError("Wayland socket is already listening.")
+
+
 def launch(session: WaylandSession) -> None:
     session.validate_directory()
-    # A private directory makes labwc's automatic first socket deterministic.
-    # Refuse stale/foreign state; only systemd owns directory cleanup.
-    if any(session.runtime_directory.glob("wayland-*")):
-        raise ValueError("Wayland runtime directory is not clean.")
+    _validate_socket_slot(session)
     environment = session.client_environment()
     environment.pop("WAYLAND_DISPLAY")  # Never nest inside an existing compositor.
     environment.update(
@@ -38,6 +84,8 @@ def launch(session: WaylandSession) -> None:
     for key in ("XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR"):
         if key in os.environ:
             environment[key] = os.environ[key]
+    if session.runtime_directory != session.control_directory:
+        session.record_compositor(os.getpid())
     os.execve("/usr/bin/labwc", ["labwc", "-C", str(ASSETS / "labwc")], environment)
 
 
@@ -65,8 +113,10 @@ def main() -> int:
     if args.action == "wait" and args.pid is None:
         parser.error("wait requires --pid from the compositor service MainPID")
     try:
-        session = WaylandSession()
+        session = WaylandSession.managed()
         if args.action == "launch":
+            if os.environ.get("XDG_RUNTIME_DIR") != str(session.runtime_directory):
+                raise ValueError("Expected the dedicated PAM runtime directory.")
             launch(session)
         elif args.action == "wait":
             return wait_ready(session, args.pid)

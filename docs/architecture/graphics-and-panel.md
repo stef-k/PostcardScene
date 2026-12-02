@@ -25,17 +25,18 @@ and libseat; seatd is an explicit provisioning alternative. Distro differences
 are limited to package/user/seat/device provisioning owned by #26. No managed
 installer, application service or renderer is introduced here.
 
-The exec-only launcher gives labwc a private, systemd-owned 0700 local runtime
-directory `/run/postcardscene-wayland`, with the first socket `wayland-0`. It uses
-packaged configuration rather than the administrator's desktop profile, rejects
-stale socket state, and passes an allowlisted environment. Inert bindings prevent
+The managed exec-only launcher uses the dedicated UID's PAM runtime directory,
+`/run/user/<uid>`, for `wayland-0`. It uses packaged configuration rather than the
+administrator's desktop profile, rejects a competing listener or invalid socket
+metadata, and passes an allowlisted environment. Inert bindings prevent
 older labwc from loading desktop defaults. Empty composition clears to black
 without a wallpaper utility; native Wayland clients receive no X display.
 
 `WaylandSession` validates runtime-directory ownership/mode and returns explicit
-child graphics variables. Its bounded core Wayland sync probe reports compositor
-availability separately from process activation and physical display state;
-optional MainPID matching rejects a different peer. Public diagnostics contain
+child graphics variables. Managed clients also require the kernel peer PID to
+match the exec-only launcher's record in the service-owned control directory.
+The bounded core Wayland sync probe reports compositor availability separately
+from process activation and physical display state. Public diagnostics contain
 only fixed safe vocabulary. Systemd owns restart and bounded TERM/KILL cleanup;
 RuntimeHost remains application lifecycle authority. Renderers must be runtime
 children, never labwc autostart jobs. No generic supervisor is added.
@@ -49,14 +50,14 @@ probe-only bounded CDP startup retry. That is a diagnosis, not a production
 pass. The alternative Chrome package only passed startup on the old socket
 and did not fix the observed HEVC limitation.
 
-#66 first corrects the installed session contract. Use the existing
-unattended PAM/logind graphics service to provide the dedicated appliance
-UID's systemd-owned `/run/user/<uid>/wayland-0` on the Ubuntu snap path.
-Resolve one validated socket for labwc, #63, #64, panel signal control,
-overlay and input consumers. Seat selection remains independent from
-runtime-directory lifetime. Native distro Chromium can read the same
-session contract; differences belong in #26 provisioning, not renderer
-logic. On Ubuntu, provision `/home/postcardscene` as the dedicated non-login
+#66's shared session slice uses the existing unattended PAM/logind graphics
+service for both package paths. Labwc and its managed clients use the same
+validated Wayland socket. The private control channel stays separate in
+`/run/postcardscene-wayland`. Seat selection remains independent from PAM
+runtime-directory lifetime. Native distro Chromium can read the same session
+contract; differences belong in #26 provisioning, not renderer logic.
+
+The browser profile provisioning slice still needs `/home/postcardscene` as the dedicated non-login
 account's snap-compatible home, with two private, distinct profile roots
 under its Chromium per-user common data. Keep the account UID, durable state
 paths and web UID unchanged. The browser storage is replaceable and not a
@@ -73,8 +74,8 @@ The [Pi evidence](../evidence/189-pi-scenecanvas.md),
 [Snap Wayland interface](https://snapcraft.io/docs/reference/interfaces/wayland-interface/),
 [Snap home requirements](https://snapcraft.io/docs/explanation/how-snaps-work/home-outside-home/)
 and [systemd runtime lifetime](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html)
-inform this scope. The current #62 paths remain implementation descriptions
-until that change lands.
+inform this scope. The shared session change alone is not an installed
+Chromium/HDMI pass.
 
 ### Qualification boundaries
 

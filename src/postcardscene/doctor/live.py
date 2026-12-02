@@ -60,7 +60,7 @@ def graphics(identifier):
     runtime, _, _, _ = identities()
     if os.geteuid() != runtime:
         return Check(identifier, "unavailable", "capability_unavailable")
-    session = WaylandSession()
+    session = WaylandSession.managed()
     status = DisplayStatus(False, "degraded", "session_unavailable")
     if session.inspect().available:
         try:

@@ -1,5 +1,6 @@
 """Session authority and readiness at the Unix socket / exec boundary."""
 
+import fcntl
 import os
 import socket
 import struct
@@ -10,6 +11,7 @@ from threading import Thread
 
 import pytest
 
+from postcardscene import graphics
 from postcardscene.graphics import WaylandSession, cli
 
 
@@ -165,6 +167,66 @@ def test_launch_refuses_foreign_socket_and_missing_binary(session, monkeypatch):
     assert not session.inspect().available
 
 
+def test_managed_launch_uses_only_the_pam_directory(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "user"
+    expected = root / str(os.geteuid())
+    expected.mkdir(mode=0o700, parents=True)
+    control = tmp_path / "control"
+    control.mkdir(mode=0o700)
+    monkeypatch.setattr(graphics, "USER_RUNTIME_ROOT", root)
+    monkeypatch.setattr(graphics, "CONTROL_DIRECTORY", control)
+    monkeypatch.setattr(cli.sys, "argv", ["postcardscene-graphics", "launch"])
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(os, "execve", lambda *args: calls.append(args))
+    assert cli.main() == 1
+    assert not calls
+    assert str(tmp_path) not in capsys.readouterr().err
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(expected))
+    assert cli.main() == 0
+    assert calls[0][2]["XDG_RUNTIME_DIR"] == str(expected)
+    assert WaylandSession.managed().control_directory == control
+    assert (control / "compositor.pid").read_text() == f"{os.getpid()}\n"
+
+
+def test_managed_readiness_rejects_an_unclaimed_or_other_peer(tmp_path):
+    display = tmp_path / "display"
+    display.mkdir(mode=0o700)
+    control = tmp_path / "control"
+    control.mkdir(mode=0o700)
+    session = WaylandSession(display, control)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(session.socket_path))
+        listener.listen()
+        assert session.inspect().reason == "compositor_unclaimed"
+    session.socket_path.unlink()
+    session.record_compositor(os.getppid())
+    with compositor(session, struct.pack("=III", 2, 12 << 16, 0)):
+        assert session.inspect().reason == "unexpected_peer"
+
+
+def test_restart_accepts_only_an_unlocked_stale_owned_socket(session, monkeypatch):
+    lock = session.socket_path.with_suffix(".lock")
+    lock.touch(mode=0o600)
+    calls = []
+    monkeypatch.setattr(os, "execve", lambda *args: calls.append(args))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as previous:
+        previous.bind(str(session.socket_path))
+        session.socket_path.chmod(0o700)
+        previous.listen()
+        with pytest.raises(ValueError):
+            cli.launch(session)
+    with lock.open("r+") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(BlockingIOError):
+            cli.launch(session)
+    assert not calls
+    cli.launch(session)
+    assert len(calls) == 1
+    # Libwayland, not the launcher, retires the stale socket under its lock.
+    assert session.socket_path.is_socket()
+
+
 def test_exited_compositor_fails_readiness_immediately(session, monkeypatch, capsys):
     def exited(*args):
         raise ProcessLookupError
@@ -213,3 +275,5 @@ def test_service_owns_nonroot_lifecycle_and_bounded_cleanup():
         assert directive in unit
     assert "ExecStartPost=" not in unit  # No second PAM/TTY session during startup.
     assert "postcardscene.runtime" not in unit
+    seatd = (cli.ASSETS / "systemd/seatd.conf").read_text()
+    assert "LIBSEAT_BACKEND=seatd" in seatd and "PAMName=" not in seatd
