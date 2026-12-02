@@ -142,10 +142,12 @@ class PageControl:
             raise ChromiumError(Failure.CDP_FAILED)
         return [target for target in targets if target.get("type") == "page"]
 
-    def check(self, deadline, failure=Failure.CDP_FAILED):
+    def check(self, deadline, failure=Failure.CDP_FAILED, *, expected_url=None):
         pages = self._pages(deadline, failure)
         if len(pages) != 1 or pages[0].get("targetId") != self._target:
             raise ChromiumError(Failure.CDP_FAILED)
+        if expected_url is not None and pages[0].get("url") != expected_url:
+            raise ChromiumError(Failure.NAVIGATION_FAILED)
 
     def _check(self, deadline: Deadline, failure: Failure) -> float:
         if self.process.exited():
@@ -214,7 +216,7 @@ class PageControl:
                     raise ChromiumError(Failure.CDP_FAILED)
                 events.append(reply)
 
-    def navigate(self, url: str, deadline: Deadline) -> str:
+    def navigate(self, url: str, deadline: Deadline, *, milestone="load") -> str:
         failure = Failure.NAVIGATION_TIMEOUT
         result, events = self._call("Page.navigate", {"url": url}, deadline, failure)
         if result.get("errorText") or result.get("isDownload"):
@@ -231,7 +233,7 @@ class PageControl:
             if event.get("sessionId") != self._session:
                 continue
             params = event.get("params", {})
-            if self._loaded(event.get("method"), params, frame, loader, url):
+            if self._loaded(event.get("method"), params, frame, loader, url, milestone):
                 break
         # Verify that load belongs to the still-active main document; browser
         # error pages and a later competing navigation aren't successful content.
@@ -259,13 +261,13 @@ class PageControl:
         return final_url
 
     @staticmethod
-    def _loaded(method, params, frame, loader, url):
+    def _loaded(method, params, frame, loader, url, milestone):
         if method in ("Page.javascriptDialogOpening", "Page.interstitialShown"):
             raise ChromiumError(Failure.NAVIGATION_FAILED)
         if method == "Page.lifecycleEvent":
             return (
                 loader is not None
-                and params.get("name") == "load"
+                and params.get("name") == milestone
                 and params.get("frameId") == frame
                 and params.get("loaderId") == loader
             )

@@ -193,7 +193,7 @@ thread and a maximum of 32 pending commands. `start()` is called once;
 busy/rejected/unavailable results. There is no executor pool or request-thread
 rendering. The worker serializes planner calls, presentation, video snapshots,
 transport and cleanup. #93 owns its construction in RuntimeHost and the concrete
-V0 presenter; #58 remains the image prerequisite. No production renderer is
+V0 presenter that consumes #58's image adapter. No production renderer is
 constructed by this worker capability.
 
 `PlaybackState` consumes #88 Next/Previous directly. Planner `revalidate(step)`

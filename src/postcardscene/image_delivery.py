@@ -27,6 +27,8 @@ __all__ = [
     "FrameFailure",
 ]
 
+_NO_MESSAGE = object()
+
 
 class ImageFrameHandle:
     def __init__(self, process, receiver, cancelled, timeout_seconds):
@@ -38,52 +40,63 @@ class ImageFrameHandle:
         self._ready = False
         self.url = None
 
-    def _receive(self, startup):
+    def _receive(self, startup, *, check=None):
         deadline = time.monotonic() + self._timeout
+        next_check = time.monotonic()
         while True:
             if self._cancelled is not None and self._cancelled():
                 raise ImageDeliveryError(FrameFailure.CANCELLED)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ImageDeliveryError(FrameFailure.TIMEOUT)
-            try:
-                if not self._receiver.poll(min(0.02, remaining)):
-                    continue
-                message = self._receiver.recv()
-            except Exception:
-                raise ImageDeliveryError(FrameFailure.HELPER) from None
+            message = self._message(min(0.02, remaining))
             if self._cancelled is not None and self._cancelled():
                 raise ImageDeliveryError(FrameFailure.CANCELLED)
-            if type(message) is not tuple or len(message) != 2:
-                raise ImageDeliveryError(FrameFailure.HELPER)
-            kind, value = message
-            if (
-                startup
-                and kind == "listening"
-                and type(value) is int
-                and 0 < value < 65536
-            ):
-                return value
-            if value is not None or not isinstance(kind, str):
-                raise ImageDeliveryError(FrameFailure.HELPER)
-            if kind == "progress":
+            if message is not _NO_MESSAGE:
+                kind, value = self._frame_event(message, startup)
+                if kind != "progress":
+                    return value
                 deadline = time.monotonic() + self._timeout
-            elif kind == "ready" and not startup:
-                return
-            elif kind in {failure.value for failure in FrameFailure}:
-                raise ImageDeliveryError(FrameFailure(kind))
-            else:
-                raise ImageDeliveryError(FrameFailure.HELPER)
+            if check is not None and time.monotonic() >= next_check:
+                check()
+                next_check = time.monotonic() + 0.2
 
-    def wait_ready(self):
-        """A browser assertion, not proof of Chromium format/frame retention."""
+    @staticmethod
+    def _frame_event(message, startup):
+        if type(message) is not tuple or len(message) != 2:
+            raise ImageDeliveryError(FrameFailure.HELPER)
+        kind, value = message
+        if startup and kind == "listening" and type(value) is int and 0 < value < 65536:
+            return message
+        if value is not None or not isinstance(kind, str):
+            raise ImageDeliveryError(FrameFailure.HELPER)
+        if kind == "progress" or (kind == "ready" and not startup):
+            return message
+        if kind in {failure.value for failure in FrameFailure}:
+            raise ImageDeliveryError(FrameFailure(kind))
+        raise ImageDeliveryError(FrameFailure.HELPER)
+
+    def _message(self, timeout):
+        try:
+            if self._receiver.poll(timeout):
+                return self._receiver.recv()
+        except Exception:
+            raise ImageDeliveryError(FrameFailure.HELPER) from None
+        return _NO_MESSAGE
+
+    def wait_for_decode(self, *, check=None):
+        """Wait for the browser assertion, keeping cleanup with the caller."""
         if self._ready:
             return
         if self._closed:
             raise ImageDeliveryError(FrameFailure.CANCELLED)
+        self._receive(startup=False, check=check)
+        self._ready = True
+
+    def wait_ready(self):
+        """Wait for the browser assertion and reap the disposable helper."""
         try:
-            self._receive(startup=False)
-            self._ready = True
+            self.wait_for_decode()
         finally:
             self._close_preserving_error()
 
@@ -91,6 +104,13 @@ class ImageFrameHandle:
         """Idempotent terminate/join/kill/join; kernel D-state may resist reaping."""
         if self._closed:
             return
+        try:
+            self._reap()
+        except (OSError, ValueError):
+            raise ImageDeliveryError(FrameFailure.HELPER) from None
+        self._closed = True
+
+    def _reap(self):
         self._receiver.close()
         process = self._process
         if process.pid is not None:
@@ -103,7 +123,6 @@ class ImageFrameHandle:
             if process.is_alive():
                 raise ImageDeliveryError(FrameFailure.HELPER)
         process.close()
-        self._closed = True
 
     def _close_preserving_error(self):
         primary = sys.exception()
@@ -112,6 +131,8 @@ class ImageFrameHandle:
         except ImageDeliveryError as error:
             if primary is None:
                 raise
+            if isinstance(primary, ImageDeliveryError):
+                primary.pending_cleanup = self
             primary.add_note(str(error))
 
     def __enter__(self):
