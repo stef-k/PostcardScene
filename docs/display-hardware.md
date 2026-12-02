@@ -10,7 +10,7 @@ PostcardScene does not require a particular brand, smart-TV operating system, or
 
 For photography-oriented installations, a useful target is:
 
-- 4K UHD (`3840x2160`) where practical; 1080p remains the minimum V0 target;
+- native 1080p for V0 qualification, with native 4K UHD (`3840x2160`) also intended;
 - 60 Hz is sufficient for normal PostcardScene use;
 - LCD/QLED/Mini-LED panels are suitable choices for unattended mixed media and static-content use;
 - good colour reproduction, useful brightness, contrast, and panel uniformity matter more than television processing features;
@@ -21,7 +21,7 @@ For photography-oriented installations, a useful target is:
 
 A 55-inch 4K television currently represents an attractive price/size class for a primary PostcardScene installation, but size is an installation choice rather than a project requirement.
 
-The 1080p and 4K values above are hardware qualification baselines, not renderer layout targets. PostcardScene-owned presentation derives from the active logical viewport, so changing from a validated 1080p mode to a validated 4K mode must not require a different Scene/layout configuration. A lower or unusual safe fallback mode is not automatically part of the V0 support claim, but the application should still avoid structural breakage caused by fixed 1080p/4K coordinates.
+1080p and 4K are reference display sizes, not renderer layout targets. PostcardScene-owned presentation derives from the active logical viewport, so changing from a validated 1080p mode to a validated 4K mode must not require a different Scene/layout configuration. A lower or unusual safe fallback mode is not automatically part of the V0 support claim, but the application should still avoid structural breakage caused by fixed 1080p/4K coordinates.
 
 ## Compatibility requirements and evidence
 
@@ -40,11 +40,20 @@ Relevant characteristics include:
 
 Advertised HDMI-CEC support must not be treated as proof that PostcardScene can reliably power a specific display on/off. CEC, DDC/CI, DRM/KMS signal control, graphics-session behaviour, 4K output, audio, and hotplug behaviour require representative physical validation where the corresponding support claim is made.
 
-Issue #31 owns the primary Linux graphics/session and 4K hardware evidence. Issue #10 owns physical display-power behaviour and its supported backends.
+## Qualification status
 
-The [#189 Pi SceneCanvas evidence](evidence/189-pi-scenecanvas.md) records the
-Ubuntu prototype decoder observations and the open native 4K HDMI gate.
-It is not a hardware support list.
+- **Native 1080p HDMI** is the mandatory V0 hardware baseline (#31/#66). The
+  [#189 Pi prototype](evidence/189-pi-scenecanvas.md) ran at 1080p60, but is not
+  an installed-product qualification. Report qualified configurations only
+  once the installed evidence is recorded.
+- **Native 4K HDMI** is intended and remains selectable by the output policy.
+  It is physically unqualified. [#194](https://github.com/stef-k/PostcardScene/issues/194)
+  tracks that evidence separately and does not block V0.
+- **Video source compatibility** is independent of HDMI mode. See the
+  [video compatibility notes](composition.md#video-compatibility) for the
+  codec, container and source-resolution boundary.
+
+Issue #10 owns physical display-power behaviour and its supported backends.
 
 ## Image-display qualities
 
@@ -83,8 +92,8 @@ If either candidate, or another display, becomes reference hardware, record at l
 
 - exact model and relevant firmware version;
 - Raspberry Pi/host model and OS/kernel/graphics stack;
-- successful 1080p and intended 4K resolution/refresh operation;
-- the same PostcardScene Scene/layout configuration remains correctly viewport-driven at the tested 1080p and 4K modes, without resolution-specific layout profiles;
+- successful native 1080p resolution/refresh operation for V0; record native 4K operation only in the deferred qualification;
+- viewport-driven layout at each physically tested mode with the same Scene configuration and no per-resolution layout profiles;
 - Chromium SceneCanvas and transient controls targeting the intended display;
 - HDMI-CEC standby, wake, and reported-state behaviour where supported;
 - HDMI disconnect/reconnect behaviour;
@@ -94,11 +103,6 @@ If either candidate, or another display, becomes reference hardware, record at l
 - obvious brightness, reflection, colour, viewing-angle, or scaling limitations relevant to normal PostcardScene use.
 
 Only after such evidence exists should a candidate move into a tested/known-compatible hardware record.
-
-Native 4K HDMI output is a display requirement, not a native 4K video claim.
-The #189 probe used a physical 1080p60 display that advertised no 4K timing.
-See the [video compatibility notes](composition.md#video-compatibility) for
-the separate source-playback boundary.
 
 ## Hardware-status terminology
 

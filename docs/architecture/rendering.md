@@ -30,11 +30,10 @@ only, not a product fallback or an installer/runtime requirement for SceneCanvas
 
 The [Pi evidence](../evidence/189-pi-scenecanvas.md) demonstrates real DOM
 composition with short 1080p samples and records why neither 4K decoder probes
-nor alternate engines justify replacing that foundation. Native 1080p and 4K HDMI
-output remain separate requirements under #31/#66. The installed Ubuntu/Pi
-1080p prerequisite in #66 unlocks #58/#93 while #66/#31 stay open for final
-graphics evidence. #76 can qualify video and publish the tested 1080p boundary
-after #93, independently of native 4K HDMI.
+nor alternate engines justify replacing that foundation. The installed Ubuntu/Pi
+1080p prerequisite in #66 unlocks #58/#93 while #66/#31 stay open for mandatory
+physical 1080p graphics evidence. #76 qualifies video after #93, independently
+of native 4K HDMI, whose physical qualification is deferred to #194.
 
 ## Image behavior
 
@@ -147,7 +146,7 @@ Chromium supervision and common overlay/input. #58 adapts the frame to that
 controller and keeps #56 responsible for selection, not rendering.
 
 Image presentation must respect EXIF orientation, preserve original bytes/profile
-data and useful 1080p/validated-4K quality without ordinary recompression, and bound
+data and useful 1080p/4K quality without ordinary recompression, and bound
 malformed, huge, unreachable or unsupported-image load/decode failures. #59 must
 document actual tested formats, color behavior and physical quality limitations
 before claiming supported playback. No speculative user-facing playback guide is
@@ -364,11 +363,11 @@ only qualified combinations and enable controls only for actual capabilities.
 
 ### Viewport and resolution contract
 
-PostcardScene-owned presentation is viewport-driven. The active logical browser/display viewport and each Scene region are the layout authority; `1920x1080` and `3840x2160` are qualification baselines, not fixed coordinate systems and not separate layout profiles. Renderer adapters must not branch on those resolutions merely to calculate Scene geometry.
+PostcardScene-owned presentation is viewport-driven. The active logical browser/display viewport and each Scene region are the layout authority; `1920x1080` and `3840x2160` are reference viewport sizes, not fixed coordinate systems or separate layout profiles. Renderer adapters must not branch on those resolutions merely to calculate Scene geometry.
 
 For V0 image presentation, a single image sizes against its current region and a portrait pair divides that current region into two equal vertical columns. `contain`/`cover`, centering, overlays, and later multi-region composition operate against the available region rather than hard-coded output pixels. PostcardScene-owned layout should remain structurally usable at a different safe mode or aspect ratio even when that mode is outside the formally validated support matrix. Third-party web pages may impose their own responsive limitations; PostcardScene must still provide the correct current browser viewport without resolution-specific wrappers.
 
-Fixed logical-pixel values remain valid for intentional local details such as bounded spacing, minimums, typography, or an edge reveal target; they must not encode an assumed output resolution or become whole-Scene/media bounds. Automated renderer/composition checks should include the supported reference viewports plus at least one non-reference viewport where a practical test seam exists, so accidental 1080p/4K hard-coding is caught before physical qualification.
+Fixed logical-pixel values remain valid for intentional local details such as bounded spacing, minimums, typography, or an edge reveal target; they must not encode an assumed output resolution or become whole-Scene/media bounds. Where a practical renderer test seam exists, exercise 1920×1080, 3840×2160 and a non-reference viewport to catch fixed geometry. This is layout evidence only, not physical HDMI compatibility or performance.
 
 Rich scenes extend the same Chromium SceneCanvas using HTML/CSS/JavaScript.
 

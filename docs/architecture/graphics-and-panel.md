@@ -89,10 +89,12 @@ cannot satisfy the installed 1080p prerequisite.
 provisioning contract, readiness semantics and evidence limits. #63 implements
 connector/EDID/mode/hotplug policy below; #64 owns Chromium isolation/control, #65 shared
 surfaces/overlay/input capability, and #66 representative physical validation.
-#31 remains a V0 release gate for native 1080p and native 4K HDMI, viewport, hotplug
-and the rest of the physical graphics contract. Only platforms proposed for
-advertised support need their own physical coverage. No second OS installation is
-an implementation prerequisite. #76 alone qualifies video formats.
+#66 Phase B and #31 remain V0 release gates for native 1080p HDMI, viewport,
+hotplug and the rest of the physical graphics contract. Native 4K HDMI remains
+intended and selectable by the same output policy. Physical qualification is
+deferred to #194 and does not block any V0 gate. Advertise only physically
+qualified platform/display configurations. No second OS installation is an
+implementation prerequisite. #76 alone qualifies video formats.
 
 ### One-display output policy (#63)
 
@@ -132,8 +134,8 @@ snapshot iterator with an interruptible one-second wait after each reconcile.
 at most every 50 ms, with a 250 ms kill/reap allowance. Repeated polls recover
 from no-display/connect/disconnect/reconnect and failures without busy retry.
 No-display skips the unnecessary Wayland output command and leaves labwc alive.
-These are software contracts; #66 owns physical HDMI/4K/hotplug evidence and
-#10 owns panel standby/wake. #124 serializes and suspends output reconciliation
+These are software contracts. #66 owns V0 physical 1080p HDMI/hotplug evidence,
+#194 owns deferred physical 4K and #10 owns panel standby/wake. #124 serializes and suspends output reconciliation
 under intentional signal ownership as described below.
 
 ### Supervised Chromium controller (#64)
@@ -448,8 +450,8 @@ so a waiting owner cannot begin work during the failure handoff.
 as `HDMI-A-N` independently of panel enablement and supplied identically to both
 owners. `CEC_DEVICE`/`DDC_DISPLAY` remain panel-bound. No schema/UI selector,
 second power policy, distro fork or labwc auto-output workaround is added.
-No-display and ordinary #63 degradation remain nonfatal. #66 retains physical
-HDMI/hotplug/4K evidence; signal off never proves physical panel standby.
+No-display and ordinary #63 degradation remain nonfatal. #66 retains the V0
+physical HDMI/hotplug evidence. Signal off never proves physical panel standby.
 
 ### Display control page (#114)
 

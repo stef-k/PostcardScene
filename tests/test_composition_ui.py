@@ -92,7 +92,8 @@ def test_widget_create_and_fixed_kind_edit(composition, kind, monkeypatch):
     html = client.get(f"/widgets/{widget_id}/edit").text
     if kind == "video":
         assert "Saving does not check video compatibility." in html
-        assert "Native 4K display output does not imply 4K video playback." in html
+        assert "Native 4K HDMI is intended but not physically qualified." in html
+        assert "It does not imply 4K video playback." in html
     expected_fields = {"name", "source_id", "enabled", "csrf_token"}
     if kind in ("image", "portrait_image_pair"):
         expected_fields.add("fit")
