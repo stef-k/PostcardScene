@@ -153,7 +153,7 @@ class ChromiumController:
         self._validate_frame_url(url)
         if self._control is None:
             raise ChromiumError(Failure.BROWSER_EXITED)
-        self._control.check(Deadline(timeout_seconds, cancelled), expected_url=url)
+        self._control.check_frame(url, Deadline(timeout_seconds, cancelled))
 
     def _validate_frame_url(self, url):
         if self.context != BrowserContext.TRUSTED_IMAGE:

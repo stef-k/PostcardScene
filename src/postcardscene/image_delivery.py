@@ -47,9 +47,9 @@ class ImageFrameHandle:
             if self._cancelled is not None and self._cancelled():
                 raise ImageDeliveryError(FrameFailure.CANCELLED)
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise ImageDeliveryError(FrameFailure.TIMEOUT)
-            message = self._message(min(0.02, remaining))
+            # A bounded browser check may overlap valid delivery or decode.
+            # Inspect queued IPC before treating an expired wait as a stall.
+            message = self._message(max(0, min(0.02, remaining)))
             if self._cancelled is not None and self._cancelled():
                 raise ImageDeliveryError(FrameFailure.CANCELLED)
             if message is not _NO_MESSAGE:
@@ -57,7 +57,9 @@ class ImageFrameHandle:
                 if kind != "progress":
                     return value
                 deadline = time.monotonic() + self._timeout
-            if check is not None and time.monotonic() >= next_check:
+            elif remaining <= 0:
+                raise ImageDeliveryError(FrameFailure.TIMEOUT)
+            if check is not None and next_check <= time.monotonic() < deadline:
                 check()
                 next_check = time.monotonic() + 0.2
 
@@ -113,6 +115,8 @@ class ImageFrameHandle:
     def _reap(self):
         self._receiver.close()
         process = self._process
+        if process is None:
+            return
         if process.pid is not None:
             if process.is_alive():
                 process.terminate()
@@ -156,20 +160,22 @@ def start_image_frame(frame, source, policy, *, cancelled=None, timeout_seconds=
         raise ImageDeliveryError(FrameFailure.INVALID)
     if cancelled is not None and cancelled():
         raise ImageDeliveryError(FrameFailure.CANCELLED)
-    context = multiprocessing.get_context("spawn")
-    receiver, sender = context.Pipe(duplex=False)
-    token = secrets.token_urlsafe(32)
-    process = context.Process(
-        target=frame_worker, args=(sender, frame, source, policy, token)
-    )
-    handle = ImageFrameHandle(process, receiver, cancelled, timeout_seconds)
+    try:
+        token = secrets.token_urlsafe(32)
+        context = multiprocessing.get_context("spawn")
+        receiver, sender = context.Pipe(duplex=False)
+    except OSError:
+        raise ImageDeliveryError(FrameFailure.HELPER) from None
+    handle = ImageFrameHandle(None, receiver, cancelled, timeout_seconds)
     try:
         try:
-            process.start()
+            with sender:
+                handle._process = context.Process(
+                    target=frame_worker, args=(sender, frame, source, policy, token)
+                )
+                handle._process.start()
         except Exception:
             raise ImageDeliveryError(FrameFailure.HELPER) from None
-        finally:
-            sender.close()
         port = handle._receive(startup=True)
         handle.url = f"http://127.0.0.1:{port}/{token}/"
         return handle

@@ -292,6 +292,15 @@ def test_trusted_frame_navigation_does_not_wait_for_image_subresources(controlle
     browser.check_frame(url)
     with pytest.raises(ChromiumError, match="navigation_failed"):
         browser.check_frame(url + "different")
+    # A browser target can still be listed after its renderer disappears.
+    current = peer.frame
+    peer.frame = {"url": url, "unreachableUrl": url}
+    with pytest.raises(ChromiumError, match="navigation_failed"):
+        browser.check_frame(url)
+    peer.frame = {**current, "loaderId": "reloaded"}
+    with pytest.raises(ChromiumError, match="navigation_failed"):
+        browser.check_frame(url)
+    peer.frame = current
     # Ordinary navigation must still require the load event.
     with pytest.raises(ChromiumError, match="navigation_timeout"):
         browser.navigate(url, timeout_seconds=0.05)

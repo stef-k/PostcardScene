@@ -205,6 +205,26 @@ def test_progress_extends_timeout_beyond_total_duration(monkeypatch):
     assert clock[0] > 4
 
 
+def test_queued_decode_survives_browser_check_overlapping_timeout(monkeypatch):
+    clock = [0.0]
+
+    class Receiver:
+        def poll(self, timeout):
+            clock[0] += timeout
+            return clock[0] >= 0.05
+
+        def recv(self):
+            return ("ready", None)
+
+    def browser_check():
+        clock[0] += 0.99  # A valid decode arrives during a slow, successful check.
+
+    monkeypatch.setattr(delivery.time, "monotonic", lambda: clock[0])
+    handle = delivery.ImageFrameHandle(None, Receiver(), None, 1)
+    handle.wait_for_decode(check=browser_check)
+    assert clock[0] > 1
+
+
 def test_pinned_mount_identity_refuses_fallthrough(prepared, monkeypatch):
     _, source, _ = prepared
     path = source.path + "/image.png"

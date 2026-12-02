@@ -1,5 +1,6 @@
 """ImageRenderer through real helper delivery and the shared surface owner."""
 
+import errno
 import http.client
 import multiprocessing
 from dataclasses import replace
@@ -10,6 +11,7 @@ import pytest
 
 from postcardscene import image_renderer
 from postcardscene.filesystem_source import PathPolicy
+from postcardscene.graphics._capability import CapabilityError
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
 from postcardscene.graphics.surfaces import ContentClass, ContentSurfaces
 from postcardscene.image_delivery import FrameFailure, ImageDeliveryError
@@ -198,6 +200,8 @@ def test_uncertain_retirement_blocks_all_replacement(rendering, monkeypatch, unr
         assert surfaces.active == ContentClass.TRUSTED_IMAGE
         with pytest.raises(ImageRendererError, match="cleanup_failed"):
             renderer.show(*args)
+        with pytest.raises(CapabilityError, match="cleanup_failed"):
+            surfaces.select(ContentClass.UNTRUSTED_WEB)
         with pytest.raises(ImageRendererError, match="cleanup_failed"):
             renderer.stop()
         assert len(helpers) == 1
@@ -208,3 +212,21 @@ def test_uncertain_retirement_blocks_all_replacement(rendering, monkeypatch, unr
     assert surfaces.active == ContentClass.NONE
     browser.on_load = decoded
     renderer.show(*args)
+
+
+def test_pipe_exhaustion_is_a_typed_failure_and_retires_surface(rendering, monkeypatch):
+    renderer, surfaces, browser, args = rendering
+    browser.on_load = decoded
+    renderer.show(*args)
+    spawn = multiprocessing.get_context("spawn")
+
+    def exhaust(*args, **kwargs):
+        raise OSError(errno.EMFILE, "private diagnostic")
+
+    monkeypatch.setattr(spawn, "Pipe", exhaust)
+    with pytest.raises(ImageRendererError, match="^helper$") as caught:
+        renderer.show(*args)
+    assert caught.value.reason == FrameFailure.HELPER
+    assert not caught.value.cleanup_failed
+    assert surfaces.active == ContentClass.NONE
+    assert browser.url is None
