@@ -5,12 +5,14 @@
 The [revised #189 decision](../architecture/rendering.md#scenecanvas-189)
 selects Chromium SceneCanvas. H.264/MP4 and VP9/WebM at 1080p30 are the first
 qualification candidates, not a support statement. Native 4K video and HEVC are
-not required for V0. Native 4K HDMI output is still required and is not qualified
-by either run. The previously proposed standalone Pi OS HEVC test is superseded.
+not required for V0. Neither run qualifies native 4K HDMI, which was a release
+gate at the time and is now deferred to #194. The previously proposed standalone
+Pi OS HEVC test is superseded.
 No decoder experiment, spare boot media or OS migration is required to conclude
 the investigation. The packaged Wayland path still needs its #66 fix and
-installed Ubuntu 1080p verification before #58/#93. That prerequisite does not
-close the native 4K HDMI gate. #76 qualifies integrated production video.
+installed Ubuntu 1080p verification before #58/#93. That prerequisite is
+separate from final 1080p graphics qualification and the deferred 4K follow-up.
+#76 qualifies integrated production video.
 
 ## Reference target and provenance
 

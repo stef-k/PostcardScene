@@ -143,10 +143,10 @@ the packaged appliance configuration. It answered the real sync probe, loaded
 no default key/mouse bindings, exited zero on SIGTERM, and became unavailable
 after exit. A 1280x720 capture confirmed a black background with the default
 pointer; pointer visibility/overlay behavior remains #65. This is software/session
-evidence only; headless backends are not
-production launch options. Pi ARM64, unattended boot/logind/seatd authority,
-HDMI/4K, input behavior and physical evidence for claimed platforms remain
-with #66.
+evidence only. Headless backends are not production launch options. #66
+retains real Pi ARM64 boot, seat, 1080p HDMI and input evidence for V0.
+See the [display qualification status](../display-hardware.md#qualification-status)
+for the deferred physical 4K work.
 
 
 ## HDMI output reconciliation (#63)
@@ -175,8 +175,9 @@ closed. Non-HDMI outputs are ignored and no output is switched off by this polic
 The preference is advertised 4K60-class, then 1080p60-class, then safe preferred
 or current <=60.2 Hz. Scale 1, position 0,0 and normal transform are enforced.
 Unsupported high-refresh-only/ambiguous timings remain degraded. Successful
-application requires fresh matching Wayland state. This does not prove physical
-panel power, visible pixels, cable bandwidth or validated 4K operation.
+application requires fresh matching Wayland state. There is no 1080p cap.
+Advertised/selected 4K timings are not proof of visible pixels, cable bandwidth
+or qualified 4K operation. Signal state does not establish physical panel power.
 
 A runtime-owned consumer can iterate `monitor_display(session, stop_event)`.
 It reconciles immediately and waits interruptibly for one second between calls,
@@ -207,8 +208,9 @@ loss. No monitor serial, model/description text, raw EDID, environment or comman
 output is retained. Snapshots and this policy have no durable state to back up.
 
 Unit/process tests prove software decisions and bounded tool behavior. Physical
-Pi/HDMI/4K/hotplug claims remain #66. Panel standby/wake stays with #10; #124
-suspends and serializes this reconciliation against intentional signal sleep.
+Pi/1080p HDMI/hotplug claims remain #66. Native 4K physical qualification is
+separate (#194). Panel standby/wake stays with #10. #124 suspends and serializes
+this reconciliation against intentional signal sleep.
 Renderer lifecycle and shared surfaces remain #64/#65.
 
 ## Isolated Chromium control (#64)

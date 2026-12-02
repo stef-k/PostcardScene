@@ -62,7 +62,7 @@ Parallel work is allowed only when the graph makes it independent. If a branch i
 - continue only with a dependency-ready independent item that does not violate an explicit prerequisite or architecture boundary;
 - return to the blocked gate when the required evidence becomes available.
 
-For example, software decision logic around display hardware may proceed in CI, but the physical 4K/HDMI claims in `#31` remain open until representative hardware evidence exists.
+For example, software display checks may proceed in CI, but native 1080p HDMI evidence in `#66/#31` remains mandatory for V0. Deferred native 4K HDMI qualification (`#194`) does not block V0.
 
 ### Milestone progression
 
@@ -152,7 +152,7 @@ SQLite is shared application state, not a distributed coordination service.
 ### Images
 
 - Respect presentation/EXIF orientation.
-- Preserve useful source quality for 1080p/validated-4K output; do not rewrite originals for normal playback.
+- Preserve useful source quality for 1080p/4K output; do not rewrite originals for normal playback.
 - Make fit/fill/crop behavior deterministic.
 - Keep portrait-pair selection in the normal media/runtime path rather than special filesystem code.
 - Bound corrupt, unreachable, or extremely large image loads/decodes so one item cannot exhaust memory or stall the sequence indefinitely.
@@ -162,7 +162,7 @@ SQLite is shared application state, not a distributed coordination service.
 
 - Use an ordinary HTML video layer under the supervised trusted Chromium controller, with narrowly scoped access to one pinned media file.
 - Do not promise every codec/container; base support on the validated platform/runtime.
-- Qualify reliable composable 1080p video. Native 4K video is optional and separate from required native 4K HDMI output. Do not add a transcoder, persistent proxy, duplicate originals or a user media-preparation requirement.
+- Qualify reliable composable 1080p video. Native 4K source video is optional and separate from native 4K HDMI display compatibility. Do not add a transcoder, persistent proxy, duplicate originals or a user media-preparation requirement.
 - Bound media load/start failure.
 - Audio state is explicit: enabled/muted/volume and intended output where supported.
 - No video/audio may outlive the scene that owns it.
@@ -184,7 +184,7 @@ PostcardScene owns a Linux graphical display session; this is separate from phys
 - Follow the graphics/session model selected by #31.
 - Do not add a general desktop environment or interactive display manager unless the issue's evidence requires it.
 - Chromium and the transient appliance controls must target the same intended display/session predictably.
-- Treat 1080p and 4K as support/evidence baselines, not rendering coordinate systems. PostcardScene-owned Scene/media layout must derive from the active logical viewport/region and must not fork geometry by output resolution.
+- Treat 1080p and 4K as reference sizes, not rendering coordinate systems. Do not cap output at 1080p because physical 4K qualification is pending. PostcardScene-owned Scene/media layout must derive from the active logical viewport/region and must not fork geometry by output resolution.
 - Preserve safe blank/background behavior while renderers are unavailable.
 - Handle boot without a display and later hotplug/reconnect according to the supported runtime contract.
 - Hardware-specific 1080p/4K, GPU/decode/audio/CEC claims require representative physical evidence; CI cannot prove HDMI hardware behavior.

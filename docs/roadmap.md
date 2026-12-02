@@ -59,7 +59,7 @@ Do not copy the user's original media into PostcardScene merely to index it.
 - viewport-driven image/pair geometry with no separate 1080p/4K layout branch; fit/crop and pair regions derive from the active content region
 - correct orientation/EXIF presentation behavior
 - Chromium image presentation through trusted disposable delivery (#57) and the shared #31 controller (#58)
-- useful 1080p/validated-4K quality without unnecessary source recompression
+- useful 1080p/4K quality without unnecessary source recompression
 - intentional color/profile behavior and actual browser-format evidence (#59)
 - bounded loading/decode behavior for malformed, huge, unreachable or unsupported media
 - optional simple fixed image-local fade in #57, without Widget transition configuration
@@ -213,7 +213,8 @@ protection/playback enforcement, Display UI and physical evidence remain later
 - Chromium and transient appliance controls target the same intended HDMI display/session
 - safe blank/background state during boot/renderer restart
 - EDID/display discovery and deterministic mode selection
-- physically qualified native 1080p and 4K HDMI output (#31/#66), independent of native 4K source video
+- physically qualified native 1080p HDMI output (#31/#66), independent of video source resolution
+- intended native 4K HDMI compatibility without a 1080p cap; physical 4K is an open follow-up (#194), not a V0 release gate
 - output-mode qualification remains separate from renderer geometry; PostcardScene-owned presentation derives from the active logical viewport and must not assume fixed 1080p/4K coordinates
 - boot with no display connected plus later hotplug/reconnect
 - graphics acceleration and audio-output baseline in #66, video decode evidence in #76
@@ -332,7 +333,7 @@ V0 documentation should remain lean while covering:
 - service/status/log/disk troubleshooting
 - media source/catalog/reconciliation behavior
 - image/video/audio behavior and limitations
-- graphics-session and tested 1080p/4K behavior
+- graphics-session and physically tested 1080p behavior, with intended but unqualified 4K identified separately
 - display-power configuration and practical CEC/DDC/DRM limitations
 - timezone/DST scheduling behavior
 - control-network/security/secrets/password-recovery boundary
