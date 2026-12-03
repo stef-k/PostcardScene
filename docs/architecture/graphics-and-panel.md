@@ -202,33 +202,33 @@ bounded group exit confirmation and leader reaping complete process cleanup.
 Native C2 launches use a private, short `TMPDIR` for Chromium's singleton socket
 and other temporary files. The controller removes only the directory it created,
 after process exit is confirmed. Uncertain cleanup retains ownership and prevents
-replacement. Strict Snap confinement masks the host's `/tmp` and resets
-`TMPDIR`. Ubuntu's managed launcher uses its packaged `.chromium-browser.init`
-hook to set `TMPDIR` inside confinement to an owned short directory under
-`$SNAP_USER_COMMON`. The runtime only publishes its fixed hook in the dedicated
-home if absent and rejects conflicting contents. It checks the real
-`SingletonSocket` before trusting startup and treats an escaped socket as
-uncertain cleanup. It never follows old profile links to clean Snap's private
-`/tmp` or sweeps other launches' directories.
+replacement. Native launchers still use RuntimeHost's system service as outer
+supervision.
 
-Ubuntu's managed Snap launch uses a unique cgroup-v2 transient scope in the
-appliance UID's existing PAM/logind systemd user manager. The scope name matches
-Snap's tracking format, so Snap does not move Chromium into an unrelated scope.
-Chromium cannot exec
-until the controller has recorded the boot and kernel cgroup identity under the
-private profile lock. The package hook verifies it is still in that scope.
-The initial journal is staged under a fixed profile name before any temporary
-directory is allocated. If publication fails, the controller removes only the
-verified, still-empty directory it just allocated. Unverified rollback or an
-interrupted publication leaves the staging entry to block replacement even after
-a runtime restart. An unpublished record alone never authorizes deletion.
-Recovery kills only the recorded cgroup and confirms it is empty, including
-descendants that left the launcher process group. Only then may it remove the
-recorded temporary directory and stale singleton links. The journal and temporary
-directory are replaceable browser state outside backup. Unknown links, changed
-identities and unconfirmed exit prevent replacement. Native launchers still use
-RuntimeHost's system service as outer supervision. #65 owns shared surfaces,
-#66 real package/Wayland/hardware evidence, and #8 later runtime integration.
+#### Managed Snap lifecycle (#93 C3a)
+
+The approved boundary is one reserved Snap-compatible transient scope in the
+appliance UID's existing PAM/logind systemd user manager on cgroup v2. Each
+activation has a fresh browser process and context-specific profile and CDP
+state. The controller leases the slot with a lock on the existing installed
+`/run/postcardscene` directory and opens a caller-lifetime exec gate only after
+scope enrollment. Scope reuse requires bounded systemd retirement and
+kernel confirmation that no live members remain, including descendants that
+left the launcher's process group. Recovery targets the same reserved scope
+without reading browser profiles or requiring Wayland. An unavailable manager
+prevents launch, and an unverified potentially live scope prevents replacement.
+
+Strict Snap confinement masks host `/tmp` and resets `TMPDIR`. The controller
+uses the stock package and does not allocate per-launch Snap scratch, install an
+init hook, write a launch journal, or follow singleton links for deletion.
+Scratch is replaceable package state, not process ownership or backup authority.
+#93 C3a requires actual installed Snap qualification. Measure retained launch
+scratch after at least 100 alternating context retirements and 20 forced deaths
+without intervening cleanup. Use the installed cleanup policy and maximum
+sustainable launch rate to substantiate the agreed 64 MiB/4,096-inode budget.
+Exclude active working files and normal profile data. An unproven bound or a
+failed scope mechanism leaves activation disabled. #65 owns shared surfaces and
+#66 retains hardware evidence.
 
 ### Shared surfaces and transient overlay/input (#65)
 

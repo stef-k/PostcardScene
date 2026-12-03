@@ -8,8 +8,7 @@ from postcardscene.graphics.chromium import (
     ChromiumController,
     ChromiumLaunchSpec,
 )
-from postcardscene.graphics.chromium._managed import managed_spec, retained_snap_specs
-from postcardscene.graphics.chromium._snap_tmp import LAUNCHER as SNAP_LAUNCHER
+from postcardscene.graphics.chromium._snap_scope import SNAP_LAUNCHER
 from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay import Overlay
 from postcardscene.graphics.surfaces import ContentSurfaces
@@ -25,15 +24,12 @@ def _check_executable(path):
 
 
 def _launch_specs(group):
-    trusted, web = BrowserContext.TRUSTED_IMAGE, BrowserContext.UNTRUSTED_WEB
-    if group == "managed":
-        return managed_spec(trusted), managed_spec(web), "/usr/bin/python3"
     if type(group) is not dict or group.keys() != _GROUP:
         raise ValueError("Incomplete or invalid playback launch group.")
     image = ChromiumLaunchSpec(group["command"], group["trusted_profile"])
     site = ChromiumLaunchSpec(group["command"], group["web_profile"])
     if image.command[0] == SNAP_LAUNCHER:
-        raise ValueError("Use the managed launch group for Snap Chromium.")
+        raise ValueError("Managed playback is not enabled.")
     if image.profile_root.is_relative_to(site.profile_root) or (
         site.profile_root.is_relative_to(image.profile_root)
     ):
@@ -43,10 +39,8 @@ def _launch_specs(group):
 
 
 def playback_components(group, session, database, policy, stop_event):
-    if group != "managed" and session is not None:
-        # A config change cannot authorize leaving a crashed managed owner behind.
-        for context, spec in retained_snap_specs():
-            ChromiumController(session, context, spec).recover()
+    if group == "managed":
+        raise ValueError("Managed playback is not enabled.")
     if group is False:
         return None, None
     if database is None:
@@ -58,9 +52,6 @@ def playback_components(group, session, database, policy, stop_event):
         ChromiumController(session, BrowserContext.TRUSTED_IMAGE, trusted),
         ChromiumController(session, BrowserContext.UNTRUSTED_WEB, web),
     )
-    if trusted.command == (SNAP_LAUNCHER,):
-        for browser in browsers:
-            browser.recover()
     surfaces = ContentSurfaces(*browsers)
     worker = PlaybackWorker.for_surfaces(database, policy, surfaces, stop_event)
     controls = Controls(worker, overlay, InputChannel(session), stop_event)

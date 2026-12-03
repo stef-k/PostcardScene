@@ -262,14 +262,12 @@ profile copying or login scripting. Long-lived protected credentials await #29.
 incognito-emulating deletion machinery is added. Never remove a root while its
 controller is running or its lock is held.
 
-On Ubuntu, the runtime's fixed managed Chromium init hook puts temporary
-sockets in a per-launch directory under `$SNAP_USER_COMMON`. A conflicting hook
-prevents launch. Old sockets outside the owned directory are left alone.
+On Ubuntu, the C3a boundary uses stock Snap scratch handling and
+[systemd browser retirement](../architecture/graphics-and-panel.md#managed-snap-lifecycle-93-c3a).
 Read-only inspection of Canonical Chromium revision 3611 on the Phase A host
-found three leftover singleton sockets under Snap's private `/tmp`. An isolated
-test used that revision's unmodified package launcher with a simulated
-confinement reset and real headless Chrome. After SIGKILL, the controller removed
-the socket and owned directory. This is not a confined ARM64 playback run.
+found three leftover singleton sockets under Snap's private `/tmp`. That
+observation does not establish a growth bound. C3a requires installed Snap
+evidence for repeated launches and forced exits before enabling playback.
 
 Configured web URLs accept HTTP/HTTPS, including deliberate loopback/private/LAN
 services and public/share identifiers. Source forms perform no DNS/HTTP/browser

@@ -413,7 +413,9 @@ muted and exposes no audio-routing commands. Intended audio requires a future
 enforceable output boundary and qualification. The #134 audit is not proof of
 these new paths.
 
-C3's launcher and profiles come only from trusted host provisioning. The Ubuntu
-Snap init hook is fixed application code in the dedicated runtime home, not a
-user command or content input. Runtime verifies its bytes and removes temporary
-files only from the invocation directory it owns after process-group retirement.
+C3's launcher, profiles and reserved systemd scope come only from trusted host
+provisioning. Managed Ubuntu retirement uses the non-root appliance UID's
+[systemd scope](graphics-and-panel.md#managed-snap-lifecycle-93-c3a), not
+profile metadata, an init hook or arbitrary PID matching. The trust boundary
+does not grant Flask or remote content access to that scope. Snap scratch is
+not authority to signal processes or delete paths.

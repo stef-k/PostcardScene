@@ -173,7 +173,7 @@ profile and top-level surface. Neither mpv nor labwc is a second Scene engine.
 The [C1 presenter](architecture/runtime-and-scheduling.md#image-and-web-presenter-93-c1)
 connects the trusted image adapter and isolated web browser to the playback
 worker. [C2](architecture/runtime-and-scheduling.md#pinned-video-presenter-93-c2)
-adds pinned video on a silent trusted Canvas. [C3](architecture/runtime-and-scheduling.md#runtimehost-activation-93-c3)
+adds pinned video on a silent trusted Canvas. [C3](architecture/runtime-and-scheduling.md#managed-playback-delivery-93-c3)
 wires both contexts and local controls into the managed runtime.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113

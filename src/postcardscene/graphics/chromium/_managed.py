@@ -8,28 +8,20 @@ from pathlib import Path
 
 from ._errors import ChromiumError, Failure
 from ._launch import BrowserContext, ChromiumLaunchSpec, private_directory
-from ._snap_tmp import LAUNCHER as SNAP_LAUNCHER
+from ._snap_scope import SNAP_LAUNCHER, SnapScope
 
 HOME = Path("/home/postcardscene")
 COMMON = Path("snap/chromium/common/postcardscene")
 
 
-def retained_snap_specs():
-    """Find installed profile authority even after an operator disables playback."""
+def retire_managed_browser():
+    """Service boundary for stop/restart, even without browser configuration."""
     try:
         account = pwd.getpwnam("postcardscene")
     except KeyError:
-        return ()
-    if (account.pw_uid, account.pw_dir) != (os.geteuid(), str(HOME)):
-        return ()
-    if platform.freedesktop_os_release().get("ID") != "ubuntu":
-        return ()
-    profiles = ((context, HOME / COMMON / context.value) for context in BrowserContext)
-    return tuple(
-        (context, ChromiumLaunchSpec((SNAP_LAUNCHER,), root, home=HOME))
-        for context, root in profiles
-        if os.path.lexists(root / "profile") or os.path.lexists(root / ".snap-launch")
-    )
+        return
+    if account.pw_uid == os.geteuid() != 0:
+        SnapScope().recover()
 
 
 def managed_spec(context: BrowserContext) -> ChromiumLaunchSpec:

@@ -810,9 +810,9 @@ quiescence through migration, activation and doctor checks; its length depends o
 the database and host. The snapshot captures state at backup time, not later writes
 before shutdown. No apt/snap upgrades or service identity changes occur.
 For updates from before #93 C3, install any missing system Python/GTK overlay
-packages from the supported host archive before invoking the updater. No config
-edits are needed to enable the managed launch group. It is supplied by the
-updated runtime unit and respects an explicit operator override.
+packages from the supported host archive before invoking the updater. Managed
+playback remains disabled until #93's checkpoints pass. C3c owns activation
+without changing operator configuration.
 
 Use an existing absolute backup destination accessible to `postcardscene-web`:
 

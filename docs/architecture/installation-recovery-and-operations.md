@@ -347,8 +347,9 @@ them across snap revisions. The native package does not depend on Snap. The
 installer reserves the entire home, never adopts an existing tree, and publishes
 a complete directory with a root-owned ownership record before any browser starts.
 The web account and `/var/lib/postcardscene` durable SQLite authority do not change.
-The runtime unit supplies C3's managed launch default on install and update.
-Existing operator config bytes are preserved; updates do not install packages.
+C3c owns managed activation on installation and update. Packaged playback stays
+disabled until #93's checkpoints pass. Existing operator config bytes are
+preserved and updates do not install packages.
 
 The exact older managed layout has the legacy passwd home and no new home.
 An authenticated forward update checks for collisions before disruption. Only

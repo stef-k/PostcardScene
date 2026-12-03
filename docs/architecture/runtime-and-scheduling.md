@@ -283,20 +283,22 @@ if a mounted read is stuck. #89 rejects queued seek/audio commands after their
 presentation retires, even if the same item replays. The trusted Canvas reports
 no audio capability until the host can enforce the intended output.
 
-### RuntimeHost activation (#93 C3)
+### Managed playback delivery (#93 C3)
 
-The managed unit supplies the [trusted launch group](../operations/runtime.md#playback-worker-capability-89)
-without changing durable operator config. RuntimeHost shares one #66 session with
-its output monitor, playback and controls. It starts one worker with both browser
-contexts under one surface owner, and one controls thread that waits for the
-compositor. Missing configuration leaves catalog-only media operation. Partial or
-invalid supplied authority fails startup closed.
+C3a owns the [managed Snap lifecycle](graphics-and-panel.md#managed-snap-lifecycle-93-c3a)
+and actual installed Snap qualification. Use the same bounded retirement before
+playback activation and from the existing runtime service's post-stop hook. This
+must work without opening either profile and when Idle, opted out or there is no
+Wayland socket. With no remaining scope, ordinary session unavailability does not
+block catalog work. If still-live ownership cannot be ruled out, exit nonzero and
+do not start playback.
 
-Before starting managed Snap playback, RuntimeHost reconciles both profiles,
-including the inactive context, after an operator opts out, and when no sequence
-is selected. This bounded startup check does not depend on Wayland readiness.
-If prior cleanup cannot be proven, RuntimeHost exits nonzero without starting a
-replacement browser.
+C3b owns one worker and one controls owner under RuntimeHost, using the same #66
+session as the output monitor. Missing configuration leaves catalog-only media
+operation. Partial or invalid supplied authority fails startup closed. C3c owns
+the managed launch group and clean-install/forward-update packaging without
+changing durable operator config. Packaged managed playback remains disabled
+while C3 or C4 checkpoints are incomplete.
 
 Shutdown closes the controls command gate through shared cancellation, then wakes
 and joins playback before waiting on other owners. Each worker keeps its existing

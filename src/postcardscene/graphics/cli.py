@@ -105,11 +105,27 @@ def wait_ready(session: WaylandSession, compositor_pid: int) -> int:
         time.sleep(0.1)
 
 
+def _retire_managed_browser() -> int:
+    from .chromium import ChromiumError
+    from .chromium._managed import retire_managed_browser
+
+    try:
+        retire_managed_browser()
+        return 0
+    except (ChromiumError, OSError):
+        print("Managed browser cleanup could not be verified.", file=sys.stderr)
+        return 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("launch", "wait", "status"))
+    parser.add_argument(
+        "action", choices=("launch", "wait", "status", "retire-managed-browser")
+    )
     parser.add_argument("--pid", type=int)
     args = parser.parse_args()
+    if args.action == "retire-managed-browser":
+        return _retire_managed_browser()
     if args.action == "wait" and args.pid is None:
         parser.error("wait requires --pid from the compositor service MainPID")
     try:

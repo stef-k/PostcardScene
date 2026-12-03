@@ -95,12 +95,15 @@ def _web_scenes(database, count):
     set_active_sequence(database, sequence)
 
 
-def test_managed_default_and_operator_opt_out(monkeypatch, tmp_path):
+def test_managed_launch_group_requires_later_activation(monkeypatch, tmp_path):
     monkeypatch.delenv("POSTCARDSCENE_CONFIG", raising=False)
     monkeypatch.delenv("POSTCARDSCENE_PLAYBACK_LAUNCH", raising=False)
     assert load_runtime_config()["PLAYBACK_LAUNCH"] is False
     monkeypatch.setenv("POSTCARDSCENE_PLAYBACK_LAUNCH", "managed")
-    assert load_runtime_config()["PLAYBACK_LAUNCH"] == "managed"
+    config = load_runtime_config()
+    assert config["PLAYBACK_LAUNCH"] == "managed"
+    with pytest.raises(ValueError, match="Managed playback is not enabled"):
+        RuntimeHost(config=config)
     config = tmp_path / "operator.py"
     config.write_text("PLAYBACK_LAUNCH = False\n")
     monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(config))

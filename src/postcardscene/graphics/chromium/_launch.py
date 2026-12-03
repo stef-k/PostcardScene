@@ -148,7 +148,7 @@ class Profile:
         except (OSError, ValueError):
             raise ChromiumError(Failure.INVALID_SPEC) from None
 
-    def acquire(self, *, clear_metadata=True):
+    def acquire(self):
         try:
             private_directory(self.root)
             private_directory(self.path)
@@ -157,8 +157,7 @@ class Profile:
                 raise ChromiumError(Failure.INVALID_SPEC)
             self._lock = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW)
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if clear_metadata:
-                self.clear_metadata()
+            self.clear_metadata()
         except (OSError, ChromiumError):
             self.release()
             raise ChromiumError(Failure.INVALID_SPEC) from None
@@ -262,6 +261,14 @@ class OwnedProcess:
         except OSError:
             raise ChromiumError(Failure.STARTUP_FAILED) from None
 
+    def close_gate(self):
+        try:
+            if self._child.stdin is not None:
+                # EOF cannot release the pre-exec gate.
+                self._child.stdin.close()
+        except OSError:
+            raise ChromiumError(Failure.CLEANUP_FAILED) from None
+
     def exited(self) -> bool:
         if self._reaped:
             return True
@@ -282,8 +289,7 @@ class OwnedProcess:
             return
         try:
             self.exited()  # Verify that we still own the unreaped leader.
-            if self._child.stdin is not None:
-                self._child.stdin.close()  # EOF cannot release the pre-exec gate.
+            self.close_gate()
             os.killpg(self.pid, signal.SIGTERM)
             time.sleep(0.25)
             os.killpg(self.pid, signal.SIGKILL)

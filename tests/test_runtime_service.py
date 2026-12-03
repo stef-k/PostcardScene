@@ -26,11 +26,16 @@ def test_packaged_runtime_service_contract():
             "Type": "exec",
             "User": "postcardscene",
             "Group": "postcardscene",
-            "Environment": (
-                "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py "
-                "POSTCARDSCENE_PLAYBACK_LAUNCH=managed"
+            "Environment": "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py",
+            "ExecStartPre": (
+                "/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli "
+                "retire-managed-browser"
             ),
             "ExecStart": "/opt/postcardscene/venv/bin/postcardscene-runtime",
+            "ExecStopPost": (
+                "/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli "
+                "retire-managed-browser"
+            ),
             "Restart": "on-failure",
             "RestartSec": "5",
             "TimeoutStartSec": "15",
