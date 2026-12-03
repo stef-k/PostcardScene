@@ -274,7 +274,12 @@ class ChromiumController:
             self._temp.retire()
             self._temp = None
         try:
-            if self._profile._lock is not None:
+            # Managed metadata is checked before the next launch. A damaged
+            # profile does not make confirmed scope retirement uncertain.
+            if (
+                self.spec.command != (SNAP_LAUNCHER,)
+                and self._profile._lock is not None
+            ):
                 self._profile.clear_metadata()
         except (OSError, ChromiumError):
             failed = True

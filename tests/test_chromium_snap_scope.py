@@ -107,6 +107,21 @@ def reserved_slot(tmp_path, monkeypatch):
     return _snap_scope.SnapScope()
 
 
+@pytest.fixture
+def manager_environment(reserved_slot):
+    env = {"XDG_RUNTIME_DIR": str(reserved_slot._user_runtime)}
+    status = subprocess.run(
+        ["/usr/bin/systemctl", "--user", "show-environment"],
+        env=env,
+        capture_output=True,
+        timeout=3,
+        check=False,
+    )
+    if status.returncode:
+        pytest.skip("requires a non-root systemd user manager")
+    return env
+
+
 def test_service_recovery_without_user_manager_needs_kernel_proof(
     tmp_path, monkeypatch, capsys, reserved_slot
 ):
@@ -132,19 +147,8 @@ def test_service_recovery_without_user_manager_needs_kernel_proof(
 
 @pytest.mark.parametrize("when", ["before_exec", "after_exec"])
 def test_reserved_scope_recovers_owner_death_without_profiles(
-    tmp_path, monkeypatch, reserved_slot, when
+    tmp_path, monkeypatch, reserved_slot, manager_environment, when
 ):
-    env = {"XDG_RUNTIME_DIR": str(reserved_slot._user_runtime)}
-    status = subprocess.run(
-        ["/usr/bin/systemctl", "--user", "show-environment"],
-        env=env,
-        capture_output=True,
-        timeout=3,
-        check=False,
-    )
-    if status.returncode:
-        pytest.skip("requires a non-root systemd user manager")
-
     for role in ("trusted", "web"):
         (tmp_path / role).mkdir(mode=0o700)
     launcher = tmp_path / "chromium"
@@ -181,6 +185,48 @@ def test_reserved_scope_recovers_owner_death_without_profiles(
                 owner.kill()
                 owner.wait(timeout=5)
             reserved_slot.recover()
+
+
+def test_managed_retirement_does_not_depend_on_valid_cdp_metadata(
+    tmp_path, monkeypatch, reserved_slot, manager_environment
+):
+    profile_root = tmp_path / "trusted"
+    profile_root.mkdir(mode=0o700)
+    launcher = tmp_path / "chromium"
+    launcher.write_text(f"#!{sys.executable}\n{_BROWSER}")
+    launcher.chmod(0o700)
+    monkeypatch.setattr(chromium, "SNAP_LAUNCHER", str(launcher))
+    monkeypatch.setattr(chromium._cdp, "connect_browser", lambda *args: object())
+    monkeypatch.setattr(
+        chromium._cdp,
+        "PageControl",
+        lambda *args: SimpleNamespace(
+            attach=lambda *args: None,
+            navigate=lambda *args: None,
+            close=lambda: None,
+        ),
+    )
+    session = SimpleNamespace(
+        inspect=lambda: SimpleNamespace(available=True),
+        client_environment=lambda: manager_environment,
+    )
+    spec = ChromiumLaunchSpec((str(launcher),), profile_root, home=tmp_path)
+    controller = ChromiumController(session, BrowserContext.TRUSTED_IMAGE, spec)
+    sentinel = tmp_path / "unrelated"
+    sentinel.write_text("unchanged")
+    metadata = profile_root / "profile/DevToolsActivePort"
+    try:
+        controller.ensure_started()
+        _wait_for((tmp_path / "pids").exists)
+        metadata.symlink_to(sentinel)
+        controller.stop()
+        assert not reserved_slot._populated()
+        assert metadata.is_symlink() and sentinel.read_text() == "unchanged"
+        with pytest.raises(ChromiumError, match="invalid_spec") as failure:
+            controller.ensure_started()
+        assert not failure.value.cleanup_failed
+    finally:
+        controller.stop()
 
 
 def test_competing_context_cannot_retire_the_slot(tmp_path, monkeypatch, reserved_slot):

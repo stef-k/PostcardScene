@@ -222,6 +222,7 @@ Strict Snap confinement masks host `/tmp` and resets `TMPDIR`. The controller
 uses the stock package and does not allocate per-launch Snap scratch, install an
 init hook, write a launch journal, or follow singleton links for deletion.
 Scratch is replaceable package state, not process ownership or backup authority.
+Stale CDP metadata is checked before profile reuse, not when retiring a scope.
 #93 C3a requires actual installed Snap qualification. Measure retained launch
 scratch after at least 100 alternating context retirements and 20 forced deaths
 without intervening cleanup. Use the installed cleanup policy and maximum
