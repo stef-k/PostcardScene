@@ -132,17 +132,25 @@ class Controls:
         if self.cancelled():
             return
         action = Action(value)
-        state = control_state(self.playback.status)
+        snapshot, video_ticket = self.playback.control_snapshot()
+        state = control_state(snapshot)
         if not state.enabled:
             return
-        self._hide_at = self.clock() + AUTO_HIDE_SECONDS
         command = playback_command(action, state)
+        # Both sockets/pipes belong to the same live controls generation.
+        # The overlay may have closed while we waited on compositor input.
+        health = self.overlay.status
+        if not health.available:
+            raise CapabilityError(health.reason)
+        self._hide_at = self.clock() + AUTO_HIDE_SECONDS
         outcome = Outcome.OK if action == Action.ACTIVITY else Outcome.UNAVAILABLE
         if command is not None:
             if self._pending is not None and not self._pending.done():
                 outcome = Outcome.BUSY
             else:
-                self._pending = self.playback.submit(*command)
+                self._pending = self.playback.submit(
+                    *command, video_ticket=video_ticket
+                )
                 outcome = Outcome.OK
         with self._lock:
             self._feedback = outcome

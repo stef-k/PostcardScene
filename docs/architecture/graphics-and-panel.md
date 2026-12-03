@@ -253,8 +253,11 @@ media loading, JSON IPC, codec/hwdec or playback controls are implemented.
 helper; GI remains outside main application imports and uv dependencies. #92
 extends #65 with common Previous/Play-Pause/Next and capability-aware video
 seek/audio controls. Closed target-free state travels over inherited ASCII
-pipes (maximum 1024 bytes per frame including newline). The helper returns only
-closed actions and the exact acknowledgement for the tagged request it applied.
+pipes (maximum 1024 bytes per frame including newline). Each request carries a
+non-repeating sequence and a fresh random challenge sent only with that request.
+The helper echoes the combined tag after
+applying the command and completing a Wayland round trip. Only one exact reply
+is valid per written request. The helper otherwise returns only closed actions.
 The bottom panel uses OVERLAY with zero exclusive zone and genuinely unmaps on
 hide. A separate transparent **8 logical-pixel bottom-edge** surface enables
 pointer/touch reveal only while controls are hidden and output is not suppressed.
@@ -273,16 +276,20 @@ five monotonic seconds without activity hides even when paused. Status updates
 never reset this timer. Suppression disables both panel and hotspot. Modest bounded
 polling services both private event sources; only needed state changes reach the
 helper. One pending command outcome provides small local feedback without another
-queue. The input owner serializes binds in the private control directory and
-reclaims an old socket only when the kernel confirms there is no receiver.
-A successful bind requires verified inode ownership before use. If ownership
-or removal cannot be proven, retain the directory lock, leave the unverified
-pathname untouched and fail fatally.
+queue. The input owner serializes pathname mutations under the private directory
+lock. It pins the socket file and verifies that a non-sending datagram connect to
+that inode reaches the exact bound socket in Linux socket diagnostics. Stale
+reclamation also connects to a pinned inode and requires a refused connection.
+If bind ownership or removal cannot be proven, retain the directory lock, leave
+the unverified pathname untouched and fail fatally. Pathname writers must honor
+the lock within the runtime-owned directory.
 
 Controls handle Wayland loss, EOF, a broken pipe and helper exit through the
-same retirement path. The overlay discards queued actions and checks peer
-liveness before returning any action, including those buffered during a reply.
-It pins the helper group until no live member remains, then validates residual
+same retirement path. Controls check the live overlay generation before
+dispatching from either endpoint. The overlay also checks liveness before
+returning a pipe action, including those buffered during a reply. Ownership of
+the helper group begins at spawn, before fallible pipe setup, and is pinned until
+no live member remains. Retirement then validates residual
 pipe frames without waiting for input, within the existing cleanup budget and
 1024-byte frame cap. A late reply may be validated only against its original
 outstanding request and cannot change visibility during retirement. An in-limit

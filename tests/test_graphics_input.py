@@ -169,6 +169,112 @@ def test_successful_bind_without_inode_proof_latches_input_ownership(
             os.close(channel._directory)
 
 
+def test_input_bind_never_adopts_a_substituted_live_socket(tmp_path, monkeypatch):
+    tmp_path.chmod(0o700)
+    channel = InputChannel(WaylandSession(tmp_path))
+    taken = channel.path.with_name("displaced")
+    bind = socket.socket.bind
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as foreign:
+        foreign.settimeout(0.5)
+
+        def substitute_at_bind(receiver, address):
+            bind(receiver, address)
+            channel.path.rename(taken)
+            bind(foreign, str(channel.path))
+
+        failure = None
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(socket.socket, "bind", substitute_at_bind)
+                try:
+                    channel.start()
+                except CapabilityError as error:
+                    failure = error
+                    with pytest.raises(CapabilityError, match="^cleanup_failed$"):
+                        channel.start()
+                finally:
+                    try:
+                        channel.stop()
+                    except CapabilityError:
+                        pass
+        finally:
+            if channel._directory is not None:
+                os.close(channel._directory)
+        assert channel.path.is_socket(), "retirement unlinked the foreign receiver"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"foreign", str(channel.path))
+        assert foreign.recv(32) == b"foreign"
+        assert failure is not None and failure.reason == "input_unavailable"
+        assert failure.cleanup_failed and not channel.status.available
+
+
+def test_input_bind_cannot_chmod_or_unlink_swap_after_identity_proof(
+    tmp_path, monkeypatch
+):
+    tmp_path.chmod(0o700)
+    channel = InputChannel(WaylandSession(tmp_path))
+    removed = channel.path.with_name("displaced")
+    chmod = os.chmod
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as foreign:
+
+        def substitute_at_chmod(path, mode, **kwargs):
+            channel.path.rename(removed)
+            foreign.bind(str(channel.path))
+            chmod(channel.path, 0o660)
+            chmod(path, mode, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "chmod", substitute_at_chmod)
+            try:
+                with pytest.raises(
+                    CapabilityError, match="^input_unavailable$"
+                ) as caught:
+                    channel.start()
+                assert caught.value.cleanup_failed and not channel.status.available
+                assert channel.path.stat().st_mode & 0o777 == 0o660
+                assert removed.stat().st_mode & 0o777 == 0o600
+            finally:
+                removed.replace(channel.path)
+                channel.stop()
+
+
+def test_reclaim_checks_the_pinned_socket_even_if_the_name_is_restored(
+    tmp_path, monkeypatch
+):
+    tmp_path.chmod(0o700)
+    contender = InputChannel(WaylandSession(tmp_path))
+    dead_path, saved = tmp_path / "dead", tmp_path / "live"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as dead:
+        dead.bind(str(dead_path))
+    connect = socket.socket.connect
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as live:
+        live.settimeout(0.5)
+        live.bind(str(contender.path))
+
+        def substitute_during_connect(probe, address):
+            contender.path.rename(saved)
+            dead_path.rename(contender.path)
+            try:
+                connect(probe, address)
+            finally:
+                contender.path.rename(dead_path)
+                saved.rename(contender.path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(socket.socket, "connect", substitute_during_connect)
+            try:
+                with pytest.raises(
+                    CapabilityError, match="^input_unavailable$"
+                ) as caught:
+                    contender.start()
+                assert not caught.value.cleanup_failed
+            finally:
+                contender.stop()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"live", str(contender.path))
+        assert live.recv(32) == b"live"
+
+
 def test_input_retirement_leaves_a_replaced_path_untouched(channel):
     original = channel.path.with_name("original.sock")
     channel.path.rename(original)

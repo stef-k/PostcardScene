@@ -233,6 +233,10 @@ promised. #9/#10 own suppression policy; this seam makes no physical-power claim
 Frozen thread-safe `status` contains fixed state/reason, composition IDs, remaining
 dwell at the last update and optional bounded video progress/audio capabilities.
 Media paths and web targets never enter it. No playback state is persisted.
+The controls owner gets that snapshot and its opaque video generation together.
+Capability-dependent commands carry the same generation through mailbox admission
+and execution. Replacing the video invalidates the ticket even when replaying
+the same catalog identity. General transport commands remain generation-independent.
 Unexpected thread failure or uncertain cleanup sets a fixed `failure` and the shared
 host stop event; no replacement content starts after authority loss. The owner must
 call `join()` when that event wakes: join cancels/wakes the operation or dwell wait,

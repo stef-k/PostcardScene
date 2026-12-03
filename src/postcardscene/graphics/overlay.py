@@ -2,6 +2,7 @@
 
 from collections import deque
 from pathlib import Path
+from secrets import token_hex
 
 from ._capability import (
     CapabilityError,
@@ -11,7 +12,13 @@ from ._capability import (
     client_environment,
     command_words,
 )
-from .control_protocol import MAX_MESSAGE_BYTES, REQUEST_ID_WIDTH, Action, ControlState
+from .control_protocol import (
+    MAX_MESSAGE_BYTES,
+    REQUEST_NONCE_BYTES,
+    REQUEST_SEQUENCE_WIDTH,
+    Action,
+    ControlState,
+)
 
 _ACTIONS = frozenset(action.value.encode("ascii") for action in Action)
 
@@ -31,7 +38,7 @@ class Overlay:
         self.visible = False
         self._events = deque(maxlen=16)
         self._reply = None
-        self._request_id = 0
+        self._request_sequence = 0
         self._retirement_failure = None
 
     @property
@@ -57,9 +64,12 @@ class Overlay:
                 [*self.command, str(Path(__file__).with_name("overlay_helper.py"))],
                 environment,
             )
+            # A ready frame may already be queued if pipe setup fails.
+            self._reply = b"ready"
+            self._request_sequence = 0
             self._process.max_line_bytes = MAX_MESSAGE_BYTES - 1
-            self._request_id = 0
-            self._expect(b"ready", deadline)
+            self._process.prepare_pipes()
+            self._expect_reply(deadline)
             self._reason = "ready"
         except CapabilityError as error:
             self._finish(error)
@@ -76,8 +86,7 @@ class Overlay:
             if keep_actions and action is not None:
                 self._events.append(action)
 
-    def _expect(self, reply, deadline):
-        self._reply = reply
+    def _expect_reply(self, deadline):
         while self._reply is not None:
             action = self._parse_frame(self._process.line(deadline))
             if action is not None:
@@ -94,14 +103,17 @@ class Overlay:
         try:
             if self._reason != "ready":
                 raise CapabilityError("unavailable")
-            # Only a successfully written request may have an outstanding reply.
+            # Only a successful write arms this one-time challenge. A frame
+            # queued after the drain cannot predict the challenge before delivery.
             self._drain(deadline, keep_actions=True)
-            self._request_id += 1
-            tag = f"{self._request_id:0{REQUEST_ID_WIDTH}x}"
-            if len(tag) != REQUEST_ID_WIDTH:
+            self._request_sequence += 1
+            sequence = f"{self._request_sequence:0{REQUEST_SEQUENCE_WIDTH}x}"
+            if len(sequence) != REQUEST_SEQUENCE_WIDTH:
                 raise CapabilityError("protocol_failed")
+            tag = sequence + token_hex(REQUEST_NONCE_BYTES)
             self._process.send(f"{tag} {command}", deadline)
-            self._expect(tag.encode("ascii") + b" " + reply, deadline)
+            self._reply = tag.encode("ascii") + b" " + reply
+            self._expect_reply(deadline)
         except CapabilityError as error:
             self._finish(error)
 

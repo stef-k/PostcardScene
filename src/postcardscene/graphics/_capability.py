@@ -98,6 +98,10 @@ class HelperProcess:
     """
 
     def __init__(self, argv, environment, *, trace=False):
+        self.buffer = bytearray()
+        self.max_line_bytes = 4096
+        self.reaped = False
+        self._ownership_lost = False
         try:
             self.child = subprocess.Popen(
                 argv,
@@ -113,12 +117,14 @@ class HelperProcess:
         except OSError:
             raise CapabilityError("startup_failed") from None
         self.reader = self.child.stderr if trace else self.child.stdout
-        os.set_blocking(self.reader.fileno(), False)
-        os.set_blocking(self.child.stdin.fileno(), False)
-        self.buffer = bytearray()
-        self.max_line_bytes = 4096
-        self.reaped = False
-        self._ownership_lost = False
+
+    def prepare_pipes(self):
+        """Only after the caller has recorded this group's retirement authority."""
+        try:
+            os.set_blocking(self.reader.fileno(), False)
+            os.set_blocking(self.child.stdin.fileno(), False)
+        except (OSError, ValueError):
+            raise CapabilityError("startup_failed") from None
 
     def exited(self):
         if self.reaped:

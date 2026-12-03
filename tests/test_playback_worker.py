@@ -9,6 +9,7 @@ import pytest
 
 from postcardscene.display_planner import DisplayStep, PlanResult, PlanStatus
 from postcardscene.playback_configuration import Eligibility
+from postcardscene.runtime.controls import Controls
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.playback_state import PlaybackState
 from postcardscene.runtime.presentation import (
@@ -411,6 +412,62 @@ def test_thread_serializes_cancellation_and_shutdown():
     assert presenter.threads == {worker.thread.ident}
     assert worker.thread.ident != get_ident()
     assert worker.status.state == "stopped" and worker.failure is None
+
+
+@pytest.mark.parametrize(
+    "action, absent, present",
+    [
+        ("seek_forward_10", ("seek", 10), ("seek", 10)),
+        ("volume_up_10", ("volume", 80), ("volume", 30)),
+    ],
+)
+def test_controls_cannot_submit_old_video_authorization_to_replacement(
+    monkeypatch, action, absent, present
+):
+    presenter = Presenter()
+    presenter.content = ContentSnapshot(seekable=True, audio_available=True, volume=70)
+    replay = PlanResult(PlanStatus.READY, step("video"))
+    worker = PlaybackWorker(
+        None,
+        presenter,
+        Event(),
+        planner=Planner([replay, replay]),
+        configuration=presenter.configuration,
+    )
+    ready = Event()
+    publish = worker._machine.publish
+
+    def notify(status):
+        publish(status)
+        if status.video is not None:
+            ready.set()
+
+    worker._machine.publish = notify
+    submit = worker.submit
+    submitted = []
+
+    def replace_before_submit(name, value, **kwargs):
+        presenter.content = replace(presenter.content, volume=20)
+        assert submit("next").result(2) == Outcome.OK
+        submitted.append(submit(name, value, **kwargs))
+        return submitted[-1]
+
+    owner = Controls(
+        worker, SimpleNamespace(status=SimpleNamespace(available=True)), None, Event()
+    )
+    worker.start()
+    try:
+        assert ready.wait(2)
+        with monkeypatch.context() as patch:
+            patch.setattr(worker, "submit", replace_before_submit)
+            owner.activity(action)
+        assert submitted[0].result(2) == Outcome.UNAVAILABLE
+        assert absent not in presenter.calls
+        owner.activity(action)
+        assert owner._pending.result(2) == Outcome.OK
+        assert present in presenter.calls
+    finally:
+        worker.join()
 
 
 def test_mailbox_bounded_and_invalid_commands_rejected():

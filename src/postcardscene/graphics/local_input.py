@@ -6,6 +6,7 @@ import os
 import select
 import socket
 import stat
+import struct
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -16,6 +17,65 @@ from .control_protocol import Action
 EVENTS = frozenset(action.value.encode("ascii") for action in Action)
 SOCKET_NAME = "postcardscene-input.sock"
 
+# Linux sock_diag UAPI, querying only the peer of one pinned datagram socket.
+_NETLINK_SOCK_DIAG = 4
+_SOCK_DIAG_BY_FAMILY = 20
+_NLM_F_REQUEST = 1
+_UDIAG_SHOW_PEER = 4
+_UNIX_DIAG_PEER = 2
+_NL_HEADER = struct.Struct("=IHHII")
+_DIAG_MESSAGE = struct.Struct("=BBBBIII")
+_NL_ATTRIBUTE = struct.Struct("=HH")
+
+
+def _peer_inode(probe):
+    inode = os.fstat(probe.fileno()).st_ino
+    no_filter = 0xFFFFFFFF  # Any state and no cookie filter for this live FD.
+    request = struct.pack(
+        "=BBHIIIII",
+        socket.AF_UNIX,
+        0,
+        0,
+        no_filter,
+        inode,
+        _UDIAG_SHOW_PEER,
+        no_filter,
+        no_filter,
+    )
+    header = _NL_HEADER.pack(
+        _NL_HEADER.size + len(request), _SOCK_DIAG_BY_FAMILY, _NLM_F_REQUEST, 1, 0
+    )
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, _NETLINK_SOCK_DIAG) as diag:
+        diag.settimeout(0.1)
+        diag.sendto(header + request, (0, 0))
+        data, sender = diag.recvfrom(256)
+    if sender != (0, 0) or len(data) < _NL_HEADER.size + _DIAG_MESSAGE.size:
+        raise ValueError
+    size, kind, _, sequence, _ = _NL_HEADER.unpack_from(data)
+    family, sock_type, _, _, reported, *_ = _DIAG_MESSAGE.unpack_from(
+        data, _NL_HEADER.size
+    )
+    if (size, kind, sequence) != (len(data), _SOCK_DIAG_BY_FAMILY, 1) or (
+        family,
+        sock_type,
+        reported,
+    ) != (socket.AF_UNIX, socket.SOCK_DGRAM, inode):
+        raise ValueError
+    offset = _NL_HEADER.size + _DIAG_MESSAGE.size
+    peer = None
+    while offset + _NL_ATTRIBUTE.size <= size:
+        length, attribute = _NL_ATTRIBUTE.unpack_from(data, offset)
+        if not _NL_ATTRIBUTE.size <= length <= size - offset:
+            raise ValueError
+        if attribute == _UNIX_DIAG_PEER:
+            if length != 8 or peer is not None:
+                raise ValueError
+            (peer,) = struct.unpack_from("=I", data, offset + _NL_ATTRIBUTE.size)
+        offset += (length + 3) & ~3
+    if offset != size or peer is None:
+        raise ValueError
+    return peer
+
 
 class InputChannel:
     def __init__(self, session):
@@ -24,7 +84,7 @@ class InputChannel:
         self._socket = None
         self._directory = None
         self._bound = False
-        self._identity = None
+        self._bound_fd = None
         self.status = CapabilityStatus(False, "stopped")
 
     def start(self):
@@ -50,11 +110,7 @@ class InputChannel:
             self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             self._socket.bind(self._address())
             self._bound = True
-            info = self._endpoint()
-            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.geteuid():
-                raise ValueError
-            self._identity = (info.st_dev, info.st_ino)
-            os.chmod(SOCKET_NAME, 0o600, dir_fd=self._directory)
+            self._verify_bound_endpoint()
             self._socket.setblocking(False)
             self.status = CapabilityStatus(True, "ready")
         except (OSError, ValueError):
@@ -72,28 +128,62 @@ class InputChannel:
     def _address(self):
         return f"/proc/self/fd/{self._directory}/{SOCKET_NAME}"
 
+    def _open_endpoint(self):
+        return os.open(SOCKET_NAME, os.O_PATH | os.O_NOFOLLOW, dir_fd=self._directory)
+
+    def _matches_endpoint(self, info):
+        current = self._endpoint()
+        return (info.st_dev, info.st_ino) == (current.st_dev, current.st_ino)
+
+    def _verify_bound_endpoint(self):
+        fd = self._open_endpoint()
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.geteuid():
+                raise ValueError
+            # The path inode and the socket FD's sockfs inode are different.
+            # Connect to the pinned file and ask Linux which live socket it
+            # reached. Neither the probe nor diagnostics send an input datagram.
+            path = f"/proc/self/fd/{fd}"
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
+                probe.setblocking(False)
+                probe.connect(path)
+                if _peer_inode(probe) != os.fstat(self._socket.fileno()).st_ino:
+                    raise ValueError
+            if not self._matches_endpoint(info):
+                raise ValueError
+            self._bound_fd = fd
+            os.chmod(path, 0o600)
+            if not self._matches_endpoint(info):
+                raise ValueError
+        finally:
+            if self._bound_fd != fd:
+                os.close(fd)
+
     def _reclaim_socket(self):
         try:
-            previous = self._endpoint()
+            fd = self._open_endpoint()
         except FileNotFoundError:
             return
-        if not stat.S_ISSOCK(previous.st_mode) or previous.st_uid != os.geteuid():
-            raise ValueError
-        # A nonblocking datagram connect sends no input. Only ECONNREFUSED
-        # proves there is no receiver behind this exact socket inode.
-        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
-            probe.setblocking(False)
-            try:
-                probe.connect(self._address())
-            except OSError as error:
-                if error.errno != errno.ECONNREFUSED:
-                    raise
-            else:
+        try:
+            previous = os.fstat(fd)
+            if not stat.S_ISSOCK(previous.st_mode) or previous.st_uid != os.geteuid():
                 raise ValueError
-        current = self._endpoint()
-        if (previous.st_dev, previous.st_ino) != (current.st_dev, current.st_ino):
-            raise ValueError
-        os.unlink(SOCKET_NAME, dir_fd=self._directory)
+            # Only ECONNREFUSED proves no receiver for this pinned inode.
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
+                probe.setblocking(False)
+                try:
+                    probe.connect(f"/proc/self/fd/{fd}")
+                except OSError as error:
+                    if error.errno != errno.ECONNREFUSED:
+                        raise
+                else:
+                    raise ValueError
+            if not self._matches_endpoint(previous):
+                raise ValueError
+            os.unlink(SOCKET_NAME, dir_fd=self._directory)
+        finally:
+            os.close(fd)
 
     def receive(self, *, timeout_seconds=0.1, cancelled=None):
         deadline = Deadline(timeout_seconds, cancelled)
@@ -135,17 +225,17 @@ class InputChannel:
     def _remove_owned_path(self):
         if not self._bound:
             return
-        if self._identity is None:
+        if self._bound_fd is None:
             raise CapabilityError("cleanup_failed")
         try:
-            info = self._endpoint()
-            if (info.st_dev, info.st_ino) != self._identity:
+            if not self._matches_endpoint(os.fstat(self._bound_fd)):
                 raise CapabilityError("cleanup_failed")
             os.unlink(SOCKET_NAME, dir_fd=self._directory)
         except FileNotFoundError:
             pass
+        fd, self._bound_fd = self._bound_fd, None
+        os.close(fd)
         self._bound = False
-        self._identity = None
 
     def stop(self):
         self.status = CapabilityStatus(False, "stopped")

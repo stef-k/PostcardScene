@@ -386,10 +386,11 @@ The helper writes `ready` after toolkit/layer-shell initialization and a Wayland
 round trip, initially with neither input surface mapped. The parent sends closed
 JSON state with exactly `enabled`, `visible`, `paused`, `seekable`, `audio`, `muted`
 and `volume`. The first five fields are booleans, `muted` is boolean/null, and
-`volume` is integer 0–100/null. Commands carry a 16-digit lowercase hexadecimal
-request ID followed by a space. After applying the command and completing a
-Wayland round trip, the helper replies with the same ID and `updated`, `shown`
-or `hidden` as appropriate. Only the exact outstanding reply is accepted.
+`volume` is integer 0–100/null. Commands carry a 48-digit lowercase hexadecimal
+tag (16 digits of sequence and 32 of random challenge), followed by a space.
+After applying the command and completing a Wayland round trip, the helper
+replies with the same tag and `updated`, `shown` or `hidden` as appropriate.
+Only the exact outstanding reply is accepted.
 No title/path/URL/HTML/progress payload is needed. Frames are ASCII and bounded to
 1024 bytes including newline; duplicate/unknown keys and wrong types are rejected.
 The idempotent `show`/`hide` commands remain for controlled diagnostics; `stop`
@@ -401,7 +402,8 @@ Helper output and the private socket accept only `activity`, `previous`,
 `volume_down_10`, `volume_up_10`. The inherited-pipe parent retains at most 16
 events. `InputChannel` binds `postcardscene-input.sock` with mode 0600 in #62's
 validated 0700 runtime directory, rejects live or unverified endpoints and removes
-only its verified inode. An unverified successful bind prevents replacement.
+only its verified inode. Linux socket diagnostics must confirm the bound receiver
+without sending any input. An unverified successful bind prevents replacement.
 Unknown/oversized datagrams fail closed. The emitter has a 100 ms
 send bound and prints no raw diagnostics.
 
@@ -426,8 +428,9 @@ and joins within five seconds. It alternates bounded socket/pipe reads on one
 thread, sends changed state only as needed, and forwards to #89 rather than
 executing media work. Controls start hidden and auto-hide five monotonic seconds
 after local activity, including while paused; snapshot refresh does not prolong
-visibility. Capability actions unavailable in current playback return small local
-feedback; unknown mute/volume values are not guessed. Ordinary helper or Wayland
+visibility. Both inputs require a live overlay peer at dispatch. Video capability
+actions unavailable in the same playback generation return small local feedback.
+Unknown mute/volume values are not guessed. Ordinary helper or Wayland
 loss can recover after both endpoints retire and Wayland is ready again. A
 malformed helper frame or local input datagram stops automatic controls recovery
 without stopping playback, even during peer loss. Pending input is checked within

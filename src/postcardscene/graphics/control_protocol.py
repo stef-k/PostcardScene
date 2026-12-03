@@ -5,7 +5,9 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 
 MAX_MESSAGE_BYTES = 1024
-REQUEST_ID_WIDTH = 16
+REQUEST_SEQUENCE_WIDTH = 16
+REQUEST_NONCE_BYTES = 16
+REQUEST_ID_WIDTH = REQUEST_SEQUENCE_WIDTH + 2 * REQUEST_NONCE_BYTES
 
 
 class Action(StrEnum):

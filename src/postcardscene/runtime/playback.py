@@ -19,6 +19,7 @@ from postcardscene.runtime.scene_presenter import ScenePresenter
 MAILBOX_LIMIT = 32
 JOIN_SECONDS = 5.0
 _VIDEO_COMMANDS = frozenset({"seek_relative", "mute", "unmute", "set_volume"})
+_CURRENT_VIDEO = object()
 
 
 class PlaybackWorker:
@@ -76,6 +77,11 @@ class PlaybackWorker:
         with self._condition:
             return self._status
 
+    def control_snapshot(self):
+        """Pair the capability snapshot with its opaque presentation ticket."""
+        with self._condition:
+            return self._status, self._video_ticket
+
     @property
     def failure(self):
         with self._condition:
@@ -103,19 +109,27 @@ class PlaybackWorker:
     def start(self):
         self.thread.start()
 
-    def submit(self, name, value=None):
+    def submit(self, name, value=None, *, video_ticket=_CURRENT_VIDEO):
+        """Submit a command, optionally authorized by an earlier control snapshot."""
         result = Future()
         with self._condition:
+            current = self._video_ticket
             if (
                 self._closed
                 or self.stop_event.is_set()
                 or not valid_command(name, value)
             ):
                 result.set_result(Outcome.REJECTED)
+            elif (
+                name in _VIDEO_COMMANDS
+                and video_ticket is not _CURRENT_VIDEO
+                and (current is None or video_ticket is not current)
+            ):
+                result.set_result(Outcome.UNAVAILABLE)
             elif len(self._commands) >= MAILBOX_LIMIT:
                 result.set_result(Outcome.BUSY)
             else:
-                self._commands.append((name, value, result, self._video_ticket))
+                self._commands.append((name, value, result, current))
                 if name in {
                     "next",
                     "previous",
@@ -155,6 +169,7 @@ class PlaybackWorker:
                 self._failure = reason
                 self._failure_primary_reason = primary_reason
             self._status = PlaybackStatus(state="error", reason=self._failure)
+            self._video_ticket = None
             self._closed = True
             self.stop_event.set()
             self._operation_cancel.set()

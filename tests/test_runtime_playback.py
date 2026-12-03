@@ -64,6 +64,7 @@ def endpoints(monkeypatch):
 
         return SimpleNamespace(
             command=(system_python,),
+            status=SimpleNamespace(available=True),
             start=lambda **kw: overlay_starts.append(session),
             stop=lambda: overlay_stops.append(session),
             update=lambda *a, **kw: None,

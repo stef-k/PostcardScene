@@ -2,6 +2,7 @@
 
 import os
 import select
+import signal
 import socket
 import sys
 from concurrent.futures import Future
@@ -17,6 +18,7 @@ from test_graphics_helpers import session as session
 
 from postcardscene.graphics._capability import CapabilityError
 from postcardscene.graphics.control_protocol import (
+    REQUEST_ID_WIDTH,
     Action,
     ControlState,
     buttons,
@@ -32,6 +34,7 @@ from postcardscene.runtime.presentation import ContentSnapshot, Outcome, Playbac
 
 class Endpoint:
     def __init__(self):
+        self.status = SimpleNamespace(available=True)
         self.states = []
         self.stopped = False
         self.started = Event()
@@ -58,13 +61,14 @@ class Endpoint:
 def controls():
     submitted = []
 
-    def submit(*command):
+    def submit(*command, video_ticket):
         submitted.append(command)
         result = Future()
         result.set_result(Outcome.OK)
         return result
 
     playback = SimpleNamespace(status=PlaybackStatus(), submit=submit)
+    playback.control_snapshot = lambda: (playback.status, None)
     clock = SimpleNamespace(now=0.0)
     instance = Controls(
         playback, Endpoint(), Endpoint(), Event(), clock=lambda: clock.now
@@ -126,7 +130,7 @@ def test_actions_capabilities_and_bounded_feedback(controls):
         ("set_volume", 100),
     ]
     pending = Future()
-    owner.playback.submit = lambda *_: pending
+    owner.playback.submit = lambda *_, **_kwargs: pending
     owner.activity("next")
     owner.activity("previous")
     assert owner.feedback == Outcome.BUSY
@@ -348,6 +352,42 @@ def test_controls_fatal_reason_survives_later_host_cleanup(
     assert failure.reason == "helper_exited"
 
 
+@pytest.mark.parametrize("malformed", [False, True])
+def test_compositor_input_cannot_dispatch_after_overlay_exit(
+    overlay, session, tmp_path, monkeypatch, malformed
+):
+    session.control_directory = tmp_path
+    session.validate_control_directory = lambda: None
+    tmp_path.chmod(0o700)
+    channel = InputChannel(session)
+    receive = channel.receive
+
+    def receive_across_exit(**kwargs):
+        process = overlay._process
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"next", str(channel.path))
+            if malformed:
+                sender.sendto(b"invalid", str(channel.path))
+        action = receive(**kwargs)
+        assert action == "next"
+        with os.fdopen(os.pidfd_open(process.child.pid), "rb") as peer:
+            os.kill(process.child.pid, signal.SIGKILL)
+            assert select.select([peer], [], [], 1)[0]
+        return action
+
+    monkeypatch.setattr(channel, "receive", receive_across_exit)
+    submitted = []
+    playback = SimpleNamespace(
+        status=PlaybackStatus(), submit=lambda *cmd, **kwargs: submitted.append(cmd)
+    )
+    playback.control_snapshot = lambda: (playback.status, None)
+    owner = Controls(playback, overlay, channel, Event())
+    assert owner._attempt() is not malformed
+    assert not submitted
+    assert owner.status.reason == ("protocol_failed" if malformed else "helper_exited")
+    assert not owner.stop_event.is_set() and not channel.path.exists()
+
+
 def test_closed_state_and_stream_framing():
     state = ControlState(
         enabled=True,
@@ -374,18 +414,28 @@ def test_closed_state_and_stream_framing():
     panel = SimpleNamespace(
         state=ControlState(), update=lambda value: setattr(panel, "state", value)
     )
-    replies = []
-    parser = Commands(panel, lambda: None, replies.append)
-    command = b"0000000000000001 " + encoded
+    frames = []
+    tag1, tag2 = "a" * REQUEST_ID_WIDTH, "b" * REQUEST_ID_WIDTH
+    parser = Commands(panel, lambda: frames.append(panel.state), frames.append)
+    command = tag1.encode() + b" " + encoded
     assert parser.feed(command[:20])
-    assert not replies
-    assert parser.feed(command[20:] + b"\n0000000000000002 hide\n")
-    assert replies == ["0000000000000001 updated", "0000000000000002 hidden"]
+    assert not frames
+    assert parser.feed(command[20:] + f"\n{tag2} hide\n".encode())
+    assert frames == [
+        state,
+        f"{tag1} updated",
+        replace(state, visible=False),
+        f"{tag2} hidden",
+    ]
     assert not panel.state.visible
     assert not parser.feed(b"x" * 1024)
-    for invalid in (b"hide", b"raw-key", b"X000000000000002 show"):
-        assert not Commands(panel, lambda: None, replies.append).feed(invalid + b"\n")
-        assert not panel.state.visible and len(replies) == 2
+    for invalid in (
+        b"hide",
+        b"raw-key",
+        b"X" + b"0" * (REQUEST_ID_WIDTH - 1) + b" show",
+    ):
+        assert not Commands(panel, lambda: None, frames.append).feed(invalid + b"\n")
+        assert not panel.state.visible and len(frames) == 4
 
 
 def test_overlay_pins_both_gtk3_namespaces_before_import(monkeypatch):

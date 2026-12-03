@@ -97,6 +97,7 @@ class MpvSurfaceProbe:
                 {**environment, "WAYLAND_DEBUG": "1"},
                 trace=True,
             )
+            self._process.prepare_pipes()
             self._thread = Thread(target=self._observe, daemon=True)
             self._thread.start()
             while not self._ready.wait(deadline.check()):
