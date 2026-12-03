@@ -8,7 +8,7 @@ from postcardscene.graphics.chromium import (
     ChromiumController,
     ChromiumLaunchSpec,
 )
-from postcardscene.graphics.chromium._managed import managed_spec
+from postcardscene.graphics.chromium._managed import managed_spec, retained_snap_specs
 from postcardscene.graphics.chromium._snap_tmp import LAUNCHER as SNAP_LAUNCHER
 from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay import Overlay
@@ -43,6 +43,10 @@ def _launch_specs(group):
 
 
 def playback_components(group, session, database, policy, stop_event):
+    if group != "managed" and session is not None:
+        # A config change cannot authorize leaving a crashed managed owner behind.
+        for context, spec in retained_snap_specs():
+            ChromiumController(session, context, spec).recover()
     if group is False:
         return None, None
     if database is None:
@@ -50,10 +54,14 @@ def playback_components(group, session, database, policy, stop_event):
     trusted, web, system_python = _launch_specs(group)
     overlay = Overlay(session, system_python)
     _check_executable(overlay.command[0])
-    surfaces = ContentSurfaces(
+    browsers = (
         ChromiumController(session, BrowserContext.TRUSTED_IMAGE, trusted),
         ChromiumController(session, BrowserContext.UNTRUSTED_WEB, web),
     )
+    if trusted.command == (SNAP_LAUNCHER,):
+        for browser in browsers:
+            browser.recover()
+    surfaces = ContentSurfaces(*browsers)
     worker = PlaybackWorker.for_surfaces(database, policy, surfaces, stop_event)
     controls = Controls(worker, overlay, InputChannel(session), stop_event)
     return worker, controls

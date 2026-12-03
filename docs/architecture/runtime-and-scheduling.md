@@ -288,6 +288,12 @@ contexts under one surface owner, and one controls thread that waits for the
 compositor. Missing configuration leaves catalog-only media operation. Partial or
 invalid supplied authority fails startup closed.
 
+Before starting managed Snap playback, RuntimeHost reconciles both profiles,
+including the inactive context, after an operator opts out, and when no sequence
+is selected. This bounded startup check does not depend on Wayland readiness.
+If prior cleanup cannot be proven, RuntimeHost exits nonzero without starting a
+replacement browser.
+
 Shutdown closes the controls command gate through shared cancellation, then wakes
 and joins playback before waiting on other owners. Each worker keeps its existing
 bounded join. Other joins still run if one fails. Catalog, output and panel owners

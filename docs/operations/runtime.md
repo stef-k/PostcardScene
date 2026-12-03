@@ -288,6 +288,14 @@ added.
 Shutdown closes the local controls command gate, wakes playback and cancels and
 retires in-flight content before waiting on controls and the independent catalog,
 output and panel owners. Playback and controls each have a five-second join bound.
+
+On managed Ubuntu, RuntimeHost checks both Snap Chromium profiles at startup,
+even if playback is Idle. It retires any previously recorded browser scope before
+launching another. A missing systemd user manager prevents a new Snap launch. An
+unverifiable old scope, changed directory identity or unrecorded singleton state
+stops recovery rather than reusing the profile. Do not delete the launch records
+or follow singleton links to clear this failure. Controls reconnect automatically
+after a recoverable labwc restart without restarting the playback worker.
 Uncertain cleanup exits nonzero so systemd can reap remaining process authority.
 
 The local Python command seam accepts `next`, `previous`, `pause`, `resume`,

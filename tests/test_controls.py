@@ -1,9 +1,10 @@
 """Controls own only transient chrome; commands remain serialized by playback."""
 
+import sys
 from concurrent.futures import Future
 from dataclasses import replace
 from threading import Event
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from xml.etree import ElementTree
 
 import pytest
@@ -15,7 +16,7 @@ from postcardscene.graphics.control_protocol import (
     buttons,
     decode_state,
 )
-from postcardscene.graphics.overlay_helper import Commands
+from postcardscene.graphics.overlay_helper import Commands, run
 from postcardscene.runtime.controls import Controls
 from postcardscene.runtime.presentation import ContentSnapshot, Outcome, PlaybackStatus
 
@@ -227,6 +228,27 @@ def test_closed_state_and_stream_framing():
     assert replies == ["updated", "hidden"] and not panel.state.visible
     assert not parser.feed(b"x" * 1024)
     assert not Commands(panel, lambda: None, replies.append).feed(b"raw-key\n")
+
+
+def test_overlay_pins_both_gtk3_namespaces_before_import(monkeypatch):
+    versions = {}
+    gi = ModuleType("gi")
+    gi.require_version = lambda namespace, version: versions.update(
+        {namespace: version}
+    )
+    repository = ModuleType("gi.repository")
+
+    def load(namespace):
+        if namespace in {"Gtk", "Gdk", "GLib", "GtkLayerShell"}:
+            assert versions == {"Gtk": "3.0", "Gdk": "3.0", "GtkLayerShell": "0.1"}
+            return SimpleNamespace(is_supported=lambda: False)
+        raise AttributeError(namespace)
+
+    repository.__getattr__ = load
+    monkeypatch.setitem(sys.modules, "gi", gi)
+    monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.setenv("GDK_BACKEND", "wayland")
+    assert run() == 1  # Stops only at the intentionally unsupported fake display.
 
 
 def test_button_vocabulary_and_fixed_production_mapping():

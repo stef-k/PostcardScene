@@ -1,5 +1,8 @@
 """Private, bounded compositor-command channel for fixed playback actions."""
 
+import errno
+import fcntl
+import os
 import socket
 import stat
 from pathlib import Path
@@ -18,6 +21,7 @@ class InputChannel:
         self.session = session
         self.path = session.control_directory / SOCKET_NAME
         self._socket = None
+        self._directory = None
         self._identity = None
         self.status = CapabilityStatus(False, "stopped")
 
@@ -27,20 +31,60 @@ class InputChannel:
         connection = None
         try:
             self.session.validate_control_directory()
+            self._directory = os.open(
+                self.path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            )
+            directory = os.fstat(self._directory)
+            if (
+                directory.st_uid != os.geteuid()
+                or stat.S_IMODE(directory.st_mode) != 0o700
+            ):
+                raise ValueError
+            fcntl.flock(self._directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self._reclaim_socket()
             connection = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-            connection.bind(str(self.path))  # Never unlink a stale/foreign owner.
-            info = self.path.lstat()
+            connection.bind(self._address())
+            info = self._endpoint()
             self._identity = (info.st_dev, info.st_ino)
-            self.path.chmod(0o600)
+            os.chmod(SOCKET_NAME, 0o600, dir_fd=self._directory)
             connection.setblocking(False)
             self._socket = connection
             self.status = CapabilityStatus(True, "ready")
         except (OSError, ValueError):
             if connection is not None:
                 connection.close()
-            self._remove_owned_path()
+            self.stop()
             self.status = CapabilityStatus(False, "input_unavailable")
             raise CapabilityError("input_unavailable") from None
+
+    def _endpoint(self):
+        return os.stat(SOCKET_NAME, dir_fd=self._directory, follow_symlinks=False)
+
+    def _address(self):
+        return f"/proc/self/fd/{self._directory}/{SOCKET_NAME}"
+
+    def _reclaim_socket(self):
+        try:
+            previous = self._endpoint()
+        except FileNotFoundError:
+            return
+        if not stat.S_ISSOCK(previous.st_mode) or previous.st_uid != os.geteuid():
+            raise ValueError
+        # A nonblocking datagram connect sends no input. Only ECONNREFUSED
+        # proves there is no receiver behind this exact socket inode.
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
+            probe.setblocking(False)
+            try:
+                probe.connect(self._address())
+            except OSError as error:
+                if error.errno != errno.ECONNREFUSED:
+                    raise
+            else:
+                raise ValueError
+        current = self._endpoint()
+        if (previous.st_dev, previous.st_ino) != (current.st_dev, current.st_ino):
+            raise ValueError
+        os.unlink(SOCKET_NAME, dir_fd=self._directory)
 
     def receive(self, *, timeout_seconds=0.1, cancelled=None):
         import select
@@ -66,9 +110,9 @@ class InputChannel:
     def _remove_owned_path(self):
         if self._identity is not None:
             try:
-                info = self.path.lstat()
+                info = self._endpoint()
                 if (info.st_dev, info.st_ino) == self._identity:
-                    self.path.unlink()
+                    os.unlink(SOCKET_NAME, dir_fd=self._directory)
             except FileNotFoundError:
                 pass
             self._identity = None
@@ -81,13 +125,14 @@ class InputChannel:
             self._remove_owned_path()
         except OSError:
             raise CapabilityError("cleanup_failed") from None
+        if self._directory is not None:
+            os.close(self._directory)
+            self._directory = None
         self.status = CapabilityStatus(False, "stopped")
 
 
 def emit(session, event):
     """Fixed emitter destination under validated application runtime authority."""
-    import os
-
     if not isinstance(event, str) or event not in {action.value for action in Action}:
         raise CapabilityError("invalid_event")
     try:

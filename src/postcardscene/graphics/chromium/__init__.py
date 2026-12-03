@@ -20,6 +20,7 @@ from ._launch import (
     Profile,
     launch_arguments,
 )
+from ._snap_scope import SnapScope
 from ._snap_tmp import LAUNCHER as SNAP_LAUNCHER
 from ._snap_tmp import SnapLaunchDirectory
 from ._video import VideoCommand, video_expression
@@ -86,6 +87,19 @@ class ChromiumController:
         self._control = None
         self._temp = None
 
+    def recover(self):
+        """Retire a previous Snap launch even when no scene will use this context."""
+        if self.spec.command != (SNAP_LAUNCHER,):
+            return
+        if self._temp is not None or self._process is not None:
+            raise ChromiumError(Failure.CLEANUP_FAILED)
+        self._profile.acquire(clear_metadata=False)
+        try:
+            SnapLaunchDirectory(self.spec.home, self._profile).retire()
+            self._clear_startup_metadata()
+        finally:
+            self._profile.release()
+
     def ensure_started(
         self,
         *,
@@ -118,12 +132,7 @@ class ChromiumController:
             environment = self.session.client_environment()
         except (OSError, ValueError):
             raise ChromiumError(Failure.SESSION_UNAVAILABLE) from None
-        self._profile.acquire()
-        self._temp = (
-            SnapLaunchDirectory(self.spec.home, self._profile)
-            if self.spec.command == (SNAP_LAUNCHER,)
-            else LaunchDirectory()
-        )
+        self._profile.acquire(clear_metadata=self.spec.command != (SNAP_LAUNCHER,))
         environment = {
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
@@ -132,17 +141,41 @@ class ChromiumController:
             "XDG_CONFIG_HOME": str(self.spec.profile_root / "config"),
             "XDG_CACHE_HOME": str(self.spec.profile_root / "cache"),
             **environment,
-            **self._temp.environment(),
         }
-        self._process = OwnedProcess(
-            launch_arguments(self.spec, self._profile), environment
-        )
+        verify = self._launch(environment, deadline)
         connection = _cdp.connect_browser(self._profile, self._process, deadline)
         self._control = _cdp.PageControl(connection, self._process)
-        if isinstance(self._temp, SnapLaunchDirectory):
-            self._temp.verify_socket()
+        if verify is not None:
+            verify()
         self._control.attach(deadline)
         self._control.navigate(BLACK_PAGE, deadline)
+
+    def _launch(self, environment, deadline):
+        argv = launch_arguments(self.spec, self._profile)
+        if self.spec.command != (SNAP_LAUNCHER,):
+            self._temp = LaunchDirectory()
+            self._process = OwnedProcess(
+                argv, {**environment, **self._temp.environment()}
+            )
+            return None
+        owner = self._temp = SnapLaunchDirectory(self.spec.home, self._profile)
+        owner.retire()
+        self._clear_startup_metadata()
+        record = owner.prepare()
+        scope = SnapScope(record.generation)
+        self._process = OwnedProcess(
+            scope.command(argv),
+            {**environment, **owner.environment(record, scope)},
+            gated=True,
+        )
+        owner.authorize(scope, record, self._process, deadline)
+        return lambda: owner.verify_socket(record)
+
+    def _clear_startup_metadata(self):
+        try:
+            self._profile.clear_metadata()
+        except (OSError, ChromiumError):
+            raise ChromiumError(Failure.INVALID_SPEC) from None
 
     def navigate(
         self,

@@ -210,7 +210,19 @@ home if absent and rejects conflicting contents. It checks the real
 `SingletonSocket` before trusting startup and treats an escaped socket as
 uncertain cleanup. It never follows old profile links to clean Snap's private
 `/tmp` or sweeps other launches' directories.
-Systemd remains outer supervision. #65 owns shared surfaces,
+
+Ubuntu's managed Snap launch uses a unique cgroup-v2 transient scope in the
+appliance UID's existing PAM/logind systemd user manager. The scope name matches
+Snap's tracking format, so Snap does not move Chromium into an unrelated scope.
+Chromium cannot exec
+until the controller has recorded the boot and kernel cgroup identity under the
+private profile lock. The package hook verifies it is still in that scope.
+Recovery kills only the recorded cgroup and confirms it is empty, including
+descendants that left the launcher process group. Only then may it remove the
+recorded temporary directory and stale singleton links. The journal and temporary
+directory are replaceable browser state outside backup. Unknown links, changed
+identities and unconfirmed exit prevent replacement. Native launchers still use
+RuntimeHost's system service as outer supervision. #65 owns shared surfaces,
 #66 real package/Wayland/hardware evidence, and #8 later runtime integration.
 
 ### Shared surfaces and transient overlay/input (#65)
@@ -260,9 +272,12 @@ five monotonic seconds without activity hides even when paused. Status updates
 never reset this timer. Suppression disables both panel and hotspot. Modest bounded
 polling services both private event sources; only needed state changes reach the
 helper. One pending command outcome provides small local feedback without another
-queue. Unavailable controls retire locally and playback can continue; uncertain
-cleanup sets shared cancellation and a fixed fatal failure. Join is bounded to
-five seconds and #93 propagates uncertainty to systemd.
+queue. The input owner serializes binds in the private control directory and
+reclaims an old socket only when the kernel confirms there is no receiver. On
+Wayland loss the same controls thread retires the helper and input endpoint and
+retries from hidden state when the compositor returns. Playback keeps its own
+worker. Uncertain cleanup sets shared cancellation and a fixed fatal failure.
+Join is bounded to five seconds and #93 propagates uncertainty to systemd.
 
 [Operations](../operations/display.md#shared-surface-and-overlay-capability-65) records the
 protocol, software smoke and limits. #8 owns runtime/control UI integration, #6

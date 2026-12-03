@@ -9,6 +9,7 @@ from postcardscene.graphics.control_protocol import Action, ControlState
 from postcardscene.runtime.presentation import Outcome
 
 AUTO_HIDE_SECONDS = 5.0
+RECOVERY_SECONDS = 0.5
 
 
 def control_state(status):
@@ -142,39 +143,50 @@ class Controls:
             self._pending = None
 
     def _run(self):
+        while not self.cancelled():
+            if self.channel.session.inspect().available and not self._attempt():
+                break
+            self._stop.wait(RECOVERY_SECONDS)
+        if self.cancelled() and self.failure is None:
+            self._report("stopped")
+
+    def _attempt(self):
         try:
-            # The weak systemd dependency does not mean labwc is ready yet.
-            while not self.cancelled() and not self.channel.session.inspect().available:
-                self.stop_event.wait(0.2)
-            if self.cancelled():
-                return
             self.overlay.start(timeout_seconds=2, cancelled=self.cancelled)
             if self.cancelled():
-                return
+                return False
             self.channel.start()
             self._report("ready")
-            while not self.cancelled():
-                self.refresh()
-                for source in (self.channel, self.overlay):
-                    action = source.receive(
-                        timeout_seconds=0.1, cancelled=self.cancelled
-                    )
-                    if action is not None:
-                        self.activity(action)
+            self._serve()
         except CapabilityError as error:
-            self._report(
-                "cleanup_failed"
-                if error.cleanup_failed or error.reason == "cleanup_failed"
-                else "unavailable",
-                fatal=error.cleanup_failed or error.reason == "cleanup_failed",
-            )
+            fatal = error.cleanup_failed or error.reason == "cleanup_failed"
+            self._report("cleanup_failed" if fatal else "unavailable", fatal=fatal)
+            # Closed protocol failures are not compositor availability failures.
+            return not fatal and error.reason != "protocol_failed"
         except Exception:
             self._report("unavailable")
+            return False
         finally:
-            for source in (self.overlay, self.channel):
-                try:
-                    source.stop()
-                except Exception:
-                    self._report("cleanup_failed", fatal=True)
-            if self.cancelled() and self.failure is None:
-                self._report("stopped")
+            self._retire()
+        return True
+
+    def _serve(self):
+        check_at = monotonic() + 1.0
+        while not self.cancelled():
+            if monotonic() >= check_at:
+                if not self.channel.session.inspect().available:
+                    raise CapabilityError("session_unavailable")
+                check_at = monotonic() + 1.0
+            self.refresh()
+            for source in (self.channel, self.overlay):
+                action = source.receive(timeout_seconds=0.1, cancelled=self.cancelled)
+                if action is not None:
+                    self.activity(action)
+
+    def _retire(self):
+        for source in (self.overlay, self.channel):
+            try:
+                source.stop()
+            except Exception:
+                self._report("cleanup_failed", fatal=True)
+        self._hide_at = self._sent = self._pending = None

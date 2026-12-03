@@ -147,7 +147,7 @@ class Profile:
         except (OSError, ValueError):
             raise ChromiumError(Failure.INVALID_SPEC) from None
 
-    def acquire(self):
+    def acquire(self, *, clear_metadata=True):
         try:
             private_directory(self.root)
             private_directory(self.path)
@@ -156,7 +156,8 @@ class Profile:
                 raise ChromiumError(Failure.INVALID_SPEC)
             self._lock = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW)
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            self.clear_metadata()
+            if clear_metadata:
+                self.clear_metadata()
         except (OSError, ChromiumError):
             self.release()
             raise ChromiumError(Failure.INVALID_SPEC) from None
@@ -252,12 +253,12 @@ class OwnedProcess:
     Launcher children must not escape with setsid; systemd is outer supervision.
     """
 
-    def __init__(self, argv: list[str], environment: dict[str, str]):
+    def __init__(self, argv: list[str], environment: dict[str, str], *, gated=False):
         try:
             self._child = subprocess.Popen(
                 argv,
                 env=environment,
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.PIPE if gated else subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 shell=False,
@@ -270,6 +271,13 @@ class OwnedProcess:
         self.pid = self._child.pid
         self._reaped = False
         self._ownership_lost = False
+
+    def release_gate(self):
+        try:
+            with self._child.stdin as gate:
+                gate.write(b"launch\n")
+        except OSError:
+            raise ChromiumError(Failure.STARTUP_FAILED) from None
 
     def exited(self) -> bool:
         if self._reaped:
@@ -291,6 +299,8 @@ class OwnedProcess:
             return
         try:
             self.exited()  # Verify that we still own the unreaped leader.
+            if self._child.stdin is not None:
+                self._child.stdin.close()  # EOF cannot release the pre-exec gate.
             os.killpg(self.pid, signal.SIGTERM)
             time.sleep(0.25)
             os.killpg(self.pid, signal.SIGKILL)

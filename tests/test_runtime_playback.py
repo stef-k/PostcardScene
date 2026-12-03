@@ -158,11 +158,26 @@ def test_runtime_starts_one_owner_and_local_next_replaces(
         actions = [action for _, action in endpoints.calls[2:]]
         assert actions[:2] == ["blank", "https://example.test/0"]
         assert "blank" in actions[2:-1] and "stop" not in actions
+        controls_thread = host.controls.thread
+        playback_thread = host.playback_worker.thread
+        ready.clear()
+        wait_for(lambda: not host.controls.channel.path.exists())
+        assert not host.controls.status.available
+        ready.set()
+        wait_for(lambda: host.controls.status.available)
+        assert host.controls.thread is controls_thread and controls_thread.is_alive()
+        assert (
+            host.playback_worker.thread is playback_thread
+            and playback_thread.is_alive()
+        )
+        assert host.playback_worker.status.state == "playing"
+        emit(session, "previous")
+        wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/0")
     finally:
         host.request_shutdown()
         owner.join(8)
     assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
-    assert endpoints.starts == endpoints.stops == [session]
+    assert endpoints.starts == endpoints.stops == [session, session]
     assert len(endpoints.browsers) == 2
     assert not host.controls.channel.path.exists()
     assert not any(b.url for b in endpoints.browsers.values())

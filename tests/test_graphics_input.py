@@ -1,6 +1,9 @@
 """Owner-only compositor input carries only the closed playback vocabulary."""
 
+import select
 import socket
+import subprocess
+import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -63,6 +66,48 @@ def test_invalid_authority_and_symlink_not_adopted(tmp_path):
         channel.start()
     channel.stop()
     assert target.read_text() == "keep" and channel.path.is_symlink()
+
+
+def test_only_dead_input_socket_is_reclaimed_after_sigkill(tmp_path):
+    tmp_path.chmod(0o700)
+    session = WaylandSession(tmp_path)
+    replacement = InputChannel(session)
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            """
+import signal, sys
+from pathlib import Path
+from postcardscene.graphics import WaylandSession
+from postcardscene.graphics.local_input import InputChannel
+
+channel = InputChannel(WaylandSession(Path(sys.argv[1])))
+channel.start()
+print('ready', flush=True)
+signal.pause()
+""",
+            str(tmp_path),
+        ],
+        stdout=subprocess.PIPE,
+    ) as previous:
+        try:
+            assert select.select([previous.stdout], [], [], 3)[0]
+            assert previous.stdout.readline() == b"ready\n"
+            with pytest.raises(CapabilityError, match="input_unavailable"):
+                replacement.start()
+            assert replacement.path.exists()
+        finally:
+            previous.kill()
+            previous.wait(timeout=3)
+    assert replacement.path.exists()
+    try:
+        replacement.start()
+        emit(session, "next")
+        assert replacement.receive() == "next"
+    finally:
+        replacement.stop()
+    assert not replacement.path.exists()
 
 
 def test_probe_binding_direct_fixed_helper_and_not_installed_in_production():
