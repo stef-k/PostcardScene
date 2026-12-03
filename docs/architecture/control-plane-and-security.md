@@ -412,3 +412,8 @@ context gains media, browser or process authority. The trusted browser launches
 muted and exposes no audio-routing commands. Intended audio requires a future
 enforceable output boundary and qualification. The #134 audit is not proof of
 these new paths.
+
+C3's launcher and profiles come only from trusted host provisioning. The Ubuntu
+Snap init hook is fixed application code in the dedicated runtime home, not a
+user command or content input. Runtime verifies its bytes and removes temporary
+files only from the invocation directory it owns after process-group retirement.

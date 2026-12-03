@@ -9,6 +9,7 @@ from postcardscene.graphics import WaylandSession
 from postcardscene.graphics.mutation import DisplayMutationGuard
 from postcardscene.power import CecBackend, DdcBackend, SignalBackend
 from postcardscene.runtime.catalog_refresh import CatalogRefreshWorker
+from postcardscene.runtime.launch import playback_components
 from postcardscene.runtime.output import OutputMonitor
 from postcardscene.runtime.panel import PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl, panel_status
@@ -63,6 +64,13 @@ class RuntimeHost:
         self.output_monitor = None
         mutation_guard = DisplayMutationGuard()
         session = WaylandSession.managed() if config is not None else None
+        self.playback_worker, self.controls = playback_components(
+            (config or {}).get("PLAYBACK_LAUNCH", False),
+            session,
+            database,
+            policy,
+            self.stop_event,
+        )
         self.panel_coordinator = None
         self.panel_control = None
         if config is not None and config.get("PANEL_POWER_RUNTIME_ENABLED", False):
@@ -138,6 +146,10 @@ class RuntimeHost:
                 if self.output_monitor is not None:
                     self.output_monitor.start()
                     started.append(self.output_monitor)
+                for component in (self.playback_worker, self.controls):
+                    if component is not None:
+                        component.start()
+                        started.append(component)
                 self._set_state(Lifecycle.RUNNING)
                 logging.getLogger("postcardscene.runtime.lifecycle").info(
                     "Runtime entering normal service operation."
@@ -166,6 +178,11 @@ class RuntimeHost:
         failure = None
         # Always attempt remaining cleanup, preserving the first failure.
         cleanup = []
+        if self.playback_worker is not None and self.playback_worker in started:
+            # Shared cancellation closes the command gate. Wake and retire media
+            # before waiting on any other component's teardown.
+            cleanup.append(self.playback_worker.join)
+            started.remove(self.playback_worker)
         if self.panel_control is not None:
             cleanup.append(self.panel_control.stop)
         cleanup.extend(component.join for component in reversed(started))

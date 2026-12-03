@@ -26,7 +26,10 @@ def test_packaged_runtime_service_contract():
             "Type": "exec",
             "User": "postcardscene",
             "Group": "postcardscene",
-            "Environment": "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py",
+            "Environment": (
+                "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py "
+                "POSTCARDSCENE_PLAYBACK_LAUNCH=managed"
+            ),
             "ExecStart": "/opt/postcardscene/venv/bin/postcardscene-runtime",
             "Restart": "on-failure",
             "RestartSec": "5",

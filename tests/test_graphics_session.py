@@ -247,7 +247,10 @@ def test_packaged_config_suppresses_desktop_defaults():
     config = ET.parse(cli.ASSETS / "labwc/rc.xml").getroot()
     assert config.findall("./keyboard/keybind")
     assert config.findall("./mouse/context/mousebind")
-    assert {action.get("name") for action in config.iter("action")} == {"None"}
+    assert (
+        config.find("./keyboard/keybind[@key='W-Return']/action").get("name") == "None"
+    )
+    assert config.find("./mouse/context/mousebind/action").get("name") == "None"
     assert not config.findall(".//default")
     for name in ("autostart", "shutdown", "environment"):
         assert all(

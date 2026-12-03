@@ -265,22 +265,30 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 
 ## Playback worker capability (#89)
 
-The independently constructible #89 worker can present trusted images and video
-as well as isolated web Scenes through #93 C1/C2. The packaged runtime does not
-start playback yet. C3 still owns managed launch settings and local controls.
+The managed runtime starts one #89 worker and one #92 local controls owner.
+The runtime unit selects the #66 package, private profiles and PAM Wayland
+session with `POSTCARDSCENE_PLAYBACK_LAUNCH=managed`. The overlay uses
+`/usr/bin/python3` and the distro's GTK layer-shell packages. Clean install and
+update activate these defaults without rewriting `config.py`.
+
+Without a launch group, media operation is catalog-only. In trusted `config.py`,
+`PLAYBACK_LAUNCH = False` explicitly disables playback. To supply an alternate
+native Chromium setup, assign a mapping with exactly `command` (absolute
+executable and optional launcher invocation words), `trusted_profile`,
+`web_profile` (distinct private absolute roots), and `overlay_python`
+(absolute system Python executable). Managed Snap uses the managed group only.
+Incomplete or invalid launch configuration fails service startup.
+
 The trusted Canvas stays silent even when a Widget has opted in. Saved audio
 settings are retained, but mute and volume controls are unavailable until routing
 can fail silent on device loss. Software checks do not qualify physical HDMI,
 codecs or audio routing. No Flask playback controls or display-power commands are
 added.
 
-Integration starts one `PlaybackWorker` once and observes its shared RuntimeHost
-stop event. Always call `join()` on host cancellation, including failure signalled
-by the worker: it wakes long dwell waits and cancels in-flight work. Cleanup has a
-five-second join bound; a fixed `failure` or join error requires nonzero runtime
-exit so systemd can reap remaining process authority. Never restart another content
-owner over uncertain cleanup. Presenter clear/stop must provide bounded retirement
-and confirmed silence, including when the loading operation was cancelled.
+Shutdown closes the local controls command gate, wakes playback and cancels and
+retires in-flight content before waiting on controls and the independent catalog,
+output and panel owners. Playback and controls each have a five-second join bound.
+Uncertain cleanup exits nonzero so systemd can reap remaining process authority.
 
 The local Python command seam accepts `next`, `previous`, `pause`, `resume`,
 `toggle_pause`, `seek_relative`, `mute`, `unmute`, `set_volume`, and

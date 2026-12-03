@@ -47,7 +47,7 @@ def playback_command(action, state):
 
 
 class Controls:
-    """Start once and join on host cancellation; no RuntimeHost wiring until #93.
+    """Start once and join on host cancellation.
 
     One thread alternates bounded input sources. Only it touches overlay/channel.
     Status refresh is at most 5Hz, sent only when visible state or enablement changes.
@@ -107,6 +107,8 @@ class Controls:
             raise RuntimeError("Controls cleanup_failed")
 
     def activity(self, value):
+        if self.cancelled():
+            return
         action = Action(value)
         state = control_state(self.playback.status)
         if not state.enabled:
@@ -141,7 +143,14 @@ class Controls:
 
     def _run(self):
         try:
+            # The weak systemd dependency does not mean labwc is ready yet.
+            while not self.cancelled() and not self.channel.session.inspect().available:
+                self.stop_event.wait(0.2)
+            if self.cancelled():
+                return
             self.overlay.start(timeout_seconds=2, cancelled=self.cancelled)
+            if self.cancelled():
+                return
             self.channel.start()
             self._report("ready")
             while not self.cancelled():

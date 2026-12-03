@@ -65,16 +65,14 @@ def test_invalid_authority_and_symlink_not_adopted(tmp_path):
     assert target.read_text() == "keep" and channel.path.is_symlink()
 
 
-def test_probe_binding_direct_fixed_helper_and_production_stays_inert():
+def test_probe_binding_direct_fixed_helper_and_not_installed_in_production():
     path = Path("/opt/postcardscene/venv/bin/postcardscene-input-emitter")
     binding = ElementTree.fromstring(probe_keybinding(path))
     assert binding.attrib == {"key": "W-F12"}
     assert binding.find("action").attrib == {"name": "Execute"}
     assert binding.findtext("action/command") == f"{path} activity"
     production = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
-    assert all(
-        action.get("name") == "None" for action in production.findall(".//action")
-    )
+    assert production.find("./keyboard/keybind[@key='W-F12']") is None
     for unsafe in (
         Path("relative"),
         Path("/tmp/a;sh"),

@@ -159,9 +159,8 @@ For production, #66 must verify the installed
 The installed Ubuntu/Pi 1080p Phase A evidence unblocks implementation, not
 release. Final physical 1080p graphics evidence remains mandatory. A second OS
 is tested only if it will be advertised as supported.
-The table and apt set below describe the current installer, including its
-reference mpv dependency. #93 owns removing it from clean-install and update
-preflight requirements. mpv is not a SceneCanvas release requirement.
+SceneCanvas needs no mpv package or launch setting. Clean install and update
+preflight ignore mpv and never uninstall it.
 Native 4K HDMI remains intended but physically unqualified and is not a V0
 gate. See the [display qualification status](../display-hardware.md#qualification-status)
 and the separate [video compatibility notes](../composition.md#video-compatibility).
@@ -170,9 +169,10 @@ Clean preflight rejects any existing entry at `/home/postcardscene` before
 mutation. The existing `/home` parent must be local, root-controlled and
 searchable by the service UID. Preflight does not create a home or profiles.
 
-The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `mpv`, `ddcutil`,
-`v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `systemd`,
-`systemd-sysv`, `libpam-systemd` and `libseat1`, plus Ubuntu `snapd` or Debian
+The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `ddcutil`,
+`v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `python3-gi`,
+`gir1.2-gtk-3.0`, `gir1.2-gtklayershell-0.1`, `systemd`, `systemd-sysv`,
+`libpam-systemd` and `libseat1`, plus Ubuntu `snapd` or Debian
 `chromium`. Other native tool paths are `/usr/bin/<tool>`. Default seat authority
 is logind; both seat choices require active logind/PAM for the user runtime
 directory. `--seat seatd` explicitly adds `seatd` and a socket access
@@ -809,6 +809,10 @@ Staging and backup run before service disruption. Allow downtime from timer/app
 quiescence through migration, activation and doctor checks; its length depends on
 the database and host. The snapshot captures state at backup time, not later writes
 before shutdown. No apt/snap upgrades or service identity changes occur.
+For updates from before #93 C3, install any missing system Python/GTK overlay
+packages from the supported host archive before invoking the updater. No config
+edits are needed to enable the managed launch group. It is supplied by the
+updated runtime unit and respects an explicit operator override.
 
 Use an existing absolute backup destination accessible to `postcardscene-web`:
 

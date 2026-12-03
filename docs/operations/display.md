@@ -223,10 +223,10 @@ operator installation instruction.
 
 The controller lives in `postcardscene.graphics.chromium`. #58 uses it for
 trusted images and #83 for isolated web rendering, both under #65's shared
-surface ownership. #93 wires their use into runtime playback.
+surface ownership. #93 wires these and silent Canvas video into runtime playback.
 
-#26 must supply `ChromiumLaunchSpec(command, profile_root, environment={})` from
-trusted host configuration. `command` is a tuple whose first element is an
+#26's managed package and private profile selection supply `ChromiumLaunchSpec`.
+`command` is a tuple whose first element is an
 absolute launcher path; remaining words are package invocation arguments, never
 browser options (prefix words beginning with `-` are rejected). A direct binary,
 installer-owned wrapper, or package invocation uses the same controller and
@@ -242,7 +242,8 @@ starts validate them and lock the marker. Cross-context reuse, symlinks, foreign
 ownership, loose permissions and adoption of nonempty unmarked roots fail closed.
 No cookie/history/profile copy or recursive permission/deletion operation occurs.
 
-Chromium's HOME/config/cache locations stay under its own root. The optional
+Managed Chromium uses the dedicated runtime home with context-specific config
+and cache paths. The optional
 non-secret overlay accepts only `PATH`, `LANG`, `LC_ALL`, `SNAP_NAME` and
 `SNAP_INSTANCE_NAME`; it cannot replace the #62 Wayland environment or import
 `DISPLAY`, `WAYLAND_SOCKET`, preload variables, proxy settings or secrets. Defaults
@@ -260,6 +261,15 @@ profile copying or login scripting. Long-lived protected credentials await #29.
 #64 owns lifecycle; #26/#11 own managed cache/root cleanup and disk bounds. No
 incognito-emulating deletion machinery is added. Never remove a root while its
 controller is running or its lock is held.
+
+On Ubuntu, the runtime's fixed managed Chromium init hook puts temporary
+sockets in a per-launch directory under `$SNAP_USER_COMMON`. A conflicting hook
+prevents launch. Old sockets outside the owned directory are left alone.
+Read-only inspection of Canonical Chromium revision 3611 on the Phase A host
+found three leftover singleton sockets under Snap's private `/tmp`. An isolated
+test used that revision's unmodified package launcher with a simulated
+confinement reset and real headless Chrome. After SIGKILL, the controller removed
+the socket and owned directory. This is not a confined ARM64 playback run.
 
 Configured web URLs accept HTTP/HTTPS, including deliberate loopback/private/LAN
 services and public/share identifiers. Source forms perform no DNS/HTTP/browser
@@ -397,9 +407,8 @@ maps only while enabled and hidden. Pointer enter/click/touch **at that bottom
 edge** reveals controls. Arbitrary motion over Chromium/mpv does not. Suppression
 disables both surfaces. No full-screen transparent surface intercepts content.
 
-`graphics/labwc/playback-keybindings.xml` is the version-1 production snippet for
-#26 to install inside `rc.xml`'s keyboard element, preserving its inert desktop
-fallback binding. Each entry invokes `/opt/postcardscene/venv/bin/postcardscene-input-emitter`
+The packaged labwc `rc.xml` includes the playback bindings alongside its inert
+desktop fallback binding. Each invokes `/opt/postcardscene/venv/bin/postcardscene-input-emitter`
 directly with one fixed action: Left/Right navigate, Space toggles pause,
 Ctrl+Left/Right seek ±10 seconds, M toggles mute, Up/Down adjust volume ±10.
 No shell, environment expansion or user-configurable command is used. The existing
@@ -416,8 +425,7 @@ after local activity, including while paused; snapshot refresh does not prolong
 visibility. Capability actions unavailable in current playback return small local
 feedback; unknown mute/volume values are not guessed. Ordinary helper/input
 failure retires both endpoints and reports unavailable; cleanup uncertainty is
-fatal and wakes shared host cancellation. #93 still owns actual construction,
-shutdown integration and runtime restart on fatal failure.
+fatal and wakes shared host cancellation. Systemd supervises fatal runtime exit.
 
 ### Diagnostics and evidence limits
 

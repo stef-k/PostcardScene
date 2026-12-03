@@ -158,8 +158,8 @@ overlay. Managed launches use the account home and context-specific XDG config
 and cache paths. Browser options are code-owned: native Wayland/Ozone, kiosk, suppressed
 first-run/restore UI, disabled extensions/plugins, no sandbox weakening or broad
 file access, and one fixed black data page. The controller does not inherit the
-parent environment or fork behavior by distro. Package selection is confined to
-the managed launch specification.
+parent environment. Package selection is confined to the managed launch
+specification.
 
 `BrowserContext.TRUSTED_IMAGE` accepts only explicit-port `http://127.0.0.1/`
 caller URLs with an absolute path and no userinfo/fragment. `UNTRUSTED_WEB` accepts
@@ -202,10 +202,14 @@ bounded group exit confirmation and leader reaping complete process cleanup.
 Native C2 launches use a private, short `TMPDIR` for Chromium's singleton socket
 and other temporary files. The controller removes only the directory it created,
 after process exit is confirmed. Uncertain cleanup retains ownership and prevents
-replacement. Strict Snap confinement substitutes a different `/tmp` and resets
-`TMPDIR`, so this does not establish forced-exit socket cleanup for the managed
-Snap launcher. That launcher still needs separate cleanup evidence before
-managed activation.
+replacement. Strict Snap confinement masks the host's `/tmp` and resets
+`TMPDIR`. Ubuntu's managed launcher uses its packaged `.chromium-browser.init`
+hook to set `TMPDIR` inside confinement to an owned short directory under
+`$SNAP_USER_COMMON`. The runtime only publishes its fixed hook in the dedicated
+home if absent and rejects conflicting contents. It checks the real
+`SingletonSocket` before trusting startup and treats an escaped socket as
+uncertain cleanup. It never follows old profile links to clean Snap's private
+`/tmp` or sweeps other launches' directories.
 Systemd remains outer supervision. #65 owns shared surfaces,
 #66 real package/Wayland/hardware evidence, and #8 later runtime integration.
 
@@ -244,13 +248,12 @@ pointer/touch reveal only while controls are hidden and output is not suppressed
 There is no full-screen hidden interceptor or global pointer observation.
 
 `graphics.local_input.InputChannel` carries the same nine typed actions through
-an owner-only runtime-directory socket. The versioned `playback-keybindings.xml`
-snippet maps fixed compositor keys directly to one absolute emitter plus one
-allowlisted action; #26 owns installation. No shell, raw key stream, DOM/CDP
+an owner-only runtime-directory socket. The packaged labwc `rc.xml` maps fixed
+compositor keys to one absolute emitter plus one allowlisted action. No shell, raw key stream, DOM/CDP
 injection, browser control API or additional renderer authority is involved.
 
-`runtime.controls.Controls` owns one cancellable control/input thread suitable
-for #93 integration. It forwards actions to #89's bounded mailbox, reads its
+`runtime.controls.Controls` owns one cancellable control/input thread. It
+forwards actions to #89's bounded mailbox, reads its
 snapshot (including its explicit output-suppression boolean) and owns only chrome
 visibility: hidden initially, valid activity reveals,
 five monotonic seconds without activity hides even when paused. Status updates
@@ -258,8 +261,8 @@ never reset this timer. Suppression disables both panel and hotspot. Modest boun
 polling services both private event sources; only needed state changes reach the
 helper. One pending command outcome provides small local feedback without another
 queue. Unavailable controls retire locally and playback can continue; uncertain
-cleanup sets shared cancellation and a fixed fatal failure for #93. Join is bounded
-to five seconds. This does not construct or modify RuntimeHost/content execution.
+cleanup sets shared cancellation and a fixed fatal failure. Join is bounded to
+five seconds and #93 propagates uncertainty to systemd.
 
 [Operations](../operations/display.md#shared-surface-and-overlay-capability-65) records the
 protocol, software smoke and limits. #8 owns runtime/control UI integration, #6

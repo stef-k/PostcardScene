@@ -137,6 +137,9 @@ def test_supported_closed_immutable_plan(distro, version, code):
     assert plan.apt_packages == pf.BASE_PACKAGES + (
         ("snapd",) if distro == "ubuntu" else ("chromium",)
     )
+    assert "mpv" not in plan.apt_packages and "/usr/bin/mpv" not in host.present
+    assert not any(tool.executable == "/usr/bin/mpv" for tool in plan.tools)
+    assert "gir1.2-gtklayershell-0.1" in plan.apt_packages
     assert plan.tools[-1].executable == (
         "/snap/bin/chromium" if distro == "ubuntu" else "/usr/bin/chromium"
     )

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ._errors import ChromiumError, Failure
 from ._launch import BrowserContext, ChromiumLaunchSpec, private_directory
+from ._snap_tmp import LAUNCHER as SNAP_LAUNCHER
 
 HOME = Path("/home/postcardscene")
 COMMON = Path("snap/chromium/common/postcardscene")
@@ -26,7 +27,7 @@ def managed_spec(context: BrowserContext) -> ChromiumLaunchSpec:
             private_directory(path)
         distro = platform.freedesktop_os_release()["ID"]
         launcher = {
-            "ubuntu": "/snap/bin/chromium",
+            "ubuntu": SNAP_LAUNCHER,
             "debian": "/usr/bin/chromium",
             "raspbian": "/usr/bin/chromium",
         }[distro]

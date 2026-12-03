@@ -264,6 +264,8 @@ and explicit seatd retain #62 ownership. Missing installable tools are actionabl
 unknown package authority, unsafe/non-local roots, existing unrecognized
 accounts/installations/units and unavailable host facts fail closed. Tty1/getty
 and display-manager conflicts remain explicit actions for the installer.
+The installed plan includes system Python GTK/layer-shell bindings for local
+controls. Neither clean-install nor update preflight requires mpv.
 
 No package/user/directory/config/venv/service/database mutation occurs in this
 gate. Existing managed-state recognition belongs to #140/#142; standalone preflight
@@ -345,6 +347,8 @@ them across snap revisions. The native package does not depend on Snap. The
 installer reserves the entire home, never adopts an existing tree, and publishes
 a complete directory with a root-owned ownership record before any browser starts.
 The web account and `/var/lib/postcardscene` durable SQLite authority do not change.
+The runtime unit supplies C3's managed launch default on install and update.
+Existing operator config bytes are preserved; updates do not install packages.
 
 The exact older managed layout has the legacy passwd home and no new home.
 An authenticated forward update checks for collisions before disruption. Only

@@ -20,6 +20,8 @@ from ._launch import (
     Profile,
     launch_arguments,
 )
+from ._snap_tmp import LAUNCHER as SNAP_LAUNCHER
+from ._snap_tmp import SnapLaunchDirectory
 from ._video import VideoCommand, video_expression
 
 __all__ = [
@@ -117,7 +119,11 @@ class ChromiumController:
         except (OSError, ValueError):
             raise ChromiumError(Failure.SESSION_UNAVAILABLE) from None
         self._profile.acquire()
-        self._temp = LaunchDirectory()
+        self._temp = (
+            SnapLaunchDirectory(self.spec.home, self._profile)
+            if self.spec.command == (SNAP_LAUNCHER,)
+            else LaunchDirectory()
+        )
         environment = {
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
@@ -126,13 +132,15 @@ class ChromiumController:
             "XDG_CONFIG_HOME": str(self.spec.profile_root / "config"),
             "XDG_CACHE_HOME": str(self.spec.profile_root / "cache"),
             **environment,
-            "TMPDIR": str(self._temp.path),
+            **self._temp.environment(),
         }
         self._process = OwnedProcess(
             launch_arguments(self.spec, self._profile), environment
         )
         connection = _cdp.connect_browser(self._profile, self._process, deadline)
         self._control = _cdp.PageControl(connection, self._process)
+        if isinstance(self._temp, SnapLaunchDirectory):
+            self._temp.verify_socket()
         self._control.attach(deadline)
         self._control.navigate(BLACK_PAGE, deadline)
 

@@ -138,6 +138,9 @@ def clean_install(entrypoint, bundle):
 
     preflight.preflight = preflight_check
     host.install_packages = lambda *args: None
+    # This generic Linux lane substitutes physical graphics/package authority.
+    # Keep runtime/web and the persisted configuration real in catalog-only mode.
+    host.CONFIG += b"\nPLAYBACK_LAUNCH = False\n"
 
     def run(args, **options):
         if args == ("/usr/bin/systemctl", "start", "postcardscene-graphics.service"):

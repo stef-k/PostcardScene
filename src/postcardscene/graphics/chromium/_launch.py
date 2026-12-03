@@ -200,11 +200,11 @@ def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
 
 
 class LaunchDirectory:
-    """Own only the private TMPDIR created for this invocation."""
+    """Own only the private temporary directory created for this invocation."""
 
-    def __init__(self):
+    def __init__(self, parent="/tmp"):
         try:
-            self.path = Path(tempfile.mkdtemp(prefix="pcs-", dir="/tmp"))
+            self.path = Path(tempfile.mkdtemp(prefix="pcs-", dir=parent))
             self._identity = self._stat_identity()
         except OSError:
             raise ChromiumError(Failure.STARTUP_FAILED) from None
@@ -212,6 +212,9 @@ class LaunchDirectory:
     def _stat_identity(self):
         info = self.path.lstat()
         return info.st_dev, info.st_ino
+
+    def environment(self):
+        return {"TMPDIR": str(self.path)}
 
     def retire(self):
         try:

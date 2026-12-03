@@ -237,8 +237,8 @@ Unexpected thread failure or uncertain cleanup sets a fixed `failure` and the sh
 host stop event; no replacement content starts after authority loss. The owner must
 call `join()` when that event wakes: join cancels/wakes the operation or dwell wait,
 waits at most five seconds and raises on failed cleanup or an unresponsive worker.
-The daemon flag permits fatal process exit, not clean abandonment. #93 must propagate
-failure as nonzero runtime exit for systemd/cgroup cleanup; Flask remains independent.
+The daemon flag permits fatal process exit, not clean abandonment. The packaged
+runtime exits nonzero on this failure for systemd cleanup; Flask remains independent.
 
 ### Image and web presenter (#93 C1)
 
@@ -277,8 +277,21 @@ the same surface owner as images, not the historical native probe. Video
 replacement and clear retire the browser and the descriptor reader, including
 if a mounted read is stuck. #89 rejects queued seek/audio commands after their
 presentation retires, even if the same item replays. The trusted Canvas reports
-no audio capability until the host can enforce the intended output. Managed
-playback remains disabled until C3.
+no audio capability until the host can enforce the intended output.
+
+### RuntimeHost activation (#93 C3)
+
+The managed unit supplies the [trusted launch group](../operations/runtime.md#playback-worker-capability-89)
+without changing durable operator config. RuntimeHost shares one #66 session with
+its output monitor, playback and controls. It starts one worker with both browser
+contexts under one surface owner, and one controls thread that waits for the
+compositor. Missing configuration leaves catalog-only media operation. Partial or
+invalid supplied authority fails startup closed.
+
+Shutdown closes the controls command gate through shared cancellation, then wakes
+and joins playback before waiting on other owners. Each worker keeps its existing
+bounded join. Other joins still run if one fails. Catalog, output and panel owners
+stay independent. Automatic schedule/panel suppression is not wired here.
 
 ## Scheduling and time semantics
 

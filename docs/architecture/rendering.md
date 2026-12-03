@@ -158,7 +158,7 @@ original failure. Clear blanks just the trusted Canvas, and stop retires its
 browser and delivery idempotently. The
 [C1 presenter](runtime-and-scheduling.md#image-and-web-presenter-93-c1)
 serializes these synchronous calls with isolated web playback outside DB
-transactions. C2 adds the video layer below. Managed activation remains C3.
+transactions. C2 adds the video layer below and C3 wires managed activation.
 
 ### Presentation and quality boundaries
 

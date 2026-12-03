@@ -159,12 +159,15 @@ def test_managed_preflight_requires_installed_packages(monkeypatch):
         )
     result = pf.preflight(host, installation="installed_managed")
     assert result.ok, result.reasons
-    host.installed.remove("mpv")
+    assert "mpv" not in host.installed
+    assert "mpv" not in result.plan.apt_packages
+    assert "/usr/bin/mpv" not in host.present
+    host.installed.remove("gir1.2-gtklayershell-0.1")
     assert pf.preflight(host, installation="installed_managed").reasons == (
         "update_prerequisites_missing",
     )
     assert not pf.preflight(host).ok
-    host.installed.add("mpv")
+    host.installed.add("gir1.2-gtklayershell-0.1")
     conflict = (
         "/usr/bin/systemctl",
         "show",

@@ -28,13 +28,15 @@ TOOLS = (
     ("labwc", "labwc"),
     ("wlr-randr", "wlr-randr"),
     ("wlopm", "wlopm"),
-    ("mpv", "mpv"),
     ("ddcutil", "ddcutil"),
     ("v4l-utils", "cec-ctl"),
 )
 BASE_PACKAGES = tuple(p for p, _ in TOOLS) + (
     "python3",
     "python3-venv",
+    "python3-gi",
+    "gir1.2-gtk-3.0",
+    "gir1.2-gtklayershell-0.1",
     "systemd",
     "systemd-sysv",
     "libpam-systemd",
@@ -506,8 +508,7 @@ def tool_check(host, package, executable):
             )
         )
     else:
-        options = ("--no-config", "--load-scripts=no") if executable == "mpv" else ()
-        status, output = host.command((path, *options, "--version"))
+        status, output = host.command((path, "--version"))
     match = re.search(r"\b(\d+)\.(\d+)(?:\.(\d+))?", output)
     if status or not match:
         raise Rejected("tool_version_invalid")
@@ -574,13 +575,12 @@ def preflight(host=None, *, seat="logind", installation="clean"):
         ):
             raise Rejected("update_prerequisites_missing")
         tools = tuple(tool_check(host, p, e) for p, e in TOOLS)
-        browser = (
-            chromium_snap(host)
-            if distro == "ubuntu"
-            else tool_check(host, "chromium", "chromium")
-        )
+        if distro == "ubuntu":
+            tools += (chromium_snap(host),)
+        else:
+            tools += (tool_check(host, "chromium", "chromium"),)
         if installation == "installed_managed" and any(
-            tool.state != "installed" for tool in (*tools, browser)
+            tool.state != "installed" for tool in tools
         ):
             raise Rejected("update_prerequisites_missing")
         return Result(
@@ -600,7 +600,7 @@ def preflight(host=None, *, seat="logind", installation="clean"):
                 seat_packages,
                 seat,
                 ("chromium", "latest/stable") if distro == "ubuntu" else (),
-                tools + (browser,),
+                tools,
                 actions,
                 installation,
             ),

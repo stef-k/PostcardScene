@@ -25,6 +25,7 @@ class Endpoint:
         self.states = []
         self.stopped = False
         self.started = Event()
+        self.session = SimpleNamespace(inspect=lambda: SimpleNamespace(available=True))
 
     def start(self, **kwargs):
         self.started.set()
@@ -238,9 +239,7 @@ def test_button_vocabulary_and_fixed_production_mapping():
     assert {a for a, _ in buttons(ControlState(seekable=True, audio=True))} == set(
         Action
     ) - {Action.ACTIVITY}
-    tree = ElementTree.parse(
-        "src/postcardscene/graphics/labwc/playback-keybindings.xml"
-    )
+    tree = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
     expected = {
         "Left": "previous",
         "Right": "next",
@@ -252,8 +251,10 @@ def test_button_vocabulary_and_fixed_production_mapping():
         "Down": "volume_down_10",
     }
     actual = {}
-    for binding in tree.findall("keybind"):
+    for binding in tree.findall("./keyboard/keybind"):
         action = binding.find("action")
+        if action.attrib == {"name": "None"}:
+            continue
         assert action.attrib == {"name": "Execute"}
         executable, event = action.findtext("command").split()
         assert executable == "/opt/postcardscene/venv/bin/postcardscene-input-emitter"
