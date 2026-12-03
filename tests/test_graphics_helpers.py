@@ -131,10 +131,15 @@ def test_overlay_crash_cancel_and_unresponsive_command(overlay, helper):
         pytest.param("receive", b"invalid\n", "protocol_failed", id="invalid"),
         pytest.param("receive", b"", "helper_exited", id="eof"),
         pytest.param("receive", b"invalid", "helper_exited", id="fragment"),
+        pytest.param("receive", b"next\n", "helper_exited", id="dead-action"),
+        pytest.param(
+            "receive", b"next\ninvalid\n", "protocol_failed", id="action-before-invalid"
+        ),
         pytest.param("receive", b"x" * 1024 + b"\n", "protocol_failed", id="oversize"),
         pytest.param("show", b"activity\ninvalid\n", "protocol_failed", id="send"),
         pytest.param("start", b"invalid\n", "protocol_failed", id="already-started"),
         pytest.param("show_epipe", b"invalid\n", "protocol_failed", id="epipe"),
+        pytest.param("stop", b"invalid\n", "protocol_failed", id="retirement"),
     ],
 )
 def test_overlay_classifies_queued_frames_before_peer_loss(
@@ -174,6 +179,75 @@ def test_overlay_classifies_queued_frames_before_peer_loss(
     assert process.child.returncode == 0
     assert process.child.stdin.closed and process.reader.closed
     assert overlay._process is None
+
+
+def test_overlay_never_releases_cached_action_from_a_dead_helper(overlay, helper):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        "sys.stdin.readline()\nprint('next\\nshown', flush=True)\nsys.stdin.readline()\n"
+    )
+    overlay.start()
+    overlay.show()
+    process = overlay._process
+    with os.fdopen(os.pidfd_open(process.child.pid), "rb") as peer:
+        os.write(process.child.stdin.fileno(), b"exit\n")
+        assert select.select([peer], [], [], 1)[0]
+    with pytest.raises(CapabilityError, match="^helper_exited$"):
+        overlay.receive()
+    assert overlay._process is None
+
+
+def test_overlay_recognizes_pipe_eof_before_the_helper_exits(overlay, helper):
+    helper.write_text(
+        "import os, sys, time\nprint('ready', flush=True)\n"
+        "sys.stdin.readline()\nos.write(1, b'next\\ninvalid\\n')\n"
+        "os.close(1)\ntime.sleep(60)\n"
+    )
+    overlay.start()
+    process = overlay._process
+    process.child.stdin.write(b"close\n")
+    poll = select.poll()
+    poll.register(process.reader, select.POLLHUP)
+    assert poll.poll(1000) and not process.exited()
+    with pytest.raises(CapabilityError, match="^protocol_failed$"):
+        overlay.receive()
+    assert process.child.returncode is not None and overlay._process is None
+
+
+def test_overlay_does_not_accept_an_unsolicited_reply_for_the_next_command(
+    overlay, helper
+):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        "sys.stdin.readline()\nprint('shown', flush=True)\nsys.stdin.readline()\n"
+    )
+    overlay.start()
+    peer = overlay._process
+    peer.child.stdin.write(b"unsolicited\n")
+    assert select.select([peer.reader], [], [], 1)[0]
+    with pytest.raises(CapabilityError, match="^protocol_failed$"):
+        overlay.show()
+    assert overlay._process is None
+
+
+@pytest.mark.parametrize(
+    "last_output, reason",
+    [("shown", "timeout"), ("shown\nshown", "protocol_failed")],
+    ids=("late-expected-reply", "duplicate-reply"),
+)
+def test_retirement_validates_a_late_reply_in_its_original_phase(
+    overlay, helper, last_output, reason
+):
+    helper.write_text(
+        "import signal, sys\n"
+        f"def term(*_):\n print({last_output!r}, flush=True)\n"
+        " sys.exit(0)\nsignal.signal(signal.SIGTERM, term)\n"
+        "print('ready', flush=True)\nsignal.pause()\n"
+    )
+    overlay.start()
+    with pytest.raises(CapabilityError, match=f"^{reason}$") as failure:
+        overlay.show(timeout_seconds=0.05)
+    assert not failure.value.cleanup_failed and overlay._process is None
 
 
 def test_overlay_retires_peer_lost_between_liveness_check_and_state_write(
@@ -289,12 +363,10 @@ def test_pinned_group_kills_descendant_after_launcher_exits(tmp_path):
         assert process.exited()
         process.stop()
         child = int(pidfile.read_text())
-        deadline = time.monotonic() + 1
-        while Path(f"/proc/{child}/stat").exists():
-            if Path(f"/proc/{child}/stat").read_text().split()[2] == "Z":
-                break
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        try:
+            assert Path(f"/proc/{child}/stat").read_text().split()[2] == "Z"
+        except FileNotFoundError:
+            pass
     finally:
         process.stop()
 
@@ -318,16 +390,40 @@ def test_failed_overlay_cleanup_preserves_primary_and_blocks_relaunch(
         raise CapabilityError("cleanup_failed")
 
     with monkeypatch.context() as patch:
-        patch.setattr(process, "stop", fail_stop)
+        patch.setattr(process, "retire", fail_stop)
         with pytest.raises(CapabilityError, match="timeout") as caught:
             overlay.show(timeout_seconds=0.05)
         assert caught.value.cleanup_failed
         assert overlay._process is process
-        with pytest.raises(CapabilityError):
+        with pytest.raises(CapabilityError, match="^timeout$") as restart:
             overlay.start()
+        assert restart.value.cleanup_failed
         assert overlay._process is process
     overlay.stop()
     assert overlay._process is None
+
+
+def test_overlay_never_replaces_a_helper_whose_group_pin_was_lost(
+    overlay, helper, monkeypatch
+):
+    helper.write_text("import sys\nprint('ready', flush=True)\nsys.stdin.readline()\n")
+    overlay.start()
+    process = overlay._process
+    process.child.stdin.write(b"exit\n")
+    process.child.wait(timeout=1)  # Deliberately reap outside the process owner.
+    signals = []
+    monkeypatch.setattr(os, "killpg", lambda *args: signals.append(args))
+    try:
+        with pytest.raises(CapabilityError, match="^cleanup_failed$") as lost:
+            overlay.receive()
+        assert lost.value.cleanup_failed
+        with pytest.raises(CapabilityError, match="^cleanup_failed$"):
+            overlay.start()
+        assert overlay._process is process and not signals
+    finally:
+        # This controlled fixture has no descendant; do not signal its old PGID.
+        process.close_pipes()
+        overlay._process = None
 
 
 def test_unavailable_session_and_missing_helper_are_typed(session):

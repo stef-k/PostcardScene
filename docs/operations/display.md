@@ -423,16 +423,20 @@ thread, sends changed state only as needed, and forwards to #89 rather than
 executing media work. Controls start hidden and auto-hide five monotonic seconds
 after local activity, including while paused; snapshot refresh does not prolong
 visibility. Capability actions unavailable in current playback return small local
-feedback; unknown mute/volume values are not guessed. Ordinary helper/input
-failure retires both endpoints and reports unavailable; cleanup uncertainty is
-fatal and wakes shared host cancellation. Systemd supervises fatal runtime exit.
+feedback; unknown mute/volume values are not guessed. Ordinary helper or Wayland
+loss can recover after both endpoints retire and Wayland is ready again. A
+malformed helper frame stops automatic controls recovery without stopping
+playback, even during peer loss. Buffered actions from a dead helper are
+discarded. Uncertain retirement is fatal and wakes shared host cancellation;
+systemd supervises fatal runtime exit.
 
 ### Diagnostics and evidence limits
 
 `CapabilityError.reason` and `CapabilityStatus.public_diagnostics()` expose
 fixed reasons only: readiness/stopped, invalid specification, unavailable
-session/input/content, startup failure, helper exit, protocol failure, timeout,
-cancellation or cleanup failure. `cleanup_failed` preserves a primary failure
+session/input/content, startup failure, helper exit or I/O error, protocol
+failure or unverified output, timeout, cancellation or cleanup failure.
+`cleanup_failed` preserves a primary failure
 when retirement also fails. Content diagnostics include `active_content` and
 per-class last-probe availability; these are capability observations, not live
 physical-display health. Overlay status describes helper availability, while

@@ -1,5 +1,7 @@
 """Controls own only transient chrome; commands remain serialized by playback."""
 
+import os
+import select
 import sys
 from concurrent.futures import Future
 from dataclasses import replace
@@ -8,6 +10,9 @@ from types import ModuleType, SimpleNamespace
 from xml.etree import ElementTree
 
 import pytest
+from test_graphics_helpers import helper as helper
+from test_graphics_helpers import overlay as overlay
+from test_graphics_helpers import session as session
 
 from postcardscene.graphics._capability import CapabilityError
 from postcardscene.graphics.control_protocol import (
@@ -16,7 +21,9 @@ from postcardscene.graphics.control_protocol import (
     buttons,
     decode_state,
 )
+from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay_helper import Commands, run
+from postcardscene.runtime import controls as controls_module
 from postcardscene.runtime.controls import Controls
 from postcardscene.runtime.presentation import ContentSnapshot, Outcome, PlaybackStatus
 
@@ -175,9 +182,29 @@ def test_coordinator_shutdown_and_degraded_vs_uncertain_cleanup(controls):
         assert overlay.stopped and channel.stopped
         assert instance.stop_event.is_set() == uncertain
         assert instance.failure == ("cleanup_failed" if uncertain else None)
-        assert instance.status.reason == (
-            "cleanup_failed" if uncertain else "unavailable"
-        )
+        assert instance.status.reason == "protocol_failed"
+
+
+def test_verification_failure_blocks_retry_and_preserves_peer_loss(controls):
+    owner, _, _ = controls
+    starts = []
+
+    def fail_start(**kwargs):
+        starts.append(True)
+        raise CapabilityError("helper_exited")
+
+    def unverified():
+        raise CapabilityError("cleanup_failed")
+
+    owner.overlay.start = fail_start
+    owner.overlay.stop = unverified
+    owner.start()
+    owner.thread.join(1)
+    assert not owner.thread.is_alive()
+    with pytest.raises(RuntimeError, match="^Controls cleanup_failed$"):
+        owner.join()
+    assert len(starts) == 1 and owner.channel.stopped
+    assert owner.stop_event.is_set() and owner.status.reason == "helper_exited"
 
 
 def test_cleanup_exception_is_fatal_even_after_normal_cancellation(controls):
@@ -192,6 +219,76 @@ def test_cleanup_exception_is_fatal_even_after_normal_cancellation(controls):
     with pytest.raises(RuntimeError, match="^Controls cleanup_failed$"):
         owner.join()
     assert owner.channel.stopped and owner.stop_event.is_set()
+
+
+@pytest.mark.parametrize("frame", [b"next\n", b"next\ninvalid\n"])
+def test_wayland_loss_classifies_pending_frames_before_controls_recovery(
+    overlay, helper, session, tmp_path, monkeypatch, frame
+):
+    helper.write_text(
+        "import os, sys\nprint('ready', flush=True)\n"
+        "for line in sys.stdin.buffer:\n"
+        f" if line == b'lose\\n': os.write(1, {frame!r})\n"
+        " else: print('updated', flush=True)\n"
+    )
+    wayland = Event()
+    wayland.set()
+    session.inspect = lambda: SimpleNamespace(available=wayland.is_set())
+    session.control_directory = tmp_path
+    session.validate_control_directory = lambda: None
+    channel = InputChannel(session)
+    starts = []
+    retired, restarted = Event(), Event()
+    start, stop = channel.start, channel.stop
+
+    def start_input():
+        start()
+        starts.append(overlay._process)
+        if len(starts) == 2:
+            restarted.set()
+
+    def stop_input():
+        stop()
+        retired.set()
+
+    monkeypatch.setattr(channel, "start", start_input)
+    monkeypatch.setattr(channel, "stop", stop_input)
+    ticks = iter((0, 2))
+
+    def advance_to_health_check():
+        tick = next(ticks, 2)
+        if tick == 2 and len(starts) == 1 and wayland.is_set():
+            peer = starts[0]
+            os.write(peer.child.stdin.fileno(), b"lose\n")
+            assert select.select([peer.reader], [], [], 1)[0]
+            wayland.clear()
+        return tick
+
+    monkeypatch.setattr(controls_module, "monotonic", advance_to_health_check)
+    submitted = []
+    playback = SimpleNamespace(
+        status=PlaybackStatus(), submit=lambda *command: submitted.append(command)
+    )
+    owner = Controls(playback, overlay, channel, Event())
+    owner.start()
+    try:
+        assert retired.wait(2)
+        assert not channel.path.exists()
+        assert starts[0].child.returncode is not None
+        assert starts[0].reader.closed and starts[0].child.stdin.closed
+        wayland.set()
+        if frame.endswith(b"invalid\n"):
+            owner.thread.join(1)
+            assert not owner.thread.is_alive()
+            assert len(starts) == 1
+            assert owner.status.reason == "protocol_failed"
+        else:
+            assert restarted.wait(2)
+            assert starts[1] is not starts[0]
+            assert owner.thread.is_alive() and not overlay.visible
+        assert not submitted and not owner.stop_event.is_set()
+    finally:
+        owner.join()
 
 
 def test_closed_state_and_stream_framing():

@@ -10,6 +10,14 @@ from postcardscene.runtime.presentation import Outcome
 
 AUTO_HIDE_SECONDS = 5.0
 RECOVERY_SECONDS = 0.5
+_RECOVERABLE = {
+    "helper_exited",
+    "input_unavailable",
+    "session_unavailable",
+    "startup_failed",
+    "timeout",
+}
+_PROTOCOL_FAILURES = {"protocol_failed", "protocol_unverified"}
 
 
 def control_state(status):
@@ -145,30 +153,29 @@ class Controls:
     def _run(self):
         while not self.cancelled():
             if self.channel.session.inspect().available and not self._attempt():
-                break
+                return
             self._stop.wait(RECOVERY_SECONDS)
-        if self.cancelled() and self.failure is None:
-            self._report("stopped")
+        self._report("stopped")
 
     def _attempt(self):
+        primary = None
         try:
             self.overlay.start(timeout_seconds=2, cancelled=self.cancelled)
-            if self.cancelled():
-                return False
-            self.channel.start()
-            self._report("ready")
-            self._serve()
+            if not self.cancelled():
+                self.channel.start()
+                self._report("ready")
+                self._serve()
         except CapabilityError as error:
-            fatal = error.cleanup_failed or error.reason == "cleanup_failed"
-            self._report("cleanup_failed" if fatal else "unavailable", fatal=fatal)
-            # Closed protocol failures are not compositor availability failures.
-            return not fatal and error.reason != "protocol_failed"
+            primary = error
         except Exception:
-            self._report("unavailable")
-            return False
+            primary = CapabilityError("unavailable")
         finally:
-            self._retire()
-        return True
+            self._report("retiring")
+            reason, fatal = self._retire(primary)
+            if not fatal and reason == "cancelled":
+                reason = "stopped"
+            self._report(reason, fatal=fatal)
+        return not fatal and reason in _RECOVERABLE
 
     def _serve(self):
         check_at = monotonic() + 1.0
@@ -183,10 +190,25 @@ class Controls:
                 if action is not None:
                     self.activity(action)
 
-    def _retire(self):
+    def _retire(self, primary):
+        reason = primary.reason if primary else "stopped"
+        fatal = bool(primary and primary.cleanup_failed) or reason == "cleanup_failed"
         for source in (self.overlay, self.channel):
             try:
                 source.stop()
+            except CapabilityError as error:
+                # Retirement can discover malformed queued output even when
+                # the session probe or the other input source failed first.
+                if reason == "stopped" or (
+                    not fatal
+                    and reason not in _PROTOCOL_FAILURES
+                    and error.reason in _PROTOCOL_FAILURES
+                ):
+                    reason = error.reason
+                fatal |= error.cleanup_failed or error.reason == "cleanup_failed"
             except Exception:
-                self._report("cleanup_failed", fatal=True)
+                fatal = True
         self._hide_at = self._sent = self._pending = None
+        if fatal and reason == "stopped":
+            reason = "cleanup_failed"
+        return reason, fatal

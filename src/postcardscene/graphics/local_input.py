@@ -26,9 +26,10 @@ class InputChannel:
         self.status = CapabilityStatus(False, "stopped")
 
     def start(self):
-        if self._socket is not None:
+        if self._socket is not None and self.status.available:
             return
-        connection = None
+        if self._directory is not None:
+            raise CapabilityError("cleanup_failed")
         try:
             self.session.validate_control_directory()
             self._directory = os.open(
@@ -42,20 +43,21 @@ class InputChannel:
                 raise ValueError
             fcntl.flock(self._directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self._reclaim_socket()
-            connection = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-            connection.bind(self._address())
+            self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            self._socket.bind(self._address())
             info = self._endpoint()
             self._identity = (info.st_dev, info.st_ino)
             os.chmod(SOCKET_NAME, 0o600, dir_fd=self._directory)
-            connection.setblocking(False)
-            self._socket = connection
+            self._socket.setblocking(False)
             self.status = CapabilityStatus(True, "ready")
         except (OSError, ValueError):
-            if connection is not None:
-                connection.close()
-            self.stop()
+            error = CapabilityError("input_unavailable")
+            try:
+                self.stop()
+            except (CapabilityError, OSError):
+                error.cleanup_failed = True
             self.status = CapabilityStatus(False, "input_unavailable")
-            raise CapabilityError("input_unavailable") from None
+            raise error from None
 
     def _endpoint(self):
         return os.stat(SOCKET_NAME, dir_fd=self._directory, follow_symlinks=False)
@@ -118,6 +120,7 @@ class InputChannel:
             self._identity = None
 
     def stop(self):
+        self.status = CapabilityStatus(False, "stopped")
         if self._socket is not None:
             self._socket.close()
             self._socket = None
@@ -128,7 +131,6 @@ class InputChannel:
         if self._directory is not None:
             os.close(self._directory)
             self._directory = None
-        self.status = CapabilityStatus(False, "stopped")
 
 
 def emit(session, event):

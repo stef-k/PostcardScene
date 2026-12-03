@@ -11,11 +11,13 @@ from ._capability import (
     client_environment,
     command_words,
 )
-from .control_protocol import Action, ControlState
+from .control_protocol import MAX_MESSAGE_BYTES, Action, ControlState
+
+_ACTIONS = frozenset(action.value.encode("ascii") for action in Action)
 
 
 def _decode_action(line):
-    if line not in {action.value.encode("ascii") for action in Action}:
+    if line not in _ACTIONS:
         raise CapabilityError("protocol_failed")
     return line.decode("ascii")
 
@@ -28,65 +30,73 @@ class Overlay:
         self._reason = "stopped"
         self.visible = False
         self._events = deque(maxlen=16)
+        self._reply = None
 
     @property
     def status(self):
-        if self._reason == "ready" and self._process.exited():
+        if self._reason == "ready" and self._process.peer_lost():
             self.visible = False
             return CapabilityStatus(False, "helper_exited")
         return CapabilityStatus(self._reason == "ready", self._reason)
 
     def start(self, *, timeout_seconds=5, cancelled=None):
         deadline = Deadline(timeout_seconds, cancelled)
+        if self._process is not None and self._reason != "ready":
+            error = CapabilityError(self._reason)
+            error.cleanup_failed = True
+            raise error
         try:
             deadline.check()
             environment = client_environment(self.session)
             if self._process is not None:
-                if self._reason != "ready":
-                    raise CapabilityError(self._reason)
-                if self._process.exited():
-                    self._raise_peer_loss(deadline)
+                self._require_peer()
                 return
             self._process = HelperProcess(
                 [*self.command, str(Path(__file__).with_name("overlay_helper.py"))],
                 environment,
             )
-            self._process.max_line_bytes = 1023
+            self._process.max_line_bytes = MAX_MESSAGE_BYTES - 1
             self._expect(b"ready", deadline)
             self._reason = "ready"
         except CapabilityError as error:
-            self._fail(error)
+            self._finish(error)
 
-    def _expect(self, expected, deadline):
-        while True:
-            line = self._process.line(deadline)
-            if line == expected:
-                return
-            self._events.append(_decode_action(line))
+    def _parse_frame(self, line):
+        if line == self._reply:
+            self._reply = None
+            return None
+        return _decode_action(line)
 
-    def _raise_peer_loss(self, deadline):
-        # No reply is outstanding. Check any queued actions without delivering
-        # them or waiting for the peer. Exhausting the queue raises helper_exited.
-        while True:
-            _decode_action(self._process.line(deadline, queued_only=True))
+    def _drain(self, deadline, *, keep_actions=False):
+        while (line := self._process.line(deadline, queued_only=True)) is not None:
+            action = self._parse_frame(line)
+            if keep_actions and action is not None:
+                self._events.append(action)
 
-    def _send(self, command, deadline):
-        try:
-            self._process.send(command, deadline)
-        except CapabilityError as error:
-            if error.reason == "helper_exited":
-                self._raise_peer_loss(deadline)
-            raise
+    def _expect(self, reply, deadline):
+        self._reply = reply
+        while self._reply is not None:
+            action = self._parse_frame(self._process.line(deadline))
+            if action is not None:
+                self._events.append(action)
+        self._require_peer()
+
+    def _require_peer(self):
+        if self._process.peer_lost():
+            raise CapabilityError("helper_exited")
 
     def _command(self, command, reply, *, timeout_seconds=2, cancelled=None):
         deadline = Deadline(timeout_seconds, cancelled)
         try:
             if self._reason != "ready":
                 raise CapabilityError("unavailable")
-            self._send(command, deadline)
+            # A pre-existing reply is unsolicited, even if it matches the next
+            # command's acknowledgement. Validate it in the current phase.
+            self._drain(deadline, keep_actions=True)
+            self._process.send(command, deadline)
             self._expect(reply, deadline)
         except CapabilityError as error:
-            self._fail(error)
+            self._finish(error)
 
     def update(self, state: ControlState, **kwargs):
         if not isinstance(state, ControlState):
@@ -103,35 +113,78 @@ class Overlay:
         self.visible = False
 
     def receive(self, *, timeout_seconds=0.1, cancelled=None):
-        if self._events:
-            return self._events.popleft()
         try:
             if self._reason != "ready":
                 raise CapabilityError("unavailable")
-            line = self._process.line(Deadline(timeout_seconds, cancelled))
-            return _decode_action(line)
+            deadline = Deadline(timeout_seconds, cancelled)
+            deadline.check()
+            action = (
+                self._events.popleft()
+                if self._events
+                else self._parse_frame(self._process.line(deadline))
+            )
+            # A complete frame can survive its producer in either queue. Decode
+            # it, but never release an action from a peer already known lost.
+            self._require_peer()
+            return action
         except CapabilityError as error:
             if error.reason == "timeout":
                 return None
-            self._fail(error)
+            self._finish(error)
 
-    def stop(self):
-        if self._process is not None:
-            # Ask the helper to unmap/exit; TERM/KILL bounds a hung peer.
+    def _queued_failure(self):
+        # Spend the old graceful-stop budget validating without waiting for
+        # input. Normally the retired group can no longer add bytes to the pipe.
+        deadline = Deadline(0.1)
+        try:
+            self._drain(deadline)
+        except CapabilityError as error:
+            if error.reason == "helper_exited":
+                return None
+            if error.reason == "protocol_failed":
+                return error
+            return CapabilityError("protocol_unverified")
+
+    def _retire(self, primary):
+        process = self._process
+        uncertain = False
+        try:
+            # TERM gives GTK its graceful unmap path. Verify even if the
+            # leader exited before this call, and keep the pipe for validation.
+            process.retire()
+        except CapabilityError:
+            uncertain = True
+        if primary is None or primary.reason != "protocol_failed":
+            queued = self._queued_failure()
+            if queued is not None and (
+                primary is None
+                or (
+                    primary.reason != "cleanup_failed"
+                    and (queued.reason == "protocol_failed" or not uncertain)
+                )
+            ):
+                primary = queued
+        if not uncertain:
             try:
-                self._process.send("stop", Deadline(0.1))
-            except CapabilityError:
-                pass
-            self._process.stop()
-            self._process = None
+                process.close_pipes()
+            except OSError:
+                uncertain = True
+            else:
+                self._process = None
+                self._reply = None
+        if uncertain:
+            primary = primary or CapabilityError("cleanup_failed")
+            primary.cleanup_failed = True
+        return primary
+
+    def _finish(self, error=None):
         self.visible = False
         self._events.clear()
-        self._reason = "stopped"
+        if self._process is not None:
+            error = self._retire(error)
+        self._reason = error.reason if error else "stopped"
+        if error is not None:
+            raise error from None
 
-    def _fail(self, error):
-        try:
-            self.stop()
-        except CapabilityError:
-            error.cleanup_failed = True
-        self._reason = error.reason
-        raise error from None
+    def stop(self):
+        self._finish()

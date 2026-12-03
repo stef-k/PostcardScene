@@ -273,15 +273,21 @@ never reset this timer. Suppression disables both panel and hotspot. Modest boun
 polling services both private event sources; only needed state changes reach the
 helper. One pending command outcome provides small local feedback without another
 queue. The input owner serializes binds in the private control directory and
-reclaims an old socket only when the kernel confirms there is no receiver. On
-Wayland loss the same controls thread retires the helper and input endpoint and
-retries from hidden state when the compositor returns. Exit or a broken helper
-pipe is recoverable peer loss unless a queued frame violates the protocol.
-The overlay validates queued frames within the existing deadline and size cap.
-An in-limit fragment at EOF is peer loss, not a complete frame. Protocol
-violations stop controls without retrying. Playback keeps its own worker.
-Uncertain cleanup sets shared cancellation and a fixed fatal failure.
-Join is bounded to five seconds and #93 propagates uncertainty to systemd.
+reclaims an old socket only when the kernel confirms there is no receiver.
+
+Controls handle Wayland loss, EOF, a broken pipe and helper exit through the
+same retirement path. The overlay discards queued actions and checks peer
+liveness before returning any action, including those buffered during a reply.
+It pins the helper group until no live member remains, then validates residual
+pipe frames without waiting for input, within the existing cleanup budget and
+1024-byte frame cap. Only the outstanding reply is legal in addition to actions.
+An in-limit fragment at EOF is not a complete frame. A malformed complete
+frame, oversize frame or unverified drain prevents automatic retry, even if a
+loss was observed first. Ordinary loss can retry from hidden state only after
+the helper and input endpoint are retired and Wayland is ready. Playback keeps
+its own worker. Uncertain retirement preserves the primary reason, blocks
+replacement and sets shared cancellation. Join remains bounded to five seconds;
+#93 propagates uncertainty to systemd.
 
 [Operations](../operations/display.md#shared-surface-and-overlay-capability-65) records the
 protocol, software smoke and limits. #8 owns runtime/control UI integration, #6

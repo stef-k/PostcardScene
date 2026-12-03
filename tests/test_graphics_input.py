@@ -1,5 +1,6 @@
 """Owner-only compositor input carries only the closed playback vocabulary."""
 
+import os
 import select
 import socket
 import subprocess
@@ -108,6 +109,29 @@ signal.pause()
     finally:
         replacement.stop()
     assert not replacement.path.exists()
+
+
+def test_input_start_keeps_primary_failure_when_retirement_is_unverified(
+    tmp_path, monkeypatch
+):
+    tmp_path.chmod(0o700)
+    channel = InputChannel(WaylandSession(tmp_path))
+
+    def fail(*args, **kwargs):
+        raise OSError("private path")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "chmod", fail)
+            patch.setattr(os, "unlink", fail)
+            with pytest.raises(CapabilityError, match="^input_unavailable$") as primary:
+                channel.start()
+            assert primary.value.cleanup_failed and not channel.status.available
+            with pytest.raises(CapabilityError, match="^cleanup_failed$"):
+                channel.start()
+    finally:
+        channel.stop()
+    assert not channel.path.exists()
 
 
 def test_probe_binding_direct_fixed_helper_and_not_installed_in_production():

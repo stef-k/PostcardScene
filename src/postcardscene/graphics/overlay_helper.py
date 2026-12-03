@@ -6,9 +6,21 @@ import sys
 from dataclasses import replace
 
 if __package__:
-    from .control_protocol import Action, ControlState, buttons, decode_state
+    from .control_protocol import (
+        MAX_MESSAGE_BYTES,
+        Action,
+        ControlState,
+        buttons,
+        decode_state,
+    )
 else:
-    from control_protocol import Action, ControlState, buttons, decode_state
+    from control_protocol import (
+        MAX_MESSAGE_BYTES,
+        Action,
+        ControlState,
+        buttons,
+        decode_state,
+    )
 
 
 class Panel:
@@ -115,7 +127,7 @@ class Commands:
         while b"\n" in self.pending:
             line, _, rest = self.pending.partition(b"\n")
             self.pending[:] = rest
-            if len(line) + 1 > 1024:
+            if len(line) + 1 > MAX_MESSAGE_BYTES:
                 return False
             if line == b"stop":
                 return False
@@ -131,7 +143,7 @@ class Commands:
             self.panel.update(state)
             self.sync()
             self.emit(reply)
-        return len(self.pending) < 1024
+        return len(self.pending) < MAX_MESSAGE_BYTES
 
 
 def run():
@@ -164,7 +176,7 @@ def run():
             Gtk.main_quit()
             return False
         try:
-            chunk = os.read(0, 1024)
+            chunk = os.read(0, MAX_MESSAGE_BYTES)
         except BlockingIOError:
             return True
         if not commands.feed(chunk):

@@ -14,6 +14,7 @@ from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 
+from .._capability import group_running
 from ._errors import ChromiumError, Failure
 
 BLACK_PAGE = "data:text/html,%3Chtml%20style=%22background:black%22%3E%3C/html%3E"
@@ -227,24 +228,6 @@ class LaunchDirectory:
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
 
 
-def _group_running(group):
-    """Ignore dead members awaiting their own parent's reap."""
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdecimal():
-            continue
-        try:
-            if os.getpgid(int(entry.name)) != group:
-                continue
-            state, _, pgrp, *_ = (
-                (entry / "stat").read_bytes().rsplit(b") ", 1)[1].split()
-            )
-        except (FileNotFoundError, ProcessLookupError):
-            continue
-        if int(pgrp) == group and state not in (b"Z", b"X"):
-            return True
-    return False
-
-
 class OwnedProcess:
     """Retain the unreaped leader until the last group signal to prevent PID reuse.
 
@@ -307,7 +290,7 @@ class OwnedProcess:
             # Keep the unreaped wrapper PID pinned until descendants have
             # exited too. A successful signal is not proof of process exit.
             deadline = time.monotonic() + 0.5
-            while not self.exited() or _group_running(self.pid):
+            while not self.exited() or group_running(self.pid):
                 if time.monotonic() >= deadline:
                     raise ChromiumError(Failure.CLEANUP_FAILED)
                 time.sleep(0.01)
