@@ -19,6 +19,7 @@ from ._launch import (
     Profile,
     launch_arguments,
 )
+from ._video import VideoCommand, video_expression
 
 __all__ = [
     "BrowserContext",
@@ -26,6 +27,7 @@ __all__ = [
     "ChromiumError",
     "ChromiumLaunchSpec",
     "Failure",
+    "VideoCommand",
 ]
 
 
@@ -154,6 +156,21 @@ class ChromiumController:
         if self._control is None:
             raise ChromiumError(Failure.BROWSER_EXITED)
         self._control.check_frame(url, Deadline(timeout_seconds, cancelled))
+
+    def control_video(
+        self, url, command, value=None, *, cancelled=None, timeout_seconds=1
+    ):
+        """Issue only fixed media commands to the exact trusted document."""
+        self._validate_frame_url(url)
+        expression = video_expression(url, command, value)
+        if self._control is None:
+            raise ChromiumError(Failure.BROWSER_EXITED)
+        return self._control.video(
+            url,
+            expression,
+            Deadline(timeout_seconds, cancelled),
+            user_gesture=command in (VideoCommand.PLAY, VideoCommand.MUTE),
+        )
 
     def _validate_frame_url(self, url):
         if self.context != BrowserContext.TRUSTED_IMAGE:

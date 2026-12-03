@@ -177,7 +177,8 @@ bounded `DevToolsActivePort` metadata under the dedicated profile. Endpoint host
 is constructed as `127.0.0.1`, with proxies disabled and no public control API.
 The locked `websockets` synchronous client supplies framing, bounded messages and
 queues; the private controller limits commands to version/target discovery,
-attachment, page lifecycle/navigation and denying downloads. It selects one
+attachment, page lifecycle/navigation, denying downloads and the fixed trusted
+video transport. It selects one
 initial black page and fails closed on extra/replaced page targets. No generic
 CDP, DOM automation or GPU diagnostic API is exposed.
 

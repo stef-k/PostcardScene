@@ -158,7 +158,7 @@ original failure. Clear blanks just the trusted Canvas, and stop retires its
 browser and delivery idempotently. The
 [C1 presenter](runtime-and-scheduling.md#image-and-web-presenter-93-c1)
 serializes these synchronous calls with isolated web playback outside DB
-transactions. Video layers and managed activation follow in #93 C2/C3.
+transactions. C2 adds the video layer below. Managed activation remains C3.
 
 ### Presentation and quality boundaries
 
@@ -236,7 +236,8 @@ idle timeout. Cancellation is polled during waiting. Every outcome closes socket
 and partial FD copies and uses bounded terminate/join/kill/join cleanup; a kernel
 task that resists reaping reports helper failure, preserving an existing primary
 failure. No mount worker/service or fallback to local mountpoint content is added.
-Local opens remain synchronous with cooperative cancellation between operations.
+Local opens can also use this helper. The C2 presenter always isolates the
+pin, so even local filesystem I/O does not hold the playback worker.
 
 `VideoFileError.reason` is only `invalid`, `unavailable`, `timeout`,
 `cancelled` or `helper`; diagnostics omit paths and raw OS/child details.
@@ -362,15 +363,33 @@ broad `file:` access, persistent proxy, copy, transcoding or user conversion is
 part of this design. Trusted page controls are narrow, not general CDP or
 arbitrary DOM access.
 
+C2 gives a disposable reader the #72 descriptor over a private Unix socket.
+The reader serves only the fixed document and its relative media route. It
+uses bounded-size positional reads, validates host and origin, rejects multiple,
+malformed and unsatisfiable ranges, and emits no request logs, referrers or
+cacheable responses. The playback worker never reads source bytes or joins a
+blocked reader without a deadline.
+
 Use real browser media state for readiness, progress, duration, EOF,
 pause/resume and capability-aware seek. An audio clock or a successful HTTP
-request does not prove a decoded video frame. Start silent and respect a
-start-paused presentation before any sound. Audio remains opt-in, with
-transient mute and bounded 0–100 volume. Intended output is trusted host
-policy where qualified. If no track or no verified intended output exists,
-video can remain silent. Stop, skip, EOF, crash, output suppression and
-shutdown retire media and audio. Cleanup uncertainty is fatal to the
-presenter, not confirmation of silence.
+request does not prove a decoded video frame. A Chromium video-frame callback
+acknowledges readiness while still paused. While playing, advancing decoded
+frame timestamps prevent a stall timeout. Seek targets are bounded to the live
+seekable timeline and a seek past the end lands just inside the last range.
+Only the media element reports EOF. #89 owns dwell deadlines and progression.
+
+Audio remains muted through load and global Pause. The Widget has to opt in,
+and Chromium has to confirm both audio track evidence and an explicit
+non-default sink. A trusted `IntendedAudioOutput` can supply the loopback port
+and opaque sink ID qualified for that exact origin and browser profile.
+Without that authority, or if binding or selecting it fails, video stays
+silent. Transient mute and bounded 0–100 volume never change Widget settings.
+See the [Audio Output Devices API](https://www.w3.org/TR/audio-output/).
+
+Closing or replacing a video retires the Chromium owner and the reader
+including the token and pinned descriptor. The same rule applies at EOF,
+failure, cancellation, suppression and shutdown. Cleanup uncertainty is fatal
+to the presenter, not confirmation of silence.
 
 #76 qualifies codec, container, source resolution and frame rate on the
 integrated production path. H.264/MP4 and VP9/WebM at 1080p30 are the first

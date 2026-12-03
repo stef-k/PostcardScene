@@ -241,8 +241,7 @@ failure as nonzero runtime exit for systemd/cgroup cleanup; Flask remains indepe
 `PlaybackWorker.for_surfaces(database, path_policy, surfaces, stop_event)` binds
 one `ScenePresenter` to the existing worker. It accepts a shared #65 owner for
 the #58 trusted Canvas and #83 isolated web contexts, with no native video
-probe required. It does not configure or launch managed playback. Canvas video
-and installed RuntimeHost/controls wiring are C2 and C3 respectively.
+probe required. It does not configure or launch managed playback.
 
 Before handing detached inputs to either renderer, the presenter reads the
 active Sequence occurrence, executable Scene, Widget and Source authority in
@@ -263,6 +262,19 @@ and triggers the worker's fatal shutdown path. A fixed primary failure reason
 survives secondary cleanup failure in `failure_primary_reason` and the `join()`
 error, while `failure` and public status still report `cleanup_failed`. Backend
 exception text is not published.
+
+### Pinned video presenter (#93 C2)
+
+The same presenter resolves exactly one planned #71 video identity and captures
+current #72 Source authority in the short read transaction. After the
+transaction it pins and delivers the file through the
+[trusted Canvas video layer](rendering.md#composable-video-contract). It uses
+the same surface owner as images, not the historical native probe. Video
+replacement and clear retire the browser and the descriptor reader, including
+if a mounted read is stuck. #89 rejects queued seek/audio commands after their
+presentation retires, even if the same item replays. An already-due dwell
+deadline advances without waiting for a browser poll. Managed playback remains
+disabled until C3.
 
 ## Scheduling and time semantics
 

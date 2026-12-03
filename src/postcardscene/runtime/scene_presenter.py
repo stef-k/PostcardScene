@@ -1,8 +1,11 @@
 """One worker-owned V0 presenter over the trusted Canvas and isolated web."""
 
+from dataclasses import dataclass
+
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene.graphics._capability import CapabilityError
+from postcardscene.graphics.chromium import VideoCommand
 from postcardscene.graphics.surfaces import ContentClass
 from postcardscene.image_delivery import ImageDeliveryError
 from postcardscene.image_frame_context import capture_image_source
@@ -15,11 +18,20 @@ from postcardscene.image_selection import (
 )
 from postcardscene.persistence import DatabaseError
 from postcardscene.playback_configuration import Eligibility, read_active_sequence
+from postcardscene.runtime.canvas_video import CanvasVideo
 from postcardscene.runtime.presentation import (
     ContentSnapshot,
     Outcome,
     PresentationError,
     PresentedStep,
+)
+from postcardscene.video_delivery import VideoError
+from postcardscene.video_file import VideoFileError, VideoSource, capture_video_source
+from postcardscene.video_selection import (
+    SelectedVideo,
+    VideoSelectionContext,
+    get_selected_video,
+    resolve_video_context,
 )
 from postcardscene.web_renderer import WebRenderer, WebRendererError
 from postcardscene.web_selection import WebTarget, read_web_target
@@ -42,6 +54,26 @@ def _read_image(session, step):
     return frame, capture_image_source(session, frame)
 
 
+@dataclass(frozen=True, repr=False)
+class _VideoTarget:
+    selected: SelectedVideo
+    source: VideoSource
+    audio: VideoSelectionContext
+
+
+def _read_video(session, step):
+    if len(step.media) != 1:
+        raise PresentationError(Outcome.UNAVAILABLE)
+    selected = get_selected_video(session, step.widget_id, *step.media[0])
+    if selected is None:
+        raise PresentationError(Outcome.UNAVAILABLE)
+    return _VideoTarget(
+        selected,
+        capture_video_source(session, selected),
+        resolve_video_context(session, step.widget_id),
+    )
+
+
 def _read_target(database, step):
     try:
         with database.transaction() as session:
@@ -55,10 +87,18 @@ def _read_target(database, step):
                 raise PresentationError(Outcome.UNAVAILABLE)
             if step.kind in IMAGE_WIDGET_KINDS:
                 return config, _read_image(session, step)
+            if step.kind == "video":
+                return config, _read_video(session, step)
             if step.kind == "web_view" and not step.media:
                 return config, read_web_target(session, step.widget_id)
             raise PresentationError(Outcome.UNAVAILABLE)
-    except (DatabaseError, SQLAlchemyError, ImageDeliveryError, ValueError):
+    except (
+        DatabaseError,
+        SQLAlchemyError,
+        ImageDeliveryError,
+        VideoFileError,
+        ValueError,
+    ):
         raise PresentationError(Outcome.UNAVAILABLE) from None
 
 
@@ -68,14 +108,16 @@ def _check_cancelled(cancelled):
 
 
 class ScenePresenter:
-    """All calls are serialized by PlaybackWorker. No managed launch in C1."""
+    """All calls are serialized by PlaybackWorker. No managed launch here."""
 
-    def __init__(self, database, path_policy, surfaces):
+    def __init__(self, database, path_policy, surfaces, *, audio_output=None):
         self._database = database
         self._policy = path_policy
         self._surfaces = surfaces
         self._image = ImageRenderer(surfaces)
         self._web = WebRenderer(surfaces)
+        self._video = CanvasVideo(surfaces, audio_output=audio_output)
+        self._video_active = False
         self._ready = False
         self._cleanup_failed = False
 
@@ -89,41 +131,59 @@ class ScenePresenter:
                 if step.kind == "web_view"
                 else ContentClass.TRUSTED_IMAGE
             )
-            if self._surfaces.active not in (ContentClass.NONE, content):
+            if (
+                step.kind == "video"
+                or self._video_active
+                or self._surfaces.active not in (ContentClass.NONE, content)
+            ):
                 self._stop()
                 _check_cancelled(cancelled)
             # Take fresh authority after cross-owner retirement, which can wait
             # on a process group. Replacement I/O uses only detached inputs.
             config, target = _read_target(self._database, step)
             _check_cancelled(cancelled)
-            self._present(target, cancelled)
+            snapshot = self._present(target, start_paused, cancelled)
             _check_cancelled(cancelled)
-        except (ImageRendererError, WebRendererError) as error:
-            reason = error.reason
-            if error.cleanup_failed or reason == Outcome.CLEANUP_FAILED:
-                self._fatal_cleanup(reason)
-            outcome = (
-                Outcome.CANCELLED
-                if reason == Outcome.CANCELLED
-                else Outcome.UNAVAILABLE
-            )
-            self._stop(primary_reason=reason)
-            raise PresentationError(outcome, primary_reason=reason) from None
+        except (ImageRendererError, WebRendererError, VideoError) as error:
+            self._presentation_failed(error)
         except PresentationError as error:
             if error.outcome != Outcome.CLEANUP_FAILED:
                 self._stop(primary_reason=error.primary_reason or error.outcome)
             raise
         self._ready = True
-        return PresentedStep(ContentSnapshot(), config)
+        return PresentedStep(snapshot, config)
 
-    def _present(self, target, cancelled):
+    def _present(self, target, start_paused, cancelled):
         # The adapters blank same-owner content before navigating. Image delivery
         # is already retired on readiness, but the decoded document stays visible.
         if isinstance(target, WebTarget):
             self._web.show(target, cancelled=cancelled)
+        elif isinstance(target, _VideoTarget):
+            # C1's decoded image can be blanked in place. Transitioning into
+            # or out of video retires the whole browser and delivery authority.
+            self._video_active = True
+            return self._video.show(
+                target.selected,
+                target.source,
+                self._policy,
+                target.audio,
+                start_paused=start_paused,
+                cancelled=cancelled,
+            )
         else:
             frame, source = target
             self._image.show(frame, source, self._policy, cancelled=cancelled)
+        return ContentSnapshot()
+
+    def _presentation_failed(self, error):
+        reason = error.reason
+        if error.cleanup_failed or reason == Outcome.CLEANUP_FAILED:
+            self._fatal_cleanup(reason)
+        outcome = (
+            Outcome.CANCELLED if reason == Outcome.CANCELLED else Outcome.UNAVAILABLE
+        )
+        self._stop(primary_reason=reason)
+        raise PresentationError(outcome, primary_reason=reason) from None
 
     def clear(self, *, cancelled):
         """Retire the document to black regardless of command cancellation."""
@@ -131,6 +191,9 @@ class ScenePresenter:
         if not self._ready:
             return
         self._ready = False
+        if self._video_active:
+            self._stop()
+            return
         renderer = (
             self._image
             if self._surfaces.active == ContentClass.TRUSTED_IMAGE
@@ -146,14 +209,15 @@ class ScenePresenter:
             self._stop(primary_reason=error.reason)
 
     def stop(self):
-        self._ready = False
         self._stop()
 
     def _stop(self, *, primary_reason=None):
+        self._ready = False
         try:
             self._surfaces.stop()
         except CapabilityError:
             self._fatal_cleanup(primary_reason)
+        self._video_active = False
 
     def _fatal_cleanup(self, primary_reason):
         self._cleanup_failed = True
@@ -166,22 +230,41 @@ class ScenePresenter:
             self._fatal_cleanup(None)
 
     def snapshot(self, *, cancelled):
-        self._require_usable()
-        _check_cancelled(cancelled)
-        return ContentSnapshot(active=self._ready)
+        return self._transport(VideoCommand.STATUS, cancelled=cancelled)
 
-    # Pause/Resume are logical for static content and never control page scripts.
-    pause = resume = snapshot
+    def pause(self, *, cancelled):
+        return self._transport(VideoCommand.PAUSE, cancelled=cancelled)
 
-    def _unsupported(self, *, cancelled):
+    def resume(self, *, cancelled):
+        return self._transport(VideoCommand.PLAY, cancelled=cancelled)
+
+    def _transport(self, command, value=None, *, cancelled):
         self._require_usable()
+        if self._video_active and cancelled():
+            self._stop(primary_reason=Outcome.CANCELLED)
+            raise PresentationError(Outcome.CANCELLED)
         _check_cancelled(cancelled)
+        flow = command in (VideoCommand.STATUS, VideoCommand.PAUSE, VideoCommand.PLAY)
+        if self._video_active:
+            try:
+                content = self._video.transport(command, value, cancelled=cancelled)
+            except VideoError as error:
+                self._presentation_failed(error)
+            if content is not None and (flow or not content.ended):
+                return content
+        if flow:
+            # Pause/Resume are logical for static content, never page controls.
+            return ContentSnapshot(active=self._ready)
         raise PresentationError(Outcome.UNAVAILABLE)
 
-    mute = unmute = _unsupported
+    def mute(self, *, cancelled):
+        return self._transport(VideoCommand.MUTE, True, cancelled=cancelled)
+
+    def unmute(self, *, cancelled):
+        return self._transport(VideoCommand.MUTE, False, cancelled=cancelled)
 
     def seek_relative(self, seconds, *, cancelled):
-        self._unsupported(cancelled=cancelled)
+        return self._transport(VideoCommand.SEEK, seconds, cancelled=cancelled)
 
     def set_volume(self, volume, *, cancelled):
-        self._unsupported(cancelled=cancelled)
+        return self._transport(VideoCommand.VOLUME, volume, cancelled=cancelled)

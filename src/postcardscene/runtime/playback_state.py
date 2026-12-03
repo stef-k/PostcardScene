@@ -45,7 +45,7 @@ def valid_command(name, value):
     if name == "set_volume":
         return type(value) is int and 0 <= value <= 100
     if name == "seek_relative":
-        return type(value) in (int, float) and isfinite(value) and abs(value) <= 3600
+        return type(value) in (int, float) and abs(value) <= 3600
     return False
 
 
@@ -133,10 +133,15 @@ class PlaybackState:
             # Keep the current identity for a state command's re-presentation.
             self.report("idle", "cancelled")
             return
+        reason = (
+            error.primary_reason
+            if self.current and self.current.kind == "video"
+            else None
+        )
         self.current = None
         self.remaining = None
         self.failures += 1
-        self.report("degraded", "unavailable")
+        self.report("degraded", reason or "unavailable")
         if self.failures >= FAILURE_LIMIT:
             self.retry_at = self.clock() + BACKOFF_SECONDS
             self.failures = 0
@@ -223,6 +228,11 @@ class PlaybackState:
                 self.present(cancelled)
             return 0.0
         video = self.current.kind == "video"
+        # A known deadline needs no renderer reply. In particular a media
+        # stall at the deadline must not delay retirement of a timed video.
+        if not self.paused and self.remaining == 0:
+            self.advance("next", cancelled)
+            return 0.0
         if video and self.clock() >= self.poll_at:
             self.accept_content(self.presenter.snapshot(cancelled=cancelled))
             self.account_time()
@@ -283,7 +293,7 @@ class PlaybackState:
                 else operation(value, cancelled=cancelled)
             )
         except PresentationError as error:
-            if error.outcome == Outcome.UNAVAILABLE:
+            if error.outcome == Outcome.UNAVAILABLE and error.primary_reason is None:
                 return Outcome.UNAVAILABLE
             raise
         self.accept_content(content)

@@ -157,6 +157,25 @@ class PageControl:
         if self._frame_url(current) != url or identity != self._frame_document:
             raise ChromiumError(Failure.NAVIGATION_FAILED)
 
+    def video(self, url, expression, deadline, *, user_gesture):
+        self.check_frame(url, deadline)
+        result, _ = self._call(
+            "Runtime.evaluate",
+            {
+                "expression": expression,
+                "returnByValue": True,
+                "userGesture": user_gesture,
+            },
+            deadline,
+            Failure.CDP_FAILED,
+        )
+        remote = result.get("result")
+        status = remote.get("value") if isinstance(remote, dict) else None
+        if "exceptionDetails" in result or not isinstance(status, dict):
+            raise ChromiumError(Failure.CDP_FAILED)
+        self.check_frame(url, deadline)
+        return status
+
     def _check(self, deadline: Deadline, failure: Failure) -> float:
         if self.process.exited():
             raise ChromiumError(Failure.BROWSER_EXITED)

@@ -18,6 +18,7 @@ from postcardscene.runtime.scene_presenter import ScenePresenter
 
 MAILBOX_LIMIT = 32
 JOIN_SECONDS = 5.0
+_VIDEO_COMMANDS = frozenset({"seek_relative", "mute", "unmute", "set_volume"})
 
 
 class PlaybackWorker:
@@ -31,10 +32,14 @@ class PlaybackWorker:
     """
 
     @classmethod
-    def for_surfaces(cls, database, path_policy, surfaces, stop_event):
+    def for_surfaces(
+        cls, database, path_policy, surfaces, stop_event, *, audio_output=None
+    ):
         """Bind the concrete presenter to this worker without starting playback."""
         return cls(
-            database, ScenePresenter(database, path_policy, surfaces), stop_event
+            database,
+            ScenePresenter(database, path_policy, surfaces, audio_output=audio_output),
+            stop_event,
         )
 
     def __init__(
@@ -53,6 +58,7 @@ class PlaybackWorker:
         self._commands = deque()
         self._operation_cancel = Event()
         self._status = PlaybackStatus()
+        self._video_ticket = None
         self._failure = None
         self._failure_primary_reason = None
         self._closed = False
@@ -86,6 +92,14 @@ class PlaybackWorker:
     def _publish(self, status):
         with self._condition:
             if self._failure is None:
+                if (
+                    status.video is None
+                    or not status.video.active
+                    or status.video.ended
+                ):
+                    self._video_ticket = None
+                elif self._video_ticket is None:
+                    self._video_ticket = object()
                 self._status = status
 
     def start(self):
@@ -103,7 +117,7 @@ class PlaybackWorker:
             elif len(self._commands) >= MAILBOX_LIMIT:
                 result.set_result(Outcome.BUSY)
             else:
-                self._commands.append((name, value, result))
+                self._commands.append((name, value, result, self._video_ticket))
                 if name in {
                     "next",
                     "previous",
@@ -172,7 +186,7 @@ class PlaybackWorker:
                 self._closed = True
                 pending = tuple(self._commands)
                 self._commands.clear()
-            for _, _, result in pending:
+            for _, _, result, _ in pending:
                 if result.set_running_or_notify_cancel():
                     result.set_result(Outcome.REJECTED)
             self._machine.content = None
@@ -184,6 +198,7 @@ class PlaybackWorker:
         while not self.stop_event.is_set():
             with self._condition:
                 command = self._commands.popleft() if self._commands else None
+                ticket = self._video_ticket
                 # Replace only under the mailbox lock, so intent arriving during
                 # an operation cannot be erased by an event.clear race.
                 token = Event()
@@ -193,8 +208,15 @@ class PlaybackWorker:
                 return self.stop_event.is_set() or token.is_set()
 
             if command is not None:
-                name, value, result = command
+                name, value, result, submitted_ticket = command
                 if result.set_running_or_notify_cancel():
+                    # A queued control belongs to the video visible on submission,
+                    # even when Previous replays the same catalog identity.
+                    if name in _VIDEO_COMMANDS and (
+                        ticket is None or submitted_ticket is not ticket
+                    ):
+                        result.set_result(Outcome.UNAVAILABLE)
+                        continue
                     try:
                         outcome = self._machine.execute(
                             lambda cancel: self._machine.command(name, value, cancel),

@@ -265,11 +265,13 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 
 ## Playback worker capability (#89)
 
-The independently constructible playback worker can use the trusted image and
-isolated web adapters through the #93 C1 presenter. The packaged runtime does
-not start playback yet. #93 C2 adds video and C3 wires managed playback and local
-controls. C1 adds no operator launch settings, Flask playback controls,
-display-power commands or hardware support claims.
+The independently constructible #89 worker can present trusted images and video
+as well as isolated web Scenes through #93 C1/C2. The packaged runtime does not
+start playback yet. C3 still owns managed launch settings and local controls.
+The video adapter starts silent and enables audio only with Widget opt-in and
+a confirmed intended output. Software checks do not qualify physical HDMI,
+codecs or audio routing. No Flask playback controls or display-power commands
+are added.
 
 Integration starts one `PlaybackWorker` once and observes its shared RuntimeHost
 stop event. Always call `join()` on host cancellation, including failure signalled

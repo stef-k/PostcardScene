@@ -30,6 +30,7 @@ class VideoFileError(Exception):
 
     def __init__(self, reason):
         self.reason = reason
+        self.pending_cleanup = None
         super().__init__(f"Video file authority failed: {reason.value}.")
 
 
@@ -106,13 +107,17 @@ def _open_selected(selected, source, policy, progress):
 
 
 @contextmanager
-def open_video_item(selected, source, policy, *, cancelled=None, timeout_seconds=10.0):
+def open_video_item(
+    selected, source, policy, *, cancelled=None, timeout_seconds=10.0, isolate=False
+):
     """Yield a borrowed read-only FD valid only inside this context.
 
     Capture Source immediately beforehand, outside any storage-spanning transaction.
     Trusted player plumbing may duplicate the FD to own an independent lifetime,
     then use pass_fds and fd://N. Never close or publish/persist this borrowed FD.
     Pinning survives pathname replacement, not in-place writes by external owners.
+    Mounted opens always run in a disposable helper. Set isolate when the caller
+    cannot perform even local filesystem I/O itself.
     """
     _validate_context(selected, source)
     try:
@@ -122,12 +127,10 @@ def open_video_item(selected, source, policy, *, cancelled=None, timeout_seconds
     except ValueError:
         raise VideoFileError(VideoFileFailure.INVALID) from None
     _check_cancelled(cancelled)
-    if source.kind == "mounted_directory":
-        from postcardscene.video_file_worker import pin_mounted_video
+    if source.kind == "mounted_directory" or isolate:
+        from postcardscene.video_file_worker import pin_video
 
-        descriptor = pin_mounted_video(
-            selected, source, policy, cancelled, timeout_seconds
-        )
+        descriptor = pin_video(selected, source, policy, cancelled, timeout_seconds)
         try:
             _check_cancelled(cancelled)
             yield descriptor

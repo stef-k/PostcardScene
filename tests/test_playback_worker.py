@@ -194,6 +194,14 @@ def test_video_natural_eof_wins(duration):
     assert h.status.membership_id == 2
 
 
+def test_video_deadline_retires_without_waiting_for_renderer_poll():
+    h = Harness("video", duration=1)
+    h.tick()
+    h.tick(1)
+    assert h.status.membership_id == 2
+    assert "snapshot" not in h.presenter.calls
+
+
 @pytest.mark.parametrize("kind", ["image", "web_view", "video"])
 def test_pause_freezes_budget_and_resume_continues(kind):
     h = Harness(kind, duration=10)
@@ -335,6 +343,53 @@ def make_worker(presenter, **kwargs):
         configuration=presenter.configuration,
         **kwargs,
     )
+
+
+def test_queued_media_controls_cannot_act_on_replacement_video():
+    presenter = Presenter()
+    presenter.content = ContentSnapshot(seekable=True)
+    clearing, release, ready = Event(), Event(), Event()
+    clear = presenter.clear
+    playing = False
+
+    def gate_clear(*, cancelled):
+        if playing:
+            clearing.set()
+            assert release.wait(2)
+        clear(cancelled=cancelled)
+
+    presenter.clear = gate_clear
+    replay = PlanResult(PlanStatus.READY, step("video"))
+    worker = PlaybackWorker(
+        None,
+        presenter,
+        Event(),
+        planner=Planner([replay, replay]),
+        configuration=presenter.configuration,
+    )
+    publish = worker._machine.publish
+
+    def notify(status):
+        publish(status)
+        if status.video is not None:
+            ready.set()
+
+    worker._machine.publish = notify
+    worker.start()
+    try:
+        assert ready.wait(2)
+        playing = True
+        navigation = worker.submit("next")
+        assert clearing.wait(2)
+        stale = worker.submit("seek_relative", 1)
+        release.set()
+        assert navigation.result(2) == Outcome.OK
+        assert stale.result(2) == Outcome.UNAVAILABLE
+        assert worker.submit("seek_relative", 2).result(2) == Outcome.OK
+        assert ("seek", 1) not in presenter.calls and ("seek", 2) in presenter.calls
+    finally:
+        release.set()
+        worker.join()
 
 
 def test_thread_serializes_cancellation_and_shutdown():

@@ -401,10 +401,13 @@ exact-candidate security/dependency closure.
 
 ### SceneCanvas video authority (#189)
 
-The audit above describes the existing software, including the mpv reference.
-#93 must preserve pinned file and process ownership when replacing native IPC
-with the [trusted SceneCanvas media endpoint](rendering.md#composable-video-contract).
-Only the selected asset is reachable for the life of its presentation. Neither
-the admin app nor the separate untrusted URL context gains media, browser or
-process authority. #66 and #93 must verify the installed session and video
-changes without treating the existing #134 audit as proof of the new paths.
+The audit above includes the mpv reference. #93 C2 uses the
+[trusted SceneCanvas media endpoint](rendering.md#composable-video-contract).
+Only the pinned FD is reachable, through an exact tokenized route with validated
+Host, origin and single byte ranges. The page and video share an origin but
+responses prohibit cross-origin sharing, sending referrers and caching.
+Chromium accepts only closed video commands against the exact trusted document,
+not caller-supplied scripts. Neither the admin app nor the separate untrusted URL
+context gains media, browser or process authority. The installed session and
+intended audio device still need qualification. The #134 audit is not proof of
+these new paths.
