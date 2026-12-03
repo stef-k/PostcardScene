@@ -27,12 +27,7 @@ from postcardscene.runtime.presentation import (
 )
 from postcardscene.video_delivery import VideoError
 from postcardscene.video_file import VideoFileError, VideoSource, capture_video_source
-from postcardscene.video_selection import (
-    SelectedVideo,
-    VideoSelectionContext,
-    get_selected_video,
-    resolve_video_context,
-)
+from postcardscene.video_selection import SelectedVideo, get_selected_video
 from postcardscene.web_renderer import WebRenderer, WebRendererError
 from postcardscene.web_selection import WebTarget, read_web_target
 
@@ -58,7 +53,6 @@ def _read_image(session, step):
 class _VideoTarget:
     selected: SelectedVideo
     source: VideoSource
-    audio: VideoSelectionContext
 
 
 def _read_video(session, step):
@@ -70,7 +64,6 @@ def _read_video(session, step):
     return _VideoTarget(
         selected,
         capture_video_source(session, selected),
-        resolve_video_context(session, step.widget_id),
     )
 
 
@@ -110,13 +103,13 @@ def _check_cancelled(cancelled):
 class ScenePresenter:
     """All calls are serialized by PlaybackWorker. No managed launch here."""
 
-    def __init__(self, database, path_policy, surfaces, *, audio_output=None):
+    def __init__(self, database, path_policy, surfaces):
         self._database = database
         self._policy = path_policy
         self._surfaces = surfaces
         self._image = ImageRenderer(surfaces)
         self._web = WebRenderer(surfaces)
-        self._video = CanvasVideo(surfaces, audio_output=audio_output)
+        self._video = CanvasVideo(surfaces)
         self._video_active = False
         self._ready = False
         self._cleanup_failed = False
@@ -166,7 +159,6 @@ class ScenePresenter:
                 target.selected,
                 target.source,
                 self._policy,
-                target.audio,
                 start_paused=start_paused,
                 cancelled=cancelled,
             )
@@ -229,8 +221,18 @@ class ScenePresenter:
         if self._cleanup_failed:
             self._fatal_cleanup(None)
 
-    def snapshot(self, *, cancelled):
-        return self._transport(VideoCommand.STATUS, cancelled=cancelled)
+    def snapshot(self, *, cancelled, timeout_seconds=None):
+        self._require_usable()
+        if self._video_active:
+            try:
+                return self._video.transport(
+                    VideoCommand.STATUS,
+                    cancelled=cancelled,
+                    timeout_seconds=timeout_seconds,
+                )
+            except VideoError as error:
+                self._presentation_failed(error)
+        return None if cancelled() else ContentSnapshot(active=self._ready)
 
     def pause(self, *, cancelled):
         return self._transport(VideoCommand.PAUSE, cancelled=cancelled)
@@ -244,7 +246,7 @@ class ScenePresenter:
             self._stop(primary_reason=Outcome.CANCELLED)
             raise PresentationError(Outcome.CANCELLED)
         _check_cancelled(cancelled)
-        flow = command in (VideoCommand.STATUS, VideoCommand.PAUSE, VideoCommand.PLAY)
+        flow = command in (VideoCommand.PAUSE, VideoCommand.PLAY)
         if self._video_active:
             try:
                 content = self._video.transport(command, value, cancelled=cancelled)
@@ -258,13 +260,13 @@ class ScenePresenter:
         raise PresentationError(Outcome.UNAVAILABLE)
 
     def mute(self, *, cancelled):
-        return self._transport(VideoCommand.MUTE, True, cancelled=cancelled)
+        raise PresentationError(Outcome.UNAVAILABLE)
 
     def unmute(self, *, cancelled):
-        return self._transport(VideoCommand.MUTE, False, cancelled=cancelled)
+        raise PresentationError(Outcome.UNAVAILABLE)
 
     def seek_relative(self, seconds, *, cancelled):
         return self._transport(VideoCommand.SEEK, seconds, cancelled=cancelled)
 
     def set_volume(self, volume, *, cancelled):
-        return self._transport(VideoCommand.VOLUME, volume, cancelled=cancelled)
+        raise PresentationError(Outcome.UNAVAILABLE)

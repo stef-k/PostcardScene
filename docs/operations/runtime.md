@@ -268,10 +268,11 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 The independently constructible #89 worker can present trusted images and video
 as well as isolated web Scenes through #93 C1/C2. The packaged runtime does not
 start playback yet. C3 still owns managed launch settings and local controls.
-The video adapter starts silent and enables audio only with Widget opt-in and
-a confirmed intended output. Software checks do not qualify physical HDMI,
-codecs or audio routing. No Flask playback controls or display-power commands
-are added.
+The trusted Canvas stays silent even when a Widget has opted in. Saved audio
+settings are retained, but mute and volume controls are unavailable until routing
+can fail silent on device loss. Software checks do not qualify physical HDMI,
+codecs or audio routing. No Flask playback controls or display-power commands are
+added.
 
 Integration starts one `PlaybackWorker` once and observes its shared RuntimeHost
 stop event. Always call `join()` on host cancellation, including failure signalled
@@ -289,10 +290,11 @@ integer 0–100; actual availability and seek bounds remain presenter responsibi
 A full 32-command mailbox returns busy. `request_shutdown()` bypasses the mailbox.
 Do not wait for command results on the playback thread itself.
 
-Pause holds remaining dwell and automatic progression; manual navigation retains
-Pause, including video paused from its first authoritative state. Web pages remain
-live while logically paused. Suppression retires output/audio and holds progression
-without changing user Pause or claiming panel standby. Release revalidates the
+Pause holds remaining dwell and automatic progression without reopening the active
+video. Video status reads cannot delay a timed Scene past its dwell budget.
+Manual navigation retains Pause, including video paused from its first authoritative
+state. Web pages remain live while logically paused. Suppression retires output/audio
+and holds progression without changing user Pause or claiming panel standby. Release revalidates the
 current step; a video may restart from its beginning. Scheduling and panel protection
 remain later owners of this mechanism.
 

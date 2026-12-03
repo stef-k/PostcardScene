@@ -118,6 +118,7 @@ def test_managed_contexts_use_pinned_session_and_separate_snap_compatible_profil
     assert image.session is web.session is session
     assert image.spec.command == web.spec.command == ("/snap/bin/chromium",)
     assert image.spec.home == web.spec.home == home
+    assert image.spec.temp_root == web.spec.temp_root == parent
     assert image.spec.profile_root == parent / "trusted_image"
     assert web.spec.profile_root == parent / "untrusted_web"
     web.spec.profile_root.chmod(0o750)
@@ -548,6 +549,8 @@ def test_cleanup_failure_preserves_primary_and_process_authority(
     browser, connections = controlled
     browser.ensure_started()
     connections[0].load = False
+    scratch = browser._temp.path
+    assert scratch.is_dir()
 
     def failed_cleanup():
         raise ChromiumError(Failure.CLEANUP_FAILED)
@@ -558,11 +561,13 @@ def test_cleanup_failure_preserves_primary_and_process_authority(
             browser.blank(timeout_seconds=0.05)
         assert caught.value.cleanup_failed
         assert browser._process is not None and browser._profile._lock is not None
+        assert scratch.is_dir()
         retained = browser._process
         with pytest.raises(ChromiumError, match="cleanup_failed"):
             browser.ensure_started()
         assert browser._process is retained
     browser.stop()
+    assert not scratch.exists()
 
 
 def test_lost_session_retires_healthy_browser(controlled, session):

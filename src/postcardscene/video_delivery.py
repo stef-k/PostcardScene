@@ -46,9 +46,8 @@ class VideoDelivery:
         self._process = None
         self._pending_pin = None
         self.url = None
-        self.port = None
 
-    def start(self, selected, source, policy, deadline: Deadline, *, port=0):
+    def start(self, selected, source, policy, deadline: Deadline):
         """Pin outside the transaction and hand off only the read-only FD."""
         deadline.check()
         try:
@@ -63,7 +62,7 @@ class VideoDelivery:
                 timeout_seconds=deadline.end - monotonic(),
                 isolate=True,
             ) as descriptor:
-                self._launch(selected, descriptor, port)
+                self._launch(selected, descriptor)
         except VideoFileError as error:
             self._pending_pin = error.pending_cleanup
             result = VideoError(self._pin_failure(error, deadline))
@@ -85,7 +84,7 @@ class VideoDelivery:
             return VideoFailure.DELIVERY
         return VideoFailure.SOURCE
 
-    def _launch(self, selected, descriptor, port):
+    def _launch(self, selected, descriptor):
         self._token = secrets.token_urlsafe(32)
         mime = _MIME.get(
             PurePosixPath(selected.relative_path).suffix.lower(),
@@ -96,7 +95,7 @@ class VideoDelivery:
             with sender:
                 self._process = multiprocessing.get_context("spawn").Process(
                     target=video_delivery_worker,
-                    args=(sender, self._token, selected.size_bytes, mime, port),
+                    args=(sender, self._token, selected.size_bytes, mime),
                 )
                 self._process.start()
                 self._channel.settimeout(0.1)
@@ -109,8 +108,7 @@ class VideoDelivery:
             message = self._message(deadline.check())
             if message is not None:
                 if re.fullmatch(rb"[0-9]{1,5}", message) and 0 < int(message) <= 65535:
-                    self.port = int(message)
-                    self.url = f"http://127.0.0.1:{self.port}/{self._token}/"
+                    self.url = f"http://127.0.0.1:{int(message)}/{self._token}/"
                     return
                 self._failed(message)
 
@@ -138,7 +136,6 @@ class VideoDelivery:
     def close(self):
         """Reap the reader even if it is blocked in a mounted pread."""
         self.url = None
-        self.port = None
         try:
             if self._channel is not None:
                 self._channel.close()

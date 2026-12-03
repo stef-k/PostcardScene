@@ -4,6 +4,9 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
+from postcardscene.graphics.chromium import ChromiumError
 from postcardscene.graphics.chromium._launch import OwnedProcess
 
 
@@ -36,3 +39,12 @@ def test_crashed_group_leader_does_not_abandon_child(tmp_path):
         process.stop()
     finally:
         process.stop()
+
+
+def test_externally_reaped_launcher_never_confirms_group_cleanup():
+    process = OwnedProcess([sys.executable, "-c", "pass"], {})
+    # Simulate another reaper taking the leader while descendants may still run.
+    process._child.wait(timeout=2)
+    for _ in range(2):
+        with pytest.raises(ChromiumError, match="^cleanup_failed$"):
+            process.stop()

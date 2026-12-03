@@ -17,32 +17,11 @@ _SCRIPT = """
     let playing = false;
     let playFailed = false;
     let retired = false;
-    let sink = null;
-    let routed = false;
-    let muted = false;
 
     function frame(_, metadata) {
         frames++;
         frameTime = metadata.mediaTime;
         if (!retired) video.requestVideoFrameCallback(frame);
-    }
-
-    function audioAvailable() {
-        return routed && video.sinkId === sink &&
-            (video.audioTracks?.length > 0 || video.webkitAudioDecodedByteCount > 0);
-    }
-
-    function syncMute() {
-        video.muted = retired || !audioAvailable() || muted || !wantsPlay ||
-            video.paused || video.ended || Boolean(video.error);
-    }
-
-    function prepare([volume, intendedSink]) {
-        video.volume = volume / 100;
-        sink = intendedSink;
-        if (sink && typeof video.setSinkId === 'function') {
-            video.setSinkId(sink).then(() => { routed = video.sinkId === sink; }, () => {});
-        }
     }
 
     function play() {
@@ -55,7 +34,6 @@ _SCRIPT = """
 
     function pause() {
         wantsPlay = playing = false;
-        syncMute();
         video.pause();
     }
 
@@ -84,8 +62,6 @@ _SCRIPT = """
     }
 
     function state(accepted) {
-        syncMute();
-        const audio = audioAvailable() && !video.ended;
         return {
             accepted, frames, frameTime, playing: playing && !video.paused,
             paused: video.paused, seeking: video.seeking, ended: video.ended,
@@ -93,23 +69,16 @@ _SCRIPT = """
             noVideo: video.readyState >= 1 && video.videoWidth === 0,
             position: video.readyState >= 1 ? video.currentTime : null,
             duration: Number.isFinite(video.duration) ? video.duration : null,
-            seekable: seekable() && !video.ended, audio,
-            muted: audio ? muted : null, volume: audio ? Math.round(video.volume * 100) : null,
+            seekable: seekable() && !video.ended,
         };
     }
 
     function command(action, value) {
         let accepted = !retired && (action === 'status' || !video.ended);
         if (!accepted) return state(false);
-        if (action === 'prepare') prepare(value);
         if (action === 'play') play();
         if (action === 'pause') pause();
         if (action === 'seek') accepted = seek(value);
-        if (action === 'mute' || action === 'volume') {
-            accepted = audioAvailable();
-            if (accepted && action === 'mute') muted = value;
-            if (accepted && action === 'volume') video.volume = value / 100;
-        }
         return state(accepted);
     }
 
@@ -119,7 +88,6 @@ _SCRIPT = """
         video.removeAttribute('src');
         video.load();
     }, {once: true});
-    for (const event of ['pause', 'ended', 'error']) video.addEventListener(event, syncMute);
     window.postcardVideo = command;
     video.muted = true;
     video.requestVideoFrameCallback(frame);

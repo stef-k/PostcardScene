@@ -77,7 +77,7 @@ class Presenter:
             self.configuration(membership_id=step.membership_id),
         )
 
-    def snapshot(self, *, cancelled):
+    def snapshot(self, *, cancelled, timeout_seconds=None):
         self.record("snapshot")
         return self.content
 

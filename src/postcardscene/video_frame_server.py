@@ -111,12 +111,12 @@ class VideoRequest(BaseHTTPRequestHandler):
 
 
 class VideoServer(HTTPServer):
-    def __init__(self, token, descriptor, size, mime, port):
+    def __init__(self, token, descriptor, size, mime):
         self.page_path = f"/{token}/"
         self.descriptor = descriptor
         self.size = size
         self.mime = mime
-        super().__init__(("127.0.0.1", port), VideoRequest)
+        super().__init__(("127.0.0.1", 0), VideoRequest)
 
     def get_request(self):
         connection, address = super().get_request()
@@ -130,25 +130,14 @@ class VideoServer(HTTPServer):
             raise
 
 
-def _listen(token, descriptor, size, mime, port):
-    try:
-        return VideoServer(token, descriptor, size, mime, port)
-    except OSError:
-        if not port:
-            raise
-        # Never route audio using another origin. Video can still use a private
-        # ephemeral listener if the qualified origin is temporarily unavailable.
-        return VideoServer(token, descriptor, size, mime, 0)
-
-
-def video_delivery_worker(channel, token, size, mime, port):
+def video_delivery_worker(channel, token, size, mime):
     descriptor = None
     failure = b"video_delivery_failed"
     try:
         message, descriptor = receive_video_fd_message(channel)
         if message != b"ready" or descriptor is None:
             return
-        with _listen(token, descriptor, size, mime, port) as server:
+        with VideoServer(token, descriptor, size, mime) as server:
             channel.send(str(server.server_port).encode("ascii"))
             server.serve_forever()
     except _ReadFailed:

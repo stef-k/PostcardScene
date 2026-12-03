@@ -15,6 +15,7 @@ from ._launch import (
     BLACK_PAGE,
     BrowserContext,
     ChromiumLaunchSpec,
+    LaunchDirectory,
     OwnedProcess,
     Profile,
     launch_arguments,
@@ -81,6 +82,7 @@ class ChromiumController:
         self._profile = Profile(spec.profile_root, context)
         self._process = None
         self._control = None
+        self._temp = None
 
     def ensure_started(
         self,
@@ -108,11 +110,14 @@ class ChromiumController:
             # A prior cleanup failure still owns this process group. A new
             # launch must never overwrite that remaining cleanup authority.
             raise ChromiumError(Failure.CLEANUP_FAILED)
+        if self._temp is not None:
+            raise ChromiumError(Failure.CLEANUP_FAILED)
         try:
             environment = self.session.client_environment()
         except (OSError, ValueError):
             raise ChromiumError(Failure.SESSION_UNAVAILABLE) from None
         self._profile.acquire()
+        self._temp = LaunchDirectory(self.spec.temp_root)
         environment = {
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
@@ -121,6 +126,7 @@ class ChromiumController:
             "XDG_CONFIG_HOME": str(self.spec.profile_root / "config"),
             "XDG_CACHE_HOME": str(self.spec.profile_root / "cache"),
             **environment,
+            "TMPDIR": str(self._temp.path),
         }
         self._process = OwnedProcess(
             launch_arguments(self.spec, self._profile), environment
@@ -169,7 +175,7 @@ class ChromiumController:
             url,
             expression,
             Deadline(timeout_seconds, cancelled),
-            user_gesture=command in (VideoCommand.PLAY, VideoCommand.MUTE),
+            user_gesture=command == VideoCommand.PLAY,
         )
 
     def _validate_frame_url(self, url):
@@ -224,6 +230,9 @@ class ChromiumController:
             except ChromiumError:
                 raise ChromiumError(Failure.CLEANUP_FAILED) from None
             self._process = None
+        if self._temp is not None:
+            self._temp.retire()
+            self._temp = None
         try:
             if self._profile._lock is not None:
                 self._profile.clear_metadata()

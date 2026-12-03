@@ -234,9 +234,16 @@ class PlaybackState:
             self.advance("next", cancelled)
             return 0.0
         if video and self.clock() >= self.poll_at:
-            self.accept_content(self.presenter.snapshot(cancelled=cancelled))
+            content = self.presenter.snapshot(
+                cancelled=cancelled,
+                timeout_seconds=None if self.paused else self.remaining,
+            )
             self.account_time()
             self.poll_at = self.clock() + VIDEO_POLL_SECONDS
+            if content is not None:
+                self.accept_content(content)
+            if cancelled():
+                return 0.0
         if not self.paused and (self.remaining == 0 or (video and self.content.ended)):
             self.advance("next", cancelled)
             return 0.0

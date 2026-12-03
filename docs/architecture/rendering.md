@@ -378,13 +378,11 @@ frame timestamps prevent a stall timeout. Seek targets are bounded to the live
 seekable timeline and a seek past the end lands just inside the last range.
 Only the media element reports EOF. #89 owns dwell deadlines and progression.
 
-Audio remains muted through load and global Pause. The Widget has to opt in,
-and Chromium has to confirm both audio track evidence and an explicit
-non-default sink. A trusted `IntendedAudioOutput` can supply the loopback port
-and opaque sink ID qualified for that exact origin and browser profile.
-Without that authority, or if binding or selecting it fails, video stays
-silent. Transient mute and bounded 0–100 volume never change Widget settings.
-See the [Audio Output Devices API](https://www.w3.org/TR/audio-output/).
+The trusted Canvas launches with browser-level audio muted and its video element
+stays muted. Chromium's sink acknowledgement cannot prevent a live stream from
+moving to a fallback sink when the intended device disappears. Until an output
+boundary can enforce fail-silent routing, the saved Widget opt-in and volume are
+preserved but do not enable audio. Mute and volume controls are unavailable.
 
 Closing or replacing a video retires the Chromium owner and the reader
 including the token and pinned descriptor. The same rule applies at EOF,

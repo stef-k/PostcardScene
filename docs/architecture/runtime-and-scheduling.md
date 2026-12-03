@@ -207,14 +207,18 @@ retirement. Cleanup uncertainty raises typed `cleanup_failed`.
 
 Dwell uses injectable monotonic time with membership duration before Scene duration,
 then default image/pair/web dwell or natural video EOF. Timed video ends at the
-first of EOF and dwell expiry. Video state is inspected every 0.5 seconds; timed
-image/web waits sleep until their deadline or a command. Global Pause freezes the
+first of EOF and dwell expiry. Video state is inspected every 0.5 seconds, with
+each poll capped by remaining unpaused dwell. Expiry advances normally without
+recording a failed presentation. Timed image/web waits sleep until their deadline
+or a command. Global Pause freezes the
 remaining budget and automatic progression, pauses actual video, and leaves image
 or web content displayed (web scripts continue). Previous/Next use planner history
 while retaining Pause; new video receives `start_paused=True`. Pause is transient
 and is not a panel-safety override.
 
-Navigation/state commands cancel the private in-flight operation token; cancellation
+Navigation/state commands cancel the private in-flight operation token. An
+interrupted read-only video poll keeps the current browser, endpoint, video
+position and remaining dwell, so Pause can act on that presentation. Cancellation
 is not a failed-content attempt. Eight consecutive ordinary failed attempts retire
 to degraded black/idle for five seconds before continuing the planner. A successful
 presentation resets the budget. No active Sequence means intentional idle; disabled
@@ -272,9 +276,9 @@ transaction it pins and delivers the file through the
 the same surface owner as images, not the historical native probe. Video
 replacement and clear retire the browser and the descriptor reader, including
 if a mounted read is stuck. #89 rejects queued seek/audio commands after their
-presentation retires, even if the same item replays. An already-due dwell
-deadline advances without waiting for a browser poll. Managed playback remains
-disabled until C3.
+presentation retires, even if the same item replays. The trusted Canvas reports
+no audio capability until the host can enforce the intended output. Managed
+playback remains disabled until C3.
 
 ## Scheduling and time semantics
 

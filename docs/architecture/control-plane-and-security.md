@@ -408,6 +408,7 @@ Host, origin and single byte ranges. The page and video share an origin but
 responses prohibit cross-origin sharing, sending referrers and caching.
 Chromium accepts only closed video commands against the exact trusted document,
 not caller-supplied scripts. Neither the admin app nor the separate untrusted URL
-context gains media, browser or process authority. The installed session and
-intended audio device still need qualification. The #134 audit is not proof of
+context gains media, browser or process authority. The trusted browser launches
+muted and exposes no audio-routing commands. Intended audio requires a future
+enforceable output boundary and qualification. The #134 audit is not proof of
 these new paths.

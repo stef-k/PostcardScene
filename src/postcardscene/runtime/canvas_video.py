@@ -1,40 +1,24 @@
 """Serialized media transport beneath the one trusted Canvas surface."""
 
-from dataclasses import dataclass
 from time import monotonic, sleep
 
 from postcardscene.graphics._capability import CapabilityError, Deadline
 from postcardscene.graphics.chromium import ChromiumError, Failure, VideoCommand
-from postcardscene.graphics.chromium._video import valid_delta, valid_sink, valid_volume
+from postcardscene.graphics.chromium._video import valid_delta
 from postcardscene.graphics.surfaces import ContentClass
 from postcardscene.runtime.presentation import ContentSnapshot
 from postcardscene.video_delivery import VideoDelivery, VideoError, VideoFailure
 
 _CANVAS = ContentClass.TRUSTED_IMAGE
+_REQUEST_SECONDS = 1.0
 _BROWSER_FAILURES = {
     Failure.CANCELLED: VideoFailure.CANCELLED,
     Failure.NAVIGATION_TIMEOUT: VideoFailure.TIMEOUT,
+    Failure.VIDEO_TIMEOUT: VideoFailure.TIMEOUT,
     "timeout": VideoFailure.TIMEOUT,
     "content_busy": VideoFailure.BROWSER,
     "cleanup_failed": VideoFailure.CLEANUP_FAILED,
 }
-
-
-@dataclass(frozen=True, repr=False)
-class IntendedAudioOutput:
-    """Host-qualified Chromium sink for this exact loopback origin/profile."""
-
-    port: int
-    sink_id: str
-
-    def __post_init__(self):
-        if (
-            type(self.port) is not int
-            or not 1024 <= self.port <= 65535
-            or self.sink_id is None
-            or not valid_sink(self.sink_id)
-        ):
-            raise ValueError("Invalid intended Chromium audio output.")
 
 
 def _mapped(error):
@@ -44,8 +28,9 @@ def _mapped(error):
 
 
 def _remaining(deadline):
+    remaining = deadline.end - monotonic()
     deadline.check()
-    return max(0.001, deadline.end - monotonic())
+    return remaining
 
 
 def _seconds(value):
@@ -54,16 +39,12 @@ def _seconds(value):
 
 def _snapshot(state):
     ended = state["ended"]
-    audio = not ended and state["audio"]
     return ContentSnapshot(
         active=not ended,
         ended=ended,
         position_seconds=_seconds(state.get("position")),
         duration_seconds=_seconds(state.get("duration")),
         seekable=not ended and state["seekable"],
-        audio_available=audio,
-        muted=state["muted"] if audio else None,
-        volume=state["volume"] if audio else None,
     )
 
 
@@ -76,15 +57,10 @@ def _check_state(state):
         "ended",
         "noVideo",
         "seekable",
-        "audio",
     )
     if any(type(state.get(name)) is not bool for name in flags):
         raise VideoError(VideoFailure.BROWSER)
     if type(state.get("frames")) is not int or not 0 <= state["frames"] < 2**53:
-        raise VideoError(VideoFailure.BROWSER)
-    if state["audio"] and (
-        type(state.get("muted")) is not bool or not valid_volume(state.get("volume"))
-    ):
         raise VideoError(VideoFailure.BROWSER)
     code = state.get("error")
     if code == 2:
@@ -102,16 +78,10 @@ class CanvasVideo:
         self,
         surfaces,
         *,
-        audio_output=None,
         timeout_seconds=10.0,
         stall_seconds=10.0,
     ):
-        if audio_output is not None and not isinstance(
-            audio_output, IntendedAudioOutput
-        ):
-            raise ValueError("Invalid intended Chromium audio output.")
         self._surfaces = surfaces
-        self._audio_output = audio_output
         self._timeout = timeout_seconds
         self._stall = stall_seconds
         self._delivery = None
@@ -119,7 +89,7 @@ class CanvasVideo:
         self._progress = None
         self._end = None
 
-    def show(self, selected, source, policy, audio, *, start_paused, cancelled):
+    def show(self, selected, source, policy, *, start_paused, cancelled):
         deadline = Deadline(self._timeout, cancelled)
         self._end = None
         try:
@@ -127,28 +97,14 @@ class CanvasVideo:
                 _CANVAS, retire_delivery=self._close
             ) as browser:
                 self._delivery = VideoDelivery()
-                output = self._audio_output if audio.audio_enabled else None
-                self._delivery.start(
-                    selected,
-                    source,
-                    policy,
-                    deadline,
-                    port=output.port if output else 0,
-                )
+                self._delivery.start(selected, source, policy, deadline)
                 browser.blank(cancelled=cancelled, timeout_seconds=_remaining(deadline))
                 browser.navigate_frame(
                     self._delivery.url,
                     cancelled=cancelled,
                     timeout_seconds=_remaining(deadline),
                 )
-                audio_sink = (
-                    output.sink_id
-                    if output and self._delivery.port == output.port
-                    else None
-                )
-                state = self._request(
-                    browser, deadline, VideoCommand.PREPARE, (audio.volume, audio_sink)
-                )
+                state = self._request(browser, deadline)
                 state = self._wait(
                     browser, deadline, state, lambda state: state["frames"] > 0
                 )
@@ -177,7 +133,7 @@ class CanvasVideo:
             command,
             value,
             cancelled=deadline.cancelled,
-            timeout_seconds=min(1.0, _remaining(deadline)),
+            timeout_seconds=min(_REQUEST_SECONDS, _remaining(deadline)),
         )
         self._delivery.check()
         deadline.check()
@@ -216,20 +172,26 @@ class CanvasVideo:
             )
         return result
 
-    def transport(self, command, value=None, *, cancelled):
-        """None means unavailable control, not a media/cleanup failure."""
+    def transport(self, command, value=None, *, cancelled, timeout_seconds=None):
+        """None means unavailable control or a poll interrupted without mutation."""
         if self._end is not None:
             return self._end
         if self._delivery is None:
             return None
         if command == VideoCommand.SEEK and not valid_delta(value):
             return None
-        if command == VideoCommand.VOLUME and not valid_volume(value):
-            return None
-        deadline = Deadline(self._timeout, cancelled)
+        limit = self._timeout
+        if timeout_seconds is not None:
+            limit = min(limit, timeout_seconds)
+        deadline = Deadline(limit, cancelled)
+        timed_poll = timeout_seconds is not None and timeout_seconds <= min(
+            self._timeout, _REQUEST_SECONDS
+        )
         try:
             with self._surfaces.operation(_CANVAS) as browser:
-                state = self._request(browser, deadline)
+                state = self._read_transport(browser, deadline, command, timed_poll)
+                if state is None:
+                    return None
                 if not state["ended"]:
                     state = self._apply(browser, deadline, state, command, value)
             if state["ended"]:
@@ -239,6 +201,19 @@ class CanvasVideo:
             raise
         except (ChromiumError, CapabilityError) as error:
             raise _mapped(error) from None
+
+    def _read_transport(self, browser, deadline, command, timed_poll):
+        try:
+            return self._request(browser, deadline)
+        except (ChromiumError, CapabilityError) as error:
+            # Only a read may be abandoned. Genuine renderer/storage failures
+            # and interrupted mutations still retire the presentation.
+            if command == VideoCommand.STATUS and not error.cleanup_failed:
+                if error.reason == Failure.CANCELLED or (
+                    timed_poll and error.reason in (Failure.VIDEO_TIMEOUT, "timeout")
+                ):
+                    return None
+            raise
 
     def _finish(self, state):
         self._surfaces.stop()

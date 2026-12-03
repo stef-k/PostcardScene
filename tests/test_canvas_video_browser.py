@@ -1,9 +1,9 @@
 """Real headless Chromium at the C2 presenter and #89 worker boundaries."""
 
+import json
 import os
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 from functools import partial
@@ -12,7 +12,6 @@ from threading import Event
 from time import monotonic, sleep
 from types import SimpleNamespace
 from urllib.error import URLError
-from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 import pytest
@@ -27,7 +26,6 @@ from postcardscene.graphics.chromium import (
 )
 from postcardscene.graphics.chromium._errors import Deadline, Failure
 from postcardscene.graphics.surfaces import ContentClass, ContentSurfaces
-from postcardscene.runtime.canvas_video import IntendedAudioOutput
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.presentation import Outcome, PresentationError
 from postcardscene.runtime.scene_presenter import ScenePresenter
@@ -143,10 +141,10 @@ def browser(tmp_path):
     launcher.write_text(
         "import os, sys\n"
         f"binary = {binary!r}\n"
-        # These overrides belong only to the non-audible software test, not
+        # These overrides belong only to the headless software test, not
         # ChromiumLaunchSpec or the installed Wayland launcher.
         "os.execv(binary, [binary, *sys.argv[1:], '--headless', '--ozone-platform=headless', "
-        "'--no-sandbox', '--mute-audio'])\n"
+        "'--no-sandbox'])\n"
     )
     profile = tmp_path / "trusted"
     profile.mkdir(mode=0o700)
@@ -197,82 +195,112 @@ def inspect_video(controller):
     )["result"]["value"]
 
 
-def install_sink_stub(controller):
-    # Emulate only the browser's output-device acknowledgement. Track presence,
-    # volume, mute, pause, and playback are observed on the real media element.
-    navigate = controller.navigate_frame
-
-    def simulate_sink(url, **kwargs):
-        cdp(
-            controller,
-            "Page.addScriptToEvaluateOnNewDocument",
-            {
-                "source": """
-                HTMLMediaElement.prototype.setSinkId = async function (sink) {
-                    Object.defineProperty(this, 'sinkId', {value: sink, configurable: true});
-                };
-            """
-            },
-        )
-        navigate(url, **kwargs)
-
-    controller.navigate_frame = simulate_sink
-
-
-@pytest.mark.parametrize(
-    "mode", ["routed", "no-track", "default-silent", "unavailable"]
-)
-def test_audio_requires_widget_track_and_acknowledged_host_sink(catalog, browser, mode):
-    controller, surfaces, urls = browser
-    with socket.socket() as reserve:
-        reserve.bind(("127.0.0.1", 0))
-        port = reserve.getsockname()[1]
-    output = IntendedAudioOutput(port, "a" * 64)
-    if mode != "unavailable":
-        install_sink_stub(controller)
-    db, policy, step = composition(
-        catalog,
-        media="video" if mode == "no-track" else "av",
-        opted_in=mode != "default-silent",
+@pytest.fixture
+def virtual_audio(tmp_path):
+    pulse = os.environ.get("POSTCARDSCENE_TEST_PULSEAUDIO") or shutil.which(
+        "pulseaudio"
     )
-    presenter = ScenePresenter(db, policy, surfaces, audio_output=output)
-    presenter.show(step, start_paused=True, cancelled=not_cancelled)
-    assert inspect_video(controller)["muted"]
-    presenter.resume(cancelled=not_cancelled)
-    if mode == "routed":
-        assert urlsplit(urls[-1]).port == port
-        wait_for(lambda: presenter.snapshot(cancelled=not_cancelled).audio_available)
-        assert not inspect_video(controller)["muted"]
-        assert presenter.mute(cancelled=not_cancelled).muted
-        assert inspect_video(controller)["muted"]
-        assert presenter.set_volume(0, cancelled=not_cancelled).volume == 0
-        assert presenter.set_volume(100, cancelled=not_cancelled).volume == 100
-        with pytest.raises(PresentationError, match="^unavailable$"):
-            presenter.set_volume(101, cancelled=not_cancelled)
-        presenter.unmute(cancelled=not_cancelled)
-        assert inspect_video(controller)["volume"] == 1
-        presenter.pause(cancelled=not_cancelled)
-        assert inspect_video(controller)["muted"]
-        presenter.resume(cancelled=not_cancelled)
-        cdp(
-            controller,
-            "Runtime.evaluate",
-            {
-                "expression": "Object.defineProperty(document.querySelector('video'), 'sinkId', {value: ''})"
-            },
+    if not pulse or not all(shutil.which(name) for name in ("pactl", "parec")):
+        pytest.skip("PulseAudio client tools and server are required for sink evidence")
+    socket_path = tmp_path / "pulse.sock"
+    env = {
+        **os.environ,
+        "PULSE_SERVER": f"unix:{socket_path}",
+        "PULSE_RUNTIME_PATH": str(tmp_path),
+        "PULSE_STATE_PATH": str(tmp_path),
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={tmp_path / 'no-session-bus'}",
+    }
+
+    def pactl(*args, check=True):
+        return subprocess.run(
+            ["pactl", *args], env=env, capture_output=True, timeout=2, check=check
         )
-        assert not presenter.snapshot(cancelled=not_cancelled).audio_available
-        assert inspect_video(controller)["muted"]
-    else:
-        wait_for(
-            lambda: presenter.snapshot(cancelled=not_cancelled).position_seconds > 0.3
-        )
-        assert not presenter.snapshot(cancelled=not_cancelled).audio_available
-        with pytest.raises(PresentationError, match="^unavailable$"):
-            presenter.unmute(cancelled=not_cancelled)
-        assert inspect_video(controller)["muted"]
+
+    process = subprocess.Popen(
+        [
+            pulse,
+            "-n",
+            "--exit-idle-time=-1",
+            "--use-pid-file=no",
+            f"--load=module-native-protocol-unix socket={socket_path} auth-anonymous=1",
+        ],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        wait_for(lambda: pactl("info", check=False).returncode == 0)
+        selected = pactl("load-module", "module-null-sink", "sink_name=selected")
+        pactl("load-module", "module-null-sink", "sink_name=fallback")
+        pactl("set-default-sink", "fallback")
+        # A null sink with no active playback does not clock its monitor.
+        for sink in ("selected", "fallback"):
+            module = (
+                pactl("load-module", "module-sine", f"sink={sink}")
+                .stdout.decode()
+                .strip()
+            )
+            inputs = json.loads(pactl("-f", "json", "list", "sink-inputs").stdout)
+            index = next(
+                item["index"] for item in inputs if str(item["owner_module"]) == module
+            )
+            pactl("set-sink-input-mute", str(index), "1")
+        yield pactl, env, selected.stdout.decode().strip()
+    finally:
+        process.terminate()
+        process.wait(timeout=3)
+
+
+def has_samples(env, monitor):
+    with subprocess.Popen(
+        [
+            "parec",
+            f"--device={monitor}.monitor",
+            "--raw",
+            "--format=s16le",
+            "--channels=1",
+            "--latency-msec=20",
+        ],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as record:
+        try:
+            samples, _ = record.communicate(timeout=2.7)
+        except subprocess.TimeoutExpired:
+            record.terminate()
+            samples, _ = record.communicate(timeout=2)
+    assert samples, f"No samples captured from {monitor}.monitor"
+    return any(samples)
+
+
+def test_trusted_browser_cannot_emit_audio_after_sink_loss(
+    catalog, browser, virtual_audio
+):
+    controller, surfaces, urls = browser
+    pactl, env, selected = virtual_audio
+    controller.session.client_environment = lambda: {
+        "PULSE_SERVER": env["PULSE_SERVER"],
+        "PULSE_SINK": "selected",
+    }
+    db, policy, step = composition(catalog, opted_in=True)
+    presenter = ScenePresenter(db, policy, surfaces)
+    presenter.show(step, start_paused=False, cancelled=not_cancelled)
+    # Challenge the launch boundary itself. A future page-side unmute or stale
+    # routing acknowledgement must not send sound to either OS sink.
+    cdp(
+        controller,
+        "Runtime.evaluate",
+        {
+            "expression": "const v = document.querySelector('video'); v.loop = true; v.muted = false"
+        },
+    )
+    selected_sound = has_samples(env, "selected")
+    pactl("unload-module", selected)
+    fallback_sound = has_samples(env, "fallback")
+    assert not fallback_sound, "Audio escaped to the fallback sink after sink loss"
+    assert not selected_sound
     presenter.clear(cancelled=not_cancelled)
-    assert controller._process is None and surfaces.active == ContentClass.NONE
     retired(urls[0])
 
 
@@ -293,7 +321,7 @@ def test_real_frame_start_paused_transport_and_eof(catalog, browser):
         assert state == dict(
             paused=True,
             muted=True,
-            volume=0.67,
+            volume=1,
             width=width,
             height=height,
             fit="contain",
@@ -301,7 +329,18 @@ def test_real_frame_start_paused_transport_and_eof(catalog, browser):
     ready = presenter.seek_relative(1.5, cancelled=not_cancelled)
     assert 1.4 <= ready.position_seconds <= 1.6
     assert inspect_video(controller)["paused"]
-    presenter.resume(cancelled=not_cancelled)
+    playing = presenter.resume(cancelled=not_cancelled)
+    assert (
+        not playing.audio_available and playing.muted is None and playing.volume is None
+    )
+    for action, args in [
+        (presenter.mute, ()),
+        (presenter.unmute, ()),
+        (presenter.set_volume, (50,)),
+    ]:
+        with pytest.raises(PresentationError, match="^unavailable$"):
+            action(*args, cancelled=not_cancelled)
+    assert inspect_video(controller)["muted"]
 
     def progressed():
         return presenter.snapshot(cancelled=not_cancelled).position_seconds > 1.7
@@ -509,3 +548,98 @@ def test_real_worker_advances_on_eof_or_deadline_and_suppresses(
     finally:
         worker.join()
     assert surfaces.active == ContentClass.NONE
+
+
+def stall_status_reply(controller, monkeypatch):
+    """Leave a genuine status reply unread on the existing CDP connection."""
+    original = controller.control_video
+    entered = Event()
+
+    def control(url, command, *args, **kwargs):
+        if command != "status" or entered.is_set():
+            return original(url, command, *args, **kwargs)
+        page = controller._control
+
+        def stall(deadline, failure):
+            entered.set()
+            while True:
+                sleep(page._check(deadline, failure))
+
+        with monkeypatch.context() as patch:
+            patch.setattr(page, "_receive", stall)
+            return original(url, command, *args, **kwargs)
+
+    monkeypatch.setattr(controller, "control_video", control)
+    return entered
+
+
+@pytest.mark.parametrize("interrupt", ["pause", "deadline"])
+def test_worker_interrupts_a_pending_browser_status_read(
+    catalog, browser, monkeypatch, interrupt
+):
+    controller, surfaces, urls = browser
+    db, policy, step = composition(catalog, dwell=1, repeat=True)
+    presenter = ScenePresenter(db, policy, surfaces)
+    planner = DisplayPlanner(db)
+    advances = []
+    next_step = planner.next
+
+    def advance():
+        advances.append(monotonic())
+        return next_step()
+
+    monkeypatch.setattr(planner, "next", advance)
+    worker = PlaybackWorker(db, presenter, Event(), planner=planner)
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        started = monotonic()
+        browser_process = controller._process
+        entered = stall_status_reply(controller, monkeypatch)
+        assert entered.wait(1)
+        if interrupt == "pause":
+            assert worker.submit("pause").result(timeout=2) == Outcome.OK
+            paused = worker.status
+            assert paused.state == "paused"
+            assert 0 < paused.remaining_seconds < 0.7
+            assert paused.video.position_seconds >= 0.35
+            sleep(0.55)  # Include a further poll while paused.
+            assert worker.status.remaining_seconds == paused.remaining_seconds
+            assert worker.status.video.position_seconds == paused.video.position_seconds
+            assert controller._process is browser_process
+            assert len(urls) == 1
+            with urlopen(urls[0], timeout=1) as endpoint:
+                assert endpoint.status == 200
+            assert worker.submit("resume").result(timeout=2) == Outcome.OK
+            started = monotonic()
+        wait_for(lambda: len(advances) == 2, seconds=2)
+        if interrupt == "deadline":
+            assert 0.85 < advances[1] - started < 1.25
+        else:
+            assert advances[1] - started == pytest.approx(
+                paused.remaining_seconds, abs=0.15
+            )
+        wait_for(lambda: worker.status.membership_id != step.membership_id)
+        retired(urls[0])
+    finally:
+        worker.join()
+
+
+def test_browser_restart_retires_each_singleton_socket_directory(browser):
+    controller, _, _ = browser
+    controller.ensure_started()
+    socket_link = controller._profile.path / "SingletonSocket"
+    first_socket = socket_link.readlink()
+    assert first_socket.is_socket()
+    try:
+        # Force the old browser to leave its SingletonSocket behind.
+        os.kill(controller._process.pid, signal.SIGKILL)
+        wait_for(controller._process.exited)
+        controller.restart()
+        second_socket = socket_link.readlink()
+        assert second_socket.is_socket() and second_socket != first_socket
+        assert not first_socket.parent.exists()
+        controller.stop()
+        assert not second_socket.parent.exists()
+    finally:
+        controller.stop()

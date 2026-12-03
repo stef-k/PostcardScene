@@ -2,9 +2,11 @@
 
 import fcntl
 import os
+import shutil
 import signal
 import stat
 import subprocess
+import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -38,12 +40,14 @@ class ChromiumLaunchSpec:
     profile_root: Path
     environment: Mapping[str, str] = field(default_factory=dict)
     home: Path | None = None
+    temp_root: Path = Path("/tmp")
 
     def __post_init__(self):
         try:
             command = tuple(self.command)
             root = Path(self.profile_root)
             home = root if self.home is None else Path(self.home)
+            temp_root = Path(self.temp_root)
             overlay = dict(self.environment)
             valid = (
                 not isinstance(self.command, str)
@@ -60,6 +64,9 @@ class ChromiumLaunchSpec:
                 and home.is_absolute()
                 and ".." not in home.parts
                 and "\0" not in str(home)
+                and temp_root.is_absolute()
+                and ".." not in temp_root.parts
+                and "\0" not in str(temp_root)
                 and overlay.keys() <= ENVIRONMENT_KEYS
                 and all(
                     isinstance(value, str) and len(value) <= 4096 and "\0" not in value
@@ -73,6 +80,7 @@ class ChromiumLaunchSpec:
         object.__setattr__(self, "command", command)
         object.__setattr__(self, "profile_root", root)
         object.__setattr__(self, "home", home)
+        object.__setattr__(self, "temp_root", temp_root)
         object.__setattr__(self, "environment", MappingProxyType(overlay))
 
 
@@ -188,10 +196,57 @@ def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
         "--disable-sync",
         "--disable-background-networking",
         "--disable-background-mode",
+        # A browser-side sink ID cannot prevent an audio server from moving
+        # an output stream. The entire trusted Canvas runs without audio.
+        *(["--mute-audio"] if profile.context == BrowserContext.TRUSTED_IMAGE else []),
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
         BLACK_PAGE,
     ]
+
+
+class LaunchDirectory:
+    """Own only the private TMPDIR created for this invocation."""
+
+    def __init__(self, root: Path):
+        try:
+            if root != Path("/tmp"):
+                private_directory(root)
+            self.path = Path(tempfile.mkdtemp(prefix="pcs-", dir=root))
+            self._identity = self._stat_identity()
+        except OSError:
+            raise ChromiumError(Failure.STARTUP_FAILED) from None
+
+    def _stat_identity(self):
+        info = self.path.lstat()
+        return info.st_dev, info.st_ino
+
+    def retire(self):
+        try:
+            private_directory(self.path)
+            if self._stat_identity() != self._identity:
+                raise ChromiumError(Failure.CLEANUP_FAILED)
+            shutil.rmtree(self.path)
+        except (OSError, ChromiumError):
+            raise ChromiumError(Failure.CLEANUP_FAILED) from None
+
+
+def _group_running(group):
+    """Ignore dead members awaiting their own parent's reap."""
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdecimal():
+            continue
+        try:
+            if os.getpgid(int(entry.name)) != group:
+                continue
+            state, _, pgrp, *_ = (
+                (entry / "stat").read_bytes().rsplit(b") ", 1)[1].split()
+            )
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if int(pgrp) == group and state not in (b"Z", b"X"):
+            return True
+    return False
 
 
 class OwnedProcess:
@@ -219,10 +274,13 @@ class OwnedProcess:
             raise ChromiumError(Failure.STARTUP_FAILED) from None
         self.pid = self._child.pid
         self._reaped = False
+        self._ownership_lost = False
 
     def exited(self) -> bool:
         if self._reaped:
             return True
+        if self._ownership_lost:
+            raise ChromiumError(Failure.CLEANUP_FAILED)
         try:
             return (
                 os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
@@ -230,7 +288,7 @@ class OwnedProcess:
             )
         except ChildProcessError:
             # Another reaper invalidated our authority. Never signal this PID.
-            self._reaped = True
+            self._ownership_lost = True
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
 
     def stop(self):
@@ -241,6 +299,13 @@ class OwnedProcess:
             os.killpg(self.pid, signal.SIGTERM)
             time.sleep(0.25)
             os.killpg(self.pid, signal.SIGKILL)
+            # Keep the unreaped wrapper PID pinned until descendants have
+            # exited too. A successful signal is not proof of process exit.
+            deadline = time.monotonic() + 0.5
+            while not self.exited() or _group_running(self.pid):
+                if time.monotonic() >= deadline:
+                    raise ChromiumError(Failure.CLEANUP_FAILED)
+                time.sleep(0.01)
             self._child.wait(timeout=0.5)
             self._reaped = True
         except (OSError, subprocess.TimeoutExpired):
