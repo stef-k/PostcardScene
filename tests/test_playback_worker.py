@@ -15,6 +15,7 @@ from postcardscene.runtime.presentation import (
     ContentSnapshot,
     Outcome,
     PresentationError,
+    PresentedStep,
 )
 
 
@@ -44,7 +45,10 @@ class Planner:
 
 
 class Presenter:
-    def __init__(self):
+    def __init__(self, configuration=None):
+        self.configuration = (
+            configuration if configuration is not None else Configuration()
+        )
         self.calls = []
         self.threads = set()
         self.content = ContentSnapshot()
@@ -68,7 +72,10 @@ class Presenter:
             raise PresentationError(Outcome.CANCELLED)
         if self.show_error:
             raise PresentationError(self.show_error)
-        return replace(self.content, active=True, ended=False)
+        return PresentedStep(
+            replace(self.content, active=True, ended=False),
+            self.configuration(membership_id=step.membership_id),
+        )
 
     def snapshot(self, *, cancelled):
         self.record("snapshot")
@@ -135,8 +142,8 @@ class Harness:
         self.planner = Planner(
             [PlanResult(PlanStatus.READY, step(kind, i)) for i in range(1, 40)]
         )
-        self.presenter = Presenter()
         self.configuration = Configuration(override, duration, default)
+        self.presenter = Presenter(self.configuration)
         self.status = None
         self.machine = PlaybackState(
             self.planner,
@@ -325,7 +332,7 @@ def make_worker(presenter, **kwargs):
         presenter,
         Event(),
         planner=Planner([PlanResult(PlanStatus.READY, step("video"))]),
-        configuration=Configuration(),
+        configuration=presenter.configuration,
         **kwargs,
     )
 
@@ -409,7 +416,10 @@ def test_repeated_suppression_release_keeps_playing_status():
 
 def test_already_ended_show_is_bounded_as_unavailable():
     h = Harness("video")
-    h.presenter.show = lambda *args, **kwargs: ContentSnapshot(active=False, ended=True)
+    h.presenter.show = lambda current, **kwargs: PresentedStep(
+        ContentSnapshot(active=False, ended=True),
+        h.configuration(membership_id=current.membership_id),
+    )
     for _ in range(8):
         h.tick()
     assert h.tick() == 5
@@ -440,7 +450,7 @@ def test_clear_failure_never_shows_replacement():
 
 
 def test_worker_injected_wait_advances_timed_content_without_polling():
-    presenter = Presenter()
+    presenter = Presenter(Configuration(default=12))
     now = [0.0]
     waits = []
     stop = Event()
@@ -458,7 +468,7 @@ def test_worker_injected_wait_advances_timed_content_without_polling():
         planner=Planner(
             [PlanResult(PlanStatus.READY, step("web_view", i)) for i in (1, 2)]
         ),
-        configuration=Configuration(default=12),
+        configuration=presenter.configuration,
         clock=lambda: now[0],
         wait=wait,
     )
@@ -470,13 +480,13 @@ def test_worker_injected_wait_advances_timed_content_without_polling():
 
 
 def test_join_wakes_shared_stop_during_long_dwell():
-    presenter = Presenter()
+    presenter = Presenter(Configuration(default=86400))
     worker = PlaybackWorker(
         None,
         presenter,
         Event(),
         planner=Planner([PlanResult(PlanStatus.READY, step())]),
-        configuration=Configuration(default=86400),
+        configuration=presenter.configuration,
     )
     worker.start()
     assert presenter.entered.wait(2)
@@ -491,10 +501,12 @@ def test_uncooperative_operation_reports_fatal_join_timeout(monkeypatch):
     presenter = Presenter()
     release = Event()
 
-    def show(*args, **kwargs):
+    def show(current, **kwargs):
         presenter.entered.set()
         release.wait(2)
-        return ContentSnapshot()
+        return PresentedStep(
+            ContentSnapshot(), presenter.configuration(current.membership_id)
+        )
 
     presenter.show = show
     worker = make_worker(presenter)

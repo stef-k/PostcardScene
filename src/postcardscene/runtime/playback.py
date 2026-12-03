@@ -54,6 +54,7 @@ class PlaybackWorker:
         self._operation_cancel = Event()
         self._status = PlaybackStatus()
         self._failure = None
+        self._failure_primary_reason = None
         self._closed = False
         self._wait = wait or (lambda condition, timeout: condition.wait(timeout))
         self._machine = PlaybackState(
@@ -75,6 +76,12 @@ class PlaybackWorker:
     def failure(self):
         with self._condition:
             return self._failure
+
+    @property
+    def failure_primary_reason(self):
+        """Fixed presentation reason retained alongside a fatal outcome, if known."""
+        with self._condition:
+            return self._failure_primary_reason
 
     def _publish(self, status):
         with self._condition:
@@ -124,13 +131,17 @@ class PlaybackWorker:
         self.thread.join(JOIN_SECONDS)
         if self.thread.is_alive():
             self._fatal("shutdown_timeout")
-        if self.failure is not None:
-            raise RuntimeError("Playback worker failed: " + self.failure)
+        failure = self.failure
+        if failure is not None:
+            primary = self.failure_primary_reason
+            detail = f" (primary: {primary})" if primary is not None else ""
+            raise RuntimeError(f"Playback worker failed: {failure}{detail}")
 
-    def _fatal(self, reason):
+    def _fatal(self, reason, *, primary_reason=None):
         with self._condition:
             if self._failure is None:
                 self._failure = reason
+                self._failure_primary_reason = primary_reason
             self._status = PlaybackStatus(state="error", reason=self._failure)
             self._closed = True
             self.stop_event.set()
@@ -144,7 +155,8 @@ class PlaybackWorker:
             self._fatal(
                 "cleanup_failed"
                 if error.outcome == Outcome.CLEANUP_FAILED
-                else "worker_failed"
+                else "worker_failed",
+                primary_reason=error.primary_reason,
             )
         except BaseException:
             self._fatal("worker_failed")
@@ -152,6 +164,8 @@ class PlaybackWorker:
             self._machine.report("stopping", "stopping")
             try:
                 self._machine.presenter.stop()
+            except PresentationError as error:
+                self._fatal("cleanup_failed", primary_reason=error.primary_reason)
             except BaseException:
                 self._fatal("cleanup_failed")
             with self._condition:

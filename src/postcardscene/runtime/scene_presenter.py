@@ -19,6 +19,7 @@ from postcardscene.runtime.presentation import (
     ContentSnapshot,
     Outcome,
     PresentationError,
+    PresentedStep,
 )
 from postcardscene.web_renderer import WebRenderer, WebRendererError
 from postcardscene.web_selection import WebTarget, read_web_target
@@ -53,9 +54,9 @@ def _read_target(database, step):
             ):
                 raise PresentationError(Outcome.UNAVAILABLE)
             if step.kind in IMAGE_WIDGET_KINDS:
-                return _read_image(session, step)
+                return config, _read_image(session, step)
             if step.kind == "web_view" and not step.media:
-                return read_web_target(session, step.widget_id)
+                return config, read_web_target(session, step.widget_id)
             raise PresentationError(Outcome.UNAVAILABLE)
     except (DatabaseError, SQLAlchemyError, ImageDeliveryError, ValueError):
         raise PresentationError(Outcome.UNAVAILABLE) from None
@@ -93,7 +94,7 @@ class ScenePresenter:
                 _check_cancelled(cancelled)
             # Take fresh authority after cross-owner retirement, which can wait
             # on a process group. Replacement I/O uses only detached inputs.
-            target = _read_target(self._database, step)
+            config, target = _read_target(self._database, step)
             _check_cancelled(cancelled)
             self._present(target, cancelled)
             _check_cancelled(cancelled)
@@ -110,10 +111,10 @@ class ScenePresenter:
             raise PresentationError(outcome, primary_reason=reason) from None
         except PresentationError as error:
             if error.outcome != Outcome.CLEANUP_FAILED:
-                self._stop(primary_reason=error.outcome)
+                self._stop(primary_reason=error.primary_reason or error.outcome)
             raise
         self._ready = True
-        return ContentSnapshot()
+        return PresentedStep(ContentSnapshot(), config)
 
     def _present(self, target, cancelled):
         # The adapters blank same-owner content before navigating. Image delivery

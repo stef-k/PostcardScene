@@ -200,9 +200,10 @@ web adapters without changing the installed RuntimeHost.
 reuses current composition/media validation without advancing order/history; it
 supports re-presenting a held identity. Configuration is reread for each new or
 replayed presentation. The presenter must re-resolve exact content authority at
-execution, honor `start_paused` before video becomes audible, and implement bounded
-cancellable operations. `clear` must retire all content/audio to safe black and
-`stop` must finish retirement; cleanup uncertainty raises typed `cleanup_failed`.
+execution, return that configuration snapshot for dwell, honor `start_paused`
+before video becomes audible, and implement bounded cancellable operations.
+`clear` must retire all content/audio to safe black and `stop` must finish
+retirement. Cleanup uncertainty raises typed `cleanup_failed`.
 
 Dwell uses injectable monotonic time with membership duration before Scene duration,
 then default image/pair/web dwell or natural video EOF. Timed video ends at the
@@ -252,13 +253,16 @@ does not add it to history. Private relative catalog keys are not included in
 step representations, public status or logs.
 
 Cross-class replacement stops the old browser before taking new presentation
-authority. Same-class replacement can reuse a browser after verified black
+authority. Dwell uses that same snapshot without reading configuration again
+after renderer I/O. Same-class replacement can reuse a browser after verified black
 blanking. Only the existing adapter readiness criteria count as success. Clear
 retires the document even when a command was cancelled; failed blanking is
 safe only after verified retirement. Ordinary failure or cancellation returns
 to #89 fallback. Uncertain retirement latches the presenter, blocks replacement
 and triggers the worker's fatal shutdown path. A fixed primary failure reason
-survives secondary cleanup failure without publishing backend exception text.
+survives secondary cleanup failure in `failure_primary_reason` and the `join()`
+error, while `failure` and public status still report `cleanup_failed`. Backend
+exception text is not published.
 
 ## Scheduling and time semantics
 

@@ -99,13 +99,20 @@ class PlaybackState:
                 self.remaining = max(0.0, self.remaining - (now - self.updated))
         self.updated = now
 
-    def clear(self):
+    def clear(self, *, primary_reason=None):
         # Retirement must finish even when a newer command cancelled show.
         # The presenter owns a bounded cleanup deadline independent of that token.
         try:
             self.presenter.clear(cancelled=lambda: False)
+        except PresentationError as error:
+            raise PresentationError(
+                Outcome.CLEANUP_FAILED,
+                primary_reason=primary_reason or error.primary_reason,
+            ) from None
         except Exception:
-            raise PresentationError(Outcome.CLEANUP_FAILED) from None
+            raise PresentationError(
+                Outcome.CLEANUP_FAILED, primary_reason=primary_reason
+            ) from None
         self.content = None
 
     def idle(self, *, intentional=False):
@@ -121,7 +128,7 @@ class PlaybackState:
     def failed(self, error):
         if error.outcome == Outcome.CLEANUP_FAILED:
             raise error
-        self.clear()
+        self.clear(primary_reason=error.primary_reason or error.outcome)
         if error.outcome == Outcome.CANCELLED:
             # Keep the current identity for a state command's re-presentation.
             self.report("idle", "cancelled")
@@ -160,24 +167,16 @@ class PlaybackState:
         result = self.planner.revalidate(self.current)
         if result.status != PlanStatus.READY:
             raise PresentationError(Outcome.UNAVAILABLE)
-        config = self.configuration(membership_id=self.current.membership_id)
-        if (
-            config.eligibility != Eligibility.READY
-            or config.sequence.id != self.current.sequence_id
-            or config.scene.id != self.current.scene_id
-            or config.scene.widget_id != self.current.widget_id
-        ):
-            raise PresentationError(Outcome.UNAVAILABLE)
         self.report("presenting", "loading")
-        content = self.presenter.show(
+        presented = self.presenter.show(
             self.current, start_paused=self.paused, cancelled=cancelled
         )
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
-        self.accept_content(content)
+        self.accept_content(presented.content)
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
-        self.remaining = dwell_seconds(config, self.current.kind)
+        self.remaining = dwell_seconds(presented.configuration, self.current.kind)
         self.updated = self.clock()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0

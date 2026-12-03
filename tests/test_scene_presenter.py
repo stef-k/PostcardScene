@@ -183,6 +183,7 @@ def test_worker_reuses_canvas_and_replays_exact_pairs_and_current_web(
         assert (ContentClass.TRUSTED_IMAGE, "stop") not in rendering.calls
         command(worker, "next")
         assert rendering.trusted.url is None and rendering.web.url == OLD_URL
+        web_scene_id = worker.status.scene_id
         assert OLD_URL not in repr(worker.status)
         command(worker, "pause")
         assert worker.status.paused and rendering.web.url == OLD_URL
@@ -191,14 +192,24 @@ def test_worker_reuses_canvas_and_replays_exact_pairs_and_current_web(
         assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0"])
 
         def change_web_during_retirement():
+            outside_database()
             with db.transaction(write=True) as session:
                 d.get_source(session, web_source).configuration = {"url": NEW_URL}
+                d.get_scene(session, web_scene_id).duration_seconds = 12
+
+        def change_dwell_during_presentation():
+            outside_database()
+            with db.transaction(write=True) as session:
+                d.get_scene(session, web_scene_id).duration_seconds = 20
 
         rendering.trusted.on_stop = change_web_during_retirement
+        rendering.web.on_blank = change_dwell_during_presentation
         command(worker, "previous")
         assert rendering.web.url == NEW_URL
+        assert worker.status.paused and worker.status.remaining_seconds == 12
         assert NEW_URL not in repr(worker.status)
         rendering.trusted.on_stop = lambda: None
+        rendering.web.on_blank = outside_database
         command(worker, "previous")
         assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
         command(worker, "set_output_suppressed", True)
@@ -322,6 +333,47 @@ def test_failed_retirement_keeps_primary_error_and_latches(composition, renderin
     with pytest.raises(PresentationError, match="^cleanup_failed$"):
         presenter.show(web, start_paused=False, cancelled=lambda: False)
     assert rendering.web.url is None
+
+
+@pytest.mark.parametrize("during_clear", [False, True])
+def test_worker_preserves_primary_presentation_failure_on_join(
+    composition, rendering, caplog, during_clear
+):
+    db, policy, *_ = composition
+
+    def unreaped():
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    def unavailable():
+        raise ChromiumError(Failure.SESSION_UNAVAILABLE)
+
+    if not during_clear:
+        rendering.trusted.on_frame = lambda url: request(url, "failed", "POST")
+        rendering.trusted.on_stop = unreaped
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    worker.start()
+    try:
+        if during_clear:
+            wait_for(lambda: worker.status.state == "playing")
+            rendering.trusted.on_blank = unavailable
+            rendering.trusted.on_stop = unreaped
+            command(worker, "next", outcome=Outcome.CLEANUP_FAILED)
+        assert worker.stop_event.wait(4)
+    finally:
+        with pytest.raises(RuntimeError, match="cleanup_failed") as caught:
+            worker.join()
+    assert worker.failure == worker.status.reason == "cleanup_failed"
+    primary = "browser_unavailable" if during_clear else "presentation"
+    assert f"primary: {primary}" in str(caught.value)
+    assert worker.failure_primary_reason == primary
+    assert rendering.surfaces.active == ContentClass.TRUSTED_IMAGE
+    assert rendering.calls.count((ContentClass.TRUSTED_IMAGE, "stop")) == 2
+    command(worker, "next", outcome=Outcome.REJECTED)
+    assert rendering.web.url is None
+    assert (
+        rendering.trusted.url
+        not in str(caught.value) + repr(worker.status) + caplog.text
+    )
 
 
 @pytest.mark.parametrize("stalled", [False, True])
