@@ -111,11 +111,10 @@ class HelperProcess:
             self.reaped = True
             raise CapabilityError("cleanup_failed") from None
 
-    def line(self, deadline):
+    def line(self, deadline, *, queued_only=False):
         while True:
             wait = deadline.check()
-            if self.exited():
-                raise CapabilityError("helper_exited")
+            peer_lost = self.exited() or queued_only
             if b"\n" in self.buffer:
                 line, _, rest = self.buffer.partition(b"\n")
                 self.buffer = bytearray(rest)
@@ -124,7 +123,11 @@ class HelperProcess:
                 return bytes(line)
             if len(self.buffer) > self.max_line_bytes:
                 raise CapabilityError("protocol_failed")
-            if not select.select([self.reader], [], [], wait)[0]:
+            # Exit does not discard queued bytes. Never wait for new output
+            # after peer loss, even if a descendant still holds the pipe open.
+            if not select.select([self.reader], [], [], 0 if peer_lost else wait)[0]:
+                if peer_lost:
+                    raise CapabilityError("helper_exited")
                 continue
             chunk = os.read(self.reader.fileno(), 4096)
             if not chunk:

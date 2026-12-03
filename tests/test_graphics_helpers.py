@@ -125,6 +125,57 @@ def test_overlay_crash_cancel_and_unresponsive_command(overlay, helper):
     assert overlay._process is None
 
 
+@pytest.mark.parametrize(
+    "operation, frame, reason",
+    [
+        pytest.param("receive", b"invalid\n", "protocol_failed", id="invalid"),
+        pytest.param("receive", b"", "helper_exited", id="eof"),
+        pytest.param("receive", b"invalid", "helper_exited", id="fragment"),
+        pytest.param("receive", b"x" * 1024 + b"\n", "protocol_failed", id="oversize"),
+        pytest.param("show", b"activity\ninvalid\n", "protocol_failed", id="send"),
+        pytest.param("start", b"invalid\n", "protocol_failed", id="already-started"),
+        pytest.param("show_epipe", b"invalid\n", "protocol_failed", id="epipe"),
+    ],
+)
+def test_overlay_classifies_queued_frames_before_peer_loss(
+    overlay, helper, monkeypatch, operation, frame, reason
+):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        f"sys.stdin.buffer.readline()\nsys.stdout.buffer.write({frame!r})\n"
+    )
+    overlay.start()
+    process = overlay._process
+    fd = process.child.stdin.fileno()
+    write = os.write
+
+    def exit_after_frame():
+        write(fd, b"exit\n")
+        # Wait for exit without reading the frame or reaping the pinned leader.
+        with os.fdopen(os.pidfd_open(process.child.pid), "rb") as peer:
+            assert select.select([peer], [], [], 1)[0]
+
+    def exit_before_write(target, data):
+        if target == fd:
+            exit_after_frame()
+        return write(target, data)
+
+    with monkeypatch.context() as patch:
+        if operation == "show_epipe":
+            patch.setattr(os, "write", exit_before_write)
+            call = overlay.show
+        else:
+            exit_after_frame()
+            assert not overlay.status.available
+            call = getattr(overlay, operation)
+        with pytest.raises(CapabilityError, match=f"^{reason}$") as failure:
+            call()
+    assert not failure.value.cleanup_failed
+    assert process.child.returncode == 0
+    assert process.child.stdin.closed and process.reader.closed
+    assert overlay._process is None
+
+
 def test_overlay_retires_peer_lost_between_liveness_check_and_state_write(
     overlay, monkeypatch
 ):
