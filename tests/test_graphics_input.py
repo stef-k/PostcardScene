@@ -134,6 +134,58 @@ def test_input_start_keeps_primary_failure_when_retirement_is_unverified(
     assert not channel.path.exists()
 
 
+def test_successful_bind_without_inode_proof_latches_input_ownership(
+    tmp_path, monkeypatch
+):
+    tmp_path.chmod(0o700)
+    channel = InputChannel(WaylandSession(tmp_path))
+    actual_endpoint = channel._endpoint
+
+    def unverified_after_bind():
+        actual_endpoint()
+        raise OSError("private path")
+
+    monkeypatch.setattr(channel, "_endpoint", unverified_after_bind)
+    try:
+        with pytest.raises(CapabilityError, match="^input_unavailable$") as caught:
+            channel.start()
+        assert caught.value.cleanup_failed and not channel.status.available
+        assert channel.path.is_socket()
+        with pytest.raises(CapabilityError, match="^cleanup_failed$"):
+            channel.stop()
+        assert channel._socket is None
+        with pytest.raises(CapabilityError, match="^cleanup_failed$"):
+            channel.start()
+        contender = InputChannel(channel.session)
+        try:
+            with pytest.raises(CapabilityError, match="^input_unavailable$"):
+                contender.start()
+        finally:
+            contender.stop()
+        assert channel.path.is_socket()
+    finally:
+        # Release only the test's lock. The owner cannot adopt the unknown inode.
+        if channel._directory is not None:
+            os.close(channel._directory)
+
+
+def test_input_retirement_leaves_a_replaced_path_untouched(channel):
+    original = channel.path.with_name("original.sock")
+    channel.path.rename(original)
+    channel.path.write_text("foreign")
+    try:
+        with pytest.raises(CapabilityError, match="^cleanup_failed$") as caught:
+            channel.stop()
+        assert caught.value.cleanup_failed and not channel.status.available
+        assert channel.path.read_text() == "foreign"
+        with pytest.raises(CapabilityError, match="^cleanup_failed$"):
+            channel.start()
+    finally:
+        original.replace(channel.path)
+    channel.stop()
+    assert not channel.path.exists()
+
+
 def test_probe_binding_direct_fixed_helper_and_not_installed_in_production():
     path = Path("/opt/postcardscene/venv/bin/postcardscene-input-emitter")
     binding = ElementTree.fromstring(probe_keybinding(path))

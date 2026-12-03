@@ -33,9 +33,10 @@ def helper(tmp_path):
     script.write_text(
         "import sys\nprint('ready', flush=True)\n"
         "for line in sys.stdin:\n"
-        " if line == 'show\\n': print('activity\\nshown', flush=True)\n"
-        " elif line == 'hide\\n': print('hidden', flush=True)\n"
-        " elif line.startswith('{'): print('toggle_pause\\nupdated', flush=True)\n"
+        " tag, _, command = line.strip().partition(' ')\n"
+        " if command == 'show': print(f'activity\\n{tag} shown', flush=True)\n"
+        " elif command == 'hide': print(f'{tag} hidden', flush=True)\n"
+        " elif command.startswith('{'): print(f'toggle_pause\\n{tag} updated', flush=True)\n"
     )
     return script
 
@@ -184,7 +185,8 @@ def test_overlay_classifies_queued_frames_before_peer_loss(
 def test_overlay_never_releases_cached_action_from_a_dead_helper(overlay, helper):
     helper.write_text(
         "import sys\nprint('ready', flush=True)\n"
-        "sys.stdin.readline()\nprint('next\\nshown', flush=True)\nsys.stdin.readline()\n"
+        "tag, _ = sys.stdin.readline().split()\n"
+        "print(f'next\\n{tag} shown', flush=True)\nsys.stdin.readline()\n"
     )
     overlay.start()
     overlay.show()
@@ -219,7 +221,8 @@ def test_overlay_does_not_accept_an_unsolicited_reply_for_the_next_command(
 ):
     helper.write_text(
         "import sys\nprint('ready', flush=True)\n"
-        "sys.stdin.readline()\nprint('shown', flush=True)\nsys.stdin.readline()\n"
+        "sys.stdin.readline()\nprint('0000000000000001 shown', flush=True)\n"
+        "sys.stdin.readline()\n"
     )
     overlay.start()
     peer = overlay._process
@@ -230,17 +233,49 @@ def test_overlay_does_not_accept_an_unsolicited_reply_for_the_next_command(
     assert overlay._process is None
 
 
+def test_overlay_rejects_duplicate_reply_arriving_during_the_next_write(
+    overlay, helper, monkeypatch
+):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        "line = sys.stdin.readline().strip()\n"
+        "tag, sep, _ = line.partition(' ')\n"
+        "reply = tag + sep + 'updated' if sep else 'updated'\n"
+        "print(reply, flush=True)\n"
+        "assert sys.stdin.readline() == 'duplicate\\n'\n"
+        "print(reply, flush=True)\n"
+        "sys.stdin.read()\n"
+    )
+    overlay.start()
+    overlay.update(ControlState(enabled=True))
+    peer = overlay._process
+    fd = peer.child.stdin.fileno()
+    write = os.write
+
+    def duplicate_before_write(target, data):
+        if target == fd:
+            write(fd, b"duplicate\n")
+            assert select.select([peer.reader], [], [], 1)[0]
+        return write(target, data)
+
+    monkeypatch.setattr(os, "write", duplicate_before_write)
+    with pytest.raises(CapabilityError, match="^protocol_failed$"):
+        overlay.update(ControlState(enabled=True, visible=True))
+    assert not overlay.visible and overlay._process is None
+
+
 @pytest.mark.parametrize(
-    "last_output, reason",
-    [("shown", "timeout"), ("shown\nshown", "protocol_failed")],
+    "reply_count, reason",
+    [(1, "timeout"), (2, "protocol_failed")],
     ids=("late-expected-reply", "duplicate-reply"),
 )
 def test_retirement_validates_a_late_reply_in_its_original_phase(
-    overlay, helper, last_output, reason
+    overlay, helper, reply_count, reason
 ):
     helper.write_text(
         "import signal, sys\n"
-        f"def term(*_):\n print({last_output!r}, flush=True)\n"
+        "def term(*_):\n tag, _ = sys.stdin.readline().split()\n"
+        f" for _ in range({reply_count}): print(f'{{tag}} shown', flush=True)\n"
         " sys.exit(0)\nsignal.signal(signal.SIGTERM, term)\n"
         "print('ready', flush=True)\nsignal.pause()\n"
     )
@@ -248,6 +283,7 @@ def test_retirement_validates_a_late_reply_in_its_original_phase(
     with pytest.raises(CapabilityError, match=f"^{reason}$") as failure:
         overlay.show(timeout_seconds=0.05)
     assert not failure.value.cleanup_failed and overlay._process is None
+    assert failure.value.primary_reason == ("timeout" if reply_count == 2 else None)
 
 
 def test_overlay_retires_peer_lost_between_liveness_check_and_state_write(
@@ -398,6 +434,10 @@ def test_failed_overlay_cleanup_preserves_primary_and_blocks_relaunch(
         with pytest.raises(CapabilityError, match="^timeout$") as restart:
             overlay.start()
         assert restart.value.cleanup_failed
+        with pytest.raises(CapabilityError, match="^timeout$") as repeated_stop:
+            overlay.stop()
+        assert repeated_stop.value.cleanup_failed
+        assert overlay.status.reason == "timeout"
         assert overlay._process is process
     overlay.stop()
     assert overlay._process is None

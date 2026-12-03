@@ -11,7 +11,7 @@ from ._capability import (
     client_environment,
     command_words,
 )
-from .control_protocol import MAX_MESSAGE_BYTES, Action, ControlState
+from .control_protocol import MAX_MESSAGE_BYTES, REQUEST_ID_WIDTH, Action, ControlState
 
 _ACTIONS = frozenset(action.value.encode("ascii") for action in Action)
 
@@ -31,6 +31,8 @@ class Overlay:
         self.visible = False
         self._events = deque(maxlen=16)
         self._reply = None
+        self._request_id = 0
+        self._retirement_failure = None
 
     @property
     def status(self):
@@ -41,8 +43,8 @@ class Overlay:
 
     def start(self, *, timeout_seconds=5, cancelled=None):
         deadline = Deadline(timeout_seconds, cancelled)
-        if self._process is not None and self._reason != "ready":
-            error = CapabilityError(self._reason)
+        if self._retirement_failure is not None:
+            error = CapabilityError(self._retirement_failure)
             error.cleanup_failed = True
             raise error
         try:
@@ -56,6 +58,7 @@ class Overlay:
                 environment,
             )
             self._process.max_line_bytes = MAX_MESSAGE_BYTES - 1
+            self._request_id = 0
             self._expect(b"ready", deadline)
             self._reason = "ready"
         except CapabilityError as error:
@@ -79,6 +82,7 @@ class Overlay:
             action = self._parse_frame(self._process.line(deadline))
             if action is not None:
                 self._events.append(action)
+        self._drain(deadline, keep_actions=True)
         self._require_peer()
 
     def _require_peer(self):
@@ -90,11 +94,14 @@ class Overlay:
         try:
             if self._reason != "ready":
                 raise CapabilityError("unavailable")
-            # A pre-existing reply is unsolicited, even if it matches the next
-            # command's acknowledgement. Validate it in the current phase.
+            # Only a successfully written request may have an outstanding reply.
             self._drain(deadline, keep_actions=True)
-            self._process.send(command, deadline)
-            self._expect(reply, deadline)
+            self._request_id += 1
+            tag = f"{self._request_id:0{REQUEST_ID_WIDTH}x}"
+            if len(tag) != REQUEST_ID_WIDTH:
+                raise CapabilityError("protocol_failed")
+            self._process.send(f"{tag} {command}", deadline)
+            self._expect(tag.encode("ascii") + b" " + reply, deadline)
         except CapabilityError as error:
             self._finish(error)
 
@@ -147,23 +154,20 @@ class Overlay:
 
     def _retire(self, primary):
         process = self._process
-        uncertain = False
+        queued = None
         try:
             # TERM gives GTK its graceful unmap path. Verify even if the
             # leader exited before this call, and keep the pipe for validation.
             process.retire()
         except CapabilityError:
             uncertain = True
-        if primary is None or primary.reason != "protocol_failed":
+        else:
+            uncertain = False
+        if self._retirement_failure is None and (
+            primary is None
+            or primary.reason not in {"protocol_failed", "cleanup_failed"}
+        ):
             queued = self._queued_failure()
-            if queued is not None and (
-                primary is None
-                or (
-                    primary.reason != "cleanup_failed"
-                    and (queued.reason == "protocol_failed" or not uncertain)
-                )
-            ):
-                primary = queued
         if not uncertain:
             try:
                 process.close_pipes()
@@ -172,10 +176,17 @@ class Overlay:
             else:
                 self._process = None
                 self._reply = None
+                self._retirement_failure = None
         if uncertain:
-            primary = primary or CapabilityError("cleanup_failed")
+            if self._retirement_failure is None:
+                first = primary or queued
+                self._retirement_failure = first.reason if first else "cleanup_failed"
+            primary = CapabilityError(self._retirement_failure)
             primary.cleanup_failed = True
-        return primary
+            return primary
+        if queued is not None and primary is not None:
+            queued.primary_reason = primary.reason
+        return queued or primary
 
     def _finish(self, error=None):
         self.visible = False

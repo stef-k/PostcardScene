@@ -386,19 +386,23 @@ The helper writes `ready` after toolkit/layer-shell initialization and a Wayland
 round trip, initially with neither input surface mapped. The parent sends closed
 JSON state with exactly `enabled`, `visible`, `paused`, `seekable`, `audio`, `muted`
 and `volume`. The first five fields are booleans, `muted` is boolean/null, and
-`volume` is integer 0–100/null. Updates reply `updated` after a Wayland round trip.
+`volume` is integer 0–100/null. Commands carry a 16-digit lowercase hexadecimal
+request ID followed by a space. After applying the command and completing a
+Wayland round trip, the helper replies with the same ID and `updated`, `shown`
+or `hidden` as appropriate. Only the exact outstanding reply is accepted.
 No title/path/URL/HTML/progress payload is needed. Frames are ASCII and bounded to
 1024 bytes including newline; duplicate/unknown keys and wrong types are rejected.
-The original idempotent `show`/`hide` commands (`shown`/`hidden` replies) remain
-for controlled diagnostics; `stop` exits. Nonblocking output, malformed input,
+The idempotent `show`/`hide` commands remain for controlled diagnostics; `stop`
+exits without replying. Nonblocking output, malformed input,
 EOF and parent disconnect cause retirement, with bounded process-group cleanup.
 
 Helper output and the private socket accept only `activity`, `previous`,
 `toggle_pause`, `next`, `seek_back_10`, `seek_forward_10`, `toggle_mute`,
 `volume_down_10`, `volume_up_10`. The inherited-pipe parent retains at most 16
 events. `InputChannel` binds `postcardscene-input.sock` with mode 0600 in #62's
-validated 0700 runtime directory, rejects existing endpoints and removes only its
-owned inode. Unknown/oversized datagrams fail closed. The emitter has a 100 ms
+validated 0700 runtime directory, rejects live or unverified endpoints and removes
+only its verified inode. An unverified successful bind prevents replacement.
+Unknown/oversized datagrams fail closed. The emitter has a 100 ms
 send bound and prints no raw diagnostics.
 
 The visible compact dark panel is separate from a transparent bottom-edge hotspot
@@ -425,10 +429,11 @@ after local activity, including while paused; snapshot refresh does not prolong
 visibility. Capability actions unavailable in current playback return small local
 feedback; unknown mute/volume values are not guessed. Ordinary helper or Wayland
 loss can recover after both endpoints retire and Wayland is ready again. A
-malformed helper frame stops automatic controls recovery without stopping
-playback, even during peer loss. Buffered actions from a dead helper are
-discarded. Uncertain retirement is fatal and wakes shared host cancellation;
-systemd supervises fatal runtime exit.
+malformed helper frame or local input datagram stops automatic controls recovery
+without stopping playback, even during peer loss. Pending input is checked within
+bounded retirement and is not dispatched. Uncertain retirement is fatal and wakes
+shared host cancellation. RuntimeHost reports the fixed primary controls reason
+without logging raw input or exceptions, then exits nonzero for systemd supervision.
 
 ### Diagnostics and evidence limits
 

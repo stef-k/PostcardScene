@@ -9,6 +9,7 @@ from postcardscene.graphics import WaylandSession
 from postcardscene.graphics.mutation import DisplayMutationGuard
 from postcardscene.power import CecBackend, DdcBackend, SignalBackend
 from postcardscene.runtime.catalog_refresh import CatalogRefreshWorker
+from postcardscene.runtime.controls import ControlsCleanupError
 from postcardscene.runtime.launch import playback_components
 from postcardscene.runtime.output import OutputMonitor
 from postcardscene.runtime.panel import PanelCoordinator
@@ -176,6 +177,9 @@ class RuntimeHost:
             "Runtime shutdown beginning."
         )
         failure = None
+        # Controls can signal a fatal failure before teardown begins. A later
+        # join (including playback, joined first for silence) must not mask it.
+        controls_failed = self.controls in started and self.controls.failure is not None
         # Always attempt remaining cleanup, preserving the first failure.
         cleanup = []
         if self.playback_worker is not None and self.playback_worker in started:
@@ -190,7 +194,15 @@ class RuntimeHost:
             try:
                 stop()
             except BaseException as error:
-                if failure is None:
+                is_controls_failure = isinstance(error, ControlsCleanupError)
+                if is_controls_failure:
+                    logging.getLogger("postcardscene.runtime.lifecycle").error(
+                        "%s", error
+                    )
+                if controls_failed and is_controls_failure and failure is not None:
+                    error.add_note("Another runtime component cleanup failed.")
+                    failure = error
+                elif failure is None:
                     failure = error
                 else:
                     failure.add_note("Another runtime component cleanup failed.")

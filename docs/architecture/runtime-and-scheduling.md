@@ -297,7 +297,9 @@ replacement browser.
 Shutdown closes the controls command gate through shared cancellation, then wakes
 and joins playback before waiting on other owners. Each worker keeps its existing
 bounded join. Other joins still run if one fails. Catalog, output and panel owners
-stay independent. Automatic schedule/panel suppression is not wired here.
+stay independent. RuntimeHost reports the original fixed reason for uncertain
+controls retirement, even if a later component join also fails. Automatic
+schedule/panel suppression is not wired here.
 
 ## Scheduling and time semantics
 

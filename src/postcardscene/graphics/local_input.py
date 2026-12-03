@@ -3,6 +3,7 @@
 import errno
 import fcntl
 import os
+import select
 import socket
 import stat
 from pathlib import Path
@@ -22,6 +23,7 @@ class InputChannel:
         self.path = session.control_directory / SOCKET_NAME
         self._socket = None
         self._directory = None
+        self._bound = False
         self._identity = None
         self.status = CapabilityStatus(False, "stopped")
 
@@ -29,7 +31,9 @@ class InputChannel:
         if self._socket is not None and self.status.available:
             return
         if self._directory is not None:
-            raise CapabilityError("cleanup_failed")
+            error = CapabilityError("cleanup_failed")
+            error.cleanup_failed = True
+            raise error
         try:
             self.session.validate_control_directory()
             self._directory = os.open(
@@ -45,7 +49,10 @@ class InputChannel:
             self._reclaim_socket()
             self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             self._socket.bind(self._address())
+            self._bound = True
             info = self._endpoint()
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.geteuid():
+                raise ValueError
             self._identity = (info.st_dev, info.st_ino)
             os.chmod(SOCKET_NAME, 0o600, dir_fd=self._directory)
             self._socket.setblocking(False)
@@ -89,18 +96,13 @@ class InputChannel:
         os.unlink(SOCKET_NAME, dir_fd=self._directory)
 
     def receive(self, *, timeout_seconds=0.1, cancelled=None):
-        import select
-
         deadline = Deadline(timeout_seconds, cancelled)
         if self._socket is None:
             raise CapabilityError("input_unavailable")
         try:
             while True:
                 if select.select([self._socket], [], [], deadline.check())[0]:
-                    data = self._socket.recv(33)
-                    if data not in EVENTS:
-                        raise CapabilityError("protocol_failed")
-                    return data.decode("ascii")
+                    return self._receive_action()
         except CapabilityError as error:
             if error.reason == "timeout":
                 return None
@@ -109,28 +111,66 @@ class InputChannel:
             self.status = CapabilityStatus(False, "input_unavailable")
             raise CapabilityError("input_unavailable") from None
 
+    def _receive_action(self):
+        data = self._socket.recv(33, socket.MSG_DONTWAIT)
+        if data not in EVENTS:
+            raise CapabilityError("protocol_failed")
+        return data.decode("ascii")
+
+    def _queued_failure(self):
+        deadline = Deadline(0.1)
+        try:
+            while True:
+                deadline.check()
+                self._receive_action()
+        except BlockingIOError:
+            return None
+        except CapabilityError as error:
+            if error.reason == "protocol_failed":
+                return error
+        except OSError:
+            pass
+        return CapabilityError("protocol_unverified")
+
     def _remove_owned_path(self):
-        if self._identity is not None:
-            try:
-                info = self._endpoint()
-                if (info.st_dev, info.st_ino) == self._identity:
-                    os.unlink(SOCKET_NAME, dir_fd=self._directory)
-            except FileNotFoundError:
-                pass
-            self._identity = None
+        if not self._bound:
+            return
+        if self._identity is None:
+            raise CapabilityError("cleanup_failed")
+        try:
+            info = self._endpoint()
+            if (info.st_dev, info.st_ino) != self._identity:
+                raise CapabilityError("cleanup_failed")
+            os.unlink(SOCKET_NAME, dir_fd=self._directory)
+        except FileNotFoundError:
+            pass
+        self._bound = False
+        self._identity = None
 
     def stop(self):
         self.status = CapabilityStatus(False, "stopped")
-        if self._socket is not None:
-            self._socket.close()
-            self._socket = None
+        primary = None
         try:
-            self._remove_owned_path()
-        except OSError:
-            raise CapabilityError("cleanup_failed") from None
-        if self._directory is not None:
-            os.close(self._directory)
-            self._directory = None
+            try:
+                bound = self._bound
+                self._remove_owned_path()
+                # Unlink first to stop new senders by path. Never deliver
+                # retired input, but validate any datagrams still queued.
+                if bound and self._socket is not None:
+                    primary = self._queued_failure()
+            finally:
+                if self._socket is not None:
+                    self._socket.close()
+                    self._socket = None
+            if self._directory is not None:
+                directory, self._directory = self._directory, None
+                os.close(directory)
+        except (CapabilityError, OSError):
+            primary = primary or CapabilityError("cleanup_failed")
+            primary.cleanup_failed = True
+        if primary is not None:
+            self.status = CapabilityStatus(False, primary.reason)
+            raise primary from None
 
 
 def emit(session, event):

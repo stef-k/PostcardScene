@@ -252,8 +252,9 @@ media loading, JSON IPC, codec/hwdec or playback controls are implemented.
 `graphics.overlay.Overlay` launches the system-Python GTK3/gtk-layer-shell
 helper; GI remains outside main application imports and uv dependencies. #92
 extends #65 with common Previous/Play-Pause/Next and capability-aware video
-seek/audio controls. Closed target-free state travels over inherited ASCII JSON
-pipes (maximum 1024 bytes including newline); only closed actions return.
+seek/audio controls. Closed target-free state travels over inherited ASCII
+pipes (maximum 1024 bytes per frame including newline). The helper returns only
+closed actions and the exact acknowledgement for the tagged request it applied.
 The bottom panel uses OVERLAY with zero exclusive zone and genuinely unmaps on
 hide. A separate transparent **8 logical-pixel bottom-edge** surface enables
 pointer/touch reveal only while controls are hidden and output is not suppressed.
@@ -274,16 +275,22 @@ polling services both private event sources; only needed state changes reach the
 helper. One pending command outcome provides small local feedback without another
 queue. The input owner serializes binds in the private control directory and
 reclaims an old socket only when the kernel confirms there is no receiver.
+A successful bind requires verified inode ownership before use. If ownership
+or removal cannot be proven, retain the directory lock, leave the unverified
+pathname untouched and fail fatally.
 
 Controls handle Wayland loss, EOF, a broken pipe and helper exit through the
 same retirement path. The overlay discards queued actions and checks peer
 liveness before returning any action, including those buffered during a reply.
 It pins the helper group until no live member remains, then validates residual
 pipe frames without waiting for input, within the existing cleanup budget and
-1024-byte frame cap. Only the outstanding reply is legal in addition to actions.
-An in-limit fragment at EOF is not a complete frame. A malformed complete
-frame, oversize frame or unverified drain prevents automatic retry, even if a
-loss was observed first. Ordinary loss can retry from hidden state only after
+1024-byte frame cap. A late reply may be validated only against its original
+outstanding request and cannot change visibility during retirement. An in-limit
+fragment at EOF is not a complete frame. After unlinking the verified local
+socket, retire and validate queued datagrams without dispatching them, using
+the same 100 ms bound as ordinary input reads. Malformed input or an unverified
+drain prevents automatic retry, even if a loss was observed first.
+Ordinary loss can retry from hidden state only after
 the helper and input endpoint are retired and Wayland is ready. Playback keeps
 its own worker. Uncertain retirement preserves the primary reason, blocks
 replacement and sets shared cancellation. Join remains bounded to five seconds;

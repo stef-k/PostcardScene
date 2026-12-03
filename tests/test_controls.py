@@ -2,6 +2,7 @@
 
 import os
 import select
+import socket
 import sys
 from concurrent.futures import Future
 from dataclasses import replace
@@ -23,8 +24,9 @@ from postcardscene.graphics.control_protocol import (
 )
 from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay_helper import Commands, run
+from postcardscene.runtime import Lifecycle, RuntimeHost, cli
 from postcardscene.runtime import controls as controls_module
-from postcardscene.runtime.controls import Controls
+from postcardscene.runtime.controls import Controls, ControlsCleanupError
 from postcardscene.runtime.presentation import ContentSnapshot, Outcome, PlaybackStatus
 
 
@@ -201,7 +203,9 @@ def test_verification_failure_blocks_retry_and_preserves_peer_loss(controls):
     owner.start()
     owner.thread.join(1)
     assert not owner.thread.is_alive()
-    with pytest.raises(RuntimeError, match="^Controls cleanup_failed$"):
+    with pytest.raises(
+        RuntimeError, match=r"^Controls cleanup_failed \(primary: helper_exited\)$"
+    ):
         owner.join()
     assert len(starts) == 1 and owner.channel.stopped
     assert owner.stop_event.is_set() and owner.status.reason == "helper_exited"
@@ -221,15 +225,17 @@ def test_cleanup_exception_is_fatal_even_after_normal_cancellation(controls):
     assert owner.channel.stopped and owner.stop_event.is_set()
 
 
-@pytest.mark.parametrize("frame", [b"next\n", b"next\ninvalid\n"])
-def test_wayland_loss_classifies_pending_frames_before_controls_recovery(
-    overlay, helper, session, tmp_path, monkeypatch, frame
+@pytest.mark.parametrize("source", ["overlay", "local_input"])
+@pytest.mark.parametrize("malformed", [False, True])
+def test_wayland_loss_classifies_pending_input_before_controls_recovery(
+    overlay, helper, session, tmp_path, monkeypatch, source, malformed
 ):
+    frame = b"next\ninvalid\n" if malformed else b"next\n"
     helper.write_text(
         "import os, sys\nprint('ready', flush=True)\n"
         "for line in sys.stdin.buffer:\n"
         f" if line == b'lose\\n': os.write(1, {frame!r})\n"
-        " else: print('updated', flush=True)\n"
+        " else: print(line.split()[0].decode('ascii') + ' updated', flush=True)\n"
     )
     wayland = Event()
     wayland.set()
@@ -248,8 +254,10 @@ def test_wayland_loss_classifies_pending_frames_before_controls_recovery(
             restarted.set()
 
     def stop_input():
-        stop()
-        retired.set()
+        try:
+            stop()
+        finally:
+            retired.set()
 
     monkeypatch.setattr(channel, "start", start_input)
     monkeypatch.setattr(channel, "stop", stop_input)
@@ -258,9 +266,15 @@ def test_wayland_loss_classifies_pending_frames_before_controls_recovery(
     def advance_to_health_check():
         tick = next(ticks, 2)
         if tick == 2 and len(starts) == 1 and wayland.is_set():
-            peer = starts[0]
-            os.write(peer.child.stdin.fileno(), b"lose\n")
-            assert select.select([peer.reader], [], [], 1)[0]
+            if source == "overlay":
+                peer = starts[0]
+                os.write(peer.child.stdin.fileno(), b"lose\n")
+                assert select.select([peer.reader], [], [], 1)[0]
+            else:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+                    sender.sendto(b"next", str(channel.path))
+                    if malformed:
+                        sender.sendto(b"invalid", str(channel.path))
             wayland.clear()
         return tick
 
@@ -277,7 +291,7 @@ def test_wayland_loss_classifies_pending_frames_before_controls_recovery(
         assert starts[0].child.returncode is not None
         assert starts[0].reader.closed and starts[0].child.stdin.closed
         wayland.set()
-        if frame.endswith(b"invalid\n"):
+        if malformed:
             owner.thread.join(1)
             assert not owner.thread.is_alive()
             assert len(starts) == 1
@@ -289,6 +303,49 @@ def test_wayland_loss_classifies_pending_frames_before_controls_recovery(
         assert not submitted and not owner.stop_event.is_set()
     finally:
         owner.join()
+
+
+def test_controls_fatal_reason_survives_later_host_cleanup(
+    controls, monkeypatch, capsys
+):
+    owner, _, _ = controls
+    host = RuntimeHost()
+    owner.stop_event = host.stop_event
+    host.controls = owner
+
+    def fail_start(**kwargs):
+        raise CapabilityError("helper_exited")
+
+    def fail_overlay_cleanup():
+        raise CapabilityError("cleanup_failed")
+
+    def fail_playback_cleanup():
+        raise RuntimeError("private playback path")
+
+    owner.overlay.start = fail_start
+    owner.overlay.stop = fail_overlay_cleanup
+    host.playback_worker = SimpleNamespace(
+        start=lambda: None, join=fail_playback_cleanup
+    )
+    failures = []
+
+    def serve():
+        try:
+            host.run()
+        except Exception as error:
+            failures.append(error)
+            raise
+
+    monkeypatch.setattr(cli, "_serve", serve)
+    assert cli.main() == 1
+    assert host.status.state == Lifecycle.ERROR and owner.channel.stopped
+    assert owner.status.reason == "helper_exited"
+    log = capsys.readouterr().err
+    assert "helper_exited" in log and "cleanup_failed" in log
+    assert "private playback path" not in log
+    (failure,) = failures
+    assert isinstance(failure, ControlsCleanupError)
+    assert failure.reason == "helper_exited"
 
 
 def test_closed_state_and_stream_framing():
@@ -319,12 +376,16 @@ def test_closed_state_and_stream_framing():
     )
     replies = []
     parser = Commands(panel, lambda: None, replies.append)
-    assert parser.feed(encoded[:20])
+    command = b"0000000000000001 " + encoded
+    assert parser.feed(command[:20])
     assert not replies
-    assert parser.feed(encoded[20:] + b"\nhide\n")
-    assert replies == ["updated", "hidden"] and not panel.state.visible
+    assert parser.feed(command[20:] + b"\n0000000000000002 hide\n")
+    assert replies == ["0000000000000001 updated", "0000000000000002 hidden"]
+    assert not panel.state.visible
     assert not parser.feed(b"x" * 1024)
-    assert not Commands(panel, lambda: None, replies.append).feed(b"raw-key\n")
+    for invalid in (b"hide", b"raw-key", b"X000000000000002 show"):
+        assert not Commands(panel, lambda: None, replies.append).feed(invalid + b"\n")
+        assert not panel.state.visible and len(replies) == 2
 
 
 def test_overlay_pins_both_gtk3_namespaces_before_import(monkeypatch):

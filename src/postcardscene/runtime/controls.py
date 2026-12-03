@@ -20,6 +20,15 @@ _RECOVERABLE = {
 _PROTOCOL_FAILURES = {"protocol_failed", "protocol_unverified"}
 
 
+class ControlsCleanupError(RuntimeError):
+    """Fatal retirement with the fixed capability reason, not raw I/O errors."""
+
+    def __init__(self, reason):
+        self.reason = reason
+        detail = f" (primary: {reason})" if reason != "cleanup_failed" else ""
+        super().__init__(f"Controls cleanup_failed{detail}")
+
+
 def control_state(status):
     enabled = not status.output_suppressed and status.state not in {
         "stopping",
@@ -71,6 +80,7 @@ class Controls:
         self._lock = Lock()
         self._status = CapabilityStatus(False, "stopped")
         self._failure = None
+        self._retiring_reason = None
         self._feedback = Outcome.OK
         self._pending = None
         self._hide_at = None
@@ -92,11 +102,12 @@ class Controls:
         with self._lock:
             return self._feedback
 
-    def _report(self, reason, *, fatal=False):
+    def _report(self, reason, *, fatal=False, retiring_reason=None):
         with self._lock:
             if self._failure is not None:
                 return
             self._status = CapabilityStatus(reason == "ready", reason)
+            self._retiring_reason = retiring_reason
             if fatal:
                 self._failure = "cleanup_failed"
                 self.stop_event.set()
@@ -111,9 +122,11 @@ class Controls:
         self._stop.set()
         self.thread.join(5.0)
         if self.thread.is_alive():
-            self._report("cleanup_failed", fatal=True)
+            with self._lock:
+                reason = self._retiring_reason
+            self._report(reason or "cleanup_failed", fatal=True)
         if self.failure:
-            raise RuntimeError("Controls cleanup_failed")
+            raise ControlsCleanupError(self.status.reason)
 
     def activity(self, value):
         if self.cancelled():
@@ -170,7 +183,12 @@ class Controls:
         except Exception:
             primary = CapabilityError("unavailable")
         finally:
-            self._report("retiring")
+            self._report(
+                "retiring",
+                retiring_reason=(primary.primary_reason or primary.reason)
+                if primary
+                else None,
+            )
             reason, fatal = self._retire(primary)
             if not fatal and reason == "cancelled":
                 reason = "stopped"
@@ -193,22 +211,35 @@ class Controls:
     def _retire(self, primary):
         reason = primary.reason if primary else "stopped"
         fatal = bool(primary and primary.cleanup_failed) or reason == "cleanup_failed"
+        if not fatal and reason == "cancelled" and self.cancelled():
+            reason = "stopped"
+        protocol_failure = None
         for source in (self.overlay, self.channel):
             try:
                 source.stop()
             except CapabilityError as error:
-                # Retirement can discover malformed queued output even when
-                # the session probe or the other input source failed first.
-                if reason == "stopped" or (
-                    not fatal
-                    and reason not in _PROTOCOL_FAILURES
-                    and error.reason in _PROTOCOL_FAILURES
-                ):
+                if reason == "stopped":
                     reason = error.reason
+                if protocol_failure is None and error.reason in _PROTOCOL_FAILURES:
+                    protocol_failure = error.reason
                 fatal |= error.cleanup_failed or error.reason == "cleanup_failed"
             except Exception:
+                if reason == "stopped":
+                    reason = "cleanup_failed"
                 fatal = True
         self._hide_at = self._sent = self._pending = None
-        if fatal and reason == "stopped":
-            reason = "cleanup_failed"
+        # A bad residual frame blocks an otherwise safe retry. It must not
+        # replace the primary diagnosis when retirement itself is uncertain.
+        if (
+            not fatal
+            and protocol_failure is not None
+            and reason not in _PROTOCOL_FAILURES
+        ):
+            reason = protocol_failure
+        if (
+            fatal
+            and primary is not None
+            and primary.primary_reason not in (None, "cancelled")
+        ):
+            reason = primary.primary_reason
         return reason, fatal

@@ -8,6 +8,7 @@ from dataclasses import replace
 if __package__:
     from .control_protocol import (
         MAX_MESSAGE_BYTES,
+        REQUEST_ID_WIDTH,
         Action,
         ControlState,
         buttons,
@@ -16,6 +17,7 @@ if __package__:
 else:
     from control_protocol import (
         MAX_MESSAGE_BYTES,
+        REQUEST_ID_WIDTH,
         Action,
         ControlState,
         buttons,
@@ -131,19 +133,29 @@ class Commands:
                 return False
             if line == b"stop":
                 return False
-            if line in (b"show", b"hide"):
-                state = replace(self.panel.state, enabled=True, visible=line == b"show")
-                reply = "shown" if state.visible else "hidden"
-            else:
-                try:
-                    state = decode_state(line)
-                except ValueError:
-                    return False
-                reply = "updated"
-            self.panel.update(state)
-            self.sync()
-            self.emit(reply)
+            if not self._apply(line):
+                return False
         return len(self.pending) < MAX_MESSAGE_BYTES
+
+    def _apply(self, line):
+        tag, _, command = line.partition(b" ")
+        if len(tag) != REQUEST_ID_WIDTH or any(
+            digit not in b"0123456789abcdef" for digit in tag
+        ):
+            return False
+        if command in (b"show", b"hide"):
+            state = replace(self.panel.state, enabled=True, visible=command == b"show")
+            reply = "shown" if state.visible else "hidden"
+        else:
+            try:
+                state = decode_state(command)
+            except ValueError:
+                return False
+            reply = "updated"
+        self.panel.update(state)
+        self.sync()
+        self.emit(f"{tag.decode('ascii')} {reply}")
+        return True
 
 
 def run():

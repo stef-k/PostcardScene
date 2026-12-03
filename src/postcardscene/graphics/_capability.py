@@ -15,6 +15,7 @@ class CapabilityError(Exception):
 
     def __init__(self, reason):
         self.reason = reason
+        self.primary_reason = None
         self.cleanup_failed = False
         super().__init__(reason)
 
