@@ -1,5 +1,6 @@
 """The Snap package resets TMPDIR before sourcing the account init hook."""
 
+import errno
 import json
 import os
 import select
@@ -188,6 +189,132 @@ def test_snap_never_adopts_an_existing_init_hook(snap_launch):
         controller.ensure_started(timeout_seconds=3)
     assert controller._process is controller._temp is None
     assert hook.read_text() == "exit 123\n"
+
+
+@pytest.mark.parametrize("failure", ["allocate", "enospc", "replace"])
+def test_snap_failed_preparation_rolls_back_without_residue(
+    snap_launch, monkeypatch, failure
+):
+    controller, home, _, _, launch = snap_launch
+    launch(source_hook=True)
+    replace = Path.replace
+
+    def allocation_failed(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "injected directory allocation failure")
+
+    def partial_write(record, staged):
+        assert (home / "snap/chromium/common" / record.temp).is_dir()
+        staged.write(b"[")
+        staged.flush()
+        raise OSError(errno.ENOSPC, "injected journal write failure")
+
+    def replace_denied(path, target):
+        if target.name == ".snap-launch":
+            raise PermissionError(errno.EACCES, "injected journal rename failure")
+        return replace(path, target)
+
+    with monkeypatch.context() as faults:
+        if failure == "allocate":
+            faults.setattr(_snap_tmp, "mkdtemp", allocation_failed)
+        elif failure == "enospc":
+            faults.setattr(_snap_tmp._LaunchRecord, "write", partial_write)
+        else:
+            faults.setattr(Path, "replace", replace_denied)
+        with pytest.raises(ChromiumError, match="^startup_failed$") as caught:
+            controller.ensure_started(timeout_seconds=3)
+    assert not caught.value.cleanup_failed
+    assert not list(controller.spec.profile_root.glob(".snap-launch*"))
+    assert not list((home / "snap/chromium/common").glob("pcs-*"))
+    assert not (home / "browser.pid").exists()
+    assert controller._process is controller._temp is None
+    controller.ensure_started(timeout_seconds=3)
+    controller.stop()
+
+
+@pytest.mark.parametrize("failure", ["permission", "missing", "substituted"])
+def test_snap_unverified_rollback_keeps_owner_and_blocks_retry(
+    snap_launch, monkeypatch, failure
+):
+    controller, home, _, _, launch = snap_launch
+    launch(source_hook=True)
+    common = home / "snap/chromium/common"
+    moved = common / "moved"
+    unrelated = common / "pcs-unrelated"
+    unrelated.mkdir()
+    directory = None
+    rmdir = Path.rmdir
+
+    def publication_failed(record, staged):
+        nonlocal directory
+        directory = common / record.temp
+        if failure != "permission":
+            directory.rename(moved)
+        if failure == "substituted":
+            directory.mkdir(mode=0o700)
+        raise OSError(errno.ENOSPC, "injected journal publication failure")
+
+    def rmdir_denied(path):
+        if path == directory and failure == "permission":
+            raise PermissionError(errno.EACCES, "injected rollback failure")
+        return rmdir(path)
+
+    try:
+        with monkeypatch.context() as faults:
+            faults.setattr(_snap_tmp._LaunchRecord, "write", publication_failed)
+            faults.setattr(Path, "rmdir", rmdir_denied)
+            with pytest.raises(ChromiumError, match="^startup_failed$") as caught:
+                controller.ensure_started(timeout_seconds=3)
+            assert caught.value.cleanup_failed
+            owner = controller._temp
+            assert owner is not None
+            for _ in range(2):
+                with pytest.raises(ChromiumError, match="^cleanup_failed$"):
+                    controller.ensure_started(timeout_seconds=3)
+                assert controller._temp is owner
+            assert not (home / "browser.pid").exists()
+            assert unrelated.is_dir()
+            assert directory.is_dir() == (failure != "missing")
+            assert moved.is_dir() == (failure != "permission")
+    finally:
+        if moved.is_dir():
+            if directory.is_dir():
+                directory.rmdir()
+            moved.rename(directory)
+        controller.stop()
+    assert unrelated.is_dir() and not directory.exists()
+    assert not list(controller.spec.profile_root.glob(".snap-launch*"))
+
+
+def test_snap_interrupted_publication_fences_fresh_owner(snap_launch, monkeypatch):
+    controller, home, _, _, launch = snap_launch
+    launch(source_hook=True)
+    waiting = home / "writing-journal"
+
+    def pause_with_partial_record(record, staged):
+        staged.write(b"[")
+        staged.flush()
+        waiting.touch()
+        signal.pause()
+
+    with monkeypatch.context() as faults:
+        faults.setattr(_snap_tmp._LaunchRecord, "write", pause_with_partial_record)
+        owner = os.fork()
+        if owner == 0:
+            try:
+                controller.ensure_started(timeout_seconds=3)
+            finally:
+                os._exit(1)
+        try:
+            wait_for(waiting.exists)
+        finally:
+            os.kill(owner, signal.SIGKILL)
+            os.waitpid(owner, 0)
+    (directory,) = (home / "snap/chromium/common").glob("pcs-*")
+    pending = controller.spec.profile_root / ".snap-launch.pending"
+    with pytest.raises(ChromiumError, match="^cleanup_failed$"):
+        controller.recover()
+    assert directory.is_dir() and pending.read_bytes() == b"["
+    assert not (home / "browser.pid").exists()
 
 
 def test_unrecorded_profile_link_is_not_recovery_authority(snap_launch):

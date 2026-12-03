@@ -106,23 +106,26 @@ class _LaunchRecord:
             None if scope_id is None else _id_pair(scope_id),
         )
 
+    def write(self, staged):
+        staged.write(
+            json.dumps(
+                [
+                    self.boot,
+                    self.generation,
+                    self.temp,
+                    self.directory_id,
+                    self.scope_id,
+                ]
+            ).encode("ascii")
+        )
+
     def publish(self, path):
         with NamedTemporaryFile(
             dir=path.parent, prefix=".launch-", delete=False
         ) as staged:
             temporary = Path(staged.name)
             try:
-                staged.write(
-                    json.dumps(
-                        [
-                            self.boot,
-                            self.generation,
-                            self.temp,
-                            self.directory_id,
-                            self.scope_id,
-                        ]
-                    ).encode("ascii")
-                )
+                self.write(staged)
                 staged.close()
                 temporary.replace(path)
             finally:
@@ -136,6 +139,10 @@ class SnapLaunchDirectory:
         self.home = home
         self.parent = home / "snap/chromium/common"
         self.journal = profile.root / ".snap-launch"
+        self._staging = profile.root / ".snap-launch.pending"
+        self._staging_fd = None
+        self._pending_path = None
+        self._pending_fd = None
         self._profile = profile.path
         self._socket_link = self._profile / _SINGLETONS[0]
 
@@ -152,14 +159,58 @@ class SnapLaunchDirectory:
                 raise ChromiumError(Failure.INVALID_SPEC)
             _install_hook(self.home)
             boot = _boot()
-            path = Path(mkdtemp(prefix="pcs-", dir=self.parent))
-            record = _LaunchRecord(
-                boot, str(uuid4()), path.name, identity(path.lstat())
-            )
-            record.publish(self.journal)
-            return record
+            return self._prepare_record(boot, str(uuid4()))
         except OSError:
             raise ChromiumError(Failure.STARTUP_FAILED) from None
+
+    def _prepare_record(self, boot, generation):
+        # A fixed staging name fences a new owner if this process dies before
+        # it can either publish the journal or verify allocation rollback.
+        self._staging_fd = os.open(
+            self._staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+        )
+        with os.fdopen(self._staging_fd, "wb", closefd=False) as staged:
+            self._pending_path = path = Path(mkdtemp(prefix="pcs-", dir=self.parent))
+            # Keep the new inode pinned until publication or rollback. The
+            # filesystem can otherwise reuse its identity after removal.
+            self._pending_fd = os.open(path, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+            record = _LaunchRecord(
+                boot, generation, path.name, identity(os.fstat(self._pending_fd))
+            )
+            record.write(staged)
+        self._verify_path(self._staging, self._staging_fd)
+        self._staging.replace(self.journal)
+        try:
+            self._close_staging()
+        finally:
+            self._close_pending()
+        return record
+
+    @staticmethod
+    def _verify_path(path, fd):
+        if fd is None or identity(path.lstat()) != identity(os.fstat(fd)):
+            raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    def _close_pending(self):
+        fd, self._pending_fd = self._pending_fd, None
+        self._pending_path = None
+        os.close(fd)
+
+    def _close_staging(self):
+        fd, self._staging_fd = self._staging_fd, None
+        os.close(fd)
+
+    def _rollback_allocation(self):
+        if self._pending_path is not None:
+            private_directory(self._pending_path)
+            self._verify_path(self._pending_path, self._pending_fd)
+            # Nothing has been launched. Only the exact empty directory may
+            # be removed, and absence is not proof that it was not moved.
+            self._pending_path.rmdir()
+            self._close_pending()
+        self._verify_path(self._staging, self._staging_fd)
+        self._staging.unlink()
+        self._close_staging()
 
     def authorize(self, scope, record, process, deadline):
         record = replace(record, scope_id=scope.capture(process, deadline))
@@ -244,11 +295,20 @@ class SnapLaunchDirectory:
 
     def retire(self):
         try:
+            if self._staging_fd is not None:
+                self._rollback_allocation()
             self._recover()
         except (OSError, ValueError, TypeError, ChromiumError):
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
 
     def _recover(self):
+        try:
+            self._staging.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            # An interrupted publication is not authority to delete anything.
+            raise ChromiumError(Failure.CLEANUP_FAILED)
         try:
             record = _LaunchRecord.load(self.journal)
         except FileNotFoundError:

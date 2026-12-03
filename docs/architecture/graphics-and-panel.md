@@ -217,6 +217,11 @@ Snap's tracking format, so Snap does not move Chromium into an unrelated scope.
 Chromium cannot exec
 until the controller has recorded the boot and kernel cgroup identity under the
 private profile lock. The package hook verifies it is still in that scope.
+The initial journal is staged under a fixed profile name before any temporary
+directory is allocated. If publication fails, the controller removes only the
+verified, still-empty directory it just allocated. Unverified rollback or an
+interrupted publication leaves the staging entry to block replacement even after
+a runtime restart. An unpublished record alone never authorizes deletion.
 Recovery kills only the recorded cgroup and confirms it is empty, including
 descendants that left the launcher process group. Only then may it remove the
 recorded temporary directory and stale singleton links. The journal and temporary
