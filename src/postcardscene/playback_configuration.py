@@ -137,23 +137,26 @@ def resolve_active_sequence(
     Widget/Source semantics belong to the content-specific resolution seams.
     """
     with database.transaction() as session:
-        settings = read_playback_settings(session)
-        identity = settings.active_sequence_id
-        if identity is None:
-            return PlaybackConfiguration(settings, Eligibility.IDLE)
-        if not _identity_valid(identity):
-            return PlaybackConfiguration(settings, Eligibility.SEQUENCE_DAMAGED)
-        status, sequence = _read_sequence(session, identity)
-        if status != Eligibility.READY or membership_id is None:
-            return PlaybackConfiguration(settings, status, sequence)
-        member = (
-            next((m for m in sequence.memberships if m.id == membership_id), None)
-            if _identity_valid(membership_id)
-            else None
-        )
-        if member is None:
-            return PlaybackConfiguration(
-                settings, Eligibility.OCCURRENCE_DAMAGED, sequence
-            )
-        status, scene = _read_scene(session, member.scene_id)
-        return PlaybackConfiguration(settings, status, sequence, member, scene)
+        return read_active_sequence(session, membership_id=membership_id)
+
+
+def read_active_sequence(session, *, membership_id=None) -> PlaybackConfiguration:
+    """Capture current authority in the caller's short read transaction."""
+    settings = read_playback_settings(session)
+    identity = settings.active_sequence_id
+    if identity is None:
+        return PlaybackConfiguration(settings, Eligibility.IDLE)
+    if not _identity_valid(identity):
+        return PlaybackConfiguration(settings, Eligibility.SEQUENCE_DAMAGED)
+    status, sequence = _read_sequence(session, identity)
+    if status != Eligibility.READY or membership_id is None:
+        return PlaybackConfiguration(settings, status, sequence)
+    member = (
+        next((m for m in sequence.memberships if m.id == membership_id), None)
+        if _identity_valid(membership_id)
+        else None
+    )
+    if member is None:
+        return PlaybackConfiguration(settings, Eligibility.OCCURRENCE_DAMAGED, sequence)
+    status, scene = _read_scene(session, member.scene_id)
+    return PlaybackConfiguration(settings, status, sequence, member, scene)

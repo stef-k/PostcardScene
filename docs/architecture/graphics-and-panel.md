@@ -209,8 +209,9 @@ private input and overlay contracts for the trusted SceneCanvas and isolated web
 
 `graphics.surfaces.ContentSurfaces` is the serialized content-class ownership
 seam. It consumes the existing trusted/untrusted `ChromiumController` instances
-and `MpvSurfaceProbe` on the same `WaylandSession`; it duplicates neither browser
-nor output policy. V0 permits **one active content surface at a time**. Switching
+on the same `WaylandSession`; the historical `MpvSurfaceProbe` can still be supplied
+for reference tests but is not needed by the #93 C1 presenter. The seam duplicates
+neither browser nor output policy. V0 permits **one active content surface at a time**. Switching
 classes stops the previous process group before starting the replacement; labwc's
 black background is the intentional interstitial and failure fallback. Failed
 cleanup retains ownership and blocks replacement. Same-class use may reuse its

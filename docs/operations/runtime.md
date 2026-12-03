@@ -265,10 +265,11 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 
 ## Playback worker capability (#89)
 
-The independently constructible playback worker is tested with fake presenters.
-The packaged runtime performs catalog work and optional #113 panel control; #93 will wire playback and
-real image/video/web presenters after #58. There are no new operator launch settings,
-Flask playback controls, display-power commands or hardware support claims here.
+The independently constructible playback worker can use the trusted image and
+isolated web adapters through the #93 C1 presenter. The packaged runtime does
+not start playback yet. #93 C2 adds video and C3 wires managed playback and local
+controls. C1 adds no operator launch settings, Flask playback controls,
+display-power commands or hardware support claims.
 
 Integration starts one `PlaybackWorker` once and observes its shared RuntimeHost
 stop event. Always call `join()` on host cancellation, including failure signalled

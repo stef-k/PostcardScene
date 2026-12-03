@@ -155,9 +155,10 @@ assertion. A failed replacement retires to compositor black. If the browser or
 a pending helper cannot be reaped, #65 retains the owner and blocks replacement
 across content classes until retirement is confirmed. Cleanup does not mask the
 original failure. Clear blanks just the trusted Canvas, and stop retires its
-browser and delivery idempotently. The caller serializes these synchronous calls
-outside DB transactions. #93 adds video layers to this same browser lifecycle
-and wires playback into RuntimeHost.
+browser and delivery idempotently. The
+[C1 presenter](runtime-and-scheduling.md#image-and-web-presenter-93-c1)
+serializes these synchronous calls with isolated web playback outside DB
+transactions. Video layers and managed activation follow in #93 C2/C3.
 
 ### Presentation and quality boundaries
 

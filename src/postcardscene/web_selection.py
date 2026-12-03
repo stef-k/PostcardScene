@@ -69,12 +69,17 @@ class WebTarget:
 def resolve_web_target(database, widget_id):
     """Finish one short transaction before returning detached renderer input."""
     with database.transaction() as session:
-        widget = session.get(Widget, widget_id)
-        if widget is None or not widget.enabled:
-            raise WebSelectionError("Web Widget is missing or disabled.")
-        validate_web_configuration(widget.kind, widget.configuration)
-        source = session.get(Source, widget.source_id) if widget.source_id else None
-        if source is None or not source.enabled:
-            raise WebSelectionError("Web Source is missing or disabled.")
-        configuration = validate_web_source(source.kind, source.configuration)
-        return WebTarget(source.id, configuration["url"])
+        return read_web_target(session, widget_id)
+
+
+def read_web_target(session, widget_id):
+    """Capture current authority in the caller's short read transaction."""
+    widget = session.get(Widget, widget_id)
+    if widget is None or not widget.enabled:
+        raise WebSelectionError("Web Widget is missing or disabled.")
+    validate_web_configuration(widget.kind, widget.configuration)
+    source = session.get(Source, widget.source_id) if widget.source_id else None
+    if source is None or not source.enabled:
+        raise WebSelectionError("Web Source is missing or disabled.")
+    configuration = validate_web_source(source.kind, source.configuration)
+    return WebTarget(source.id, configuration["url"])

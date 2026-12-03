@@ -24,14 +24,14 @@ class PlanStatus(StrEnum):
 
 @dataclass(frozen=True)
 class DisplayStep:
-    """Revalidation hint only: no paths to files, URLs or renderer authority."""
+    """Revalidation hint only: no absolute paths, URLs or renderer authority."""
 
     sequence_id: int
     membership_id: int
     scene_id: int
     widget_id: int
     kind: str
-    media: tuple[tuple[int, str], ...] = ()
+    media: tuple[tuple[int, str], ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

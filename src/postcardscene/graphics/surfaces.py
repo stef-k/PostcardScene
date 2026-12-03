@@ -23,19 +23,21 @@ class ContentSurfaces:
     A stop failure retains authority and prevents all replacement activation.
     """
 
-    def __init__(self, trusted, untrusted, video):
+    def __init__(self, trusted, untrusted, video=None):
         if (
             trusted.context != BrowserContext.TRUSTED_IMAGE
             or untrusted.context != BrowserContext.UNTRUSTED_WEB
             or trusted.session != untrusted.session
-            or trusted.session != video.session
+            or (video is not None and trusted.session != video.session)
         ):
             raise CapabilityError("invalid_spec")
         self._owners = {
             ContentClass.TRUSTED_IMAGE: trusted,
             ContentClass.UNTRUSTED_WEB: untrusted,
-            ContentClass.VIDEO: video,
         }
+        # The historical native video probe is never required by SceneCanvas.
+        if video is not None:
+            self._owners[ContentClass.VIDEO] = video
         # Establish the initial invariant even if supplied controllers were used.
         for owner in self._owners.values():
             owner.stop()
@@ -48,7 +50,9 @@ class ContentSurfaces:
         }
 
     def select(self, content, *, timeout_seconds=10, cancelled=None):
-        if not isinstance(content, ContentClass):
+        if not isinstance(content, ContentClass) or (
+            content != ContentClass.NONE and content not in self._owners
+        ):
             raise CapabilityError("invalid_spec")
         if self._retiring or content != self.active:
             self.stop()
@@ -79,7 +83,7 @@ class ContentSurfaces:
         authority on failure. An attached delivery is retired with the surface,
         even when browser retirement fails. Global switching uses select/stop.
         """
-        if not isinstance(content, ContentClass) or content == ContentClass.NONE:
+        if not isinstance(content, ContentClass) or content not in self._owners:
             raise CapabilityError("invalid_spec")
         if self._retiring:
             raise CapabilityError("cleanup_failed")

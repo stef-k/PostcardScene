@@ -1,4 +1,4 @@
-"""One bounded mailbox and dedicated playback owner, wired by #93 later."""
+"""One bounded mailbox and dedicated playback owner."""
 
 from collections import deque
 from concurrent.futures import Future
@@ -14,6 +14,7 @@ from postcardscene.runtime.presentation import (
     PlaybackStatus,
     PresentationError,
 )
+from postcardscene.runtime.scene_presenter import ScenePresenter
 
 MAILBOX_LIMIT = 32
 JOIN_SECONDS = 5.0
@@ -28,6 +29,13 @@ class PlaybackWorker:
     this one thread. The host must join on process cancellation to wake a dwell
     wait immediately. request_shutdown performs both cancellation and wakeup.
     """
+
+    @classmethod
+    def for_surfaces(cls, database, path_policy, surfaces, stop_event):
+        """Bind the concrete presenter to this worker without starting playback."""
+        return cls(
+            database, ScenePresenter(database, path_policy, surfaces), stop_event
+        )
 
     def __init__(
         self,

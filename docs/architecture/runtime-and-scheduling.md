@@ -192,9 +192,9 @@ thread and a maximum of 32 pending commands. `start()` is called once;
 `submit(name, value=None)` returns a Future containing a fixed `Outcome`, including
 busy/rejected/unavailable results. There is no executor pool or request-thread
 rendering. The worker serializes planner calls, presentation, video snapshots,
-transport and cleanup. #93 owns its construction in RuntimeHost and the concrete
-V0 presenter that consumes #58's image adapter. No production renderer is
-constructed by this worker capability.
+transport and cleanup. Its injectable presenter remains available for tests.
+The [C1 presenter seam](#image-and-web-presenter-93-c1) binds actual image and
+web adapters without changing the installed RuntimeHost.
 
 `PlaybackState` consumes #88 Next/Previous directly. Planner `revalidate(step)`
 reuses current composition/media validation without advancing order/history; it
@@ -234,6 +234,31 @@ call `join()` when that event wakes: join cancels/wakes the operation or dwell w
 waits at most five seconds and raises on failed cleanup or an unresponsive worker.
 The daemon flag permits fatal process exit, not clean abandonment. #93 must propagate
 failure as nonzero runtime exit for systemd/cgroup cleanup; Flask remains independent.
+
+### Image and web presenter (#93 C1)
+
+`PlaybackWorker.for_surfaces(database, path_policy, surfaces, stop_event)` binds
+one `ScenePresenter` to the existing worker. It accepts a shared #65 owner for
+the #58 trusted Canvas and #83 isolated web contexts, with no native video
+probe required. It does not configure or launch managed playback. Canvas video
+and installed RuntimeHost/controls wiring are C2 and C3 respectively.
+
+Before handing detached inputs to either renderer, the presenter reads the
+active Sequence occurrence, executable Scene, Widget and Source authority in
+one short read transaction. Images resolve the exact one or two #88 relative
+catalog identities in order using current fit and eligibility. A missing or
+incompatible member invalidates the pair. Web replay reads the current URL and
+does not add it to history. Private relative catalog keys are not included in
+step representations, public status or logs.
+
+Cross-class replacement stops the old browser before taking new presentation
+authority. Same-class replacement can reuse a browser after verified black
+blanking. Only the existing adapter readiness criteria count as success. Clear
+retires the document even when a command was cancelled; failed blanking is
+safe only after verified retirement. Ordinary failure or cancellation returns
+to #89 fallback. Uncertain retirement latches the presenter, blocks replacement
+and triggers the worker's fatal shutdown path. A fixed primary failure reason
+survives secondary cleanup failure without publishing backend exception text.
 
 ## Scheduling and time semantics
 

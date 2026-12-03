@@ -170,8 +170,9 @@ A Chromium, cataloging, source, or media failure must be recoverable without los
 for V0 single-Widget playback and later layered Scenes. Photos and local video
 are ordinary HTML layers. Configured third-party web pages retain their isolated
 profile and top-level surface. Neither mpv nor labwc is a second Scene engine.
-The [trusted image adapter](architecture/rendering.md#trusted-image-renderer-58)
-uses this shared browser lifecycle without starting runtime playback.
+The [C1 presenter](architecture/runtime-and-scheduling.md#image-and-web-presenter-93-c1)
+connects the trusted image adapter and isolated web browser to the playback
+worker. Managed RuntimeHost activation is a later #93 checkpoint.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status/test socket](architecture/control-plane-and-security.md#local-panel-control-113).

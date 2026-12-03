@@ -1,4 +1,4 @@
-"""Typed, target-free execution boundary for the future V0 presenter."""
+"""Typed, target-free execution boundary for V0 playback."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,7 +17,8 @@ class Outcome(StrEnum):
 
 
 class PresentationError(Exception):
-    def __init__(self, outcome: Outcome):
+    def __init__(self, outcome: Outcome, *, primary_reason: StrEnum | None = None):
+        self.primary_reason = primary_reason
         self.outcome = Outcome(outcome)
         super().__init__(self.outcome.value)
 
@@ -57,7 +58,7 @@ class Presenter(Protocol):
     idempotent final retirement. Neither may report success with uncertain
     authority. Raise PresentationError(CLEANUP_FAILED) in that case. Ordinary
     failures use UNAVAILABLE; cancellation uses CANCELLED. No raw target or
-    backend exception is part of this contract. #93 supplies the implementation.
+    backend exception is part of this contract.
     """
 
     def show(
