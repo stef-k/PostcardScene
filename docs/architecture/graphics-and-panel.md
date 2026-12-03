@@ -275,8 +275,10 @@ helper. One pending command outcome provides small local feedback without anothe
 queue. The input owner serializes binds in the private control directory and
 reclaims an old socket only when the kernel confirms there is no receiver. On
 Wayland loss the same controls thread retires the helper and input endpoint and
-retries from hidden state when the compositor returns. Playback keeps its own
-worker. Uncertain cleanup sets shared cancellation and a fixed fatal failure.
+retries from hidden state when the compositor returns. A broken helper pipe is
+peer loss, not a protocol violation. Protocol violations stop controls without
+retrying. Playback keeps its own worker. Uncertain cleanup sets shared
+cancellation and a fixed fatal failure.
 Join is bounded to five seconds and #93 propagates uncertainty to systemd.
 
 [Operations](../operations/display.md#shared-surface-and-overlay-capability-65) records the

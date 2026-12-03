@@ -142,6 +142,9 @@ class HelperProcess:
                     if os.write(self.child.stdin.fileno(), data) != len(data):
                         raise CapabilityError("protocol_failed")
                     return
+                except BrokenPipeError:
+                    # The peer can close stdin after the liveness check.
+                    raise CapabilityError("helper_exited") from None
                 except OSError:
                     raise CapabilityError("protocol_failed") from None
 

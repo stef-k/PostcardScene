@@ -1,6 +1,7 @@
 """Real process/pipe failure and minimal native-window probe contracts."""
 
 import os
+import select
 import signal
 import sys
 import time
@@ -122,6 +123,37 @@ def test_overlay_crash_cancel_and_unresponsive_command(overlay, helper):
     with pytest.raises(CapabilityError, match="cancelled"):
         overlay.start(cancelled=lambda: True)
     assert overlay._process is None
+
+
+def test_overlay_retires_peer_lost_between_liveness_check_and_state_write(
+    overlay, monkeypatch
+):
+    overlay.start()
+    process = overlay._process
+    fd = process.child.stdin.fileno()
+    write = os.write
+
+    def exit_before_write(target, data):
+        if target == fd:
+            # send() has already checked liveness. Wait for the peer to close
+            # its pipes without reaping it, then let the real write hit EPIPE.
+            os.kill(process.child.pid, signal.SIGKILL)
+            assert select.select([process.reader], [], [], 1)[0]
+            assert os.read(process.reader.fileno(), 1) == b""
+        return write(target, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "write", exit_before_write)
+        with pytest.raises(CapabilityError, match="^helper_exited$") as failure:
+            overlay.update(ControlState(enabled=True))
+    assert not failure.value.cleanup_failed
+    assert process.child.returncode == -signal.SIGKILL
+    assert process.child.stdin.closed and process.reader.closed
+    assert overlay._process is None
+
+    overlay.start()
+    overlay.update(ControlState(enabled=True))
+    assert overlay.status.available and not overlay.visible
 
 
 TRACE = (
