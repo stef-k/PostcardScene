@@ -39,6 +39,4 @@ def managed_spec(context: BrowserContext) -> ChromiumLaunchSpec:
             raise ChromiumError(Failure.INVALID_SPEC)
     except (OSError, KeyError, ValueError):
         raise ChromiumError(Failure.INVALID_SPEC) from None
-    # Snap's /tmp is in a separate mount namespace. Use the existing short,
-    # private parent in SNAP_USER_COMMON for the launch-owned socket directory.
-    return ChromiumLaunchSpec((launcher,), profile, home=HOME, temp_root=parent)
+    return ChromiumLaunchSpec((launcher,), profile, home=HOME)

@@ -199,11 +199,13 @@ Launch uses `start_new_session=True`, never `preexec_fn`. Cleanup retains the
 unreaped leader until the final process-group signal, preventing PID reuse even
 when a wrapper exits before its children. TERM receives 250 ms, then group KILL,
 bounded group exit confirmation and leader reaping complete process cleanup.
-Each launch uses a private, short `TMPDIR` for Chromium's singleton socket and
-other temporary files. Managed launches use the existing private parent in the
-Snap common area, which is visible outside the Snap's private `/tmp`. The
-controller removes only the directory it created, after process exit is
-confirmed. Uncertain cleanup retains ownership and prevents replacement.
+Native C2 launches use a private, short `TMPDIR` for Chromium's singleton socket
+and other temporary files. The controller removes only the directory it created,
+after process exit is confirmed. Uncertain cleanup retains ownership and prevents
+replacement. Strict Snap confinement substitutes a different `/tmp` and resets
+`TMPDIR`, so this does not establish forced-exit socket cleanup for the managed
+Snap launcher. That launcher still needs separate cleanup evidence before
+managed activation.
 Systemd remains outer supervision. #65 owns shared surfaces,
 #66 real package/Wayland/hardware evidence, and #8 later runtime integration.
 

@@ -118,7 +118,6 @@ def test_managed_contexts_use_pinned_session_and_separate_snap_compatible_profil
     assert image.session is web.session is session
     assert image.spec.command == web.spec.command == ("/snap/bin/chromium",)
     assert image.spec.home == web.spec.home == home
-    assert image.spec.temp_root == web.spec.temp_root == parent
     assert image.spec.profile_root == parent / "trusted_image"
     assert web.spec.profile_root == parent / "untrusted_web"
     web.spec.profile_root.chmod(0o750)

@@ -117,7 +117,7 @@ class ChromiumController:
         except (OSError, ValueError):
             raise ChromiumError(Failure.SESSION_UNAVAILABLE) from None
         self._profile.acquire()
-        self._temp = LaunchDirectory(self.spec.temp_root)
+        self._temp = LaunchDirectory()
         environment = {
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",

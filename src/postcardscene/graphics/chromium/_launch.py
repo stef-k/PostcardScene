@@ -40,14 +40,12 @@ class ChromiumLaunchSpec:
     profile_root: Path
     environment: Mapping[str, str] = field(default_factory=dict)
     home: Path | None = None
-    temp_root: Path = Path("/tmp")
 
     def __post_init__(self):
         try:
             command = tuple(self.command)
             root = Path(self.profile_root)
             home = root if self.home is None else Path(self.home)
-            temp_root = Path(self.temp_root)
             overlay = dict(self.environment)
             valid = (
                 not isinstance(self.command, str)
@@ -64,9 +62,6 @@ class ChromiumLaunchSpec:
                 and home.is_absolute()
                 and ".." not in home.parts
                 and "\0" not in str(home)
-                and temp_root.is_absolute()
-                and ".." not in temp_root.parts
-                and "\0" not in str(temp_root)
                 and overlay.keys() <= ENVIRONMENT_KEYS
                 and all(
                     isinstance(value, str) and len(value) <= 4096 and "\0" not in value
@@ -80,7 +75,6 @@ class ChromiumLaunchSpec:
         object.__setattr__(self, "command", command)
         object.__setattr__(self, "profile_root", root)
         object.__setattr__(self, "home", home)
-        object.__setattr__(self, "temp_root", temp_root)
         object.__setattr__(self, "environment", MappingProxyType(overlay))
 
 
@@ -208,11 +202,9 @@ def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
 class LaunchDirectory:
     """Own only the private TMPDIR created for this invocation."""
 
-    def __init__(self, root: Path):
+    def __init__(self):
         try:
-            if root != Path("/tmp"):
-                private_directory(root)
-            self.path = Path(tempfile.mkdtemp(prefix="pcs-", dir=root))
+            self.path = Path(tempfile.mkdtemp(prefix="pcs-", dir="/tmp"))
             self._identity = self._stat_identity()
         except OSError:
             raise ChromiumError(Failure.STARTUP_FAILED) from None
