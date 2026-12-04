@@ -316,6 +316,11 @@ def test_real_frame_transport_audio_route_loss_and_eof(catalog, browser, monkeyp
     monkeypatch.setattr(
         "postcardscene.runtime.canvas_video.hdmi_audio_ready", lambda _: hdmi_ready
     )
+    pcm_owner = None
+    monkeypatch.setattr(
+        "postcardscene.runtime.canvas_video.hdmi_pcm_owner", lambda _: pcm_owner
+    )
+    monkeypatch.setattr(controller, "owns_process", lambda pid: pid == 42)
     db, policy, step = composition(catalog, opted_in=True)
     presenter = ScenePresenter(db, policy, surfaces, hdmi_card="vc4hdmi1")
     ready = presenter.show(step, start_paused=True, cancelled=not_cancelled).content
@@ -337,7 +342,10 @@ def test_real_frame_transport_audio_route_loss_and_eof(catalog, browser, monkeyp
         )
     sought = presenter.seek_relative(1.5, cancelled=not_cancelled)
     assert 1.4 <= sought.position_seconds <= 1.6 and inspect_video(controller)["paused"]
-    presenter.resume(cancelled=not_cancelled)
+    assert not presenter.resume(cancelled=not_cancelled).audio_available
+    with pytest.raises(PresentationError, match="^unavailable$"):
+        presenter.set_volume(35, cancelled=not_cancelled)
+    pcm_owner = 42
     wait_for(lambda: presenter.snapshot(cancelled=not_cancelled).audio_available)
     assert not inspect_video(controller)["muted"]
     assert presenter.mute(cancelled=not_cancelled).muted

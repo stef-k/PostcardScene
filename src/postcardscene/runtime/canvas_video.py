@@ -5,13 +5,14 @@ from time import monotonic, sleep
 from postcardscene.graphics._capability import CapabilityError, Deadline
 from postcardscene.graphics.chromium import ChromiumError, Failure, VideoCommand
 from postcardscene.graphics.chromium._video import valid_delta, valid_volume
-from postcardscene.graphics.hdmi_audio import hdmi_audio_ready
+from postcardscene.graphics.hdmi_audio import hdmi_audio_ready, hdmi_pcm_owner
 from postcardscene.graphics.surfaces import ContentClass
 from postcardscene.runtime.presentation import ContentSnapshot
 from postcardscene.video_delivery import VideoDelivery, VideoError, VideoFailure
 
 _CANVAS = ContentClass.TRUSTED_IMAGE
 _REQUEST_SECONDS = 1.0
+_AUDIO_CONTROLS = (VideoCommand.MUTE, VideoCommand.UNMUTE, VideoCommand.SET_VOLUME)
 _BROWSER_FAILURES = {
     Failure.CANCELLED: VideoFailure.CANCELLED,
     Failure.NAVIGATION_TIMEOUT: VideoFailure.TIMEOUT,
@@ -38,17 +39,18 @@ def _seconds(value):
     return value if type(value) in (float, int) and 0 <= value < float("inf") else None
 
 
-def _snapshot(state):
+def _snapshot(state, audio_verified=False):
     ended = state["ended"]
+    audio = not ended and audio_verified and state["audioAvailable"]
     return ContentSnapshot(
         active=not ended,
         ended=ended,
         position_seconds=_seconds(state.get("position")),
         duration_seconds=_seconds(state.get("duration")),
         seekable=not ended and state["seekable"],
-        audio_available=not ended and state["audioAvailable"],
-        muted=state.get("muted"),
-        volume=state.get("volume"),
+        audio_available=audio,
+        muted=state["muted"] if audio else None,
+        volume=state["volume"] if audio else None,
     )
 
 
@@ -99,6 +101,7 @@ class CanvasVideo:
         self._stall = stall_seconds
         self._hdmi_card = hdmi_card
         self._audio_armed = False
+        self._audio_verified = False
         self._delivery = None
         self._paused = False
         self._progress = None
@@ -136,13 +139,15 @@ class CanvasVideo:
                 self._paused = start_paused
                 if not start_paused:
                     state = self._play(browser, deadline)
+                    if not state["ended"]:
+                        state = self._check_audio_route(browser, deadline, state)
                 self._reset_progress(state)
             if state["ended"]:
                 # The decoded frame was authoritative before this very short
                 # clip ended. Retire now and report its real EOF on the first poll.
                 self._finish(state)
                 return ready
-            return _snapshot(state)
+            return _snapshot(state, self._audio_verified)
         except VideoError:
             raise
         except (ChromiumError, CapabilityError) as error:
@@ -218,10 +223,12 @@ class CanvasVideo:
                     return None
                 if not state["ended"]:
                     state = self._check_audio_route(browser, deadline, state)
+                    if command in _AUDIO_CONTROLS and not self._audio_verified:
+                        return None
                     state = self._apply(browser, deadline, state, command, value)
             if state["ended"]:
                 return self._finish(state)
-            return _snapshot(state) if state["accepted"] else None
+            return _snapshot(state, self._audio_verified) if state["accepted"] else None
         except VideoError:
             raise
         except (ChromiumError, CapabilityError) as error:
@@ -246,9 +253,26 @@ class CanvasVideo:
         return self._end
 
     def _check_audio_route(self, browser, deadline, state):
-        if not self._audio_armed or hdmi_audio_ready(self._hdmi_card):
+        if not self._audio_armed:
             return state
+        if not hdmi_audio_ready(self._hdmi_card):
+            return self._drop_audio(browser, deadline)
+        if not state["audioAvailable"]:
+            return state
+        pid = hdmi_pcm_owner(self._hdmi_card)
+        if pid is not None:
+            if not browser.owns_process(pid):
+                return self._drop_audio(browser, deadline)
+            self._audio_verified = True
+        elif not (state["paused"] or state["muted"] or state["volume"] == 0):
+            # With audible playback requested, a missing owner may be Chrome's
+            # fake output rather than the intended physical PCM.
+            self._audio_verified = False
+        return state
+
+    def _drop_audio(self, browser, deadline):
         self._audio_armed = False
+        self._audio_verified = False
         return self._request(browser, deadline, VideoCommand.DROP_AUDIO)
 
     def _apply(self, browser, deadline, state, command, value):
@@ -274,6 +298,7 @@ class CanvasVideo:
 
     def _close(self):
         self._audio_armed = False
+        self._audio_verified = False
         if self._delivery is not None:
             self._delivery.close()
             self._delivery = None

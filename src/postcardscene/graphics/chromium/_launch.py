@@ -276,6 +276,13 @@ class OwnedProcess:
             self._ownership_lost = True
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
 
+    def owns_process(self, pid) -> bool:
+        """Check kernel group membership before crediting an external observation."""
+        try:
+            return pid is not None and not self.exited() and os.getpgid(pid) == self.pid
+        except ProcessLookupError:
+            return False
+
     def stop(self):
         if self._reaped:
             return

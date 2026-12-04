@@ -184,6 +184,9 @@ class ChromiumController:
             user_gesture=command == VideoCommand.PLAY,
         )
 
+    def owns_process(self, pid) -> bool:
+        return self._process is not None and self._process.owns_process(pid)
+
     def _validate_frame_url(self, url):
         if self.context != BrowserContext.TRUSTED_IMAGE:
             raise ChromiumError(Failure.INVALID_SPEC)
