@@ -52,6 +52,8 @@ def playback_command(action, state):
         return action.value, None
     if action in (Action.SEEK_BACK, Action.SEEK_FORWARD) and state.seekable:
         return "seek_relative", -10 if action == Action.SEEK_BACK else 10
+    if action == Action.VOLUME_UP and state.can_raise_silent_volume:
+        return "set_volume", 10
     if state.audio:
         if action == Action.TOGGLE_MUTE and state.muted is not None:
             return ("unmute" if state.muted else "mute"), None
@@ -171,9 +173,8 @@ class Controls:
         state = replace(state, visible=visible)
         # Hidden capability changes need no pipe traffic and never reset activity.
         sent = state if visible else ControlState(enabled=state.enabled)
-        painted_video = (
-            video_ticket if visible and (sent.seekable or sent.audio) else None
-        )
+        has_video_controls = sent.seekable or sent.audio or sent.can_raise_silent_volume
+        painted_video = video_ticket if visible and has_video_controls else None
         change_video = painted_video is not self._painted_video
         if sent != self._sent or change_video:
             self.overlay.update(

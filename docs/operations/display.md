@@ -222,7 +222,9 @@ operator installation instructions.
 
 The controller lives in `postcardscene.graphics.chromium`. #58 uses it for
 trusted images and #83 for isolated web rendering, both under #65's shared
-surface ownership. #93 wires these and silent Canvas video into runtime playback.
+surface ownership. #93 wires these and Canvas video into runtime playback.
+Video is silent by default. #76 qualifies the
+[explicit HDMI audio route](runtime.md#video-hdmi-audio-76).
 
 #26's managed package and private profile selection supply `ChromiumLaunchSpec`.
 `command` is a tuple whose first element is an

@@ -42,19 +42,27 @@ Sources; saving never creates a placeholder Source.
 ### Video compatibility
 
 Saving a Video Widget does not test its files. Catalog entries and filename
-extensions are not playback guarantees. V0 targets reliable composable 1080p
-video. H.264 in MP4 and VP9 in WebM at 1080p/30 fps worked in short reference-Pi
-probes, but no production video combinations are qualified yet. Native 4K video
-and HEVC are not supported claims. Native 4K HDMI is intended but physically
-unqualified. It does not imply 4K source playback or block V0. See the
-[display qualification status](display-hardware.md#qualification-status).
+extensions are not playback guarantees. The installed native Chrome SceneCanvas
+on Ubuntu 26.04.1 ARM64 and Raspberry Pi 5 qualifies the following representative
+1920×1080 at 30 fps files. Both use 8-bit 4:2:0 and software decode.
+
+| Container | Video | Audio |
+| --- | --- | --- |
+| MP4 | H.264 High Profile, Level 4.1 | Stereo AAC-LC or no track |
+| WebM | VP9 Profile 0 | Stereo Opus |
+
+These are tested combinations, not a decoder allowlist or a maximum-bitrate
+guarantee. See the [Pi evidence](evidence/76-pi-video.md) for tested limits,
+local and SMB media, and the difference between HDMI routing and audible
+observations. NFS performance, other codec/profile/distro combinations, HEVC,
+and native 4K video are not qualified. Native 4K HDMI remains a separate,
+non-blocking display qualification in #194.
 
 The integrated player will skip an unsupported or failed video and continue
 with eligible content, or blank the display if none remains. PostcardScene
 leaves originals intact. It does not convert them or require prepared copies.
-#76 will publish the supported codec, container, resolution and frame-rate
-combinations after physical qualification. The [Pi probe record](evidence/189-pi-scenecanvas.md)
-describes the results and limits of the earlier investigation.
+The host must mount network storage before playback. A missing mount does not
+fall back to local files at the mount point.
 
 ## Configure a single Scene
 
@@ -171,8 +179,12 @@ it. The edge hotspot is disabled while the panel is visible or output is suppres
 Seek buttons appear only for seekable active video; mute and volume buttons appear
 only when video audio control is available. Unsupported actions do not interrupt
 image/web playback. Unknown mute/volume state is unavailable rather than guessed.
-The current trusted Canvas plays video silently. Saved Widget audio settings do
-not enable sound until the runtime can prevent fallback to an unintended device.
+Video is silent by default. Saving **Enable audio** only opts that Widget in.
+The host must [configure its HDMI output](operations/runtime.md#video-hdmi-audio-76),
+and the active Chrome player must open that output. Playback stays silent
+when the clip has no audio track or the designated output cannot be used.
+If an opted-in clip starts at volume zero, **Volume +10** can try the configured
+route. The other audio controls appear once the route is confirmed.
 The compositor reserves these keys for playback regardless of content focus;
 general web-page keyboard interaction is outside V0. There is no remote web
 playback API. #26 owns keymap installation and #93 connects the component to real

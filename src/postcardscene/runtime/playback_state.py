@@ -299,7 +299,12 @@ class PlaybackState:
         if name == "seek_relative":
             available = self.content.seekable
         else:
-            available = self.content.audio_available
+            available = self.content.audio_available or (
+                name == "set_volume"
+                and self.content.volume == 0
+                and type(value) is int
+                and value > 0
+            )
         if not available:
             return Outcome.UNAVAILABLE
         operation = getattr(self.presenter, name)

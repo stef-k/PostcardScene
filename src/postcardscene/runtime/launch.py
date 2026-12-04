@@ -9,6 +9,7 @@ from postcardscene.graphics.chromium import (
     ChromiumLaunchSpec,
 )
 from postcardscene.graphics.chromium._managed import managed_spec
+from postcardscene.graphics.hdmi_audio import HDMI_CARDS
 from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay import Overlay
 from postcardscene.graphics.surfaces import ContentSurfaces
@@ -36,13 +37,20 @@ def _launch_specs(group):
     return image, site, group["overlay_python"]
 
 
-def playback_components(group, session, database, policy, stop_event):
+def playback_components(
+    group, session, database, policy, stop_event, *, audio_output=None
+):
     if group is False:
         return None, None
     if database is None:
         raise ValueError("Playback requires Database.")
     if group == "managed":
-        trusted = managed_spec(BrowserContext.TRUSTED_IMAGE)
+        if audio_output is None:
+            trusted = managed_spec(BrowserContext.TRUSTED_IMAGE)
+        else:
+            trusted = managed_spec(
+                BrowserContext.TRUSTED_IMAGE, hdmi_card=HDMI_CARDS[audio_output]
+            )
         web = managed_spec(BrowserContext.UNTRUSTED_WEB)
         system_python = "/usr/bin/python3"
     else:
@@ -54,6 +62,8 @@ def playback_components(group, session, database, policy, stop_event):
         ChromiumController(session, BrowserContext.UNTRUSTED_WEB, web),
     )
     surfaces = ContentSurfaces(*browsers)
-    worker = PlaybackWorker.for_surfaces(database, policy, surfaces, stop_event)
+    worker = PlaybackWorker.for_surfaces(
+        database, policy, surfaces, stop_event, hdmi_card=trusted.hdmi_card
+    )
     controls = Controls(worker, overlay, InputChannel(session), stop_event)
     return worker, controls

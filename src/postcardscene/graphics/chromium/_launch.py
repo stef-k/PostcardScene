@@ -15,6 +15,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from .._capability import group_running
+from ..hdmi_audio import HDMI_CARDS
 from ._errors import ChromiumError, Deadline, Failure
 
 BLACK_PAGE = "data:text/html,%3Chtml%20style=%22background:black%22%3E%3C/html%3E"
@@ -39,6 +40,7 @@ class ChromiumLaunchSpec:
     profile_root: Path
     environment: Mapping[str, str] = field(default_factory=dict)
     home: Path | None = None
+    hdmi_card: str | None = None
 
     def __post_init__(self):
         try:
@@ -62,6 +64,7 @@ class ChromiumLaunchSpec:
                 and ".." not in home.parts
                 and "\0" not in str(home)
                 and overlay.keys() <= ENVIRONMENT_KEYS
+                and (self.hdmi_card is None or self.hdmi_card in HDMI_CARDS.values())
                 and all(
                     isinstance(value, str) and len(value) <= 4096 and "\0" not in value
                     for value in overlay.values()
@@ -173,6 +176,14 @@ class Profile:
             self._lock = None
 
 
+def _audio_arguments(spec, context):
+    if context != BrowserContext.TRUSTED_IMAGE:
+        return ()
+    if spec.hdmi_card is None:
+        return ("--mute-audio",)
+    return (f"--alsa-output-device=plughw:CARD={spec.hdmi_card},DEV=0",)
+
+
 def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
     return [
         *spec.command,
@@ -189,9 +200,7 @@ def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
         "--disable-sync",
         "--disable-background-networking",
         "--disable-background-mode",
-        # A browser-side sink ID cannot prevent an audio server from moving
-        # an output stream. The entire trusted Canvas runs without audio.
-        *(["--mute-audio"] if profile.context == BrowserContext.TRUSTED_IMAGE else []),
+        *_audio_arguments(spec, profile.context),
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
         BLACK_PAGE,
@@ -266,6 +275,13 @@ class OwnedProcess:
             # Another reaper invalidated our authority. Never signal this PID.
             self._ownership_lost = True
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
+
+    def owns_process(self, pid) -> bool:
+        """Check kernel group membership before crediting an external observation."""
+        try:
+            return pid is not None and not self.exited() and os.getpgid(pid) == self.pid
+        except ProcessLookupError:
+            return False
 
     def stop(self):
         if self._reaped:

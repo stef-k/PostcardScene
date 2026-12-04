@@ -76,6 +76,8 @@ class ChromiumController:
             spec, ChromiumLaunchSpec
         ):
             raise ChromiumError(Failure.INVALID_SPEC)
+        if spec.hdmi_card is not None and context != BrowserContext.TRUSTED_IMAGE:
+            raise ChromiumError(Failure.INVALID_SPEC)
         self.session = session
         self.context = context
         self.spec = spec
@@ -127,6 +129,10 @@ class ChromiumController:
             **environment,
         }
         self._temp = LaunchDirectory()
+        if self.spec.hdmi_card is not None:
+            # An explicit absent server forces the native ALSA backend without
+            # changing host audio or letting a sound server move this stream.
+            environment["PULSE_SERVER"] = f"unix:{self._temp.path}/absent-pulse"
         self._process = OwnedProcess(
             launch_arguments(self.spec, self._profile),
             {**environment, **self._temp.environment()},
@@ -177,6 +183,9 @@ class ChromiumController:
             Deadline(timeout_seconds, cancelled),
             user_gesture=command == VideoCommand.PLAY,
         )
+
+    def owns_process(self, pid) -> bool:
+        return self._process is not None and self._process.owns_process(pid)
 
     def _validate_frame_url(self, url):
         if self.context != BrowserContext.TRUSTED_IMAGE:

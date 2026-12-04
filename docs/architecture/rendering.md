@@ -378,21 +378,33 @@ frame timestamps prevent a stall timeout. Seek targets are bounded to the live
 seekable timeline and a seek past the end lands just inside the last range.
 Only the media element reports EOF. #89 owns dwell deadlines and progression.
 
-The trusted Canvas launches with browser-level audio muted and its video element
-stays muted. Chromium's sink acknowledgement cannot prevent a live stream from
-moving to a fallback sink when the intended device disappears. Until an output
-boundary can enforce fail-silent routing, the saved Widget opt-in and volume are
-preserved but do not enable audio. Mute and volume controls are unavailable.
+The trusted Canvas launches browser-muted unless the operator chooses a
+qualified native Raspberry Pi HDMI connector. With a selection, the trusted
+Chrome launch uses the connector's explicit ALSA PCM and no PulseAudio server.
+The untrusted browser is unchanged. No default sound sink, content-provided
+route, or routing daemon participates. A failed open may leave Chrome decoding
+audio silently, and decoded bytes do not prove an output.
+
+The fixed video document starts muted. Only an opted-in Widget on an available
+configured HDMI output arms audio, and only Play releases initial silence.
+Expose mute and 0–100 volume only after the selected PCM belongs to the current
+Chrome launch and the clip has a decoded audio track. Opening a video paused
+must never send early samples. User mute and volume are transient and may be
+adjusted during ordinary pause after the route has been verified. A lost
+connector or competing owner disables audio for that presentation without
+handing the stream to another real device.
+An opted-in track starting at volume zero may raise its volume to try opening
+the otherwise available route. This does not advertise an open PCM.
 
 Closing or replacing a video retires the Chromium owner and the reader
 including the token and pinned descriptor. The same rule applies at EOF,
 failure, cancellation, suppression and shutdown. Cleanup uncertainty is fatal
 to the presenter, not confirmation of silence.
 
-#76 qualifies codec, container, source resolution and frame rate on the
-integrated production path. H.264/MP4 and VP9/WebM at 1080p30 are the first
-qualification candidates, not published support. Do not promise native
-4K video, HEVC or hardware decode from the prototype. Unsupported, corrupt,
+#76's [compatibility boundary](../composition.md#video-compatibility) covers
+H.264 High Profile in MP4 and VP9 Profile 0 in WebM at 1080p30 on the installed
+Ubuntu 26.04.1/Pi 5 reference. Native 4K video, HEVC and hardware decode do not
+inherit support. Unsupported, corrupt,
 stalled or unavailable items are distinct bounded failures, not ordinary EOF.
 Preserve original bytes and catalog rows. Retire the item and let #89
 skip to eligible content or settle on safe black if none remains. Advertise

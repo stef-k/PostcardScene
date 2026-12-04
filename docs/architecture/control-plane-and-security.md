@@ -409,9 +409,10 @@ responses prohibit cross-origin sharing, sending referrers and caching.
 Chromium accepts only closed video commands against the exact trusted document,
 not caller-supplied scripts. Neither the admin app nor the separate untrusted URL
 context gains media, browser or process authority. The trusted browser launches
-muted and exposes no audio-routing commands. Intended audio requires a future
-enforceable output boundary and qualification. The #134 audit is not proof of
-these new paths.
+muted unless host configuration selects an explicit Raspberry Pi HDMI PCM.
+The selected route is not a media command and cannot be changed by Widget
+settings or CDP transport values. Audio controls modify only the active trusted
+video. The #134 audit did not cover this later #76 path.
 
 C3's Chrome launcher and profiles come only from trusted host provisioning.
 Ordinary browser retirement uses the native pinned process group. The existing

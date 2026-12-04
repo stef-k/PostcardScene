@@ -174,7 +174,7 @@ profile and top-level surface. Neither mpv nor labwc is a second Scene engine.
 The [C1 presenter](architecture/runtime-and-scheduling.md#image-and-web-presenter-93-c1)
 connects the trusted image adapter and isolated web browser to the playback
 worker. [C2](architecture/runtime-and-scheduling.md#pinned-video-presenter-93-c2)
-adds pinned video on a silent trusted Canvas. [C3](architecture/runtime-and-scheduling.md#managed-playback-delivery-93-c3)
+adds pinned video on the trusted Canvas. [C3](architecture/runtime-and-scheduling.md#managed-playback-delivery-93-c3)
 wires both contexts and local controls into the managed runtime.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
@@ -231,7 +231,7 @@ The following are intentionally unresolved until the owning issue has enough evi
 5. **Wayfarer native integration** — API endpoints/authentication and whether Wayfarer provides a dedicated display-oriented page.
 6. **Provider/plugin registration** — whether a formal plugin mechanism ever becomes worthwhile.
 7. **Frontend enhancement** — whether HTMX or another small enhancement is justified after the basic Flask/Jinja UI exists.
-9. **Graphics output and renderer integration** — #189 selects Chromium SceneCanvas. The [#66 installed Ubuntu/Pi 1080p prerequisite](architecture/graphics-and-panel.md#qualification-boundaries) unlocks implementation without closing #66/#31. Phase B and #31 retain the required physical 1080p graphics gate. #194 tracks non-blocking 4K qualification. #76 qualifies video after #93.
+9. **Graphics output and renderer integration** — #189 selects Chromium SceneCanvas. The [#66 installed Ubuntu/Pi 1080p prerequisite](architecture/graphics-and-panel.md#qualification-boundaries) unlocks implementation without closing #66/#31. Phase B and #31 retain the required physical 1080p graphics gate. #194 tracks non-blocking 4K qualification. [#76](evidence/76-pi-video.md) establishes the separate production 1080p video and HDMI audio boundary after #93.
 10. **Kiosk authenticated-session persistence** — whether V0 persists third-party web-session cookies and how that state is isolated/recovered.
 11. **Release artifact format** — frozen by #138: one pure-Python wheel plus hash-locked runtime requirements, inside a future GitHub Release native archive. See the [release-input contract](architecture/installation-recovery-and-operations.md#deterministic-release-inputs-138); #140/#143 retain installer/manifest/publication ownership.
 12. **Production web serving/network boundary** — frozen by #131: Waitress, loopback direct HTTP or one same-host HTTPS proxy, mandatory trusted Hosts and separate web UID/private signing authority. See the [control-plane contract](architecture/control-plane-and-security.md#production-serving-131); #125 owns supervision and #26 provisioning.

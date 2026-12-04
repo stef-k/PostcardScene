@@ -83,7 +83,9 @@ def media_fixture(path, *, audio=True, video=True):
     )
 
 
-def composition(catalog, *, media="av", opted_in=False, dwell=None, repeat=False):
+def composition(
+    catalog, *, media="av", opted_in=False, dwell=None, repeat=False, volume=67
+):
     db, source_id, root, policy = catalog
     path = root / "private-original.webm"
     if media == "corrupt":
@@ -107,7 +109,7 @@ def composition(catalog, *, media="av", opted_in=False, dwell=None, repeat=False
             name="Video",
             kind="video",
             source_id=source_id,
-            configuration={"audio_enabled": opted_in, "volume": 67},
+            configuration={"audio_enabled": opted_in, "volume": volume},
         )
         scene = domain.create_scene(
             session, name="Video", layout="single", placements=[("main", widget.id)]
@@ -290,7 +292,8 @@ def test_trusted_browser_cannot_emit_audio_after_sink_loss(
     }
     db, policy, step = composition(catalog, opted_in=True)
     presenter = ScenePresenter(db, policy, surfaces)
-    presenter.show(step, start_paused=False, cancelled=not_cancelled)
+    ready = presenter.show(step, start_paused=False, cancelled=not_cancelled).content
+    assert not ready.audio_available and ready.muted is None and ready.volume is None
     # Challenge the launch boundary itself. A future page-side unmute or stale
     # routing acknowledgement must not send sound to either OS sink.
     cdp(
@@ -309,62 +312,68 @@ def test_trusted_browser_cannot_emit_audio_after_sink_loss(
     retired(urls[0])
 
 
-def test_real_frame_start_paused_transport_and_eof(catalog, browser):
+def test_real_frame_transport_audio_route_loss_and_eof(catalog, browser, monkeypatch):
     controller, surfaces, urls = browser
-    db, policy, step = composition(catalog, opted_in=True)
-    presenter = ScenePresenter(db, policy, surfaces)
+    hdmi_ready = True
+    monkeypatch.setattr(
+        "postcardscene.runtime.canvas_video.hdmi_audio_ready", lambda _: hdmi_ready
+    )
+    pcm_owner = None
+    monkeypatch.setattr(
+        "postcardscene.runtime.canvas_video.hdmi_pcm_owner", lambda _: pcm_owner
+    )
+    monkeypatch.setattr(controller, "owns_process", lambda pid: pid == 42)
+    db, policy, step = composition(catalog, opted_in=True, volume=0)
+    presenter = ScenePresenter(db, policy, surfaces, hdmi_card="vc4hdmi1")
     ready = presenter.show(step, start_paused=True, cancelled=not_cancelled).content
     assert ready.seekable and 3.9 <= ready.duration_seconds <= 4.1
-    assert ready.position_seconds == 0 and not ready.audio_available
+    assert ready.position_seconds == 0
     for width, height in [(1920, 1080), (913, 547)]:
         cdp(
             controller,
             "Emulation.setDeviceMetricsOverride",
             {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
         )
-        state = inspect_video(controller)
-        assert state == dict(
+        assert inspect_video(controller) == dict(
             paused=True,
             muted=True,
-            volume=1,
+            volume=0,
             width=width,
             height=height,
             fit="contain",
         )
-    ready = presenter.seek_relative(1.5, cancelled=not_cancelled)
-    assert 1.4 <= ready.position_seconds <= 1.6
-    assert inspect_video(controller)["paused"]
-    playing = presenter.resume(cancelled=not_cancelled)
-    assert (
-        not playing.audio_available and playing.muted is None and playing.volume is None
-    )
-    for action, args in [
-        (presenter.mute, ()),
-        (presenter.unmute, ()),
-        (presenter.set_volume, (50,)),
-    ]:
-        with pytest.raises(PresentationError, match="^unavailable$"):
-            action(*args, cancelled=not_cancelled)
-    assert inspect_video(controller)["muted"]
+    sought = presenter.seek_relative(1.5, cancelled=not_cancelled)
+    assert 1.4 <= sought.position_seconds <= 1.6 and inspect_video(controller)["paused"]
+    silent = presenter.resume(cancelled=not_cancelled)
+    assert not silent.audio_available and silent.volume == 0
+    initial_increase = presenter.set_volume(10, cancelled=not_cancelled)
+    assert not initial_increase.audio_available and initial_increase.volume is None
+    with pytest.raises(PresentationError, match="^unavailable$"):
+        presenter.set_volume(35, cancelled=not_cancelled)
+    pcm_owner = 42
+    wait_for(lambda: presenter.snapshot(cancelled=not_cancelled).audio_available)
+    assert not inspect_video(controller)["muted"]
+    assert presenter.mute(cancelled=not_cancelled).muted
+    assert presenter.set_volume(0, cancelled=not_cancelled).volume == 0
+    with pytest.raises(PresentationError, match="^unavailable$"):
+        presenter.set_volume(101, cancelled=not_cancelled)
+    assert not presenter.unmute(cancelled=not_cancelled).muted
+    assert presenter.set_volume(100, cancelled=not_cancelled).volume == 100
 
-    def progressed():
-        return presenter.snapshot(cancelled=not_cancelled).position_seconds > 1.7
-
-    wait_for(progressed)
-    paused = presenter.pause(cancelled=not_cancelled)
+    hdmi_ready = False
+    degraded = presenter.snapshot(cancelled=not_cancelled)
+    assert not degraded.audio_available and inspect_video(controller)["muted"]
+    hdmi_ready = True
+    with pytest.raises(PresentationError, match="^unavailable$"):
+        presenter.unmute(cancelled=not_cancelled)
+    presenter.pause(cancelled=not_cancelled)
     assert inspect_video(controller)["paused"]
-    assert (
-        presenter.snapshot(cancelled=not_cancelled).position_seconds
-        == paused.position_seconds
-    )
     assert presenter.seek_relative(-3600, cancelled=not_cancelled).position_seconds == 0
     presenter.seek_relative(3600, cancelled=not_cancelled)
     presenter.resume(cancelled=not_cancelled)
     wait_for(lambda: presenter.snapshot(cancelled=not_cancelled).ended)
     assert surfaces.active == ContentClass.NONE
     retired(urls[0])
-    with pytest.raises(PresentationError, match="^unavailable$"):
-        presenter.unmute(cancelled=not_cancelled)
 
 
 @pytest.mark.parametrize("media", ["audio", "corrupt"])

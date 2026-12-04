@@ -160,6 +160,9 @@ release. Final physical 1080p graphics evidence remains mandatory. A second OS
 is tested only if it will be advertised as supported.
 SceneCanvas needs no mpv package or launch setting. Clean install and update
 preflight ignore mpv and never uninstall it.
+Video on Ubuntu 26.04.1 ARM64 / Pi 5 has a separate #76 compatibility boundary.
+HDMI audio is an opt-in runtime setting and needs the nominated PCM to be
+accessible to the runtime user. See [video HDMI audio](runtime.md#video-hdmi-audio-76).
 Native 4K HDMI remains intended but physically unqualified and is not a V0
 gate. See the [display qualification status](../display-hardware.md#qualification-status)
 and the separate [video compatibility notes](../composition.md#video-compatibility).

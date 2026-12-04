@@ -129,6 +129,13 @@ def test_actions_capabilities_and_bounded_feedback(controls):
         ("set_volume", 85),
         ("set_volume", 100),
     ]
+    owner.playback.status = PlaybackStatus(
+        kind="video", video=ContentSnapshot(volume=0)
+    )
+    owner.activity(Action.VOLUME_DOWN)
+    owner.activity(Action.TOGGLE_MUTE)
+    owner.activity(Action.VOLUME_UP)
+    assert submitted[8:] == [("set_volume", 10)]
     pending = Future()
     owner.playback.submit = lambda *_, **_kwargs: pending
     owner.activity("next")
@@ -497,6 +504,9 @@ def test_button_vocabulary_and_fixed_production_mapping():
     assert {a for a, _ in buttons(ControlState(seekable=True, audio=True))} == set(
         Action
     ) - {Action.ACTIVITY}
+    assert buttons(ControlState(volume=0)) == buttons(ControlState()) + [
+        (Action.VOLUME_UP, "Volume +10")
+    ]
     tree = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
     expected = {
         "Left": "previous",

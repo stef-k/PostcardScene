@@ -33,11 +33,13 @@ class PlaybackWorker:
     """
 
     @classmethod
-    def for_surfaces(cls, database, path_policy, surfaces, stop_event):
+    def for_surfaces(
+        cls, database, path_policy, surfaces, stop_event, *, hdmi_card=None
+    ):
         """Bind the concrete presenter to this worker without starting playback."""
         return cls(
             database,
-            ScenePresenter(database, path_policy, surfaces),
+            ScenePresenter(database, path_policy, surfaces, hdmi_card=hdmi_card),
             stop_event,
         )
 

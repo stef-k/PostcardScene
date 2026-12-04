@@ -13,7 +13,7 @@ HOME = Path("/home/postcardscene")
 LAUNCHER = Path("/opt/google/chrome/google-chrome")
 
 
-def managed_spec(context: BrowserContext) -> ChromiumLaunchSpec:
+def managed_spec(context: BrowserContext, *, hdmi_card=None) -> ChromiumLaunchSpec:
     if not isinstance(context, BrowserContext):
         raise ChromiumError(Failure.INVALID_SPEC)
     try:
@@ -42,4 +42,4 @@ def managed_spec(context: BrowserContext) -> ChromiumLaunchSpec:
             raise ChromiumError(Failure.INVALID_SPEC)
     except (OSError, KeyError, ValueError):
         raise ChromiumError(Failure.INVALID_SPEC) from None
-    return ChromiumLaunchSpec((str(LAUNCHER),), profile, home=HOME)
+    return ChromiumLaunchSpec((str(LAUNCHER),), profile, home=HOME, hdmi_card=hdmi_card)

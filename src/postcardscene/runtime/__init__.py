@@ -71,6 +71,7 @@ class RuntimeHost:
             database,
             policy,
             self.stop_event,
+            audio_output=(config or {}).get("VIDEO_HDMI_OUTPUT"),
         )
         self.panel_coordinator = None
         self.panel_control = None
