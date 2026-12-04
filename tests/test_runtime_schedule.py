@@ -45,7 +45,10 @@ def scheduled_host(catalog, managed_configuration, endpoints, tmp_path, monkeypa
         policy,
         {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True},
     )
-    return host, signal
+    # Keep WAL open without a transaction. These tests exercise owner ordering,
+    # while the schedule worker tests cover contention during connection setup.
+    with database.engine.connect():
+        yield host, signal
 
 
 def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
@@ -144,18 +147,18 @@ def test_shutdown_joins_schedule_before_playback_without_releasing_pending_wake(
     )
     panel_pass, allow_first_read = Event(), Event()
     original_wait = panel._wait
-    read_clock = worker._clock
+    run_pass = worker._tick
 
     def wait_for_panel(deadline):
         panel_pass.set()
         original_wait(deadline)
 
-    def first_read():
+    def wait_before_read(remaining):
         assert allow_first_read.wait(3)
-        return read_clock()
+        run_pass(remaining)
 
     monkeypatch.setattr(panel, "_wait", wait_for_panel)
-    monkeypatch.setattr(worker, "_clock", first_read)
+    monkeypatch.setattr(worker, "_tick", wait_before_read)
     joins = []
     for component in (worker, playback, host.controls, panel):
         join = component.join
