@@ -29,13 +29,12 @@ def test_crashed_group_leader_does_not_abandon_child(tmp_path):
             time.sleep(0.01)
         pid = int(child_pid.read_text())
         process.stop()
-        deadline = time.monotonic() + 1
-        while Path(f"/proc/{pid}/stat").exists():
-            state = Path(f"/proc/{pid}/stat").read_text().split(") ")[1][0]
-            if state == "Z":
-                break
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+        else:
+            assert stat.split(") ")[1][0] == "Z"
         process.stop()
     finally:
         process.stop()

@@ -65,8 +65,19 @@ def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
 
     session = object()
     home = tmp_path / "postcardscene"
+    launcher = tmp_path / "chrome"
+    launcher.touch(mode=0o700)
+    lstat = Path.lstat
+
+    def launcher_metadata(path):
+        info = lstat(path)
+        if path == launcher:
+            return SimpleNamespace(st_uid=0, st_mode=info.st_mode)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", launcher_metadata)
     monkeypatch.setattr(_managed, "HOME", home)
-    monkeypatch.setattr(_managed, "LAUNCHER", Path("/usr/bin/true"))
+    monkeypatch.setattr(_managed, "LAUNCHER", launcher)
     monkeypatch.setattr(_managed.platform, "machine", lambda: "aarch64")
     monkeypatch.setattr(
         _managed.platform, "freedesktop_os_release", lambda: {"ID": "ubuntu"}
@@ -94,7 +105,7 @@ def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
     image = ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
     web = ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
     assert image.session is web.session is session
-    assert image.spec.command == web.spec.command == ("/usr/bin/true",)
+    assert image.spec.command == web.spec.command == (str(launcher),)
     assert image.spec.home == web.spec.home == home
     assert image.spec.profile_root == parent / "trusted_image"
     assert web.spec.profile_root == parent / "untrusted_web"
