@@ -14,15 +14,12 @@ from postcardscene.catalog import MediaItem, get_media_item
 from postcardscene.display_planner import DisplayPlanner
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
 from postcardscene.graphics.surfaces import ContentClass, ContentSurfaces
-from postcardscene.playback_configuration import resolve_active_sequence
-from postcardscene.runtime import playback
+from postcardscene.runtime import playback, scene_presenter
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.playback_state import PlaybackState
 from postcardscene.runtime.presentation import (
-    ContentSnapshot,
     Outcome,
     PresentationError,
-    PresentedStep,
 )
 from postcardscene.runtime.scene_presenter import ScenePresenter
 from postcardscene.settings import set_active_sequence
@@ -380,86 +377,109 @@ def test_previous_backoff_interrupted_by_transport(
         worker.join()
 
 
-@pytest.mark.parametrize("change", ["idle", "disable", "replace", "exhaust"])
-def test_previous_backoff_distinguishes_fresh_epoch_from_exhaustion(catalog, change):
-    db, *_ = configure_composition(catalog, pair_count=8)
+@pytest.mark.parametrize("retirement", ["clean", "cancelled", "failed"])
+def test_presenter_observed_idle_discards_history_even_when_reselected(
+    catalog, rendering, monkeypatch, retirement
+):
+    db, policy, *_ = configure_composition(catalog, pair_count=4)
+    presenter = ScenePresenter(db, policy, rendering.surfaces)
+    worker = PlaybackWorker(db, presenter, Event(), clock=lambda: 0.0)
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        selected, first = worker.status.sequence_id, worker.status.membership_id
+        pause = []
+        for _ in range(3):
+            command(worker, "next")
+        read = scene_presenter._read_target
+
+        def observe_idle(database, step, *args, **kwargs):
+            monkeypatch.setattr(scene_presenter, "_read_target", read)
+            set_active_sequence(db, None)
+            return read(database, step, *args, **kwargs)
+
+        def reselect_during_retirement():
+            rendering.trusted.on_stop = lambda: None
+            set_active_sequence(db, selected)
+            if retirement == "cancelled":
+                pause.append(worker.submit("pause"))
+            if retirement == "failed":
+                raise ChromiumError(Failure.CLEANUP_FAILED)
+
+        monkeypatch.setattr(scene_presenter, "_read_target", observe_idle)
+        rendering.trusted.on_stop = reselect_during_retirement
+        outcome = worker.submit("previous").result(timeout=4)
+        if retirement == "failed":
+            assert outcome == Outcome.CLEANUP_FAILED
+            assert worker.stop_event.wait(4)
+            assert worker.status.reason == "cleanup_failed"
+            assert (
+                rendering.calls.count((ContentClass.TRUSTED_IMAGE, [b"0", b"1"])) == 1
+            )
+            return
+        cancelled = retirement == "cancelled"
+        if cancelled:
+            assert pause[0].result(timeout=4) == Outcome.OK
+        wait_for(lambda: worker.status.state == ("paused" if cancelled else "playing"))
+        assert worker.status.membership_id == first
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
+        assert outcome == (Outcome.CANCELLED if cancelled else Outcome.UNAVAILABLE)
+        command(worker, "previous", outcome=Outcome.UNAVAILABLE)
+    finally:
+        if retirement == "failed":
+            with pytest.raises(RuntimeError, match="cleanup_failed"):
+                worker.join()
+        else:
+            worker.join()
+
+
+def test_presenter_observed_replacement_does_not_spend_eighth_failure(
+    catalog, rendering, monkeypatch
+):
+    db, policy, *_ = configure_composition(catalog, pair_count=8)
+    _, _, root, _ = catalog
     planner = DisplayPlanner(db)
-    now = 0.0
-    shown = []
+    presenter = ScenePresenter(db, policy, rendering.surfaces)
     statuses = []
-    unavailable = False
-
-    def show(step, **kwargs):
-        shown.append(step)
-        if unavailable:
-            raise PresentationError(Outcome.UNAVAILABLE)
-        return PresentedStep(
-            ContentSnapshot(),
-            resolve_active_sequence(db, membership_id=step.membership_id),
-        )
-
-    presenter = SimpleNamespace(show=show, clear=lambda **kw: None, stop=lambda: None)
     state = PlaybackState(
-        planner,
-        planner.configuration,
-        presenter,
-        lambda: now,
-        statuses.append,
+        planner, planner.configuration, presenter, lambda: 0.0, statuses.append
     )
 
-    def command(name, value=None):
+    def navigate(direction):
         return state.execute(
-            lambda cancel: state.command(name, value, cancel), lambda: False
+            lambda cancelled: state.command(direction, None, cancelled), lambda: False
         )
 
-    def tick():
-        return state.execute(state.tick, lambda: False)
+    assert navigate("next") == Outcome.OK
+    first = state.current
+    with db.transaction(write=True) as session:
+        replacement = d.create_sequence(
+            session,
+            name="Replacement",
+            mode="ordered",
+            memberships=[(first.scene_id, None)],
+        ).id
+    for _ in range(8):
+        assert navigate("next") == Outcome.OK
+    assert rendering.web.url == OLD_URL
+    for number in range(3, 16, 2):
+        missing = root / f"private-{number:02}.jpg"
+        missing.rename(root.parent / missing.name)
+    read = scene_presenter._read_target
+    attempts = []
 
-    for _ in range(9):
-        assert command("next") == Outcome.OK
-    first = shown[0]
-    selected = first.sequence_id
-    unavailable = True
-    assert command("previous") == Outcome.UNAVAILABLE
-    assert shown[9:] == shown[7::-1] and tick() == 5
-    if change == "idle":
-        set_active_sequence(db, None)
-    elif change == "disable":
-        with db.transaction(write=True) as session:
-            d.get_sequence(session, selected).enabled = False
-    elif change == "replace":
-        with db.transaction(write=True) as session:
-            selected = d.create_sequence(
-                session,
-                name="Replacement",
-                mode="ordered",
-                memberships=[(first.scene_id, None)],
-            ).id
-        set_active_sequence(db, selected)
-    else:
-        command("set_output_suppressed", True)
-        assert tick() is None
-        command("set_output_suppressed", False)
-        assert tick() == 5
+    def observe_replacement(database, step, *args, **kwargs):
+        attempts.append(step.membership_id)
+        if step == first:
+            assert len(attempts) == 8 and state.failures == 7
+            set_active_sequence(db, replacement)
+        return read(database, step, *args, **kwargs)
 
-    unavailable = False
-    now = 5.0
-    tick()
-    if change in {"idle", "disable"}:
-        assert statuses[-1].state == ("idle" if change == "idle" else "degraded")
-        assert planner.history == () and tick() == 5
-        with db.transaction(write=True) as session:
-            d.get_sequence(session, selected).enabled = True
-        set_active_sequence(db, selected)
-        now = 10.0
-    elif change == "exhaust":
-        assert statuses[-1].state != "playing" and tick() == 5
-        now = 10.0
-    tick()
-    assert statuses[-1].state == "playing"
-    assert shown[-1].sequence_id == selected
-    if change != "exhaust":
-        assert len(planner.history) == 1 and shown[-1].media == first.media
+    monkeypatch.setattr(scene_presenter, "_read_target", observe_replacement)
+    assert navigate("previous") == Outcome.UNAVAILABLE
+    assert state.execute(state.tick, lambda: False) == 0
+    assert statuses[-1].sequence_id == replacement
+    assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
 
 
 def test_pending_image_cancellation_retires_delivery_before_next(

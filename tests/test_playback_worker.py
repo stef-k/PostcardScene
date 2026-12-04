@@ -46,6 +46,9 @@ class Planner:
             PlanStatus.READY if self.valid else PlanStatus.INELIGIBLE, current
         )
 
+    def observe_configuration(self, configuration):
+        return False
+
 
 class Presenter:
     def __init__(self, configuration=None):
@@ -65,7 +68,7 @@ class Presenter:
         self.calls.append(name)
         self.threads.add(get_ident())
 
-    def show(self, step, *, start_paused, cancelled):
+    def show(self, step, *, start_paused, cancelled, observe_configuration):
         self.record(("show", step.membership_id, start_paused))
         self.entered.set()
         if self.block:
@@ -573,11 +576,13 @@ def test_held_previous_target_is_not_replayed_when_its_epoch_changes():
     h.planner.previous = lambda: PlanResult(PlanStatus.READY, step())
     assert h.command("previous") == Outcome.OK
     assert h.status.membership_id == 1
+    revalidate_current = h.planner.revalidate
 
     def revalidate(held):
         # A mode change can reset history without changing membership IDs.
         h.planner.epoch = object()
-        return PlanResult(PlanStatus.READY, held)
+        h.planner.revalidate = revalidate_current
+        return revalidate_current(held)
 
     h.planner.revalidate = revalidate
     h.command("set_output_suppressed", False)

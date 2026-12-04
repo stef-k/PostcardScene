@@ -19,6 +19,7 @@ class PlanStatus(StrEnum):
     READY = "ready"
     INELIGIBLE = "ineligible"
     HISTORY_BOUNDARY = "history_boundary"
+    CONFIGURATION_CHANGED = "configuration_changed"
     FAILURE = "failure"
 
 
@@ -99,11 +100,17 @@ class DisplayPlanner:
     def configuration(self):
         """Observe active selection and reset stale history before it is reused."""
         configuration = resolve_active_sequence(self.database)
-        key = self._epoch_key(configuration)
-        if key != self._epoch:
-            self._reset()
-            self._epoch = key
+        self.observe_configuration(configuration)
         return configuration
+
+    def observe_configuration(self, configuration):
+        """Incorporate an existing read, returning whether it changed the epoch."""
+        key = self._epoch_key(configuration)
+        if key == self._epoch:
+            return False
+        self._reset()
+        self._epoch = key
+        return True
 
     def next(self):
         """Next and automatic progression share forward-history semantics."""
@@ -127,15 +134,18 @@ class DisplayPlanner:
             configuration = self.configuration()
             if configuration.eligibility != Eligibility.READY:
                 return PlanResult(PlanStatus.INELIGIBLE)
+            epoch = self.epoch
             replay = self._replay(direction)
             if replay is not None:
                 return replay
-            if self._epoch_key(configuration) != self._epoch:
-                return PlanResult(PlanStatus.INELIGIBLE)
+            if self.epoch is not epoch:
+                return PlanResult(PlanStatus.CONFIGURATION_CHANGED)
             if direction < 0:
                 return PlanResult(PlanStatus.HISTORY_BOUNDARY)
             member = self._next_member(configuration.sequence)
             step = self._plan(member)
+            if self.epoch is not epoch:
+                return PlanResult(PlanStatus.CONFIGURATION_CHANGED)
             if step is None:
                 return PlanResult(PlanStatus.INELIGIBLE)
             self._history.append(step)
@@ -160,12 +170,10 @@ class DisplayPlanner:
 
     def _composition(self, member):
         config = resolve_active_sequence(self.database, membership_id=member)
-        if self._epoch_key(config) != self._epoch:
-            # Concurrent replacement: reset now, start the new epoch next call.
-            self._epoch = self._epoch_key(config)
-            self._reset()
-            return None
-        if config.eligibility != Eligibility.READY:
+        if (
+            self.observe_configuration(config)
+            or config.eligibility != Eligibility.READY
+        ):
             return None
         with self.database.transaction() as session:
             widget = session.get(Widget, config.scene.widget_id)

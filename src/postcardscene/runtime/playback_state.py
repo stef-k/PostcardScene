@@ -65,8 +65,9 @@ class PlaybackState:
         self.remaining = None
         self.updated = clock()
         self.poll_at = 0.0
+        self.epoch = planner.epoch
         self.retry_at = 0.0
-        self.previous_epoch = None
+        self.retry_previous = False
         self.failures = 0
         self.state = "idle"
         self.reason = "idle"
@@ -123,7 +124,7 @@ class PlaybackState:
         self.clear()
         self.current = None
         self.remaining = None
-        self.previous_epoch = None
+        self.retry_previous = False
         self.failures = 0
         self.retry_at = self.clock() + BACKOFF_SECONDS
         self.report(
@@ -131,23 +132,27 @@ class PlaybackState:
             "idle" if intentional else "unavailable",
         )
 
-    def idle_if_unselected(self):
+    def settle_unavailable_plan(self):
         eligibility = self.configuration().eligibility
+        changed = self.discard_stale_epoch()
         if eligibility == Eligibility.READY:
-            return False
+            return changed
         self.idle(intentional=eligibility == Eligibility.IDLE)
         return True
 
-    def discard_stale_previous(self):
-        if self.previous_epoch is None or self.previous_epoch is self.planner.epoch:
+    def discard_stale_epoch(self):
+        if self.epoch is self.planner.epoch:
             return False
-        # A fresh epoch cannot exhaust the old history or replay its held target.
-        self.previous_epoch = None
+        if self.content is not None:
+            self.clear()
+        # Epoch ownership outlives reverse intent, including the final cooldown.
+        self.epoch = self.planner.epoch
+        self.retry_previous = False
+        self.retry_at = 0.0
         self.current = None
         self.remaining = None
         self.failures = 0
-        if not self.idle_if_unselected():
-            self.report("degraded", "unavailable")
+        self.report("idle", "suppressed" if self.suppressed else "idle")
         return True
 
     def failed(self, error):
@@ -174,24 +179,33 @@ class PlaybackState:
     def advance(self, direction, cancelled):
         if direction == "previous":
             return self.previous(cancelled)
-        self.previous_epoch = None
+        self.retry_previous = False
         return self.apply_plan(self.planner.next(), cancelled)
 
     def previous(self, cancelled):
+        if self.retry_at > self.clock():
+            # A command can observe a replacement before the normal retry wake.
+            # Do not advance the reverse cursor while its cooldown is still valid.
+            try:
+                self.configuration()
+            except (DatabaseError, SQLAlchemyError):
+                return Outcome.UNAVAILABLE
+            self.discard_stale_epoch()
+            return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
         while not cancelled():
             result = self.planner.previous()
-            if self.discard_stale_previous():
-                return Outcome.UNAVAILABLE
+            if self.discard_stale_epoch():
+                return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
             if result.status != PlanStatus.READY:
                 if result.status == PlanStatus.HISTORY_BOUNDARY:
-                    if self.previous_epoch is not None and self.current is None:
+                    if self.retry_previous and self.current is None:
                         # Stay black before ordinary fallback can resume.
                         self.retry_at = self.clock() + BACKOFF_SECONDS
-                        self.previous_epoch = None
+                        self.retry_previous = False
                 elif result.status == PlanStatus.FAILURE and not cancelled():
-                    self.previous_epoch = self.planner.epoch
+                    self.retry_previous = True
                 return self.apply_plan(result, cancelled)
-            self.previous_epoch = self.planner.epoch
+            self.retry_previous = True
             try:
                 return self.apply_plan(result, cancelled)
             except PresentationError as error:
@@ -203,6 +217,7 @@ class PlaybackState:
         raise PresentationError(Outcome.CANCELLED)
 
     def apply_plan(self, result, cancelled):
+        self.discard_stale_epoch()
         if result.status == PlanStatus.HISTORY_BOUNDARY:
             return Outcome.UNAVAILABLE
         if result.status == PlanStatus.READY:
@@ -214,7 +229,10 @@ class PlaybackState:
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         if result.status != PlanStatus.READY:
-            if self.idle_if_unselected():
+            if (
+                result.status == PlanStatus.CONFIGURATION_CHANGED
+                or self.settle_unavailable_plan()
+            ):
                 return Outcome.UNAVAILABLE
             raise PresentationError(Outcome.UNAVAILABLE)
         self.clear()
@@ -227,16 +245,29 @@ class PlaybackState:
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         result = self.planner.revalidate(self.current)
-        if self.discard_stale_previous():
-            return Outcome.UNAVAILABLE
+        if self.discard_stale_epoch():
+            return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         if result.status != PlanStatus.READY:
             raise PresentationError(Outcome.UNAVAILABLE)
         self.report("presenting", "loading")
-        presented = self.presenter.show(
-            self.current, start_paused=self.paused, cancelled=cancelled
-        )
+        try:
+            presented = self.presenter.show(
+                self.current,
+                start_paused=self.paused,
+                cancelled=cancelled,
+                observe_configuration=self.planner.observe_configuration,
+            )
+        except PresentationError as error:
+            # The presenter may have observed a selection we cannot reread.
+            # Reconcile before cancellation or ordinary failure can keep old state.
+            if (
+                error.outcome == Outcome.CLEANUP_FAILED
+                or not self.discard_stale_epoch()
+            ):
+                raise
+            return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         self.accept_content(presented.content)
@@ -246,7 +277,7 @@ class PlaybackState:
         self.updated = self.clock()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0
-        self.previous_epoch = None
+        self.retry_previous = False
         self.report("paused" if self.paused else "playing", "ready")
         return Outcome.OK
 
@@ -286,7 +317,7 @@ class PlaybackState:
             return self.retry_at - self.clock()
         if self.content is None:
             if self.current is None:
-                direction = "previous" if self.previous_epoch is not None else "next"
+                direction = "previous" if self.retry_previous else "next"
                 self.advance(direction, cancelled)
             else:
                 self.present(cancelled)

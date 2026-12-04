@@ -5,6 +5,7 @@ import random
 import pytest
 from sqlalchemy import delete, event
 
+from postcardscene import display_planner
 from postcardscene import domain as d
 from postcardscene.catalog import MediaItem
 from postcardscene.display_planner import DisplayPlanner, PlanStatus
@@ -232,6 +233,33 @@ def test_epoch_changes_clear_stream_and_history(playback, change):
     assert len(planner.history) == 1
     if change != "mode":
         assert new.media[0][1] == "a"
+
+
+def test_replacement_during_occurrence_resolution_rejects_the_stale_plan(
+    playback, monkeypatch
+):
+    db, (_, _, scene, _) = playback
+    populate(playback, ["a", "b"])
+    planner = DisplayPlanner(db)
+    first = step(planner)
+    with db.transaction(write=True) as session:
+        replacement = d.create_sequence(
+            session, name="Replacement", mode="ordered", memberships=[(scene, None)]
+        ).id
+    read = display_planner.resolve_active_sequence
+
+    def replace_before_occurrence_read(database, *, membership_id=None):
+        if membership_id is not None:
+            set_active_sequence(db, replacement)
+        return read(database, membership_id=membership_id)
+
+    monkeypatch.setattr(
+        display_planner, "resolve_active_sequence", replace_before_occurrence_read
+    )
+    assert planner.next().status == PlanStatus.CONFIGURATION_CHANGED
+    assert planner.history == ()
+    new = step(planner)
+    assert new.sequence_id == replacement and new.media == first.media
 
 
 def test_disabled_occurrence_advances_and_failure_is_typed(playback):

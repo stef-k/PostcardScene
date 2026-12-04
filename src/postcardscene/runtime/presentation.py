@@ -65,16 +65,22 @@ class Presenter(Protocol):
     """All calls belong to one worker and must bound cancellation and cleanup.
 
     show re-resolves exact step authority, returns its configuration for dwell,
-    and honors start_paused before video can become audible. clear retires
-    content/audio to safe black; stop fully retires the owner, including during
-    suppression before a later presentation. Neither
-    may report success with uncertain authority. Raise PresentationError with
-    CLEANUP_FAILED in that case. Ordinary failures use UNAVAILABLE; cancellation
-    uses CANCELLED. No raw target or backend exception is part of this contract.
+    and honors start_paused before video can become audible. It passes the
+    authoritative read to observe_configuration before any eligibility check.
+    An epoch change rejects the presentation and retires the owner.
+    clear retires content/audio to safe black; stop fully retires the owner.
+    Raise PresentationError with CLEANUP_FAILED if retirement is uncertain.
+    Ordinary failures use UNAVAILABLE; cancellation uses CANCELLED.
+    No raw target or backend exception is part of this contract.
     """
 
     def show(
-        self, step: DisplayStep, *, start_paused: bool, cancelled: Callable[[], bool]
+        self,
+        step: DisplayStep,
+        *,
+        start_paused: bool,
+        cancelled: Callable[[], bool],
+        observe_configuration: Callable[[PlaybackConfiguration], bool],
     ) -> PresentedStep: ...
 
     def snapshot(
