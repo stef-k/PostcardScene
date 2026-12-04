@@ -144,8 +144,10 @@ It adds no runtime worker, timer, rendering or controls; #89 owns execution.
 The portrait pair is one Widget in a `single` Scene. V0 single-Widget media
 Scenes and V1/V2 layered Scenes use one Chromium SceneCanvas. Existing split
 layouts remain valid persistence but are non-executable in V0. Multi-Widget
-authoring belongs to V1. #66's installed Ubuntu/Pi 1080p evidence unlocks #58
-and then #93 without closing #66/#31. #94 retains the final physical release joins.
+authoring belongs to V1. The [mixed-Sequence run](evidence/94-pi-mixed-sequence.md)
+joins the installed #93 path and completed #31, #59, #76 and #84 evidence on the
+reference Ubuntu/Pi 1080p appliance. It does not qualify scheduling, panel
+protection, another OS or native 4K.
 
 ### Operating schedule
 
