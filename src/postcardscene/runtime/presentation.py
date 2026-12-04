@@ -66,7 +66,8 @@ class Presenter(Protocol):
 
     show re-resolves exact step authority, returns its configuration for dwell,
     and honors start_paused before video can become audible. clear retires
-    content/audio to safe black; stop is an idempotent final retirement. Neither
+    content/audio to safe black; stop fully retires the owner, including during
+    suppression before a later presentation. Neither
     may report success with uncertain authority. Raise PresentationError with
     CLEANUP_FAILED in that case. Ordinary failures use UNAVAILABLE; cancellation
     uses CANCELLED. No raw target or backend exception is part of this contract.

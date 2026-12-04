@@ -227,7 +227,8 @@ presentation resets the budget. No active Sequence means intentional idle; disab
 selection also waits five seconds for reevaluation. Ineligible occurrences consume
 the same bounded attempt budget. There is no configuration notification service.
 
-`set_output_suppressed(bool)` clears content/audio and holds progression, retaining
+`set_output_suppressed(bool)` retires the active owner and its content/audio,
+holds progression and retains
 the logical current identity and user Pause. Release revalidates/re-presents that
 identity or enters normal bounded fallback. Video position restoration is not
 promised. #9/#10 own suppression policy; this seam makes no physical-power claim.

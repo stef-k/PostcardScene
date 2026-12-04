@@ -33,7 +33,7 @@ See [development checks](https://github.com/stef-k/PostcardScene/blob/main/READM
 ## Verified GitHub Release bundles (#143)
 
 A candidate tag must be exactly `v<pyproject project.version>` (currently
-`v0.1.0.dev3`). Push that already-reviewed tag, or deliberately run the Native
+`v0.1.0.dev4`). Push that already-reviewed tag, or deliberately run the Native
 release workflow **on that tag**. There is no version override or tag creation.
 The workflow validates a clean exact checkout with pinned uv 0.13.5, builds and
 smokes final archive bytes, and publishes through a draft. GitHub prerelease
@@ -50,9 +50,9 @@ Download from the intended repository release into a new private directory:
 ```bash
 mkdir -m 700 postcardscene-download
 cd postcardscene-download
-gh release download v0.1.0.dev3 --repo stef-k/PostcardScene \
-  --pattern postcardscene-0.1.0.dev3-linux-native.tar.gz \
-  --pattern postcardscene-0.1.0.dev3-py3-none-any.whl --pattern SHA256SUMS
+gh release download v0.1.0.dev4 --repo stef-k/PostcardScene \
+  --pattern postcardscene-0.1.0.dev4-linux-native.tar.gz \
+  --pattern postcardscene-0.1.0.dev4-py3-none-any.whl --pattern SHA256SUMS
 sha256sum --check --strict SHA256SUMS
 ```
 
@@ -67,7 +67,7 @@ unprivileged user, then invoke the installer in an interactive terminal:
 
 ```bash
 mkdir -m 700 bundle
-tar --extract --gzip --file postcardscene-0.1.0.dev3-linux-native.tar.gz \
+tar --extract --gzip --file postcardscene-0.1.0.dev4-linux-native.tar.gz \
   --directory bundle --no-same-owner --no-same-permissions
 cd bundle
 sudo python3 -B install.py install

@@ -99,11 +99,14 @@ class PlaybackState:
                 self.remaining = max(0.0, self.remaining - (now - self.updated))
         self.updated = now
 
-    def clear(self, *, primary_reason=None):
+    def clear(self, *, primary_reason=None, retire_owner=False):
         # Retirement must finish even when a newer command cancelled show.
         # The presenter owns a bounded cleanup deadline independent of that token.
         try:
-            self.presenter.clear(cancelled=lambda: False)
+            if retire_owner:
+                self.presenter.stop()
+            else:
+                self.presenter.clear(cancelled=lambda: False)
         except PresentationError as error:
             raise PresentationError(
                 Outcome.CLEANUP_FAILED,
@@ -267,7 +270,8 @@ class PlaybackState:
         if name == "set_output_suppressed":
             if value == self.suppressed:
                 return Outcome.OK
-            self.clear()
+            if value:
+                self.clear(retire_owner=True)
             self.suppressed = value
             self.retry_at = 0.0
             self.report("idle", "suppressed" if value else "idle")

@@ -219,6 +219,7 @@ def test_worker_reuses_canvas_and_replays_exact_pairs_and_current_web(
         assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
         command(worker, "set_output_suppressed", True)
         assert rendering.trusted.url is rendering.web.url is None
+        assert rendering.surfaces.active == ContentClass.NONE
         set_active_sequence(db, None)
         command(worker, "set_output_suppressed", False)
         wait_for(lambda: worker.status.reason == "idle" and worker.status.kind is None)

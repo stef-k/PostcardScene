@@ -162,7 +162,7 @@ The separate `uv_build==0.12.10` packaging backend remains unchanged.
 ### Release input development
 
 `pyproject.toml` is the sole application version authority, currently
-`0.1.0.dev3` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
+`0.1.0.dev4` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
 read that distribution identity. Future release tags must equal `v<version>`;
 tag, wheel, installed/Overview version and release manifest must agree before
 publication. V0 publication belongs on GitHub Releases, with no PyPI publication
@@ -260,9 +260,10 @@ read `DATABASE_PATH` and `MEDIA_ALLOWED_ROOTS` from the same optional operator-o
 Python file selected by `POSTCARDSCENE_CONFIG`; the runtime loader does not import
 Flask. A configured missing/unreadable file or incompatible database fails runtime
 startup. The runtime performs explicitly requested catalog refreshes and monitors the
-shared graphics output. Trusted configuration optionally enables panel power;
-see [panel runtime operations](docs/operations/display.md#live-panel-runtime-and-local-control-113).
-Playback, automatic scans and scheduling are not connected.
+shared graphics output. Trusted configuration can enable local playback or panel
+power. See [runtime operations](docs/operations/runtime.md) and
+[panel runtime operations](docs/operations/display.md#live-panel-runtime-and-local-control-113).
+Automatic scans and scheduling are not connected.
 Web and runtime restart independently; Overview still reports runtime unavailable
 until a later issue chooses and connects IPC.
 

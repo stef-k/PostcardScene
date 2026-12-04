@@ -238,7 +238,7 @@ def test_suppression_preserves_identity_pause_and_revalidates_on_release():
     h.command("set_output_suppressed", True)
     assert h.status.reason == "suppressed" and h.status.output_suppressed
     assert h.status.membership_id == 1 and h.status.paused
-    assert h.presenter.calls[-1] == "clear"
+    assert h.presenter.calls[-1] == "stop"
     count = len(h.planner.calls)
     assert h.tick(100) is None
     assert len(h.planner.calls) == count

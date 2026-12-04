@@ -122,7 +122,9 @@ Each Settings button saves only its own setting.
 The playback worker consumes active/composition changes at its next display-step
 or bounded idle reevaluation. Configuration saves do not send commands to the
 runtime or launch/stop Chromium or media; they do not promise an instant
-on-screen change. Real content wiring remains #93's responsibility.
+on-screen change. Managed playback is off by default. See the
+[runtime guide](operations/runtime.md#playback-worker-capability-89) for Ubuntu
+ARM64 activation and local controls.
 
 ## Disable and delete
 
