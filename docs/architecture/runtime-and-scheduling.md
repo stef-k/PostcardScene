@@ -225,7 +225,11 @@ interrupted read-only video poll keeps the current browser, endpoint, video
 position and remaining dwell, so Pause can act on that presentation. Cancellation
 is not a failed-content attempt. Eight consecutive ordinary failed attempts retire
 to degraded black/idle for five seconds before continuing the planner. A successful
-presentation resets the budget. No active Sequence means intentional idle; disabled
+presentation resets the budget. If a Previous target passes planning but cannot be
+presented, playback continues backward through exact history, including after any
+required backoff. If that search reaches the oldest boundary after retiring the
+prior content, it ends on black and ordinary recovery can resume after the backoff.
+No active Sequence means intentional idle; disabled
 selection also waits five seconds for reevaluation. Ineligible occurrences consume
 the same bounded attempt budget. There is no configuration notification service.
 

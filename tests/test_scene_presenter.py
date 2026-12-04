@@ -61,7 +61,12 @@ class Browser:
     def decode(self, url):
         status, page = request(url)
         assert status == 200
-        assets = [request(url, f"asset/{i}")[1] for i in range(page.count(b"<img "))]
+        try:
+            assets = [
+                request(url, f"asset/{i}")[1] for i in range(page.count(b"<img "))
+            ]
+        except http.client.RemoteDisconnected:
+            raise ChromiumError(Failure.NAVIGATION_FAILED) from None
         self.calls.append((self.context, assets))
         assert request(url, "ready", "POST")[0] == 204
 
@@ -255,6 +260,42 @@ def test_presenter_revalidates_held_step_without_new_io(composition, rendering, 
         presenter.show(planned, start_paused=False, cancelled=lambda: False)
     assert not rendering.calls
     assert "private-" not in repr(planner.history)
+
+
+def test_previous_skips_missing_file_in_catalog_eligible_pair(
+    catalog, composition, rendering
+):
+    db, policy, source, _ = composition
+    _, _, root, _ = catalog
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        first = worker.status.membership_id
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
+        command(worker, "next")
+        second = worker.status.membership_id
+        assert second != first
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
+        command(worker, "next")
+        assert rendering.web.url == OLD_URL
+        command(worker, "pause")
+
+        missing = root / "private-3.jpg"
+        parked = missing.rename(root.parent / missing.name)
+        with db.transaction() as session:
+            item = get_media_item(session, source, missing.name)
+            assert item.metadata_status == "ready"
+        command(worker, "previous")
+        assert worker.status.state == "paused" and worker.status.membership_id == first
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
+
+        parked.rename(missing)
+        command(worker, "next")
+        assert worker.status.state == "paused" and worker.status.membership_id == second
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
+    finally:
+        worker.join()
 
 
 def test_pending_image_cancellation_retires_delivery_before_next(

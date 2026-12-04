@@ -126,6 +126,13 @@ another portrait. Restoring P02 and requesting refresh restored four ready image
 Clicking the actual GTK Next button via the virtual pointer then replayed the
 restored pair.
 
+The installed run covered a refreshed catalog, not a stale catalog row with a
+missing file. The PR #205 correction exercises that separate case in software
+through the playback worker, planner, presenter and real image delivery. With
+two prior pairs and playback paused on a third Scene, Previous skips the pair
+whose file vanished without a catalog refresh and displays the exact first pair
+while still paused. No new Pi or HDMI evidence is claimed for this correction.
+
 A clean runtime-only restart from the paused pair, with the same ordered Sequence
 still selected, started again at A with Pause cleared. Previous was a no-op at the
 empty history boundary. The saved selection and six-second fallback were still

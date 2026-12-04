@@ -66,6 +66,7 @@ class PlaybackState:
         self.updated = clock()
         self.poll_at = 0.0
         self.retry_at = 0.0
+        self.retry_previous = False
         self.failures = 0
         self.state = "idle"
         self.reason = "idle"
@@ -150,7 +151,35 @@ class PlaybackState:
             self.failures = 0
 
     def advance(self, direction, cancelled):
-        result = getattr(self.planner, direction)()
+        if direction == "previous":
+            return self.previous(cancelled)
+        self.retry_previous = False
+        return self.apply_plan(self.planner.next(), cancelled)
+
+    def previous(self, cancelled):
+        recovering = self.retry_previous
+        self.retry_previous = False
+        while not cancelled():
+            result = self.planner.previous()
+            if result.status != PlanStatus.READY:
+                if recovering and result.status == PlanStatus.HISTORY_BOUNDARY:
+                    # The prior owner already retired. End the reverse search
+                    # at black before ordinary fallback can resume.
+                    self.retry_at = self.clock() + BACKOFF_SECONDS
+                return self.apply_plan(result, cancelled)
+            try:
+                return self.apply_plan(result, cancelled)
+            except PresentationError as error:
+                if error.outcome != Outcome.UNAVAILABLE:
+                    raise
+                self.failed(error)
+                recovering = True
+                if self.retry_at:
+                    self.retry_previous = True
+                    return Outcome.UNAVAILABLE
+        raise PresentationError(Outcome.CANCELLED)
+
+    def apply_plan(self, result, cancelled):
         if result.status == PlanStatus.HISTORY_BOUNDARY:
             return Outcome.UNAVAILABLE
         if cancelled():
@@ -226,7 +255,7 @@ class PlaybackState:
             return self.retry_at - self.clock()
         if self.content is None:
             if self.current is None:
-                self.advance("next", cancelled)
+                self.advance("previous" if self.retry_previous else "next", cancelled)
             else:
                 self.present(cancelled)
             return 0.0
