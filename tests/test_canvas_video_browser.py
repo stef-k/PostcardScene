@@ -541,13 +541,17 @@ def test_real_worker_advances_on_eof_or_deadline_and_suppresses(
     worker = PlaybackWorker.for_surfaces(db, policy, surfaces, Event())
     worker.start()
     try:
-        wait_for(
-            lambda: (
-                worker.status.state == "playing"
-                and worker.status.membership_id == step.membership_id
-            )
-        )
+        wait_for(lambda: worker.status.state == "playing")
+        assert worker.status.membership_id == step.membership_id
         started = monotonic()
+        # The worker publishes the next membership only after retiring the old
+        # clip, before waiting for the replacement browser to become ready.
+        wait_for(
+            lambda: worker.status.membership_id not in (None, step.membership_id),
+            seconds=8,
+        )
+        assert (monotonic() - started < 3.5) == (dwell is not None)
+        retired(urls[0])
         wait_for(
             lambda: (
                 worker.status.state == "playing"
@@ -555,8 +559,6 @@ def test_real_worker_advances_on_eof_or_deadline_and_suppresses(
             ),
             seconds=8,
         )
-        assert (monotonic() - started < 3.5) == (dwell is not None)
-        retired(urls[0])
         assert worker.set_output_suppressed(True).result(timeout=4) == Outcome.OK
         retired(urls[1])
         assert (

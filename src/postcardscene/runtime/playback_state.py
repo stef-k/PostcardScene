@@ -65,7 +65,9 @@ class PlaybackState:
         self.remaining = None
         self.updated = clock()
         self.poll_at = 0.0
+        self.epoch = planner.epoch
         self.retry_at = 0.0
+        self.retry_previous = False
         self.failures = 0
         self.state = "idle"
         self.reason = "idle"
@@ -122,11 +124,36 @@ class PlaybackState:
         self.clear()
         self.current = None
         self.remaining = None
+        self.retry_previous = False
+        self.failures = 0
         self.retry_at = self.clock() + BACKOFF_SECONDS
         self.report(
             "idle" if intentional else "degraded",
             "idle" if intentional else "unavailable",
         )
+
+    def settle_unavailable_plan(self):
+        eligibility = self.configuration().eligibility
+        changed = self.discard_stale_epoch()
+        if eligibility == Eligibility.READY:
+            return changed
+        self.idle(intentional=eligibility == Eligibility.IDLE)
+        return True
+
+    def discard_stale_epoch(self):
+        if self.epoch is self.planner.epoch:
+            return False
+        if self.content is not None:
+            self.clear()
+        # Epoch ownership outlives reverse intent, including the final cooldown.
+        self.epoch = self.planner.epoch
+        self.retry_previous = False
+        self.retry_at = 0.0
+        self.current = None
+        self.remaining = None
+        self.failures = 0
+        self.report("idle", "suppressed" if self.suppressed else "idle")
+        return True
 
     def failed(self, error):
         if error.outcome == Outcome.CLEANUP_FAILED:
@@ -150,35 +177,97 @@ class PlaybackState:
             self.failures = 0
 
     def advance(self, direction, cancelled):
-        result = getattr(self.planner, direction)()
+        if direction == "previous":
+            return self.previous(cancelled)
+        self.retry_previous = False
+        return self.apply_plan(self.planner.next(), cancelled)
+
+    def previous(self, cancelled):
+        if self.retry_at > self.clock():
+            # A command can observe a replacement before the normal retry wake.
+            # Do not advance the reverse cursor while its cooldown is still valid.
+            try:
+                self.configuration()
+            except (DatabaseError, SQLAlchemyError):
+                return Outcome.UNAVAILABLE
+            self.discard_stale_epoch()
+            return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
+        while not cancelled():
+            result = self.planner.previous()
+            if self.discard_stale_epoch():
+                return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
+            if result.status != PlanStatus.READY:
+                if result.status == PlanStatus.HISTORY_BOUNDARY:
+                    if self.retry_previous and self.current is None:
+                        # Stay black before ordinary fallback can resume.
+                        self.retry_at = self.clock() + BACKOFF_SECONDS
+                        self.retry_previous = False
+                elif result.status == PlanStatus.FAILURE and not cancelled():
+                    self.retry_previous = True
+                return self.apply_plan(result, cancelled)
+            self.retry_previous = True
+            try:
+                return self.apply_plan(result, cancelled)
+            except PresentationError as error:
+                if error.outcome != Outcome.UNAVAILABLE:
+                    raise
+                self.failed(error)
+                if self.retry_at > self.clock():
+                    return Outcome.UNAVAILABLE
+        raise PresentationError(Outcome.CANCELLED)
+
+    def apply_plan(self, result, cancelled):
+        self.discard_stale_epoch()
         if result.status == PlanStatus.HISTORY_BOUNDARY:
             return Outcome.UNAVAILABLE
+        if result.status == PlanStatus.READY:
+            # Planning already moved the cursor. Keep this exact identity even
+            # if a state command cancels before presentation starts.
+            self.current = result.step
+            self.remaining = None
+            self.retry_at = 0.0
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         if result.status != PlanStatus.READY:
-            config = self.configuration()
-            if config.eligibility != Eligibility.READY:
-                self.idle(intentional=config.eligibility == Eligibility.IDLE)
+            if (
+                result.status == PlanStatus.CONFIGURATION_CHANGED
+                or self.settle_unavailable_plan()
+            ):
                 return Outcome.UNAVAILABLE
             raise PresentationError(Outcome.UNAVAILABLE)
         self.clear()
-        self.current = result.step
-        self.remaining = None
-        self.retry_at = 0.0
         if self.suppressed:
             self.report("idle", "suppressed")
-        else:
-            self.present(cancelled)
-        return Outcome.OK
+            return Outcome.OK
+        return self.present(cancelled)
 
     def present(self, cancelled):
+        if cancelled():
+            raise PresentationError(Outcome.CANCELLED)
         result = self.planner.revalidate(self.current)
+        if self.discard_stale_epoch():
+            return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
+        if cancelled():
+            raise PresentationError(Outcome.CANCELLED)
         if result.status != PlanStatus.READY:
             raise PresentationError(Outcome.UNAVAILABLE)
         self.report("presenting", "loading")
-        presented = self.presenter.show(
-            self.current, start_paused=self.paused, cancelled=cancelled
-        )
+        try:
+            presented = self.presenter.show(
+                self.current,
+                start_paused=self.paused,
+                cancelled=cancelled,
+                observe_configuration=self.planner.observe_configuration,
+            )
+        except PresentationError as error:
+            # The presenter may have observed a selection we cannot reread.
+            # Reconcile before cancellation or ordinary failure can keep old state.
+            if (
+                error.outcome == Outcome.CLEANUP_FAILED
+                or not self.discard_stale_epoch()
+            ):
+                raise
+            return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         self.accept_content(presented.content)
@@ -188,7 +277,9 @@ class PlaybackState:
         self.updated = self.clock()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0
+        self.retry_previous = False
         self.report("paused" if self.paused else "playing", "ready")
+        return Outcome.OK
 
     def accept_content(self, content):
         if not isinstance(content, ContentSnapshot):
@@ -226,7 +317,8 @@ class PlaybackState:
             return self.retry_at - self.clock()
         if self.content is None:
             if self.current is None:
-                self.advance("next", cancelled)
+                direction = "previous" if self.retry_previous else "next"
+                self.advance(direction, cancelled)
             else:
                 self.present(cancelled)
             return 0.0
@@ -273,7 +365,6 @@ class PlaybackState:
             if value:
                 self.clear(retire_owner=True)
             self.suppressed = value
-            self.retry_at = 0.0
             self.report("idle", "suppressed" if value else "idle")
             return Outcome.OK
         if name in {"pause", "resume", "toggle_pause"}:

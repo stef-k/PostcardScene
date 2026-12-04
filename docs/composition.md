@@ -133,6 +133,17 @@ ordered list together. The ordering buttons do not save; **Cancel** discards the
 draft. No dragging or JavaScript is required. Each save may replace occurrence
 identities; identities remain stable between saved configuration changes.
 
+Ordinary media steps use relative-path order in an ordered Sequence. Occurrences
+that use the same Widget share its media stream. For example, two occurrences of
+the same image Scene can show different images. Portrait-pair Widgets use two
+consecutive portraits when possible and keep an unpaired lookahead for the next
+step. In ordered playback a pair does not straddle the end of the list.
+
+Shuffle visits every configured occurrence once per cycle, including duplicate
+Scenes. Media shuffle is separate. It remembers up to 32 consumed identities per
+Widget and relaxes the oldest exclusions as needed, avoiding an immediate repeat
+when another candidate exists. Large libraries are not played as a full permutation.
+
 Leave an occurrence's duration override blank to defer to Scene timing, or enter
 **1–86400** seconds. Timing precedence is **membership override → Scene duration →
 default image/portrait-pair/web dwell or natural video completion**. An override
@@ -187,8 +198,10 @@ selection to **None / Idle**; no replacement Sequence is chosen.
 ## Local playback controls
 
 The common on-display panel provides **Previous**, **Play/Pause** and **Next**
-above images, video and web content. Previous retraces bounded transient playback
-history; Next moves forward using the shared planner. Pause holds automatic
+above images, video and web content. Previous retraces up to 32 transient display
+steps. Next first returns through existing history before selecting new content.
+An unavailable historical image, pair or video is skipped, and a web Scene uses
+its currently configured URL. Pause holds automatic
 progression and remaining dwell: images remain static, web pages keep their own
 scripts/timers running, and video pauses. Previous/Next while paused select and
 hold the target; a new video starts paused. Restart begins a fresh unpaused epoch.
@@ -218,6 +231,5 @@ If an opted-in clip starts at volume zero, **Volume +10** can try the configured
 route. The other audio controls appear once the route is confirmed.
 The compositor reserves these keys for playback regardless of content focus;
 general web-page keyboard interaction is outside V0. There is no remote web
-playback API. #26 owns keymap installation and #93 connects the component to real
-runtime playback; physical HDMI, keyboard and touch usability remain evidence
-gates, not claims established by the software tests.
+playback API. See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md)
+for the native compositor input evidence and its physical-peripheral limits.

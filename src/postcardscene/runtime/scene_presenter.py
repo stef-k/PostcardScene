@@ -69,12 +69,13 @@ def _read_video(session, step):
     )
 
 
-def _read_target(database, step):
+def _read_target(database, step, observe_configuration):
     try:
         with database.transaction() as session:
             config = read_active_sequence(session, membership_id=step.membership_id)
             if (
-                config.eligibility != Eligibility.READY
+                (observe_configuration is not None and observe_configuration(config))
+                or config.eligibility != Eligibility.READY
                 or config.sequence.id != step.sequence_id
                 or config.scene.id != step.scene_id
                 or config.scene.widget_id != step.widget_id
@@ -116,7 +117,7 @@ class ScenePresenter:
         self._ready = False
         self._cleanup_failed = False
 
-    def show(self, step, *, start_paused, cancelled):
+    def show(self, step, *, start_paused, cancelled, observe_configuration=None):
         self._require_usable()
         self._ready = False
         try:
@@ -135,7 +136,7 @@ class ScenePresenter:
                 _check_cancelled(cancelled)
             # Take fresh authority after cross-owner retirement, which can wait
             # on a process group. Replacement I/O uses only detached inputs.
-            config, target = _read_target(self._database, step)
+            config, target = _read_target(self._database, step, observe_configuration)
             _check_cancelled(cancelled)
             snapshot = self._present(target, start_paused, cancelled)
             _check_cancelled(cancelled)

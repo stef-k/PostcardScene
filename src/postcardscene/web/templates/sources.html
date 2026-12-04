@@ -3,7 +3,7 @@
 {% block content %}
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
   <h1 class="mb-0">Sources</h1>
-  <a class="btn btn-outline-primary" href="{{ url_for('sources.edit', web=True) }}">Add web Source</a>
+  <a class="btn btn-outline-primary" href="{{ url_for('sources.new_web') }}">Add web Source</a>
   <a class="btn btn-primary" href="{{ url_for('sources.edit') }}">Add Source</a>
 </div>
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status">{{ message }}</p>{% endfor %}

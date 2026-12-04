@@ -313,6 +313,14 @@ and holds progression without changing user Pause or claiming panel standby. Rel
 current step; a video may restart from its beginning. Scheduling and panel protection
 remain later owners of this mechanism.
 
+To apply a changed selection while paused, use local Next or resume playback.
+Selecting **None / Idle** leaves a black HDMI output once the worker rereads
+settings. It is not panel standby. A runtime restart rereads the saved active
+selection and fallback dwell, but resets the current step, history, media stream
+and Pause. An ordered Sequence starts at its first eligible occurrence.
+See the [mixed-Sequence run](../evidence/94-pi-mixed-sequence.md) for native
+input, failure and recovery observations.
+
 ### Video HDMI audio (#76)
 
 The managed trusted Canvas is silent by default. On the qualified Ubuntu

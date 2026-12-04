@@ -23,6 +23,17 @@ def web_source(sources_ui):
     return app, client, db, source_id
 
 
+def test_source_list_links_open_the_corresponding_create_forms(sources_ui):
+    _, client, _, _, _ = sources_ui
+    listing = client.get("/sources").text
+
+    filesystem_link = re.search(r'href="([^"]+)">Add Source</a>', listing)[1]
+    web_link = re.search(r'href="([^"]+)">Add web Source</a>', listing)[1]
+
+    assert 'name="path"' in client.get(filesystem_link).text
+    assert 'name="url"' in client.get(web_link).text
+
+
 def test_private_pages_and_csrf(web_source):
     app, client, db, source_id = web_source
     anonymous = app.test_client()

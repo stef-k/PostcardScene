@@ -147,7 +147,9 @@ def save_source(form, configuration, source_id):
     return redirect(url_for("sources.index"))
 
 
-@sources.route("/new/web", methods=["GET", "POST"], defaults={"web": True})
+@sources.route(
+    "/new/web", endpoint="new_web", methods=["GET", "POST"], defaults={"web": True}
+)
 @sources.route("/new", methods=["GET", "POST"])
 @sources.route("/<int:source_id>/edit", methods=["GET", "POST"])
 @login_required

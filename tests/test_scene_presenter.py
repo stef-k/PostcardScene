@@ -14,9 +14,13 @@ from postcardscene.catalog import MediaItem, get_media_item
 from postcardscene.display_planner import DisplayPlanner
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
 from postcardscene.graphics.surfaces import ContentClass, ContentSurfaces
-from postcardscene.runtime import playback
+from postcardscene.runtime import playback, scene_presenter
 from postcardscene.runtime.playback import PlaybackWorker
-from postcardscene.runtime.presentation import Outcome, PresentationError
+from postcardscene.runtime.playback_state import PlaybackState
+from postcardscene.runtime.presentation import (
+    Outcome,
+    PresentationError,
+)
 from postcardscene.runtime.scene_presenter import ScenePresenter
 from postcardscene.settings import set_active_sequence
 
@@ -61,7 +65,12 @@ class Browser:
     def decode(self, url):
         status, page = request(url)
         assert status == 200
-        assets = [request(url, f"asset/{i}")[1] for i in range(page.count(b"<img "))]
+        try:
+            assets = [
+                request(url, f"asset/{i}")[1] for i in range(page.count(b"<img "))
+            ]
+        except http.client.RemoteDisconnected:
+            raise ChromiumError(Failure.NAVIGATION_FAILED) from None
         self.calls.append((self.context, assets))
         assert request(url, "ready", "POST")[0] == 204
 
@@ -96,10 +105,15 @@ def scene(session, name, kind, source):
 
 @pytest.fixture
 def composition(catalog):
+    return configure_composition(catalog, pair_count=2)
+
+
+def configure_composition(catalog, *, pair_count):
     db, source, root, policy = catalog
+    digits = len(str(2 * pair_count - 1))
     with db.transaction() as session:
-        for i in range(4):
-            path = root / f"private-{i}.jpg"
+        for i in range(2 * pair_count):
+            path = root / f"private-{i:0{digits}}.jpg"
             path.write_bytes(str(i).encode())
             stat = path.stat()
             session.add(
@@ -126,7 +140,7 @@ def composition(catalog):
             session,
             name="Sequence",
             mode="ordered",
-            memberships=[(pair, None), (pair, None), (web, None), (image, None)],
+            memberships=[(pair, None)] * pair_count + [(web, None), (image, None)],
         ).id
     set_active_sequence(db, sequence)
     return db, policy, source, web_source
@@ -152,8 +166,8 @@ def wait_for(predicate):
         sleep(0.005)
 
 
-def command(worker, name, value=None, *, outcome=Outcome.OK):
-    assert worker.submit(name, value).result(timeout=4) == outcome
+def command(worker, name, value=None, *, outcome=Outcome.OK, timeout=4):
+    assert worker.submit(name, value).result(timeout=timeout) == outcome
 
 
 def presenter_for(composition, rendering):
@@ -255,6 +269,217 @@ def test_presenter_revalidates_held_step_without_new_io(composition, rendering, 
         presenter.show(planned, start_paused=False, cancelled=lambda: False)
     assert not rendering.calls
     assert "private-" not in repr(planner.history)
+
+
+def test_previous_skips_missing_file_in_catalog_eligible_pair(
+    catalog, composition, rendering
+):
+    db, policy, source, _ = composition
+    _, _, root, _ = catalog
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        first = worker.status.membership_id
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
+        command(worker, "next")
+        second = worker.status.membership_id
+        assert second != first
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
+        command(worker, "next")
+        assert rendering.web.url == OLD_URL
+        command(worker, "pause")
+
+        missing = root / "private-3.jpg"
+        parked = missing.rename(root.parent / missing.name)
+        with db.transaction() as session:
+            item = get_media_item(session, source, missing.name)
+            assert item.metadata_status == "ready"
+        command(worker, "previous")
+        assert worker.status.state == "paused" and worker.status.membership_id == first
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
+
+        parked.rename(missing)
+        command(worker, "next")
+        assert worker.status.state == "paused" and worker.status.membership_id == second
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
+    finally:
+        worker.join()
+
+
+@pytest.mark.parametrize("interrupt,expected_pair", [("pause", 0), ("next", 2)])
+def test_previous_backoff_interrupted_by_transport(
+    catalog, rendering, interrupt, expected_pair
+):
+    composition = configure_composition(catalog, pair_count=10)
+    db, _, root, _ = catalog
+    presenter = presenter_for(composition, rendering)
+    show = presenter.show
+    failures = []
+    retry_failed = Event()
+    release_retry = Event()
+    now = 0.0
+    restored = root / "private-05.jpg"
+    parked = root.parent / restored.name
+
+    def show_pair(step, **kwargs):
+        try:
+            return show(step, **kwargs)
+        except PresentationError as error:
+            if error.outcome == Outcome.UNAVAILABLE:
+                failures.append(step.membership_id)
+                if len(failures) == 9:
+                    # Queue the command after delivery failed but before retry can continue.
+                    retry_failed.set()
+                    assert release_retry.wait(4)
+            raise
+
+    def wait(condition, timeout):
+        nonlocal now
+        if timeout is not None and 0 < timeout < 30:
+            assert timeout == 5 and failures == list(reversed(memberships[2:]))
+            parked.rename(restored)
+            now += timeout
+        elif timeout != 0:
+            condition.wait()
+
+    memberships = []
+    presenter.show = show_pair
+    worker = PlaybackWorker(db, presenter, Event(), clock=lambda: now, wait=wait)
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        for _ in range(10):
+            memberships.append(worker.status.membership_id)
+            command(worker, "next")
+        assert rendering.web.url == OLD_URL
+        for number in range(3, 20, 2):
+            missing = root / f"private-{number:02}.jpg"
+            missing.rename(root.parent / missing.name)
+
+        # Bound aggregate delivery I/O separately from the injected five-second backoff.
+        command(worker, "previous", outcome=Outcome.UNAVAILABLE, timeout=30)
+        assert retry_failed.wait(10)
+        assert now == 5 and failures == list(reversed(memberships[1:]))
+        result = worker.submit(interrupt)
+        release_retry.set()
+        assert result.result(timeout=4) == Outcome.OK
+        expected_state = "paused" if interrupt == "pause" else "playing"
+        wait_for(lambda: worker.status.state == expected_state)
+        assert worker.status.membership_id == memberships[expected_pair]
+        left = 2 * expected_pair
+        assert rendering.calls[-1] == (
+            ContentClass.TRUSTED_IMAGE,
+            [str(left).encode(), str(left + 1).encode()],
+        )
+    finally:
+        release_retry.set()
+        worker.join()
+
+
+@pytest.mark.parametrize("retirement", ["clean", "cancelled", "failed"])
+def test_presenter_observed_idle_discards_history_even_when_reselected(
+    catalog, rendering, monkeypatch, retirement
+):
+    db, policy, *_ = configure_composition(catalog, pair_count=4)
+    presenter = ScenePresenter(db, policy, rendering.surfaces)
+    worker = PlaybackWorker(db, presenter, Event(), clock=lambda: 0.0)
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        selected, first = worker.status.sequence_id, worker.status.membership_id
+        pause = []
+        for _ in range(3):
+            command(worker, "next")
+        read = scene_presenter._read_target
+
+        def observe_idle(database, step, *args, **kwargs):
+            monkeypatch.setattr(scene_presenter, "_read_target", read)
+            set_active_sequence(db, None)
+            return read(database, step, *args, **kwargs)
+
+        def reselect_during_retirement():
+            rendering.trusted.on_stop = lambda: None
+            set_active_sequence(db, selected)
+            if retirement == "cancelled":
+                pause.append(worker.submit("pause"))
+            if retirement == "failed":
+                raise ChromiumError(Failure.CLEANUP_FAILED)
+
+        monkeypatch.setattr(scene_presenter, "_read_target", observe_idle)
+        rendering.trusted.on_stop = reselect_during_retirement
+        outcome = worker.submit("previous").result(timeout=4)
+        if retirement == "failed":
+            assert outcome == Outcome.CLEANUP_FAILED
+            assert worker.stop_event.wait(4)
+            assert worker.status.reason == "cleanup_failed"
+            assert (
+                rendering.calls.count((ContentClass.TRUSTED_IMAGE, [b"0", b"1"])) == 1
+            )
+            return
+        cancelled = retirement == "cancelled"
+        if cancelled:
+            assert pause[0].result(timeout=4) == Outcome.OK
+        wait_for(lambda: worker.status.state == ("paused" if cancelled else "playing"))
+        assert worker.status.membership_id == first
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
+        assert outcome == (Outcome.CANCELLED if cancelled else Outcome.UNAVAILABLE)
+        command(worker, "previous", outcome=Outcome.UNAVAILABLE)
+    finally:
+        if retirement == "failed":
+            with pytest.raises(RuntimeError, match="cleanup_failed"):
+                worker.join()
+        else:
+            worker.join()
+
+
+def test_presenter_observed_replacement_does_not_spend_eighth_failure(
+    catalog, rendering, monkeypatch
+):
+    db, policy, *_ = configure_composition(catalog, pair_count=8)
+    _, _, root, _ = catalog
+    planner = DisplayPlanner(db)
+    presenter = ScenePresenter(db, policy, rendering.surfaces)
+    statuses = []
+    state = PlaybackState(
+        planner, planner.configuration, presenter, lambda: 0.0, statuses.append
+    )
+
+    def navigate(direction):
+        return state.execute(
+            lambda cancelled: state.command(direction, None, cancelled), lambda: False
+        )
+
+    assert navigate("next") == Outcome.OK
+    first = state.current
+    with db.transaction(write=True) as session:
+        replacement = d.create_sequence(
+            session,
+            name="Replacement",
+            mode="ordered",
+            memberships=[(first.scene_id, None)],
+        ).id
+    for _ in range(8):
+        assert navigate("next") == Outcome.OK
+    assert rendering.web.url == OLD_URL
+    for number in range(3, 16, 2):
+        missing = root / f"private-{number:02}.jpg"
+        missing.rename(root.parent / missing.name)
+    read = scene_presenter._read_target
+    attempts = []
+
+    def observe_replacement(database, step, *args, **kwargs):
+        attempts.append(step.membership_id)
+        if step == first:
+            assert len(attempts) == 8 and state.failures == 7
+            set_active_sequence(db, replacement)
+        return read(database, step, *args, **kwargs)
+
+    monkeypatch.setattr(scene_presenter, "_read_target", observe_replacement)
+    assert navigate("previous") == Outcome.UNAVAILABLE
+    assert state.execute(state.tick, lambda: False) == 0
+    assert statuses[-1].sequence_id == replacement
+    assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
 
 
 def test_pending_image_cancellation_retires_delivery_before_next(

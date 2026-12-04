@@ -138,9 +138,9 @@ is persisted. #91 exposes active selection and dwell in authenticated Settings.
 
 `display_planner.DisplayPlanner(database, rng=...)` supplies serialized `next()`
 (including automatic forward progression) and `previous()` planning calls.
-`PlanResult` distinguishes ready, temporarily ineligible, history boundary and
-configuration/selection failure without exposing raw exception values. Each new
-forward call attempts one configured occurrence; #89 owns retries and backoff.
+`PlanResult` distinguishes ready, temporarily ineligible, history boundary,
+configuration change and planning failure without exposing raw exception values.
+Each new forward call attempts one configured occurrence; #89 owns retries and backoff.
 A successful new plan enters history when returned. The execution owner decides
 when to request progression and how to handle a subsequent display failure.
 
@@ -183,9 +183,9 @@ changes may invalidate entries without resetting the epoch.
 
 An observed active Sequence change, idle/disabled selection, membership identity
 or order replacement, or mode change clears streams, cycles and history. A
-concurrent epoch replacement detected during resolution returns ineligible and
-starts the new epoch on the next call. Restart constructs empty transient state.
-No database transaction spans RNG/history computation or future rendering.
+change detected during planning rejects the stale plan separately from an
+ineligible occurrence. Restart constructs empty transient state. No database
+transaction spans RNG/history computation or future rendering.
 
 ### Playback execution worker (#89)
 
@@ -225,9 +225,18 @@ interrupted read-only video poll keeps the current browser, endpoint, video
 position and remaining dwell, so Pause can act on that presentation. Cancellation
 is not a failed-content attempt. Eight consecutive ordinary failed attempts retire
 to degraded black/idle for five seconds before continuing the planner. A successful
-presentation resets the budget. No active Sequence means intentional idle; disabled
-selection also waits five seconds for reevaluation. Ineligible occurrences consume
-the same bounded attempt budget. There is no configuration notification service.
+presentation resets the budget. Ordinary Previous planning or presentation failure
+retries backward through exact history in the same planner epoch. Pause/Resume and
+output suppression preserve that search, any exact target held for re-presentation,
+and the retry deadline. Success ends the search. Explicit Next supersedes it and
+searches forward. Genuine history exhaustion after retiring the prior content holds
+black for five seconds before ordinary forward recovery. A live epoch owns its
+retry deadline even after reverse intent ends. A new epoch discards held steps,
+reverse intent, failed attempts and the old deadline. A replacement starts with
+fresh planning, without charging the rejected presentation as a failed attempt.
+Idle and disabled selections enter their own five-second reevaluation wait.
+Ineligible occurrences within a live epoch still consume the attempt budget.
+There is no configuration notification service.
 
 `set_output_suppressed(bool)` retires the active owner and its content/audio,
 holds progression and retains
@@ -265,8 +274,12 @@ does not add it to history. Private relative catalog keys are not included in
 step representations, public status or logs.
 
 Cross-class replacement stops the old browser before taking new presentation
-authority. Dwell uses that same snapshot without reading configuration again
-after renderer I/O. Same-class replacement can reuse a browser after verified black
+authority. The presenter passes that authoritative read to the planner before
+checking eligibility or resolving targets. This makes an observed epoch change
+visible even if the selection reverts during retirement. The worker reconciles
+the new epoch before acting on cancellation or accounting for ordinary failure.
+Dwell uses the same snapshot without reading configuration again after renderer
+I/O. Same-class replacement can reuse a browser after verified black
 blanking. Only the existing adapter readiness criteria count as success. Clear
 retires the document even when a command was cancelled; failed blanking is
 safe only after verified retirement. Ordinary failure or cancellation returns
