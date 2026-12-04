@@ -87,12 +87,21 @@ def _snapshot(item):
 
 def get_selected_video(session, widget_id, source_id, relative_path):
     """Canonical lookup; absent/ineligible/mismatched media returns None."""
+    _, selected = read_selected_video(session, widget_id, source_id, relative_path)
+    return selected
+
+
+def read_selected_video(session, widget_id, source_id, relative_path):
+    """Resolve the current Widget's audio settings and selected file together."""
     context = resolve_video_context(session, widget_id)
     _validate_identity(source_id, relative_path)
     if source_id != context.source_id:
-        return None
+        return context, None
     item = get_media_item(session, source_id, relative_path)
-    return _snapshot(item) if item is not None and item.media_type == "video" else None
+    selected = (
+        _snapshot(item) if item is not None and item.media_type == "video" else None
+    )
+    return context, selected
 
 
 def list_selected_videos(session, widget_id, *, after_id=0, limit=100):

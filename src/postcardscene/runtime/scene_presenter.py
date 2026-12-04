@@ -27,7 +27,7 @@ from postcardscene.runtime.presentation import (
 )
 from postcardscene.video_delivery import VideoError
 from postcardscene.video_file import VideoFileError, VideoSource, capture_video_source
-from postcardscene.video_selection import SelectedVideo, get_selected_video
+from postcardscene.video_selection import SelectedVideo, read_selected_video
 from postcardscene.web_renderer import WebRenderer, WebRendererError
 from postcardscene.web_selection import WebTarget, read_web_target
 
@@ -53,17 +53,19 @@ def _read_image(session, step):
 class _VideoTarget:
     selected: SelectedVideo
     source: VideoSource
+    audio_volume: int | None
 
 
 def _read_video(session, step):
     if len(step.media) != 1:
         raise PresentationError(Outcome.UNAVAILABLE)
-    selected = get_selected_video(session, step.widget_id, *step.media[0])
+    context, selected = read_selected_video(session, step.widget_id, *step.media[0])
     if selected is None:
         raise PresentationError(Outcome.UNAVAILABLE)
     return _VideoTarget(
         selected,
         capture_video_source(session, selected),
+        context.volume if context.audio_enabled else None,
     )
 
 
@@ -103,13 +105,13 @@ def _check_cancelled(cancelled):
 class ScenePresenter:
     """All calls are serialized by PlaybackWorker. No managed launch here."""
 
-    def __init__(self, database, path_policy, surfaces):
+    def __init__(self, database, path_policy, surfaces, *, hdmi_card=None):
         self._database = database
         self._policy = path_policy
         self._surfaces = surfaces
         self._image = ImageRenderer(surfaces)
         self._web = WebRenderer(surfaces)
-        self._video = CanvasVideo(surfaces)
+        self._video = CanvasVideo(surfaces, hdmi_card=hdmi_card)
         self._video_active = False
         self._ready = False
         self._cleanup_failed = False
@@ -159,6 +161,7 @@ class ScenePresenter:
                 target.selected,
                 target.source,
                 self._policy,
+                audio_volume=target.audio_volume,
                 start_paused=start_paused,
                 cancelled=cancelled,
             )
@@ -273,13 +276,13 @@ class ScenePresenter:
         raise PresentationError(Outcome.UNAVAILABLE)
 
     def mute(self, *, cancelled):
-        raise PresentationError(Outcome.UNAVAILABLE)
+        return self._transport(VideoCommand.MUTE, cancelled=cancelled)
 
     def unmute(self, *, cancelled):
-        raise PresentationError(Outcome.UNAVAILABLE)
+        return self._transport(VideoCommand.UNMUTE, cancelled=cancelled)
 
     def seek_relative(self, seconds, *, cancelled):
         return self._transport(VideoCommand.SEEK, seconds, cancelled=cancelled)
 
     def set_volume(self, volume, *, cancelled):
-        raise PresentationError(Outcome.UNAVAILABLE)
+        return self._transport(VideoCommand.SET_VOLUME, volume, cancelled=cancelled)

@@ -4,7 +4,8 @@ from time import monotonic, sleep
 
 from postcardscene.graphics._capability import CapabilityError, Deadline
 from postcardscene.graphics.chromium import ChromiumError, Failure, VideoCommand
-from postcardscene.graphics.chromium._video import valid_delta
+from postcardscene.graphics.chromium._video import valid_delta, valid_volume
+from postcardscene.graphics.hdmi_audio import hdmi_audio_ready
 from postcardscene.graphics.surfaces import ContentClass
 from postcardscene.runtime.presentation import ContentSnapshot
 from postcardscene.video_delivery import VideoDelivery, VideoError, VideoFailure
@@ -45,6 +46,9 @@ def _snapshot(state):
         position_seconds=_seconds(state.get("position")),
         duration_seconds=_seconds(state.get("duration")),
         seekable=not ended and state["seekable"],
+        audio_available=not ended and state["audioAvailable"],
+        muted=state.get("muted"),
+        volume=state.get("volume"),
     )
 
 
@@ -57,10 +61,18 @@ def _check_state(state):
         "ended",
         "noVideo",
         "seekable",
+        "audioAvailable",
     )
     if any(type(state.get(name)) is not bool for name in flags):
         raise VideoError(VideoFailure.BROWSER)
     if type(state.get("frames")) is not int or not 0 <= state["frames"] < 2**53:
+        raise VideoError(VideoFailure.BROWSER)
+    if state["audioAvailable"]:
+        if type(state.get("muted")) is not bool or not valid_volume(
+            state.get("volume")
+        ):
+            raise VideoError(VideoFailure.BROWSER)
+    elif state.get("muted") is not None or state.get("volume") is not None:
         raise VideoError(VideoFailure.BROWSER)
     code = state.get("error")
     if code == 2:
@@ -80,16 +92,21 @@ class CanvasVideo:
         *,
         timeout_seconds=10.0,
         stall_seconds=10.0,
+        hdmi_card=None,
     ):
         self._surfaces = surfaces
         self._timeout = timeout_seconds
         self._stall = stall_seconds
+        self._hdmi_card = hdmi_card
+        self._audio_armed = False
         self._delivery = None
         self._paused = False
         self._progress = None
         self._end = None
 
-    def show(self, selected, source, policy, *, start_paused, cancelled):
+    def show(
+        self, selected, source, policy, *, start_paused, cancelled, audio_volume=None
+    ):
         deadline = Deadline(self._timeout, cancelled)
         self._end = None
         try:
@@ -110,6 +127,11 @@ class CanvasVideo:
                 )
                 if not state["paused"] or state["ended"]:
                     raise VideoError(VideoFailure.BROWSER)
+                if audio_volume is not None and hdmi_audio_ready(self._hdmi_card):
+                    state = self._request(
+                        browser, deadline, VideoCommand.ARM_AUDIO, audio_volume
+                    )
+                    self._audio_armed = state["accepted"]
                 ready = _snapshot(state)
                 self._paused = start_paused
                 if not start_paused:
@@ -180,6 +202,8 @@ class CanvasVideo:
             return None
         if command == VideoCommand.SEEK and not valid_delta(value):
             return None
+        if command == VideoCommand.SET_VOLUME and not valid_volume(value):
+            return None
         limit = self._timeout
         if timeout_seconds is not None:
             limit = min(limit, timeout_seconds)
@@ -193,6 +217,7 @@ class CanvasVideo:
                 if state is None:
                     return None
                 if not state["ended"]:
+                    state = self._check_audio_route(browser, deadline, state)
                     state = self._apply(browser, deadline, state, command, value)
             if state["ended"]:
                 return self._finish(state)
@@ -220,6 +245,12 @@ class CanvasVideo:
         self._end = _snapshot(state)
         return self._end
 
+    def _check_audio_route(self, browser, deadline, state):
+        if not self._audio_armed or hdmi_audio_ready(self._hdmi_card):
+            return state
+        self._audio_armed = False
+        return self._request(browser, deadline, VideoCommand.DROP_AUDIO)
+
     def _apply(self, browser, deadline, state, command, value):
         if command == VideoCommand.STATUS:
             self._check_progress(state)
@@ -242,6 +273,7 @@ class CanvasVideo:
         return state
 
     def _close(self):
+        self._audio_armed = False
         if self._delivery is not None:
             self._delivery.close()
             self._delivery = None

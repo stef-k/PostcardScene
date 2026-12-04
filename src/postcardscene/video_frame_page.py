@@ -17,6 +17,8 @@ _SCRIPT = """
     let playing = false;
     let playFailed = false;
     let retired = false;
+    let audioVolume = null;
+    let audioMuted = false;
 
     function frame(_, metadata) {
         frames++;
@@ -27,14 +29,43 @@ _SCRIPT = """
     function play() {
         if (video.ended || wantsPlay) return;
         wantsPlay = true;
+        video.muted = audioVolume === null || audioMuted;
         video.play().then(() => { if (wantsPlay) playing = true; }, () => {
+            video.muted = true;
             if (wantsPlay) playFailed = true;
         });
     }
 
     function pause() {
         wantsPlay = playing = false;
+        video.muted = true;
         video.pause();
+    }
+
+    function audioAvailable() {
+        return audioVolume !== null && video.webkitAudioDecodedByteCount > 0;
+    }
+
+    function audio(action, value) {
+        if (action === 'arm_audio' && !wantsPlay && video.paused) {
+            audioVolume = value;
+            video.volume = value / 100;
+            return true;
+        }
+        if (action === 'drop_audio') {
+            audioVolume = null;
+            video.muted = true;
+            return true;
+        }
+        if (!audioAvailable()) return false;
+        if (action === 'set_volume') {
+            audioVolume = value;
+            video.volume = value / 100;
+        } else if (action === 'mute' || action === 'unmute') {
+            audioMuted = action === 'mute';
+            video.muted = !wantsPlay || video.paused || audioMuted;
+        } else return false;
+        return true;
     }
 
     function seekable() {
@@ -62,6 +93,7 @@ _SCRIPT = """
     }
 
     function state(accepted) {
+        const available = audioAvailable() && !video.ended;
         return {
             accepted, frames, frameTime, playing: playing && !video.paused,
             paused: video.paused, seeking: video.seeking, ended: video.ended,
@@ -70,6 +102,9 @@ _SCRIPT = """
             position: video.readyState >= 1 ? video.currentTime : null,
             duration: Number.isFinite(video.duration) ? video.duration : null,
             seekable: seekable() && !video.ended,
+            audioAvailable: available,
+            muted: available ? audioMuted : null,
+            volume: available ? audioVolume : null,
         };
     }
 
@@ -77,8 +112,9 @@ _SCRIPT = """
         let accepted = !retired && (action === 'status' || !video.ended);
         if (!accepted) return state(false);
         if (action === 'play') play();
-        if (action === 'pause') pause();
-        if (action === 'seek') accepted = seek(value);
+        else if (action === 'pause') pause();
+        else if (action === 'seek') accepted = seek(value);
+        else if (action !== 'status') accepted = audio(action, value);
         return state(accepted);
     }
 
