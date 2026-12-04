@@ -172,7 +172,12 @@ def browser(tmp_path):
     try:
         yield controller, surfaces, urls
     finally:
-        surfaces.stop()
+        # A browser prepared by a test needs cleanup even if the presenter
+        # fails before it acquires a surface.
+        if surfaces.active == ContentClass.NONE:
+            controller.stop()
+        else:
+            surfaces.stop()
 
 
 def cdp(controller, method, params):
@@ -364,9 +369,11 @@ def test_real_frame_start_paused_transport_and_eof(catalog, browser):
 
 @pytest.mark.parametrize("media", ["audio", "corrupt"])
 def test_audio_clock_or_invalid_media_cannot_be_a_ready_frame(catalog, browser, media):
-    _, surfaces, urls = browser
+    controller, surfaces, urls = browser
     db, policy, step = composition(catalog, media=media)
     presenter = ScenePresenter(db, policy, surfaces)
+    # Decoder classification requires a ready browser, not a cold-start race.
+    controller.ensure_started(timeout_seconds=20)
     with pytest.raises(PresentationError, match="^unavailable$") as caught:
         presenter.show(step, start_paused=False, cancelled=not_cancelled)
     assert caught.value.primary_reason in (
@@ -418,13 +425,15 @@ def _stalled_pread_worker(marker, *args):
 def test_stalled_fd_delivery_is_bounded_and_reaped(
     catalog, browser, monkeypatch, tmp_path, action
 ):
-    _, surfaces, urls = browser
+    controller, surfaces, urls = browser
     db, policy, step = composition(catalog)
     presenter = ScenePresenter(db, policy, surfaces)
     marker = tmp_path / "read-pending"
     monkeypatch.setattr(
         video_delivery, "video_delivery_worker", partial(_stalled_pread_worker, marker)
     )
+    # Measure the stalled-read bound rather than the browser's launch time.
+    controller.ensure_started(timeout_seconds=20)
     started = monotonic()
     before = active_children()
     if action == "shutdown":
