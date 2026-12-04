@@ -282,12 +282,6 @@ mapping with exactly `command`, `trusted_profile`, `web_profile` and
 must be private and separate. The packaged runtime rejects this mapping and
 invalid configuration fails startup.
 
-The trusted Canvas stays silent even when a Widget has opted in. Saved audio
-settings are retained, but mute and volume controls are unavailable until routing
-can fail silent on device loss. Software checks do not qualify physical HDMI,
-codecs or audio routing. No Flask playback controls or display-power commands are
-added.
-
 Shutdown closes the local controls command gate, wakes playback and cancels and
 retires in-flight content before waiting on controls and the independent catalog,
 output and panel owners. Playback and controls each have a five-second join bound.
@@ -318,6 +312,29 @@ state. Web pages remain live while logically paused. Suppression retires output/
 and holds progression without changing user Pause or claiming panel standby. Release revalidates the
 current step; a video may restart from its beginning. Scheduling and panel protection
 remain later owners of this mechanism.
+
+### Video HDMI audio (#76)
+
+The managed trusted Canvas is silent by default. On the qualified Ubuntu
+ARM64/Pi 5 path, optionally add `VIDEO_HDMI_OUTPUT = "HDMI-A-2"` to the trusted
+runtime configuration, then restart `postcardscene-runtime.service`. Set it to
+the physical HDMI connector wired to the intended display. The reference test
+used HDMI-A-2. The selector maps HDMI-A-1 and HDMI-A-2 to their corresponding
+on-board Pi ALSA PCMs. No other sound device or system default is selected.
+Omit the setting to keep all trusted video silent.
+
+The appliance UID needs normal playback access to the selected PCM. The
+display must advertise LPCM. Audio is opt-in per Video Widget and transient
+controls only apply after Chrome opens that PCM. A missing track, a disconnected
+or occupied output, or an unverified stream stays silent without routing to
+another device. Ordinary video can continue. If an active output is lost,
+that presentation stays silent until a video is selected again.
+With an opted-in track starting at volume zero, **Volume +10** can try opening
+an available HDMI route without showing it as already open.
+
+See the [video compatibility boundary](../composition.md#video-compatibility)
+for the tested combinations. HDMI audio routing is not HDMI-CEC television
+power control.
 
 Eight ordinary failed attempts produce safe degraded idle and a five-second backoff.
 Intentional Idle is normal; disabled/no eligible configuration is degraded and

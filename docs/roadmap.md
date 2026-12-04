@@ -88,11 +88,10 @@ semantics. The standalone mpv implementation is a completed reference, not a
 production surface. #8 owns order/shuffle/history and global transport.
 #10 owns sleep suppression.
 
-Reliable composable 1080p video is required. H.264/MP4 and VP9/WebM at 1080p30
-are first qualification candidates only. #76 establishes the physical
-codec/container/resolution/frame-rate boundary on the installed Ubuntu 1080p
-path after #93, including HDMI audio where supported. Native 4K video is optional
-and is not qualified. No transcoding,
+Reliable composable 1080p video is required. #76 establishes the
+[tested H.264/MP4 and VP9/WebM 1080p30 boundary](composition.md#video-compatibility)
+on installed Ubuntu 26.04.1 ARM64 with native Chrome and explicitly routed
+HDMI audio. Native 4K video is optional and not qualified. No transcoding,
 persistent proxy or alternate native window. Preserve originals and skip
 unsupported content safely.
 
