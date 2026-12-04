@@ -99,3 +99,12 @@ candidate's `ReadOnlyPaths`, `PrivateTmp` and `KillMode` policy.
 These are C3a native lifecycle results. No browser package was installed and
 managed playback was not enabled. C3c still owns the installed package and
 update delta, and #66 Phase B and #31 remain open.
+
+## C3c predecessor check
+
+The reference Pi was still running the Phase A application version
+`0.1.0.dev0`. In read-only inspection it had neither `gir1.2-gtk-3.0` nor
+`gir1.2-gtklayershell-0.1`. The C3c installed-host preflight returned
+`update_prerequisites_missing` with no plan. It made no package or service
+changes. The matching Ubuntu software lane exercises the same preflight with
+mpv absent. The Pi's existing mpv and Snap packages are not removed.
