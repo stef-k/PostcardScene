@@ -275,8 +275,14 @@ application trust store. A LAN service without a browser-trusted certificate can
 use intentionally configured HTTP. Keep full URLs out of renderer/public logs
 and diagnostics because share identifiers can be non-public. See the
 [Sources guide](../sources.md#web-url-sources) for configuration. #82 implements
-configuration/resolution; #83 supplies the renderer capability and #84/#31 own
-physical evidence.
+configuration and target resolution. #83 owns the bounded renderer lifecycle.
+The [installed web run](../evidence/66-pi-phase-b.md#installed-web-scenes-84)
+qualifies public HTTPS and private LAN HTTP using the #31 Pi 5 / Ubuntu Server
+26.04.1 ARM64 / Google Chrome Stable 1080p baseline. A rejected certificate is
+a failed presentation, not an operator prompt or a reason to weaken TLS.
+An HTTP response that Chrome loads, including a site's HTTP error page, can
+still appear. Chrome can batch site-state writes, so do not depend on state
+set just before a scene switch, crash or power loss.
 
 `WebRenderer(ContentSurfaces(...))` accepts only a resolved `WebTarget`. Its caller
 must serialize `show(target, cancelled=...)`, `clear(cancelled=...)` and `stop()`
