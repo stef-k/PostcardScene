@@ -41,7 +41,7 @@ release = SimpleNamespace(**runpy.run_path(str(ROOT / "scripts/release_bundle.py
 
 
 @pytest.fixture
-def bundle(tmp_path):
+def bundle(tmp_path, request):
     tmp_path = tmp_path / "bundle"
     tmp_path.mkdir()
     info = f"postcardscene-{VERSION}.dist-info"
@@ -60,9 +60,10 @@ def bundle(tmp_path):
             ),
         )
     }
+    python_range = getattr(request, "param", PROJECT["requires-python"])
     payload.update(
         {
-            f"{info}/METADATA": f"Name: postcardscene\nVersion: {VERSION}\nRequires-Python: >=3.11,<3.15\n".encode(),
+            f"{info}/METADATA": f"Name: postcardscene\nVersion: {VERSION}\nRequires-Python: {python_range}\n".encode(),
             f"{info}/WHEEL": b"Root-Is-Purelib: true\nTag: py3-none-any\n",
             f"{info}/entry_points.txt": (
                 "[console_scripts]\n"
@@ -101,6 +102,12 @@ def test_reviewed_inputs_accept_with_final_manifest(bundle):
     assert callable(preflight.preflight)
     assert callable(loaded_host.stage_payload)
     assert (bundle / "release-manifest.json").exists()
+
+
+@pytest.mark.parametrize("bundle", [">=3.11,<3.15"], indirect=True)
+def test_new_bundle_rejects_previous_python_range(bundle):
+    with pytest.raises(installer.InstallError, match="invalid_wheel_metadata"):
+        installer.validate_inputs(bundle)
 
 
 @pytest.mark.parametrize("name", tuple(installer.INPUT_HASHES))

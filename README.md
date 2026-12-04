@@ -151,7 +151,7 @@ Privileged Linux CI proves two-UID software permissions, not physical Pi support
 
 ## Development
 
-Development supports released CPython 3.11–3.14 (`>=3.11,<3.15`) and requires
+Development supports CPython 3.12–3.14 (`>=3.12,<3.15`) and requires
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
 See [AGENTS.md](AGENTS.md#project-local-development-tooling) for the canonical
 development commands and tooling workflow.

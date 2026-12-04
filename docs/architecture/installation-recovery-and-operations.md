@@ -10,8 +10,8 @@ Deployment instructions remain in [Installation and diagnostics](../operations/i
 ## Bootstrap package and tooling
 
 Issue #12 establishes one `postcardscene` distribution under `src/postcardscene`,
-with side-effect-free `web` and `runtime` namespaces. #138 freezes released
-CPython 3.11–3.14 support (`>=3.11,<3.15`), excluding 3.15 prerelease. Static
+with side-effect-free `web` and `runtime` namespaces. The #138 contract supports
+CPython 3.12–3.14 (`>=3.12,<3.15`), covering the managed targets' distro defaults. Static
 `[project].version` in `pyproject.toml` is the sole application version authority,
 currently `0.1.0.dev0`; the first stable V0 line is `0.1.x`. No runtime constant,
 Git-derived version or environment override is added. Issue #13 adds Flask as the control-plane
@@ -21,7 +21,7 @@ uv CLI >=0.13.4 and the committed `uv.lock` own project environments and depende
 resolution; release/CI use 0.13.5. The separate `uv_build==0.12.10` backend owns
 builds and does not fetch dependencies or supply a TLS trust store. Ruff is the sole project-local formatter/linter and pytest
 the test runner. Quality checks locked sync, formatting, lint and the full tests on every supported
-Python series, with one build/package smoke on 3.11. Generic Linux CI proves
+Python series, with one build/package smoke on 3.12. Generic Linux CI proves
 Python portability only, not Raspberry Pi ARM64, graphics, codecs or devices. No mandatory static type checker is introduced;
 revisit typing when substantive contracts warrant it.
 
@@ -46,7 +46,7 @@ enables WAL; ordinary access validates it. Use SQLAlchemy `NullPool` so each uni
 of work gets a fresh connection, closed on completion. Each process constructs
 its own engine after process creation; never pass connections/sessions across
 process boundaries. SQLAlchemy emits explicit deferred `BEGIN` for consistent
-transactional reads and DDL on Python 3.11 and later, overriding sqlite3 legacy
+transactional reads and DDL, overriding sqlite3 legacy
 transaction handling. Do not override isolation level on these connections.
 
 WAL permits readers alongside one writer, not concurrent writers. All owners use
@@ -207,6 +207,10 @@ Clean installation then uses `pip install --require-hashes --only-binary=:all:
 Targets never resolve fresh unconstrained dependencies or fall back to source
 builds; unavailable compatible wheels fail visibly.
 
+New bundles must declare the current Python range exactly. Forward update can
+still recognize an installed predecessor declaring `>=3.11,<3.15` after the
+usual wheel and installed-payload checks. The host must meet the new floor.
+
 Future release tags must be exactly `v<project.version>`, such as `v0.1.0rc1` or
 `v0.1.0`. Tag, wheel metadata, installed `importlib.metadata.version("postcardscene")`,
 Overview and release manifest must agree exactly before publication; #143 owns
@@ -261,7 +265,7 @@ closed immutable package/tool/seat/action plan. Ubuntu checks the separately
 installed Google Chrome Stable ARM64 package against Google's scoped signed APT
 authority. The installer package plan contains only distro archive packages.
 Other recognized host families have no production browser fallback. Distro CPython
-3.11–3.14 with venv/ensurepip is required before provisioning. Default logind/PAM
+3.12–3.14 with venv/ensurepip is required before provisioning. Default logind/PAM
 and explicit seatd retain #62 ownership. Missing installable tools are actionable;
 unknown package authority, unsafe/non-local roots, existing unrecognized
 accounts/installations/units and unavailable host facts fail closed. Tty1/getty
