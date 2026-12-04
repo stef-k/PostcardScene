@@ -271,7 +271,9 @@ known exploited issue, and restart `postcardscene-runtime.service` in the same
 maintenance window so the running browser cannot retain old code. Refresh
 APT, verify the official candidate, then use
 `sudo apt-get install --only-upgrade --no-remove google-chrome-stable:arm64`.
-Verify the installed version and runtime status after restart. Ubuntu's default
+Verify package integrity with `sudo dpkg --verify google-chrome-stable:arm64`
+and the installed version before restarting playback, then check runtime status.
+Ubuntu's default
 unattended-upgrades rules do not cover Google. The operator owns this policy
 even when local automation performs it. Do not hold an old build, bypass
 signatures or use another browser if the verified update is unavailable.

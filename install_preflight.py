@@ -255,6 +255,10 @@ def package_file(host, package, path, *, prefix="/usr/"):
 
 def owned(host, package, path):
     package_file(host, package, path)
+    package_integrity(host, package)
+
+
+def package_integrity(host, package):
     status, output = host.command(("/usr/bin/dpkg", "--verify", package))
     if status or output.strip():
         raise Rejected("unsupported_tool_authority")
@@ -541,6 +545,7 @@ def chrome_check(host, distro, release):
         mode = host.lstat(path).st_mode
         if not stat.S_ISREG(mode) or not mode & 0o111:
             raise Rejected("tool_unavailable")
+    package_integrity(host, chrome.PACKAGE + ":arm64")
     return Tool(chrome.PACKAGE, chrome.LAUNCHER, "installed")
 
 

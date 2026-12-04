@@ -479,7 +479,7 @@ def test_missing_pam_logind_and_foreign_account(seat):
 
 
 @pytest.mark.parametrize(
-    "damage", ["source", "key", "signature", "origin", "old_version"]
+    "damage", ["source", "key", "signature", "origin", "old_version", "executable"]
 )
 def test_chrome_authority_and_security_policy_fail_closed(damage):
     host = FixtureHost()
@@ -487,6 +487,12 @@ def test_chrome_authority_and_security_policy_fail_closed(damage):
     reason = "chrome_apt_authority_invalid"
     if damage == "source":
         host.files[chrome.SOURCE] += "Trusted: yes\n"
+    elif damage == "executable":
+        host.overrides[("/usr/bin/dpkg", "--verify", "google-chrome-stable:arm64")] = (
+            0,
+            "secret modified file",
+        )
+        reason = "unsupported_tool_authority"
     elif damage in {"key", "signature"}:
         pf.preflight(host)
         tool = "/usr/bin/gpg" if damage == "key" else "/usr/bin/gpgv"
