@@ -85,6 +85,80 @@ services continued without another reboot or service restart.
 This record qualifies the tested graphics baseline, not an exact final V0
 release candidate or another OS, Pi model or display configuration.
 
+## Installed web scenes (#84)
+
+The 2026-12-04 run reused the reference Pi 5, Ubuntu Server 26.04.1 ARM64,
+native Chrome Stable `158.0.8127.107-1` and labwc above. DRM showed HDMI-A-2
+connected. The LG was driven at 1920×1080/60 Hz and scale 1. Captures used
+the native labwc output, not Chrome screenshots, a virtual display or a new
+human panel inspection. [#93](93-browser-decision.md) remains the authority
+for the managed browser and #31/#66 for the display baseline. This was not a
+repeat of graphics, hotplug, audio or mixed-Sequence qualification.
+
+The tested application source was main at
+`da396e6c7d282902b02ce28d284b3889b57fade8`. A temporary wheel from that clean
+checkout (SHA-256 `dc44d17653e73a98819d64acb24c98e044165582c421e09c5541f704847bc272`)
+supplied the Python payload to the installed runtime service through a
+temporary override. The installed venv, launcher, runtime UID, real Wayland
+seat and managed profiles were retained. No release or host package was
+replaced. A separate local production WSGI instance used a disposable
+database, signing key and administrator. The administrator signed in normally
+and saved CSRF-protected Sources, Widgets, Scenes and Sequences. The runtime
+played `web_url → web_view → WebRenderer → UNTRUSTED_WEB` on the real output.
+The original management service remained active and its account was not used.
+
+| Case | Native observation |
+| --- | --- |
+| Public HTTPS and private LAN HTTP | Chrome displayed the public Example Domain page and a controlled private-IP HTTP page through the same kiosk context. The LAN page showed 1920×1080 CSS pixels at DPR 1. Both were legible in the native capture, although one writing system on the public page rendered missing-glyph boxes. Site layouts, fonts and other assets still depend on the page and host. |
+| Replacement and HTTP status | A warmed kiosk navigated from one fixture document to another with a fresh request and unchanged browser owner. A fixture HTTP 503 with a loadable document rendered normally. There is no page-health inference from HTTP status. |
+| Connection refused and untrusted TLS | Each failed replacement used the current owner, retired it, retried with a fresh one and retired that owner before another valid scene. Valid output was visible in about 3 s after each command. The deliberate self-signed certificate had a matching IP SAN but was untrusted. Chrome did not load it, the fixture received no HTTP request, and the host's default-trust check identified the self-signed certificate. No flags, trust overrides or certificate exceptions were used. |
+| Attachment | The controlled download response was requested twice, with distinct owners. No fixture download was found in the runtime home. The valid next scene returned in about 3 s. |
+| Browser killed during navigation | Killing the exact managed untrusted Chrome leader during a delayed response left black content beneath the transient controls. A different owner retried and displayed the target about 5.4 s after the kill. The next valid page displayed normally. |
+| Hung response and cancellation | The stalled endpoint received exactly two requests about 16.1 s apart. The capture after controls hid was black at every pixel. After the second owner retired, the next valid page was visible 32.8 s after selection. In a separate automatic pending presentation, Next cancelled the stalled target without retry and showed a valid page in about 1.5 s. |
+
+During the stall and after recovery the installed login and the authenticated
+fixture control page both remained responsive. The retry counts above refer
+to a single presentation, not future Scene/Sequence scheduling. The OS
+cleanup-uncertainty branch was not faulted on the appliance. The focused
+software checks cover retained cleanup authority and no retry in that case.
+
+### Isolation, persistence and limits
+
+The protected settings URL rendered the login form in the kiosk while the
+separate administrator client opened that same URL with its authenticated
+session. Switching from web to the trusted return image and back retired
+the previous owner each time. The image used its own private profile and
+local frame authority, and its temporary frame listener did not remain
+available. The fixture cookie was found only in the untrusted profile.
+No browser was navigated manually or via the inspection probe. The probe
+read local target metadata and process ownership only. Service diagnostics
+contained no fixture URL marker, session-cookie name or CDP path. The
+focused software checks retain scheme/userinfo validation and download
+policy coverage under #64/#82.
+
+The LAN origin's ordinary cookie and local storage survived the managed
+browser replacement and a second fresh untrusted owner using the same profile.
+The first switch about 15 s after seeding lost the not-yet-durable fixture
+cookie. Seeding again and allowing about 45 s before switching preserved it.
+That observation is not a guaranteed Chrome flush time.
+Profiles remain replaceable and outside backup/restore. There is no
+third-party login provisioning, credential injection or portable session.
+
+A 10 s static LAN sample used about 1% of one CPU core and 315 MiB at sample
+start falling to 314 MiB at end for the entire runtime cgroup. SoC temperature
+was about 46 °C. These are spot checks, not a soak or resource ceiling.
+The supported web claim is limited to this Ubuntu/Pi/Chrome 1080p reference.
+No Raspberry Pi OS, other Pi model, native 4K HDMI (#194), arbitrary
+authenticated site, panel protection (#10), full mixed-Sequence runtime (#94)
+or final security audit (#29) is qualified here.
+
+The temporary runtime override, WSGI instance and test database were removed
+after clearing the fixture cookie and local storage. The original installed
+payload, database and configuration matched their pre-run hashes. Graphics
+and production web invocations were unchanged. Runtime was restored to
+None / Idle, production login returned 200, and all 2,073,600 pixels in the
+final capture of the connected HDMI output were black.
+
 [dev4]: https://github.com/stef-k/PostcardScene/releases/tag/v0.1.0.dev4
 [pointer]: https://wayland.app/protocols/wlr-virtual-pointer-unstable-v1
 [keyboard]: https://wayland.app/protocols/virtual-keyboard-unstable-v1

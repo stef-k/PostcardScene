@@ -481,8 +481,8 @@ no profile wipe/copy machinery is added to emulate incognito.
 Scene duration and Sequence overrides own dwell, executed later by #8. Each new
 web presentation navigates freshly; V0 has no web-specific duration or periodic
 reload option. Third-party pages may continue their own scripts/timers/network;
-future Pause holds Scene progression without freezing web execution. #82 launches
-no browser and adds no Scene/Sequence execution. #84's physical Pi/browser support remains gated on #31.
+Pause holds Scene progression without freezing web execution. #82 launches no
+browser and adds no Scene/Sequence execution.
 Production CDP stays private to local controller authority and is not a Flask API.
 
 #83 implements synchronous `web_renderer.WebRenderer(surfaces)` with
@@ -506,8 +506,10 @@ be guaranteed when the OS refuses retirement.
 
 `WebRendererError` exposes only `WebFailure` (`invalid_target`, `unavailable`,
 `cancelled`, `cleanup_failed`) and a secondary `cleanup_failed` boolean. It retains
-no URL/target or successful-page state. #8 owns subsequent skip/fallback decisions;
-#84 remains physically gated, and these software contracts claim no Pi/HDMI support.
+no URL/target or successful-page state. #8 owns subsequent skip/fallback decisions.
+[#84](../evidence/66-pi-phase-b.md#installed-web-scenes-84) qualifies the web
+path on the #31 native 1080p reference only. The mixed-Sequence and final
+security gates remain separate.
 
 ## Live updates
 

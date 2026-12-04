@@ -101,7 +101,9 @@ unsupported content safely.
 authenticated structured web Source management. The isolated untrusted-web profile
 may persist ordinary site state but remains replaceable/non-backup state. Rendering
 is supplied by #83 with bounded fresh navigation, one fresh-browser retry and
-black fallback; physical web support #84 remains gated on #31.
+black fallback. [#84](evidence/66-pi-phase-b.md#installed-web-scenes-84) qualifies
+the web path on the native 1080p #31 reference and supplies the web evidence for
+#94. It does not qualify mixed Scenes, panel protection or native 4K.
 
 - supported HTTP/HTTPS URL scene/widget
 - Chromium kiosk integration

@@ -139,7 +139,18 @@ administration and trusted images, replaceable, excluded from backup/restore,
 and may start clean on a replacement host. This is not supported third-party
 login provisioning or session portability; see [Chromium operations](operations/display.md#isolated-chromium-control-64).
 Scene/Sequence owns dwell. New presentations navigate freshly; no periodic reload
-setting is provided. Pages may run their own timers/scripts even when future
-Scene progression is paused. URL management/resolution is implemented by #82;
-rendering (#83), composition execution (#8) and physical Pi/browser support
-(#84, gated on #31) remain separate work.
+setting is provided. Pages may run their own timers and scripts while Scene
+progression is paused.
+
+To display a page, save a Web URL Source, select it in a Web view Widget, put
+the Widget in a single Scene, then add that Scene to an active Sequence. The
+[installed 1080p Pi 5 run](evidence/66-pi-phase-b.md#installed-web-scenes-84)
+qualified this route on Ubuntu Server 26.04.1 ARM64 with native Google Chrome
+Stable. It tested both a public HTTPS page and a private-IP HTTP page. Other
+distros and native 4K HDMI are not qualified by this run.
+
+A browser-level load failure gets at most one fresh-browser retry per
+presentation. If both attempts fail and cleanup succeeds, the display falls
+back to black before the runtime advances. A page the browser successfully
+loads can still be an HTTP error page. PostcardScene does not interpret the
+site's response or guarantee that interactive pages work unattended.

@@ -121,6 +121,10 @@ mode policy, bounded hotplug polling seam and safe diagnostics; #124 runs one
 monitor in RuntimeHost, serialized with intentional signal power operations. #64 provides one packaging-neutral isolated Chromium
 lifecycle/navigation controller. #58 and #83 provide the trusted image and
 isolated web adapters, respectively. #93 connects them to runtime playback.
+The [Pi web qualification](docs/evidence/66-pi-phase-b.md#installed-web-scenes-84)
+covers public HTTPS and intentional LAN HTTP on the same native 1080p path.
+See [Web URL Sources](docs/sources.md#web-url-sources) for setup and browser
+trust and sign-in limits.
 Ubuntu production uses only Google Chrome Stable ARM64, with the
 [signed APT prerequisite and host update policy](docs/operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
 Managed playback is off by default. The runtime guide describes the explicit
