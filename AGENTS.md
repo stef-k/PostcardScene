@@ -341,7 +341,7 @@ Before a public distributable release, include the project license and required 
 
 ## Project validation targets
 
-In addition to the globally supplied testing/review workflow, PostcardScene changes should cover the relevant product-specific seams:
+In addition to the globally supplied testing/review workflow, select the relevant product-specific validation seams below according to the changed behavior and actual risk. These are validation areas, not a mandatory per-change checklist or a requirement for separate tests at every layer. Prefer existing behavioral coverage and representative integrated evidence.
 
 - source/path safety and symlinks;
 - source/catalog reconciliation and outage recovery;
@@ -374,6 +374,10 @@ uv run python -c "import postcardscene; import postcardscene.web; import postcar
 ```
 
 For #12 itself these commands define the bootstrap contract to make valid. After #12 lands, they are the canonical project-local commands unless a later issue deliberately changes the toolchain.
+
+The pull-request Quality workflow skips changes confined to `docs/` and `AGENTS.md`.
+Use relevant documentation checks for those changes. `README.md` still triggers
+Quality because it is a package input. Native release validation is unchanged.
 
 #152 splits operations into a landing page and three domain guides, all subject
 to ordinary Markdown document and section thresholds. The obsolete monolith

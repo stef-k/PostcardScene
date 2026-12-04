@@ -2,6 +2,10 @@ name: Quality
 
 on:
   pull_request:
+    paths-ignore:
+      # README.md is a package input, so do not exclude Markdown by extension.
+      - 'docs/**'
+      - 'AGENTS.md'
 
 permissions:
   contents: read
