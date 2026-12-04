@@ -83,7 +83,9 @@ def media_fixture(path, *, audio=True, video=True):
     )
 
 
-def composition(catalog, *, media="av", opted_in=False, dwell=None, repeat=False):
+def composition(
+    catalog, *, media="av", opted_in=False, dwell=None, repeat=False, volume=67
+):
     db, source_id, root, policy = catalog
     path = root / "private-original.webm"
     if media == "corrupt":
@@ -107,7 +109,7 @@ def composition(catalog, *, media="av", opted_in=False, dwell=None, repeat=False
             name="Video",
             kind="video",
             source_id=source_id,
-            configuration={"audio_enabled": opted_in, "volume": 67},
+            configuration={"audio_enabled": opted_in, "volume": volume},
         )
         scene = domain.create_scene(
             session, name="Video", layout="single", placements=[("main", widget.id)]
@@ -321,7 +323,7 @@ def test_real_frame_transport_audio_route_loss_and_eof(catalog, browser, monkeyp
         "postcardscene.runtime.canvas_video.hdmi_pcm_owner", lambda _: pcm_owner
     )
     monkeypatch.setattr(controller, "owns_process", lambda pid: pid == 42)
-    db, policy, step = composition(catalog, opted_in=True)
+    db, policy, step = composition(catalog, opted_in=True, volume=0)
     presenter = ScenePresenter(db, policy, surfaces, hdmi_card="vc4hdmi1")
     ready = presenter.show(step, start_paused=True, cancelled=not_cancelled).content
     assert ready.seekable and 3.9 <= ready.duration_seconds <= 4.1
@@ -335,14 +337,17 @@ def test_real_frame_transport_audio_route_loss_and_eof(catalog, browser, monkeyp
         assert inspect_video(controller) == dict(
             paused=True,
             muted=True,
-            volume=0.67,
+            volume=0,
             width=width,
             height=height,
             fit="contain",
         )
     sought = presenter.seek_relative(1.5, cancelled=not_cancelled)
     assert 1.4 <= sought.position_seconds <= 1.6 and inspect_video(controller)["paused"]
-    assert not presenter.resume(cancelled=not_cancelled).audio_available
+    silent = presenter.resume(cancelled=not_cancelled)
+    assert not silent.audio_available and silent.volume == 0
+    initial_increase = presenter.set_volume(10, cancelled=not_cancelled)
+    assert not initial_increase.audio_available and initial_increase.volume is None
     with pytest.raises(PresentationError, match="^unavailable$"):
         presenter.set_volume(35, cancelled=not_cancelled)
     pcm_owner = 42

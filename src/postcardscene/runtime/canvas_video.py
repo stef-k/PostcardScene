@@ -50,7 +50,9 @@ def _snapshot(state, audio_verified=False):
         seekable=not ended and state["seekable"],
         audio_available=audio,
         muted=state["muted"] if audio else None,
-        volume=state["volume"] if audio else None,
+        # Chrome does not open a PCM at initial volume 0. Permit one increase
+        # on an armed track without advertising a verified audio route.
+        volume=state.get("volume") if audio or state.get("volume") == 0 else None,
     )
 
 
@@ -135,6 +137,7 @@ class CanvasVideo:
                         browser, deadline, VideoCommand.ARM_AUDIO, audio_volume
                     )
                     self._audio_armed = state["accepted"]
+                    state = self._check_audio_route(browser, deadline, state)
                 ready = _snapshot(state)
                 self._paused = start_paused
                 if not start_paused:
@@ -223,7 +226,7 @@ class CanvasVideo:
                     return None
                 if not state["ended"]:
                     state = self._check_audio_route(browser, deadline, state)
-                    if command in _AUDIO_CONTROLS and not self._audio_verified:
+                    if not self._control_available(state, command, value):
                         return None
                     state = self._apply(browser, deadline, state, command, value)
             if state["ended"]:
@@ -251,6 +254,17 @@ class CanvasVideo:
         self._surfaces.stop()
         self._end = _snapshot(state)
         return self._end
+
+    def _control_available(self, state, command, value):
+        return (
+            command not in _AUDIO_CONTROLS
+            or self._audio_verified
+            or (
+                command == VideoCommand.SET_VOLUME
+                and state.get("volume") == 0
+                and value > 0
+            )
+        )
 
     def _check_audio_route(self, browser, deadline, state):
         if not self._audio_armed:

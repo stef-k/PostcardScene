@@ -67,6 +67,11 @@ class ControlState:
     def encode(self):
         return json.dumps(asdict(self), separators=(",", ":"), ensure_ascii=True)
 
+    @property
+    def can_raise_silent_volume(self):
+        """A valid zero-volume track can try opening its configured PCM."""
+        return not self.audio and self.volume == 0
+
 
 def decode_state(line):
     try:
@@ -103,4 +108,6 @@ def buttons(state):
                 (Action.VOLUME_UP, "Volume +10"),
             )
         )
+    elif state.can_raise_silent_volume:
+        result.append((Action.VOLUME_UP, "Volume +10"))
     return result
