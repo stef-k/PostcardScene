@@ -11,9 +11,14 @@ from postcardscene.power import CecBackend, DdcBackend, SignalBackend
 from postcardscene.runtime.catalog_refresh import CatalogRefreshWorker
 from postcardscene.runtime.controls import ControlsCleanupError
 from postcardscene.runtime.launch import playback_components
+from postcardscene.runtime.operating_target import (
+    PlaybackSuppression,
+    ScheduleOperatingTarget,
+)
 from postcardscene.runtime.output import OutputMonitor
 from postcardscene.runtime.panel import PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl, panel_status
+from postcardscene.runtime.schedule import ScheduleWorker
 
 
 class Lifecycle(StrEnum):
@@ -75,6 +80,8 @@ class RuntimeHost:
         )
         self.panel_coordinator = None
         self.panel_control = None
+        self.suppression = None
+        self.schedule_worker = None
         if config is not None and config.get("PANEL_POWER_RUNTIME_ENABLED", False):
             if database is None:
                 raise ValueError("Panel runtime requires Database.")
@@ -89,8 +96,18 @@ class RuntimeHost:
                     mutation_guard=mutation_guard,
                     stop_event=self.stop_event,
                 ),
+                wait_for_operating=self.playback_worker is not None,
             )
             self.panel_control = PanelControl(self.panel_coordinator, self.stop_event)
+            if self.playback_worker is not None:
+                self.suppression = PlaybackSuppression(
+                    self.playback_worker, self.stop_event, schedule=True
+                )
+                self.schedule_worker = ScheduleWorker(
+                    database,
+                    ScheduleOperatingTarget(self.suppression, self.panel_coordinator),
+                    self.stop_event,
+                )
 
         if config is not None:
             self.output_monitor = OutputMonitor(
@@ -117,6 +134,10 @@ class RuntimeHost:
     @property
     def panel_status(self):
         return panel_status(self.panel_coordinator)
+
+    @property
+    def schedule_status(self):
+        return self.schedule_worker.status if self.schedule_worker else None
 
     @property
     def status(self) -> RuntimeStatus:
@@ -153,7 +174,12 @@ class RuntimeHost:
                 if self.output_monitor is not None:
                     self.output_monitor.start()
                     started.append(self.output_monitor)
-                for component in (self.playback_worker, self.controls):
+                if self.playback_worker is not None:
+                    self.playback_worker.start(
+                        initially_suppressed=self.suppression is not None
+                    )
+                    started.append(self.playback_worker)
+                for component in (self.controls, self.schedule_worker):
                     if component is not None:
                         component.start()
                         started.append(component)
@@ -188,9 +214,12 @@ class RuntimeHost:
         controls_failed = self.controls in started and self.controls.failure is not None
         # Always attempt remaining cleanup, preserving the first failure.
         cleanup = []
+        if self.schedule_worker is not None and self.schedule_worker in started:
+            # Shared cancellation closes both command seams before this join.
+            cleanup.append(self.schedule_worker.join)
+            started.remove(self.schedule_worker)
         if self.playback_worker is not None and self.playback_worker in started:
-            # Shared cancellation closes the command gate. Wake and retire media
-            # before waiting on any other component's teardown.
+            # Wake and retire media before waiting on the other owners.
             cleanup.append(self.playback_worker.join)
             started.remove(self.playback_worker)
         if self.panel_control is not None:

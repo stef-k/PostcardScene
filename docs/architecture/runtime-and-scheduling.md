@@ -72,8 +72,9 @@ suspension uses fixed reason `intentional_signal_sleep` and retains the last
 truthful display snapshot. Both properties are in-process only, for later #26
 use, without general IPC or web API. Suspension does not prove physical standby.
 See the [shared mutation ordering](graphics-and-panel.md#shared-display-mutation-124).
-#104 owns schedule/playback wiring; #115 owns static protection; #66 retains
-physical Raspberry Pi/HDMI/hotplug evidence.
+#104 joins the schedule to both playback and panel power as described below.
+#115 owns static protection and #66 retains physical Raspberry Pi/HDMI/hotplug
+evidence.
 
 ## Scene/sequence runtime behavior
 
@@ -239,10 +240,12 @@ Ineligible occurrences within a live epoch still consume the attempt budget.
 There is no configuration notification service.
 
 `set_output_suppressed(bool)` retires the active owner and its content/audio,
-holds progression and retains
-the logical current identity and user Pause. Release revalidates/re-presents that
-identity or enters normal bounded fallback. Video position restoration is not
-promised. #9/#10 own suppression policy; this seam makes no physical-power claim.
+holds progression and retains the logical current identity and user Pause.
+Controls hide and disable input from the suppressed snapshot. The playback
+mailbox rejects transport while suppressed even when a command races that
+snapshot. Release revalidates/re-presents the logical identity or enters normal
+bounded fallback. Video position restoration is not promised. This seam makes
+no physical-power claim.
 
 Frozen thread-safe `status` contains fixed state/reason, composition IDs, remaining
 dwell at the last update and optional bounded video progress/audio capabilities.
@@ -378,9 +381,11 @@ an uncooperative call causes a fixed fatal shutdown timeout rather than a clean
 shutdown claim. The daemon thread preserves process exit in that case.
 
 The sole target takes active intent and a cancellation predicate, returning
-`applied`, `unavailable`, or `cleanup_failed`. Successful unchanged state is not
+`applied`, `unavailable`, or `cleanup_failed`. Settled unchanged state is not
 reapplied. Read/evaluation and ordinary target failures retain the last successful
-state and retry at the bounded cadence. Expired overrides use the baseline now
+state in status and retry at the bounded cadence. A partly applied target must
+reconcile even if the decision reverses to the last successful value.
+Expired overrides use the baseline now
 and compare-clear the exact observed authority; failed durable cleanup degrades
 without reversing that decision. Target cleanup uncertainty is fatal, sets the
 shared stop event, and prevents further transitions. Frozen lock-protected status
@@ -391,10 +396,39 @@ schedule status is persisted.
 persistence helpers and request-time pure evaluation. Draft Add/Remove never
 writes; complete Save replaces enablement/windows atomically. Overrides use
 separate POST/CSRF actions. No request starts runtime work or sends commands.
-The live playback/panel join (#104) remains unimplemented.
-RuntimeHost does not construct this worker until its real operating target exists;
-there is no temporary playback or panel owner. Keep-active intent never bypasses #10
-panel/static-content protection; physical power capability remains separate.
+
+### Live operating target (#104)
+
+With both owners configured, RuntimeHost starts exactly one schedule worker
+after playback, controls and panel ownership exist. Playback starts held and
+panel power defers default operating reconciliation until the first current
+decision. An unreadable startup schedule cannot briefly launch media or trigger
+a default wake. A host without both owners retains its standalone development
+capabilities and starts no schedule worker.
+
+One process-local gate serializes two fixed reasons, schedule and protection.
+It sends #89's boolean suppression command only when their OR changes and
+commits changed reasons after authoritative completion. It cancels overdue queued
+commands or stops the process if in-flight completion is uncertain. #104 uses
+the schedule reason. #115 will own the protection reason and must establish it
+before requesting protection sleep.
+
+Sleep establishes suppression and retires playback/audio before submitting
+panel operating sleep. Panel failure keeps playback suppressed. Wake submits
+panel operating active first and waits for current readiness including #112's
+handshake. A pending generation survives across polls for long handshakes. If
+protection owns sleep, the target can accept operating active without claiming
+physical wake or clearing the protection reason. Opposite diagnostic readiness
+does not release playback. Wake clears only the schedule reason and retains
+user Pause. See [panel power ownership](graphics-and-panel.md#live-panel-ownership-113).
+
+The worker consumes saves, timezone changes, clock corrections and override
+expiry within the existing 15-second reevaluation cadence. Owner convergence
+can take longer when a wake delay or recoverable failure is involved. In-process
+`host.schedule_status` uses only #102's fixed vocabulary. Shutdown closes both
+command seams via the shared stop event, joins scheduling first, then retires
+playback and the remaining owners without clearing reasons or requesting power.
+Cleanup uncertainty is fatal.
 
 ### Content scheduling
 

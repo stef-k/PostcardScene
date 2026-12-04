@@ -101,7 +101,10 @@ in Chrome SceneCanvas, with optional, explicitly routed HDMI audio. See the
 tested profiles, mounted-media limits and unqualified combinations, including
 HEVC and native 4K source video.
 
-Display power management is separate from graphics rendering. The application should support configurable schedules and attempt physical panel standby using the best available method:
+Display power management is separate from graphics rendering. With playback and
+panel power enabled, the operating schedule silences playback before requesting
+panel standby. Playback resumes only after panel wake is ready, and stays paused
+if you had paused it. The panel coordinator can use:
 
 1. HDMI-CEC for compatible TVs.
 2. DDC/CI for compatible monitors.
@@ -481,7 +484,9 @@ the host timezone database installed and current. This stores appliance
 configuration only: it does not change the host clock. **Schedule** uses this
 timezone for weekly active windows and bounded temporary active/sleep overrides;
 see the [schedule operator guide](docs/operations/runtime.md#weekly-schedule-and-temporary-overrides).
-Schedule shows configured intent; live playback/panel integration remains pending. The dark/light toggle remains a browser-local presentation choice.
+Schedule shows configured intent rather than observed panel state. Physical
+standby and wake depend on the display and backend. The dark/light toggle remains
+a browser-local presentation choice.
 
 **Overview** shows the installed application version and the exact schema revision
 only after the shared database health check succeeds. An unsuccessful check shows

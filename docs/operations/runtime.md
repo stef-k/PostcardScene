@@ -388,14 +388,19 @@ the decision. **Resume schedule now** clears the override and returns to the sav
 baseline. These actions do not save an unsaved weekly draft. There is no indefinite
 override; Keep active never disables panel/static-content protection.
 
-Flask only saves durable configuration. The schedule worker reevaluates within
-15 seconds once connected, including after restarts and clock/timezone changes.
-The worker capability exists, but its live playback/panel target and RuntimeHost
-wiring remain #104; physical power and panel protection remain #10. Saving a
-schedule or override does not yet control or prove panel standby/wake, playback,
-or audio suppression. The page sends no runtime commands or hardware probes.
+Flask only saves durable configuration. With playback and panel power enabled,
+the runtime evaluates current intent at startup and reevaluates within 15 seconds
+after saves, clock/timezone changes and override expiry. It never replays missed
+transitions. Configuration does not send an immediate command to the runtime.
 
-
+Sleep retires playback and audio before requesting panel standby. It holds
+playback even when panel standby cannot be confirmed. Wake waits for panel
+readiness and any configured wake delay before releasing playback. A user Pause
+survives sleep and wake. Exact video position is not guaranteed. Keep active
+cannot bypass panel protection. Unavailable operations retry on the bounded cadence.
+The [Display page](display.md#display-settings-status-and-tests) distinguishes
+signal-only evidence from physical state. A schedule decision or blank screen
+does not prove physical standby. Physical standby/wake qualification remains #116.
 
 ## Security audit and host trust (#134)
 

@@ -51,7 +51,17 @@ class PanelCoordinator:
     effective target convergence (inspect status for protection and evidence).
     """
 
-    def __init__(self, database, stop_event, *, cec, ddc, signal, clock=monotonic):
+    def __init__(
+        self,
+        database,
+        stop_event,
+        *,
+        cec,
+        ddc,
+        signal,
+        wait_for_operating=False,
+        clock=monotonic,
+    ):
         self.database = database
         self.stop_event = stop_event
         self._backends = (cec, ddc, signal)
@@ -59,6 +69,8 @@ class PanelCoordinator:
         self._lock = Lock()
         self._changed = Event()
         self._status = PanelStatus()
+        self._external_operating = wait_for_operating
+        self._awaiting_operating = wait_for_operating
         self._failure = None
         self._generation = 0
         self._pending = None
@@ -83,7 +95,14 @@ class PanelCoordinator:
         """Gate future output reconciliation through uncertain sleep/wake too."""
         with self._lock:
             s = self._status
-            return s.active_backend == Kind.SIGNAL and (
+            if self._awaiting_operating:
+                # The output monitor can enable an output. Wait for current
+                # operating intent before it or the panel can try a default wake.
+                return True
+            signal_possible = s.active_backend == Kind.SIGNAL or (
+                self._external_operating and s.active_backend is None
+            )
+            return signal_possible and (
                 s.protection_sleep
                 or s.diagnostic_active is False
                 or (s.diagnostic_active is None and not s.operating_active)
@@ -111,14 +130,17 @@ class PanelCoordinator:
             previous = self._pending
             if self.stop_event.is_set():
                 outcome = Outcome.STOPPED
-            elif (
-                field == "diagnostic_active" and value and self._status.protection_sleep
+            elif field == "diagnostic_active" and (
+                self._awaiting_operating or (value and self._status.protection_sleep)
             ):
+                # Until the first operating intent there is no policy to restore.
                 outcome = Outcome.REJECTED
             else:
                 self._status = replace(self._status, **{field: value}, state="starting")
                 if field == "diagnostic_active":
                     self._expires = self._clock() + TEST_SECONDS
+                elif field == "operating_active":
+                    self._awaiting_operating = False
                 self._generation += 1
                 self._pending = result
                 outcome = None
@@ -184,6 +206,8 @@ class PanelCoordinator:
     def _target(self):
         with self._lock:
             s = self._status
+            if self._awaiting_operating and not s.protection_sleep:
+                return None
             active = not s.protection_sleep and (
                 s.operating_active
                 if s.diagnostic_active is None
@@ -320,7 +344,10 @@ class PanelCoordinator:
             self._settle(self._generation, Outcome.DEGRADED)
             return
         self._publish(configured_backend=settings.display_power_backend)
-        generation, active = self._target()
+        target = self._target()
+        if target is None:
+            return
+        generation, active = target
         self._pass_generation = generation
         ready = self._reconcile(active, settings)
         if self._cancelled():

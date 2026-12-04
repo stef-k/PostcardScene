@@ -322,8 +322,8 @@ SQLite enforces non-null values, backend vocabulary, integer storage and ranges.
 These settings are durable appliance state for backup/restore. CEC/DDC selectors
 remain trusted host/install authority, outside these administrator policy fields.
 #111 supplies backend execution, #112/#113 runtime ownership, and #114 the
-authenticated Display policy/status/test page. Schedule/playback integration,
-live protection enforcement and physical evidence remain #104/#115/#116.
+authenticated Display policy/status/test page. #104 joins live scheduling and
+playback. Live protection enforcement and physical evidence remain #115/#116.
 
 The host/runtime remains alive while the panel sleeps so administration, scheduling, catalog reconciliation, and later provider refresh can continue.
 
@@ -396,8 +396,8 @@ Pi/display compatibility, actual standby or non-root permission claims.
 `runtime.panel.PanelCoordinator` is independently constructed with a database,
 shared stop Event and exclusive CEC/DDC/signal backend instances. Its one thread
 owns every backend call. #113 supplies live RuntimeHost construction and local
-transport below; #114 supplies Display UI. Schedule/playback suppression and
-static-dwell enforcement remain later work.
+transport below; #114 supplies Display UI. Suppression is owned outside the
+panel coordinator. #115 retains static-dwell enforcement.
 
 The closed hierarchy is protection sleep > transient diagnostic > operating
 intent. Operating defaults active, protection clear. `apply_operating(bool)`,
@@ -456,12 +456,19 @@ and outages. No mode reconciliation is necessary for wlopm power changes, which
 retain output configuration. No second output loop or mode policy is introduced.
 
 `intentional_signal_sleep` covers pending signal sleep and latches attempted off
-until confirmed signal on, including cancelled/uncertain readback and wake. The
-#124 output monitor suspends #63 mode reconciliation while this gate holds.
+until confirmed signal on, including cancelled/uncertain readback and wake. With
+the #104 join it also holds #63 mode reconciliation before the first schedule
+decision and during initial sleep while signal is still a possible backend.
+The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
 socket exposes this gate with the fixed #112 status and diagnostic intents; see
-[operations](../operations/display.md#live-panel-runtime-and-local-control-113). #104/#115
-retain scheduling, playback suppression and static-protection integration.
+[operations](../operations/display.md#live-panel-runtime-and-local-control-113).
+[The #104 target](runtime-and-scheduling.md#live-operating-target-104) waits for
+playback retirement before requesting operating sleep and uses this owner's
+effective readiness before clearing schedule suppression on wake. Protection
+retains priority over operating intent. Diagnostics test only the panel and
+never clear playback suppression. They are rejected before the first operating
+intent on a joined host because there is no policy to restore on expiry.
 
 ### Shared display mutation (#124)
 
@@ -506,7 +513,7 @@ explicitly leaves physical state unknown, and unknown/degraded results make no
 standby claim. Test wake cannot bypass the coordinator's protection latch; tests
 change no durable policy or schedule. Flask sends only the fixed local socket
 actions and never executes hardware commands or exposes trusted host selectors.
-The page explicitly labels pending schedule/playback and protection enforcement.
+The page distinguishes live scheduling from pending static-protection enforcement.
 
 ## Burn-in and static-content protection
 

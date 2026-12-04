@@ -1,0 +1,212 @@
+"""Exercise the schedule join with the real host, playback and panel owners."""
+
+from datetime import UTC, datetime, timedelta
+from queue import Queue
+from threading import Event, Thread
+
+import pytest
+from test_panel_coordinator import Backend
+from test_runtime_playback import _web_scenes, wait_for
+from test_runtime_playback import configured as configured
+from test_runtime_playback import endpoints as endpoints
+from test_runtime_playback import managed_configuration as managed_configuration
+
+from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
+from postcardscene.graphics.local_input import emit
+from postcardscene.operating_schedule import (
+    WeeklyWindow,
+    get_operating_schedule,
+    replace_operating_schedule,
+    set_temporary_override,
+)
+from postcardscene.power import Kind, State
+from postcardscene.runtime import Lifecycle, RuntimeHost
+from postcardscene.runtime.panel import Outcome as PanelOutcome
+from postcardscene.runtime.panel_control import PanelControl
+from postcardscene.runtime.presentation import Outcome
+from postcardscene.settings import set_display_power_settings, set_timezone
+
+
+@pytest.fixture
+def scheduled_host(catalog, managed_configuration, endpoints, tmp_path, monkeypatch):
+    database, _, _, policy = catalog
+    _, ready = managed_configuration
+    ready.set()
+    _web_scenes(database, 1)
+    signal = Backend(Kind.SIGNAL, State.OFF)
+    monkeypatch.setattr("postcardscene.runtime.SignalBackend", lambda *a, **k: signal)
+    monkeypatch.setattr(
+        "postcardscene.runtime.PanelControl",
+        lambda panel, stop: PanelControl(panel, stop, tmp_path / "panel.sock"),
+    )
+    set_display_power_settings(database, "signal", 0, 1800)
+    host = RuntimeHost(
+        database,
+        policy,
+        {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True},
+    )
+    return host, signal
+
+
+def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
+    scheduled_host, endpoints, monkeypatch
+):
+    host, signal = scheduled_host
+    worker = host.schedule_worker
+    panel = host.panel_coordinator
+    playback = host.playback_worker
+    db = worker.database
+    overlay_states = []
+    monkeypatch.setattr(
+        host.controls.overlay, "update", lambda state, **_: overlay_states.append(state)
+    )
+    set_display_power_settings(db, "signal", 1, 1800)
+    set_timezone(db, "UTC")
+    replace_operating_schedule(db, True, (WeeklyWindow(0, 600, 660),))
+    start = datetime(2026, 1, 5, 9, 59, tzinfo=UTC)
+    now, panel_now = [start], [0.0]
+    reevaluate = Event()
+    passes = Queue()
+
+    def schedule_wait(seconds):
+        passes.put((worker.status.applied_active, seconds))
+        wait_for(lambda: reevaluate.is_set() or host.stop_event.is_set())
+        reevaluate.clear()
+
+    def tick(expected, *, wake=False):
+        reevaluate.set()
+        if wake:
+            wait_for(lambda: panel.status.reason == "wake_delay")
+            assert playback.status.output_suppressed
+            panel_now[0] += 1
+            panel._changed.set()
+        applied, seconds = passes.get(timeout=3)
+        assert applied is expected and 0 < seconds <= 15
+
+    monkeypatch.setattr(panel, "_clock", lambda: panel_now[0])
+    monkeypatch.setattr(worker, "_clock", lambda: now[0])
+    monkeypatch.setattr(worker, "_wait", schedule_wait)
+    owner = Thread(target=host.run)
+    owner.start()
+    try:
+        assert passes.get(timeout=3)[0] is False
+        assert (
+            panel.status.physical == State.UNKNOWN and panel.status.signal == State.OFF
+        )
+
+        set_temporary_override(db, True, 2, now=start)
+        tick(True, wake=True)
+        wait_for(lambda: playback.status.state == "playing")
+        wait_for(lambda: host.controls.status.available)
+        emit(host.controls.channel.session, "toggle_pause")
+        wait_for(lambda: playback.status.paused and overlay_states[-1].visible)
+        web = endpoints.browsers[BrowserContext.UNTRUSTED_WEB]
+        signal.hook = lambda method, _: (
+            pytest.fail("panel slept before presentation retirement")
+            if method == "off" and web.url
+            else None
+        )
+
+        now[0] = start + timedelta(days=70, hours=2)
+        tick(False)
+        wait_for(lambda: not overlay_states[-1].enabled)
+        assert not overlay_states[-1].visible and playback.status.paused
+        assert playback.submit("resume").result(2) == Outcome.UNAVAILABLE
+        assert get_operating_schedule(db).override_active is None
+        now[0] = start
+        tick(False)  # The backward jump must not resurrect the expired override.
+        set_timezone(db, "Europe/Berlin")
+        tick(True, wake=True)
+        wait_for(lambda: playback.status.state == "paused")
+        assert web.url == "https://example.test/0"
+        set_temporary_override(db, False, 2, now=start)
+        tick(False)
+        transitions = [c for c in signal.calls if c in {"on", "off"}]
+        assert transitions == ["on", "off", "on", "off"]
+    finally:
+        host.request_shutdown()
+        owner.join(8)
+    assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
+
+
+def test_shutdown_joins_schedule_before_playback_without_releasing_pending_wake(
+    scheduled_host, endpoints, monkeypatch
+):
+    host, signal = scheduled_host
+    worker, panel, playback = (
+        host.schedule_worker,
+        host.panel_coordinator,
+        host.playback_worker,
+    )
+    set_display_power_settings(worker.database, "signal", 30, 1800)
+    assert (
+        worker.stop_event is playback.stop_event is panel.stop_event is host.stop_event
+    )
+    panel_pass, allow_first_read = Event(), Event()
+    original_wait = panel._wait
+    read_clock = worker._clock
+
+    def wait_for_panel(deadline):
+        panel_pass.set()
+        original_wait(deadline)
+
+    def first_read():
+        assert allow_first_read.wait(3)
+        return read_clock()
+
+    monkeypatch.setattr(panel, "_wait", wait_for_panel)
+    monkeypatch.setattr(worker, "_clock", first_read)
+    joins = []
+    for component in (worker, playback, host.controls, panel):
+        join = component.join
+
+        def record(join=join, component=component):
+            joins.append(component.thread.name)
+            join()
+
+        monkeypatch.setattr(component, "join", record)
+    owner = Thread(target=host.run)
+    owner.start()
+    try:
+        assert panel_pass.wait(2)
+        assert not signal.calls
+        assert panel.request_test(True).result(2) == PanelOutcome.REJECTED
+        assert playback.status.output_suppressed
+        allow_first_read.set()
+        wait_for(lambda: panel.status.reason == "wake_delay")
+        assert playback.status.output_suppressed and signal.state == State.ON
+    finally:
+        allow_first_read.set()
+        host.request_shutdown()
+        owner.join(8)
+    assert joins == ["schedule", "playback", "playback-controls", "panel-power"]
+    assert host.status.state == Lifecycle.STOPPED
+    assert playback.status.output_suppressed and not any(
+        b.url for b in endpoints.browsers.values()
+    )
+    assert not any(
+        c.thread.is_alive() for c in (worker, panel, playback, host.controls)
+    )
+
+
+def test_schedule_retirement_loss_is_fatal_before_panel_sleep(
+    scheduled_host, endpoints
+):
+    host, signal = scheduled_host
+    worker, playback = host.schedule_worker, host.playback_worker
+
+    def fail():
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    def change_schedule(_):
+        wait_for(lambda: playback.status.state == "playing")
+        endpoints.browsers[BrowserContext.UNTRUSTED_WEB].on_stop = fail
+        replace_operating_schedule(worker.database, True, ())
+
+    worker._wait = change_schedule
+    with pytest.raises(RuntimeError, match="Schedule worker failed: cleanup_failed"):
+        host.run()
+    assert host.status.state == Lifecycle.ERROR
+    assert playback.failure == worker.failure == "cleanup_failed"
+    assert "off" not in signal.calls
+    assert not host.catalog_worker.thread.is_alive()

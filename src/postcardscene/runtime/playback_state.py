@@ -236,9 +236,6 @@ class PlaybackState:
                 return Outcome.UNAVAILABLE
             raise PresentationError(Outcome.UNAVAILABLE)
         self.clear()
-        if self.suppressed:
-            self.report("idle", "suppressed")
-            return Outcome.OK
         return self.present(cancelled)
 
     def present(self, cancelled):
@@ -357,8 +354,6 @@ class PlaybackState:
 
     def command(self, name, value, cancelled):
         self.account_time()
-        if name in {"next", "previous"}:
-            return self.advance(name, cancelled)
         if name == "set_output_suppressed":
             if value == self.suppressed:
                 return Outcome.OK
@@ -367,6 +362,10 @@ class PlaybackState:
             self.suppressed = value
             self.report("idle", "suppressed" if value else "idle")
             return Outcome.OK
+        if self.suppressed:
+            return Outcome.UNAVAILABLE
+        if name in {"next", "previous"}:
+            return self.advance(name, cancelled)
         if name in {"pause", "resume", "toggle_pause"}:
             paused = not self.paused if name == "toggle_pause" else name == "pause"
             if paused != self.paused:

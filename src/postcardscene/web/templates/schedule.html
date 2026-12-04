@@ -10,7 +10,7 @@
     <h2 class="h4">Current configured decision</h2>
     <p class="lead">{{ 'Active' if decision.active else 'Sleep' }} — {{ reasons[decision.reason] }}</p>
     <p>Saved weekly schedule: <strong>{{ 'Enabled' if snapshot.enabled else 'Disabled' }}</strong>. This decision uses saved settings at page load; unsaved edits do not affect it.</p>
-    <p class="mb-0">The runtime schedule worker consumes changes on its next reevaluation, within 15 seconds once connected. Live playback and physical panel power are not yet connected. This page does not report actual panel state.</p>
+    <p class="mb-0">With playback and panel power enabled, the runtime picks up changes within 15 seconds. Sleep silences playback before requesting standby. Wake waits for panel readiness and leaves playback paused if you had paused it. This page shows the configured decision, not actual panel state.</p>
   </div></section>
   <form method="post" class="card mb-4" aria-describedby="schedule-rules time-rules">
     {{ form.hidden_tag() }}

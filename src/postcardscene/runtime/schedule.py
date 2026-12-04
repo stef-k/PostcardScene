@@ -1,4 +1,4 @@
-"""Current-state schedule convergence; real operating target wiring belongs to #104."""
+"""Current-state schedule convergence over one bounded operating target."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -70,6 +70,7 @@ class ScheduleWorker:
         self._lock = Lock()
         self._status = ScheduleStatus()
         self._failure = None
+        self._target_unsettled = False
         # Preserve process exit if a target violates its bounded-call contract.
         self.thread = Thread(target=self._run, name="schedule", daemon=True)
 
@@ -129,7 +130,10 @@ class ScheduleWorker:
                 cleanup_unavailable = True
         if self.stop_event.is_set():
             return
-        if self.status.applied_active != decision.active:
+        if self._target_unsettled or self.status.applied_active != decision.active:
+            # A partly applied transition can change an owner before failing.
+            # Even a reversal to the last successful intent must reconcile it.
+            self._target_unsettled = True
             try:
                 result = self.target(decision.active, self.stop_event.is_set)
             except Exception:
@@ -140,6 +144,7 @@ class ScheduleWorker:
             if result != OperatingResult.APPLIED:
                 self._publish(state="degraded", reason="unavailable")
                 return
+            self._target_unsettled = False
             self._publish(applied_active=decision.active)
         self._publish(
             state="degraded" if cleanup_unavailable else "ready",

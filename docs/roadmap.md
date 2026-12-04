@@ -169,8 +169,9 @@ and one bounded injected operating target. Ordinary failures degrade/retry; targ
 cleanup uncertainty stops the runtime. No transition replay or queue is added.
 #103 adds authenticated server-rendered weekly configuration and bounded
 temporary overrides, with a request-time configured decision and DB-only saves.
-Live playback/panel RuntimeHost wiring (#104) remains later work; physical panel
-behavior is not claimed.
+#104 connects live playback suppression and panel operating intent in RuntimeHost.
+Sleep retires playback/audio before panel-off, and wake waits for panel readiness
+without clearing Pause or bypassing protection. Physical standby/wake remains #116.
 
 ### Display power and panel protection
 
@@ -186,9 +187,9 @@ progressing unpaused video is not static solely due to unchanged Scene identity.
 #111 adds bounded CEC/DDC/signal capabilities with verified physical or signal-only
 observations and explicit cleanup uncertainty. #112 adds the independently
 constructible single panel coordinator, closed protection/diagnostic/operating
-precedence, bounded convergence and wake readiness. RuntimeHost wiring, live
-protection/playback enforcement, Display UI and physical evidence remain later
-#10 work, as defined in the
+precedence, bounded convergence and wake readiness. #113 wires the live panel
+owner and #114 provides the Display UI. Static-protection enforcement and
+physical evidence remain #115/#116, as defined in the
 [Graphics and panel contract](architecture/graphics-and-panel.md).
 
 

@@ -88,7 +88,7 @@ def test_wake():
         feedback = {
             "accepted": "Diagnostic test submitted for five seconds; this does not confirm a power transition. Refresh live status to check convergence.",
             "unavailable": "Runtime panel status unavailable. Diagnostic test could not be confirmed.",
-            "rejected": "Diagnostic test rejected. Test wake cannot override panel protection.",
+            "rejected": "Diagnostic test rejected. Wait for the operating schedule at startup. Test wake cannot override panel protection.",
             "cleanup_failed": "Runtime panel failure. Diagnostic test cannot proceed; runtime recovery is required.",
         }
         flash(feedback[result.outcome])

@@ -149,6 +149,23 @@ def test_target_unavailable_retries(database, raises):
     assert "private" not in repr(statuses)
 
 
+def test_reversal_reconciles_after_partly_applied_target(database):
+    def edit(index):
+        replace_operating_schedule(database, index == 1, ())
+
+    calls, statuses = run_passes(
+        database,
+        [datetime.now(UTC)] * 4,
+        before=edit,
+        target=lambda active: (
+            OperatingResult.APPLIED if active else OperatingResult.UNAVAILABLE
+        ),
+    )
+    assert calls == [True, False, True]
+    assert statuses[1].applied_active is True and statuses[1].state == "degraded"
+    assert statuses[2].state == "ready"
+
+
 @pytest.mark.parametrize("concurrent", [False, True])
 def test_expiry_cleanup_failure_and_compare_clear(database, monkeypatch, concurrent):
     now = datetime(2026, 9, 7, tzinfo=UTC)

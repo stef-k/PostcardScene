@@ -63,7 +63,7 @@
     <h2 id="protection-title" class="h4">Panel protection</h2>
     {% if policy %}<p>Configured maximum static dwell: {{ policy.maximum_static_dwell_seconds }} seconds.</p>{% endif %}
     <p>Playback Pause and schedule Keep active do not disable panel protection. Live static-content and stalled-video protection enforcement is not implemented yet.</p>
-    <p>Live schedule/playback integration is also pending. These settings and diagnostics make no physical hardware support claim.</p>
+    <p>Schedule controls normal standby and playback. Display diagnostics test panel power only and do not release scheduled playback. These settings and diagnostics make no physical hardware support claim.</p>
   </div></section>
 </div></div>
 {% endblock %}

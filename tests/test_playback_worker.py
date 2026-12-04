@@ -259,11 +259,13 @@ def test_suppression_preserves_identity_pause_and_revalidates_on_release():
     assert h.machine.current is None
     assert h.status.reason == "unavailable"
     assert not h.status.output_suppressed
-    # A queued navigation can fail after suppression. Reason is not hold state.
+    # Commands racing the controls snapshot cannot advance or unpause in sleep.
     h.command("set_output_suppressed", True)
-    h.machine.planner = Planner([PlanResult(PlanStatus.FAILURE)])
-    h.command("next")
-    assert h.status.reason == "unavailable" and h.status.output_suppressed
+    count = len(h.planner.calls)
+    assert h.command("next") == Outcome.UNAVAILABLE
+    assert h.command("resume") == Outcome.UNAVAILABLE
+    assert len(h.planner.calls) == count
+    assert h.status.paused and h.status.output_suppressed
 
 
 def test_eight_failures_backoff_and_success_reset():
@@ -572,9 +574,9 @@ def test_held_previous_target_is_not_replayed_when_its_epoch_changes():
     h.tick()
     h.command("next")
     h.command("pause")
-    h.command("set_output_suppressed", True)
     h.planner.previous = lambda: PlanResult(PlanStatus.READY, step())
     assert h.command("previous") == Outcome.OK
+    h.command("set_output_suppressed", True)
     assert h.status.membership_id == 1
     revalidate_current = h.planner.revalidate
 

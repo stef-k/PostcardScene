@@ -541,9 +541,9 @@ environment.
 ## Panel power capabilities (#111)
 
 The ordinary-Python CEC, DDC and signal capabilities are implemented independently
-of the running appliance. #113 now constructs them when trusted host configuration
-enables the live panel group below. Display management is described below;
-schedule/playback connection and static-protection enforcement remain pending.
+of the running appliance. #113 constructs them when trusted host configuration
+enables the live panel group below. The schedule uses that owner through #104.
+Static-protection enforcement remains #115.
 
 The future installation/doctor owner (#26) must provide the fixed trusted tools
 `/usr/bin/cec-ctl`, `/usr/bin/ddcutil` and `/usr/bin/wlopm`, with normal non-root
@@ -642,11 +642,13 @@ state unknown.
 
 Tests use #112's fixed five-second transient intent. Test wake can override ordinary
 operating sleep but is rejected during protection; Test sleep temporarily overrides
-active intent. Expiry restores current policy without changing settings, schedules
-or protection. Normal service shutdown stops requests, joins the panel owner, then
-continues catalog cleanup without requesting on/off. Panel unavailability degrades
-locally; cleanup uncertainty stops the host and returns nonzero for supervisor
-recovery. The control plane is independently restartable.
+active intent. On a scheduled host, diagnostics wait for the first operating
+decision so there is a policy to restore. Expiry restores current policy without
+changing settings, schedules or protection. Normal service shutdown stops
+requests, joins the panel owner, then continues catalog cleanup without requesting
+on/off. Panel unavailability degrades locally. Cleanup uncertainty stops the host
+and returns nonzero for supervisor recovery. The control plane is independently
+restartable.
 
 Signal selection reuses #63 inside the existing panel pass without mode reapply.
 The selected output survives intentional off. The #124 output monitor and signal
@@ -665,9 +667,11 @@ with nonzero exit rather than replacing the owner. In-process
 `host.display_status` retains the last immutable #63 snapshot (initially `None`);
 `host.output_monitor_status` separately reports fixed suspension without rewriting
 that snapshot as on/off/ready. No new status IPC, renderer or labwc configuration
-is introduced. Wlopm changes power without requiring a mode reapply. #104 retains schedule/playback suppression wiring, #115
-static protection, and #116 physical support evidence. These local
-software checks make no physical standby/wake or Raspberry Pi support claim.
+is introduced. Wlopm changes power without requiring a mode reapply.
+[Live scheduling](runtime.md#weekly-schedule-and-temporary-overrides) joins the
+existing playback and panel owners. #115 retains static protection, and #116
+owns physical support evidence. Software checks make no physical standby/wake
+or Raspberry Pi support claim.
 
 ## Display settings, status and tests
 
@@ -682,10 +686,9 @@ and permissions remain trusted host provisioning, outside this form.
 Wake delay follows an actual wake transition before presentation release; already
 confirmed on does not incur that delay. Maximum static dwell is a non-disableable
 safety ceiling, separate from playback dwell. Playback Pause and schedule Keep
-active do not disable panel protection. Live static-content/stalled-video enforcement
-remains #115 and schedule/playback integration remains #104; saving these settings
-does not implement either. The runtime reads saved policy on its bounded cadence;
-a save sends no runtime command.
+active do not disable panel protection. Live static-content and stalled-video
+enforcement remains #115. The runtime reads saved policy on its bounded cadence.
+A save sends no runtime command.
 
 **Live panel status** is a page-load snapshot; use **Refresh live status** for a new
 bounded read. The runtime's configured/selected backend may lag saved policy.
