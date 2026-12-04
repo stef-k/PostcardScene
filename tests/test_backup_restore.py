@@ -19,7 +19,7 @@ from test_backup_retention import older_pair as older_pair
 
 from postcardscene import backup
 from postcardscene.accounts import Administrator
-from postcardscene.backup import archive, restore, retention
+from postcardscene.backup import archive, destination, restore, retention
 from postcardscene.backup.files import DB_NAME, MANIFEST_NAME, BackupError
 from postcardscene.persistence import Database
 
@@ -61,9 +61,10 @@ def restorable(staging, built):
         version("postcardscene"),
         progress,
     )
-    path.write_bytes(source.read_bytes())
-    sidecar(path)
-    return path
+    path.unlink()
+    path.with_name(path.name + ".sha256").unlink()
+    destination.publish(source, path.parent, progress)
+    return path.parent / source.name
 
 
 def replace_member(path, name, value):

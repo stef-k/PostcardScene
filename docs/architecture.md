@@ -162,7 +162,8 @@ logging; see the [installed service contract](operations/runtime.md#installed-ru
 with the #131 entry point and identity, bounded supervision and restricted filesystem/
 device authority. #26 retains installation and provisioning ownership. #124 connects one shared
 output monitor with [serialized signal-power coordination](architecture/graphics-and-panel.md#shared-display-mutation-124);
-physical graphics validation remains #66.
+physical graphics validation remains #66. Ubuntu production playback uses only
+official Google Chrome Stable ARM64, and remains disabled pending #93 qualification.
 
 A Chromium, cataloging, source, or media failure must be recoverable without losing access to the web administration interface. Restarting the control plane should not unnecessarily destroy the active display session.
 
@@ -170,8 +171,11 @@ A Chromium, cataloging, source, or media failure must be recoverable without los
 for V0 single-Widget playback and later layered Scenes. Photos and local video
 are ordinary HTML layers. Configured third-party web pages retain their isolated
 profile and top-level surface. Neither mpv nor labwc is a second Scene engine.
-The [trusted image adapter](architecture/rendering.md#trusted-image-renderer-58)
-uses this shared browser lifecycle without starting runtime playback.
+The [C1 presenter](architecture/runtime-and-scheduling.md#image-and-web-presenter-93-c1)
+connects the trusted image adapter and isolated web browser to the playback
+worker. [C2](architecture/runtime-and-scheduling.md#pinned-video-presenter-93-c2)
+adds pinned video on a silent trusted Canvas. [C3](architecture/runtime-and-scheduling.md#managed-playback-delivery-93-c3)
+wires both contexts and local controls into the managed runtime.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status/test socket](architecture/control-plane-and-security.md#local-panel-control-113).

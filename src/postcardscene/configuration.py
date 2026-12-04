@@ -43,4 +43,7 @@ def load_runtime_config():
         "DISPLAY_CONNECTOR": connector,
         "DATABASE_PATH": config.get("DATABASE_PATH", DEFAULT_DATABASE_PATH),
         "MEDIA_ALLOWED_ROOTS": config.get("MEDIA_ALLOWED_ROOTS", ()),
+        "PLAYBACK_LAUNCH": config.get(
+            "PLAYBACK_LAUNCH", os.environ.get("POSTCARDSCENE_PLAYBACK_LAUNCH", False)
+        ),
     }

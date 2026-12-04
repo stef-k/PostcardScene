@@ -43,41 +43,26 @@ children, never labwc autostart jobs. No generic supervisor is added.
 
 ### Production browser session (#189/#66)
 
-The Canonical Chromium snap could not use `/run/postcardscene-wayland` on
-the reference Pi. The physical playback probe worked when labwc exposed the
-socket in PAM's `/run/user/<uid>`, with a snap-writable profile and a
-probe-only bounded CDP startup retry. That is a diagnosis, not a production
-pass. The alternative Chrome package only passed startup on the old socket
-and did not fix the observed HEVC limitation.
+On Ubuntu the sole production browser is official Google Chrome Stable ARM64
+from Google's signed APT repository. The native launcher is
+`/opt/google/chrome/google-chrome`. C3c owns package and update authority. No
+second browser is selected for Ubuntu or for an unqualified distro. The
+[decision and probe record](../evidence/93-browser-decision.md) distinguishes
+the former Snap prerequisite from the new installed Chrome gate.
 
-#66's shared session slice uses the existing unattended PAM/logind graphics
-service for both package paths. Labwc and its managed clients use the same
-validated Wayland socket. The private control channel stays separate in
+Reuse #66's unattended PAM/logind graphics service and validated labwc socket
+in `/run/user/<uid>`. The private control channel stays separate in
 `/run/postcardscene-wayland`. Seat selection remains independent from PAM
-runtime-directory lifetime. Native distro Chromium can read the same session
-contract; differences belong in #26 provisioning, not renderer logic.
+runtime-directory lifetime. No hand-created session directories, socket
+forwarding, personal profiles, system-wide confinement changes or desktop login.
 
-The [managed home contract](installation-recovery-and-operations.md#managed-chromium-home-66)
-provides `/home/postcardscene` and two private profile roots below Chromium's
-per-user common data. `ChromiumController.managed(context)` selects the official
-package and fixed profile for the installed runtime UID on the pinned Wayland
-session. Missing or invalid authority does not fall back to another profile,
-browser or session.
-
-Use the official stable packages and their existing sandbox/interface
-permissions. No hand-created session directories, socket forwarding,
-personal profiles, system-wide confinement changes or desktop login.
-Validate ownership and peer identity, including across restart. Installed
-Chromium reproduced a late CDP handshake after publishing its endpoint.
-Only connection timeouts retry within the original deadline. Verify installed
-systemd boot, profile separation, restart and cleanup on Pi before claiming
-production support.
-The [Pi evidence](../evidence/189-pi-scenecanvas.md),
-[Snap Wayland interface](https://snapcraft.io/docs/reference/interfaces/wayland-interface/),
-[Snap home requirements](https://snapcraft.io/docs/explanation/how-snaps-work/home-outside-home/)
-and [systemd runtime lifetime](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html)
-inform this scope. The shared session change alone is not an installed
-Chromium/HDMI pass.
+`ChromiumController.managed(context)` pins the package and one fresh private
+profile root under `/home/postcardscene/chrome` for the non-root runtime UID.
+It never uses old Snap profile data. Invalid package, profile or Wayland
+authority does not select another browser, profile or session. Preserve the
+ordinary package sandbox and existing #64 bounded CDP startup retry. Installed
+Chrome qualification still requires the packaged service on the native HDMI
+target.
 
 ### Qualification boundaries
 
@@ -146,7 +131,7 @@ under intentional signal ownership as described below.
 ### Supervised Chromium controller (#64)
 
 `postcardscene.graphics.chromium.ChromiumController` is the single ordinary-Python
-browser capability for both distro paths. Its serialized synchronous API is
+browser capability for trusted and untrusted content. Its serialized synchronous API is
 `ensure_started`, `navigate`, `blank`, `restart` and `stop`, with bounded operations
 and caller cancellation predicates. It consumes `WaylandSession.inspect()` and
 `client_environment()` directly; browser/control readiness requires no physical
@@ -158,8 +143,8 @@ overlay. Managed launches use the account home and context-specific XDG config
 and cache paths. Browser options are code-owned: native Wayland/Ozone, kiosk, suppressed
 first-run/restore UI, disabled extensions/plugins, no sandbox weakening or broad
 file access, and one fixed black data page. The controller does not inherit the
-parent environment or fork behavior by distro. Package selection is confined to
-the managed launch specification.
+parent environment. Package selection is confined to the managed launch
+specification.
 
 `BrowserContext.TRUSTED_IMAGE` accepts only explicit-port `http://127.0.0.1/`
 caller URLs with an absolute path and no userinfo/fragment. `UNTRUSTED_WEB` accepts
@@ -177,7 +162,8 @@ bounded `DevToolsActivePort` metadata under the dedicated profile. Endpoint host
 is constructed as `127.0.0.1`, with proxies disabled and no public control API.
 The locked `websockets` synchronous client supplies framing, bounded messages and
 queues; the private controller limits commands to version/target discovery,
-attachment, page lifecycle/navigation and denying downloads. It selects one
+attachment, page lifecycle/navigation, denying downloads and the fixed trusted
+video transport. It selects one
 initial black page and fails closed on extra/replaced page targets. No generic
 CDP, DOM automation or GPU diagnostic API is exposed.
 
@@ -195,11 +181,28 @@ separate `cleanup_failed` flag, never URLs/tokens, CDP endpoints, stderr or
 profile data.
 
 Launch uses `start_new_session=True`, never `preexec_fn`. Cleanup retains the
-unreaped leader until the final process-group signal, preventing PID reuse even
-when a wrapper exits before its children. TERM receives 250 ms, then group KILL
-and bounded leader reaping complete cleanup; failed cleanup retains ownership and
-prevents replacement. Systemd remains outer supervision. #65 owns shared surfaces,
-#66 real package/Wayland/hardware evidence, and #8 later runtime integration.
+unreaped leader until group exit is verified, preventing reuse of that group ID.
+TERM receives 250 ms, then group KILL has up to one second for exit confirmation
+and leader reaping. A signal result alone is not proof of exit. Uncertain
+retirement keeps ownership and prevents replacement. Profile CDP metadata is
+validated and cleared before reuse, not used as process ownership evidence.
+
+#### Managed native lifecycle (#93 C3a)
+
+Ordinary scene switches retire the pinned native process group and remove only
+the private per-launch `TMPDIR` created by the controller. RuntimeHost's
+existing systemd `KillMode=control-group` handles whole-unit shutdown and
+unexpected runtime death, including crash handlers outside the browser group.
+`PrivateTmp=yes` gives the unit disposable temporary storage. There is no
+browser scope, recovery hook or separate service.
+
+The unit mounts the two preprovisioned `profile/BrowserMetrics` directories
+read-only with `ReadOnlyPaths`. Managed launch requires that guard. This stops
+per-launch metric archives without clearing profile data or changing browser
+reporting policy. Missing paths do not prevent catalog-only operation. Ordinary
+cache and site-storage policy is separate. C3a verifies alternating normal stops,
+abrupt owner death, no leftover live browser or CDP, and retained scratch and
+metrics. C3c verifies the installed package and setup on the reference Pi.
 
 ### Shared surfaces and transient overlay/input (#65)
 
@@ -209,8 +212,9 @@ private input and overlay contracts for the trusted SceneCanvas and isolated web
 
 `graphics.surfaces.ContentSurfaces` is the serialized content-class ownership
 seam. It consumes the existing trusted/untrusted `ChromiumController` instances
-and `MpvSurfaceProbe` on the same `WaylandSession`; it duplicates neither browser
-nor output policy. V0 permits **one active content surface at a time**. Switching
+on the same `WaylandSession`; the historical `MpvSurfaceProbe` can still be supplied
+for reference tests but is not needed by the #93 C1 presenter. The seam duplicates
+neither browser nor output policy. V0 permits **one active content surface at a time**. Switching
 classes stops the previous process group before starting the replacement; labwc's
 black background is the intentional interstitial and failure fallback. Failed
 cleanup retains ownership and blocks replacement. Same-class use may reuse its
@@ -227,30 +231,56 @@ media loading, JSON IPC, codec/hwdec or playback controls are implemented.
 `graphics.overlay.Overlay` launches the system-Python GTK3/gtk-layer-shell
 helper; GI remains outside main application imports and uv dependencies. #92
 extends #65 with common Previous/Play-Pause/Next and capability-aware video
-seek/audio controls. Closed target-free state travels over inherited ASCII JSON
-pipes (maximum 1024 bytes including newline); only closed actions return.
+seek/audio controls. Closed target-free state travels over inherited ASCII
+pipes (maximum 1024 bytes per frame including newline). Each request carries a
+non-repeating sequence and a fresh random challenge sent only with that request.
+The helper echoes the combined tag after
+applying the command and completing a Wayland round trip. Only one exact reply
+is valid per written request. The helper otherwise returns only closed actions.
 The bottom panel uses OVERLAY with zero exclusive zone and genuinely unmaps on
 hide. A separate transparent **8 logical-pixel bottom-edge** surface enables
 pointer/touch reveal only while controls are hidden and output is not suppressed.
 There is no full-screen hidden interceptor or global pointer observation.
 
 `graphics.local_input.InputChannel` carries the same nine typed actions through
-an owner-only runtime-directory socket. The versioned `playback-keybindings.xml`
-snippet maps fixed compositor keys directly to one absolute emitter plus one
-allowlisted action; #26 owns installation. No shell, raw key stream, DOM/CDP
+an owner-only runtime-directory socket. The packaged labwc `rc.xml` maps fixed
+compositor keys to one absolute emitter plus one allowlisted action. No shell, raw key stream, DOM/CDP
 injection, browser control API or additional renderer authority is involved.
 
-`runtime.controls.Controls` owns one cancellable control/input thread suitable
-for #93 integration. It forwards actions to #89's bounded mailbox, reads its
+`runtime.controls.Controls` owns one cancellable control/input thread. It
+forwards actions to #89's bounded mailbox, reads its
 snapshot (including its explicit output-suppression boolean) and owns only chrome
 visibility: hidden initially, valid activity reveals,
 five monotonic seconds without activity hides even when paused. Status updates
 never reset this timer. Suppression disables both panel and hotspot. Modest bounded
 polling services both private event sources; only needed state changes reach the
 helper. One pending command outcome provides small local feedback without another
-queue. Unavailable controls retire locally and playback can continue; uncertain
-cleanup sets shared cancellation and a fixed fatal failure for #93. Join is bounded
-to five seconds. This does not construct or modify RuntimeHost/content execution.
+queue. The input owner serializes pathname mutations under the private directory
+lock. It pins the socket file and verifies that a non-sending datagram connect to
+that inode reaches the exact bound socket in Linux socket diagnostics. Stale
+reclamation also connects to a pinned inode and requires a refused connection.
+If bind ownership or removal cannot be proven, retain the directory lock, leave
+the unverified pathname untouched and fail fatally. Pathname writers must honor
+the lock within the runtime-owned directory.
+
+Controls handle Wayland loss, EOF, a broken pipe and helper exit through the
+same retirement path. Controls check the live overlay generation before
+dispatching from either endpoint. The overlay also checks liveness before
+returning a pipe action, including those buffered during a reply. Ownership of
+the helper group begins at spawn, before fallible pipe setup, and is pinned until
+no live member remains. Retirement then validates residual
+pipe frames without waiting for input, within the existing cleanup budget and
+1024-byte frame cap. A late reply may be validated only against its original
+outstanding request and cannot change visibility during retirement. An in-limit
+fragment at EOF is not a complete frame. After unlinking the verified local
+socket, retire and validate queued datagrams without dispatching them, using
+the same 100 ms bound as ordinary input reads. Malformed input or an unverified
+drain prevents automatic retry, even if a loss was observed first.
+Ordinary loss can retry from hidden state only after
+the helper and input endpoint are retired and Wayland is ready. Playback keeps
+its own worker. Uncertain retirement preserves the primary reason, blocks
+replacement and sets shared cancellation. Join remains bounded to five seconds;
+#93 propagates uncertainty to systemd.
 
 [Operations](../operations/display.md#shared-surface-and-overlay-capability-65) records the
 protocol, software smoke and limits. #8 owns runtime/control UI integration, #6

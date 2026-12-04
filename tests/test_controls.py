@@ -1,30 +1,44 @@
 """Controls own only transient chrome; commands remain serialized by playback."""
 
+import os
+import select
+import signal
+import socket
+import sys
 from concurrent.futures import Future
 from dataclasses import replace
 from threading import Event
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from xml.etree import ElementTree
 
 import pytest
+from test_graphics_helpers import helper as helper
+from test_graphics_helpers import overlay as overlay
+from test_graphics_helpers import session as session
 
 from postcardscene.graphics._capability import CapabilityError
 from postcardscene.graphics.control_protocol import (
+    REQUEST_ID_WIDTH,
     Action,
     ControlState,
     buttons,
     decode_state,
 )
-from postcardscene.graphics.overlay_helper import Commands
-from postcardscene.runtime.controls import Controls
+from postcardscene.graphics.local_input import InputChannel
+from postcardscene.graphics.overlay_helper import Commands, run
+from postcardscene.runtime import Lifecycle, RuntimeHost, cli
+from postcardscene.runtime import controls as controls_module
+from postcardscene.runtime.controls import Controls, ControlsCleanupError
 from postcardscene.runtime.presentation import ContentSnapshot, Outcome, PlaybackStatus
 
 
 class Endpoint:
     def __init__(self):
+        self.status = SimpleNamespace(available=True)
         self.states = []
         self.stopped = False
         self.started = Event()
+        self.session = SimpleNamespace(inspect=lambda: SimpleNamespace(available=True))
 
     def start(self, **kwargs):
         self.started.set()
@@ -47,13 +61,14 @@ class Endpoint:
 def controls():
     submitted = []
 
-    def submit(*command):
+    def submit(*command, video_ticket):
         submitted.append(command)
         result = Future()
         result.set_result(Outcome.OK)
         return result
 
     playback = SimpleNamespace(status=PlaybackStatus(), submit=submit)
+    playback.control_snapshot = lambda: (playback.status, None)
     clock = SimpleNamespace(now=0.0)
     instance = Controls(
         playback, Endpoint(), Endpoint(), Event(), clock=lambda: clock.now
@@ -115,7 +130,7 @@ def test_actions_capabilities_and_bounded_feedback(controls):
         ("set_volume", 100),
     ]
     pending = Future()
-    owner.playback.submit = lambda *_: pending
+    owner.playback.submit = lambda *_, **_kwargs: pending
     owner.activity("next")
     owner.activity("previous")
     assert owner.feedback == Outcome.BUSY
@@ -129,6 +144,34 @@ def test_actions_capabilities_and_bounded_feedback(controls):
     assert owner.feedback == Outcome.UNAVAILABLE
     with pytest.raises(ValueError):
         owner.activity("https://secret")
+
+
+def test_queued_overlay_seek_cannot_target_the_next_video(controls):
+    owner, _, submitted = controls
+    owner.playback.status = PlaybackStatus(
+        kind="video", video=ContentSnapshot(seekable=True)
+    )
+    ticket = object()
+    owner.playback.control_snapshot = lambda: (owner.playback.status, ticket)
+    owner.activity("activity")
+    owner.refresh()
+    old_paint = owner.overlay.states[-1]
+    compositor_turns = iter((False, True))
+
+    def receive_compositor(**_):
+        nonlocal ticket
+        if next(compositor_turns):
+            raise CapabilityError("cancelled")
+        ticket = object()
+
+    owner.channel.receive = receive_compositor
+    owner.overlay.receive = lambda **_: "seek_forward_10"
+    with pytest.raises(CapabilityError, match="cancelled"):
+        owner._serve()
+    assert not submitted
+    assert owner.overlay.states == [old_paint, old_paint]
+    owner.activity("seek_forward_10", from_overlay=True)
+    assert submitted == [("seek_relative", 10)]
 
 
 def test_progress_refresh_does_not_extend_visibility(controls):
@@ -173,9 +216,31 @@ def test_coordinator_shutdown_and_degraded_vs_uncertain_cleanup(controls):
         assert overlay.stopped and channel.stopped
         assert instance.stop_event.is_set() == uncertain
         assert instance.failure == ("cleanup_failed" if uncertain else None)
-        assert instance.status.reason == (
-            "cleanup_failed" if uncertain else "unavailable"
-        )
+        assert instance.status.reason == "protocol_failed"
+
+
+def test_verification_failure_blocks_retry_and_preserves_peer_loss(controls):
+    owner, _, _ = controls
+    starts = []
+
+    def fail_start(**kwargs):
+        starts.append(True)
+        raise CapabilityError("helper_exited")
+
+    def unverified():
+        raise CapabilityError("cleanup_failed")
+
+    owner.overlay.start = fail_start
+    owner.overlay.stop = unverified
+    owner.start()
+    owner.thread.join(1)
+    assert not owner.thread.is_alive()
+    with pytest.raises(
+        RuntimeError, match=r"^Controls cleanup_failed \(primary: helper_exited\)$"
+    ):
+        owner.join()
+    assert len(starts) == 1 and owner.channel.stopped
+    assert owner.stop_event.is_set() and owner.status.reason == "helper_exited"
 
 
 def test_cleanup_exception_is_fatal_even_after_normal_cancellation(controls):
@@ -190,6 +255,165 @@ def test_cleanup_exception_is_fatal_even_after_normal_cancellation(controls):
     with pytest.raises(RuntimeError, match="^Controls cleanup_failed$"):
         owner.join()
     assert owner.channel.stopped and owner.stop_event.is_set()
+
+
+@pytest.mark.parametrize("source", ["overlay", "local_input"])
+@pytest.mark.parametrize("malformed", [False, True])
+def test_wayland_loss_classifies_pending_input_before_controls_recovery(
+    overlay, helper, session, tmp_path, monkeypatch, source, malformed
+):
+    frame = b"next\ninvalid\n" if malformed else b"next\n"
+    helper.write_text(
+        "import os, sys\nprint('ready', flush=True)\n"
+        "for line in sys.stdin.buffer:\n"
+        f" if line == b'lose\\n': os.write(1, {frame!r})\n"
+        " else: print(line.split()[0].decode('ascii') + ' updated', flush=True)\n"
+    )
+    wayland = Event()
+    wayland.set()
+    session.inspect = lambda: SimpleNamespace(available=wayland.is_set())
+    session.control_directory = tmp_path
+    session.validate_control_directory = lambda: None
+    channel = InputChannel(session)
+    starts = []
+    retired, restarted = Event(), Event()
+    start, stop = channel.start, channel.stop
+
+    def start_input():
+        start()
+        starts.append(overlay._process)
+        if len(starts) == 2:
+            restarted.set()
+
+    def stop_input():
+        try:
+            stop()
+        finally:
+            retired.set()
+
+    monkeypatch.setattr(channel, "start", start_input)
+    monkeypatch.setattr(channel, "stop", stop_input)
+    ticks = iter((0, 2))
+
+    def advance_to_health_check():
+        tick = next(ticks, 2)
+        if tick == 2 and len(starts) == 1 and wayland.is_set():
+            if source == "overlay":
+                peer = starts[0]
+                os.write(peer.child.stdin.fileno(), b"lose\n")
+                assert select.select([peer.reader], [], [], 1)[0]
+            else:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+                    sender.sendto(b"next", str(channel.path))
+                    if malformed:
+                        sender.sendto(b"invalid", str(channel.path))
+            wayland.clear()
+        return tick
+
+    monkeypatch.setattr(controls_module, "monotonic", advance_to_health_check)
+    submitted = []
+    playback = SimpleNamespace(
+        status=PlaybackStatus(), submit=lambda *command: submitted.append(command)
+    )
+    owner = Controls(playback, overlay, channel, Event())
+    owner.start()
+    try:
+        assert retired.wait(2)
+        assert not channel.path.exists()
+        assert starts[0].child.returncode is not None
+        assert starts[0].reader.closed and starts[0].child.stdin.closed
+        wayland.set()
+        if malformed:
+            owner.thread.join(1)
+            assert not owner.thread.is_alive()
+            assert len(starts) == 1
+            assert owner.status.reason == "protocol_failed"
+        else:
+            assert restarted.wait(2)
+            assert starts[1] is not starts[0]
+            assert owner.thread.is_alive() and not overlay.visible
+        assert not submitted and not owner.stop_event.is_set()
+    finally:
+        owner.join()
+
+
+def test_controls_fatal_reason_survives_later_host_cleanup(
+    controls, monkeypatch, capsys
+):
+    owner, _, _ = controls
+    host = RuntimeHost()
+    owner.stop_event = host.stop_event
+    host.controls = owner
+
+    def fail_start(**kwargs):
+        raise CapabilityError("helper_exited")
+
+    def fail_overlay_cleanup():
+        raise CapabilityError("cleanup_failed")
+
+    def fail_playback_cleanup():
+        raise RuntimeError("private playback path")
+
+    owner.overlay.start = fail_start
+    owner.overlay.stop = fail_overlay_cleanup
+    host.playback_worker = SimpleNamespace(
+        start=lambda: None, join=fail_playback_cleanup
+    )
+    failures = []
+
+    def serve():
+        try:
+            host.run()
+        except Exception as error:
+            failures.append(error)
+            raise
+
+    monkeypatch.setattr(cli, "_serve", serve)
+    assert cli.main() == 1
+    assert host.status.state == Lifecycle.ERROR and owner.channel.stopped
+    assert owner.status.reason == "helper_exited"
+    log = capsys.readouterr().err
+    assert "helper_exited" in log and "cleanup_failed" in log
+    assert "private playback path" not in log
+    (failure,) = failures
+    assert isinstance(failure, ControlsCleanupError)
+    assert failure.reason == "helper_exited"
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+def test_compositor_input_cannot_dispatch_after_overlay_exit(
+    overlay, session, tmp_path, monkeypatch, malformed
+):
+    session.control_directory = tmp_path
+    session.validate_control_directory = lambda: None
+    tmp_path.chmod(0o700)
+    channel = InputChannel(session)
+    receive = channel.receive
+
+    def receive_across_exit(**kwargs):
+        process = overlay._process
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"next", str(channel.path))
+            if malformed:
+                sender.sendto(b"invalid", str(channel.path))
+        action = receive(**kwargs)
+        assert action == "next"
+        with os.fdopen(os.pidfd_open(process.child.pid), "rb") as peer:
+            os.kill(process.child.pid, signal.SIGKILL)
+            assert select.select([peer], [], [], 1)[0]
+        return action
+
+    monkeypatch.setattr(channel, "receive", receive_across_exit)
+    submitted = []
+    playback = SimpleNamespace(
+        status=PlaybackStatus(), submit=lambda *cmd, **kwargs: submitted.append(cmd)
+    )
+    playback.control_snapshot = lambda: (playback.status, None)
+    owner = Controls(playback, overlay, channel, Event())
+    assert owner._attempt() is not malformed
+    assert not submitted
+    assert owner.status.reason == ("protocol_failed" if malformed else "helper_exited")
+    assert not owner.stop_event.is_set() and not channel.path.exists()
 
 
 def test_closed_state_and_stream_framing():
@@ -218,14 +442,49 @@ def test_closed_state_and_stream_framing():
     panel = SimpleNamespace(
         state=ControlState(), update=lambda value: setattr(panel, "state", value)
     )
-    replies = []
-    parser = Commands(panel, lambda: None, replies.append)
-    assert parser.feed(encoded[:20])
-    assert not replies
-    assert parser.feed(encoded[20:] + b"\nhide\n")
-    assert replies == ["updated", "hidden"] and not panel.state.visible
+    frames = []
+    tag1, tag2 = "a" * REQUEST_ID_WIDTH, "b" * REQUEST_ID_WIDTH
+    parser = Commands(panel, lambda: frames.append(panel.state), frames.append)
+    command = tag1.encode() + b" " + encoded
+    assert parser.feed(command[:20])
+    assert not frames
+    assert parser.feed(command[20:] + f"\n{tag2} hide\n".encode())
+    assert frames == [
+        state,
+        f"{tag1} updated",
+        replace(state, visible=False),
+        f"{tag2} hidden",
+    ]
+    assert not panel.state.visible
     assert not parser.feed(b"x" * 1024)
-    assert not Commands(panel, lambda: None, replies.append).feed(b"raw-key\n")
+    for invalid in (
+        b"hide",
+        b"raw-key",
+        b"X" + b"0" * (REQUEST_ID_WIDTH - 1) + b" show",
+    ):
+        assert not Commands(panel, lambda: None, frames.append).feed(invalid + b"\n")
+        assert not panel.state.visible and len(frames) == 4
+
+
+def test_overlay_pins_both_gtk3_namespaces_before_import(monkeypatch):
+    versions = {}
+    gi = ModuleType("gi")
+    gi.require_version = lambda namespace, version: versions.update(
+        {namespace: version}
+    )
+    repository = ModuleType("gi.repository")
+
+    def load(namespace):
+        if namespace in {"Gtk", "Gdk", "GLib", "GtkLayerShell"}:
+            assert versions == {"Gtk": "3.0", "Gdk": "3.0", "GtkLayerShell": "0.1"}
+            return SimpleNamespace(is_supported=lambda: False)
+        raise AttributeError(namespace)
+
+    repository.__getattr__ = load
+    monkeypatch.setitem(sys.modules, "gi", gi)
+    monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.setenv("GDK_BACKEND", "wayland")
+    assert run() == 1  # Stops only at the intentionally unsupported fake display.
 
 
 def test_button_vocabulary_and_fixed_production_mapping():
@@ -238,9 +497,7 @@ def test_button_vocabulary_and_fixed_production_mapping():
     assert {a for a, _ in buttons(ControlState(seekable=True, audio=True))} == set(
         Action
     ) - {Action.ACTIVITY}
-    tree = ElementTree.parse(
-        "src/postcardscene/graphics/labwc/playback-keybindings.xml"
-    )
+    tree = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
     expected = {
         "Left": "previous",
         "Right": "next",
@@ -252,8 +509,10 @@ def test_button_vocabulary_and_fixed_production_mapping():
         "Down": "volume_down_10",
     }
     actual = {}
-    for binding in tree.findall("keybind"):
+    for binding in tree.findall("./keyboard/keybind"):
         action = binding.find("action")
+        if action.attrib == {"name": "None"}:
+            continue
         assert action.attrib == {"name": "Execute"}
         executable, event = action.findtext("command").split()
         assert executable == "/opt/postcardscene/venv/bin/postcardscene-input-emitter"

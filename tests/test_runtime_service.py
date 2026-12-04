@@ -1,8 +1,16 @@
+import os
 from configparser import ConfigParser
 from importlib.resources import files
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from postcardscene.graphics.chromium import (
+    BrowserContext,
+    ChromiumController,
+    ChromiumError,
+)
 from postcardscene.runtime import RuntimeHost, cli
 
 
@@ -26,7 +34,10 @@ def test_packaged_runtime_service_contract():
             "Type": "exec",
             "User": "postcardscene",
             "Group": "postcardscene",
-            "Environment": "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py",
+            "Environment": (
+                "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py "
+                "POSTCARDSCENE_MANAGED_RUNTIME=1"
+            ),
             "ExecStart": "/opt/postcardscene/venv/bin/postcardscene-runtime",
             "Restart": "on-failure",
             "RestartSec": "5",
@@ -34,11 +45,113 @@ def test_packaged_runtime_service_contract():
             "TimeoutStopSec": "30",
             "KillMode": "control-group",
             "SendSIGKILL": "yes",
+            "PrivateTmp": "yes",
+            "ReadOnlyPaths": (
+                "-/home/postcardscene/chrome/trusted_image/profile/BrowserMetrics "
+                "-/home/postcardscene/chrome/untrusted_web/profile/BrowserMetrics"
+            ),
             "StandardOutput": "journal",
             "StandardError": "journal",
         },
         "Install": {"WantedBy": "multi-user.target"},
     }
+
+
+def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
+    tmp_path, monkeypatch
+):
+    from postcardscene.graphics import WaylandSession
+    from postcardscene.graphics.chromium import _managed
+
+    session = object()
+    home = tmp_path / "postcardscene"
+    launcher = tmp_path / "chrome"
+    launcher.touch(mode=0o700)
+    lstat = Path.lstat
+
+    def launcher_metadata(path):
+        info = lstat(path)
+        if path == launcher:
+            return SimpleNamespace(st_uid=0, st_mode=info.st_mode)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", launcher_metadata)
+    monkeypatch.setattr(_managed, "HOME", home)
+    monkeypatch.setattr(_managed, "LAUNCHER", launcher)
+    monkeypatch.setattr(_managed.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(
+        _managed.platform, "freedesktop_os_release", lambda: {"ID": "ubuntu"}
+    )
+    monkeypatch.setattr(
+        _managed.pwd,
+        "getpwnam",
+        lambda _: SimpleNamespace(pw_uid=os.geteuid(), pw_dir=str(home)),
+    )
+    monkeypatch.setattr(WaylandSession, "managed", lambda: session)
+    home.mkdir(mode=0o700)
+    parent = home / "chrome"
+    parent.mkdir(mode=0o700)
+    for context in BrowserContext:
+        root = parent / context.value
+        root.mkdir(mode=0o700)
+        marker = root / ".postcardscene-chromium"
+        marker.write_text(context.value)
+        marker.chmod(0o600)
+        (root / "profile").mkdir(mode=0o700)
+        (root / "profile/BrowserMetrics").mkdir(mode=0o700)
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+    monkeypatch.setattr(os, "statvfs", lambda _: SimpleNamespace(f_flag=os.ST_RDONLY))
+    image = ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+    web = ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
+    assert image.session is web.session is session
+    assert image.spec.command == web.spec.command == (str(launcher),)
+    assert image.spec.home == web.spec.home == home
+    assert image.spec.profile_root == parent / "trusted_image"
+    assert web.spec.profile_root == parent / "untrusted_web"
+    web.spec.profile_root.chmod(0o750)
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
+    monkeypatch.setattr(
+        _managed.platform, "freedesktop_os_release", lambda: {"ID": "debian"}
+    )
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+
+
+@pytest.mark.parametrize(
+    ("choice", "expected"), [(False, 0), ("managed", 0), ("mapping", 1), (0, 1)]
+)
+def test_packaged_runtime_accepts_only_disabled_or_pinned_playback(
+    catalog, tmp_path, monkeypatch, choice, expected
+):
+    database = catalog[0]
+    profiles = [tmp_path / name for name in ("trusted", "web")]
+    for path in profiles:
+        path.mkdir(mode=0o700)
+    group = {
+        "command": ("/usr/bin/true",),
+        "trusted_profile": str(profiles[0]),
+        "web_profile": str(profiles[1]),
+        "overlay_python": "/usr/bin/python3",
+    }
+    launch = group if choice == "mapping" else choice
+    config = tmp_path / "operator.py"
+    config.write_text(
+        f"DATABASE_PATH = {str(database.path)!r}\nPLAYBACK_LAUNCH = {launch!r}\n"
+    )
+    monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(config))
+    monkeypatch.setenv("POSTCARDSCENE_MANAGED_RUNTIME", "1")
+    constructed = []
+
+    def stopped_host(*args):
+        constructed.append(args[2]["PLAYBACK_LAUNCH"])
+        return SimpleNamespace(run=lambda: None)
+
+    monkeypatch.setattr(cli, "RuntimeHost", stopped_host)
+    assert cli.main() == expected
+    assert constructed == ([choice] if expected == 0 else [])
+    assert not any(list(path.iterdir()) for path in profiles)
 
 
 @pytest.mark.parametrize(

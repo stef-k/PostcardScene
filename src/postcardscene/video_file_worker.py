@@ -1,4 +1,4 @@
-"""One private Unix capability transfer per mounted video, with bounded cleanup."""
+"""One private Unix capability transfer per isolated pin, with bounded cleanup."""
 
 import array
 import multiprocessing
@@ -7,6 +7,7 @@ import select
 import socket
 import sys
 import time
+from functools import partial
 
 from postcardscene.filesystem_source import InvalidSource, SourceUnavailable
 from postcardscene.mounted_source import (
@@ -22,25 +23,26 @@ from postcardscene.video_file import (
 )
 
 
+def send_video_fd(channel, descriptor):
+    channel.sendmsg(
+        [b"ready"],
+        [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [descriptor]))],
+    )
+
+
 def _video_worker(channel, selected, source, policy):
     try:
-        _mounted_directory(source.configuration, policy)
-        channel.send(b"progress")
+        mounted = source.kind == "mounted_directory"
+        if mounted:
+            _mounted_directory(source.configuration, policy)
+            channel.send(b"progress")
         with _open_selected(
             selected, source, policy, lambda: channel.send(b"progress")
         ) as stream:
-            _check_open_mount(stream)
-            _mounted_directory(source.configuration, policy)
-            channel.sendmsg(
-                [b"ready"],
-                [
-                    (
-                        socket.SOL_SOCKET,
-                        socket.SCM_RIGHTS,
-                        array.array("i", [stream.fileno()]),
-                    )
-                ],
-            )
+            if mounted:
+                _check_open_mount(stream)
+                _mounted_directory(source.configuration, policy)
+            send_video_fd(channel, stream.fileno())
     except VideoFileError as error:
         _send_failure(channel, error.reason)
     except InvalidSource:
@@ -60,7 +62,7 @@ def _send_failure(channel, reason):
         pass
 
 
-def _receive_message(channel):
+def receive_video_fd_message(channel):
     descriptors = array.array("i")
     try:
         message, ancillary, flags, _ = channel.recvmsg(
@@ -92,7 +94,7 @@ def _receive_fd(channel, cancelled, timeout):
             raise VideoFileError(VideoFileFailure.TIMEOUT)
         if not select.select([channel], [], [], min(0.02, remaining))[0]:
             continue
-        message, descriptor = _receive_message(channel)
+        message, descriptor = receive_video_fd_message(channel)
         if descriptor is not None:
             return descriptor
         if message == b"progress":
@@ -103,7 +105,7 @@ def _receive_fd(channel, cancelled, timeout):
             raise VideoFileError(VideoFileFailure.HELPER)
 
 
-def pin_mounted_video(selected, source, policy, cancelled, timeout):
+def pin_video(selected, source, policy, cancelled, timeout):
     """No mount/path/open/fstat work on the owner; no resource-sharer service."""
     try:
         receiver, sender = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -130,10 +132,14 @@ def pin_mounted_video(selected, source, policy, cancelled, timeout):
             sender.close()
             try:
                 _cleanup_worker(process)
-            except SourceUnavailable:
+            except (SourceUnavailable, OSError, ValueError):
                 error = VideoFileError(VideoFileFailure.HELPER)
+                pending = partial(_cleanup_worker, process)
                 if primary is None:
+                    error.pending_cleanup = pending
                     raise error from None
+                if isinstance(primary, VideoFileError):
+                    primary.pending_cleanup = pending
                 primary.add_note(str(error))
         return descriptor
     except BaseException:

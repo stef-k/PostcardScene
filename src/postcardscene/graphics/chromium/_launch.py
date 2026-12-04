@@ -2,9 +2,11 @@
 
 import fcntl
 import os
+import shutil
 import signal
 import stat
 import subprocess
+import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -12,12 +14,11 @@ from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 
-from ._errors import ChromiumError, Failure
+from .._capability import group_running
+from ._errors import ChromiumError, Deadline, Failure
 
 BLACK_PAGE = "data:text/html,%3Chtml%20style=%22background:black%22%3E%3C/html%3E"
-ENVIRONMENT_KEYS = frozenset(
-    {"PATH", "LANG", "LC_ALL", "SNAP_NAME", "SNAP_INSTANCE_NAME"}
-)
+ENVIRONMENT_KEYS = frozenset({"PATH", "LANG", "LC_ALL"})
 
 
 class BrowserContext(StrEnum):
@@ -188,10 +189,40 @@ def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
         "--disable-sync",
         "--disable-background-networking",
         "--disable-background-mode",
+        # A browser-side sink ID cannot prevent an audio server from moving
+        # an output stream. The entire trusted Canvas runs without audio.
+        *(["--mute-audio"] if profile.context == BrowserContext.TRUSTED_IMAGE else []),
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
         BLACK_PAGE,
     ]
+
+
+class LaunchDirectory:
+    """Own only the private temporary directory created for this invocation."""
+
+    def __init__(self, parent="/tmp"):
+        try:
+            self.path = Path(tempfile.mkdtemp(prefix="pcs-", dir=parent))
+            self._identity = self._stat_identity()
+        except OSError:
+            raise ChromiumError(Failure.STARTUP_FAILED) from None
+
+    def _stat_identity(self):
+        info = self.path.lstat()
+        return info.st_dev, info.st_ino
+
+    def environment(self):
+        return {"TMPDIR": str(self.path)}
+
+    def retire(self):
+        try:
+            private_directory(self.path)
+            if self._stat_identity() != self._identity:
+                raise ChromiumError(Failure.CLEANUP_FAILED)
+            shutil.rmtree(self.path)
+        except (OSError, ChromiumError):
+            raise ChromiumError(Failure.CLEANUP_FAILED) from None
 
 
 class OwnedProcess:
@@ -219,10 +250,13 @@ class OwnedProcess:
             raise ChromiumError(Failure.STARTUP_FAILED) from None
         self.pid = self._child.pid
         self._reaped = False
+        self._ownership_lost = False
 
     def exited(self) -> bool:
         if self._reaped:
             return True
+        if self._ownership_lost:
+            raise ChromiumError(Failure.CLEANUP_FAILED)
         try:
             return (
                 os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
@@ -230,7 +264,7 @@ class OwnedProcess:
             )
         except ChildProcessError:
             # Another reaper invalidated our authority. Never signal this PID.
-            self._reaped = True
+            self._ownership_lost = True
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
 
     def stop(self):
@@ -238,10 +272,27 @@ class OwnedProcess:
             return
         try:
             self.exited()  # Verify that we still own the unreaped leader.
-            os.killpg(self.pid, signal.SIGTERM)
+            self._signal_group(signal.SIGTERM)
             time.sleep(0.25)
-            os.killpg(self.pid, signal.SIGKILL)
-            self._child.wait(timeout=0.5)
+            self._signal_group(signal.SIGKILL)
+            # Allow for delayed process exit, including under Pi load, without
+            # extending the budget on each /proc pass or releasing the PID pin.
+            deadline = Deadline(1.0, None)
+
+            def budget():
+                return deadline.check(Failure.CLEANUP_FAILED, interval=0.01)
+
+            while not self.exited() or group_running(self.pid, budget):
+                time.sleep(budget())
+            self._child.wait(timeout=budget())
             self._reaped = True
         except (OSError, subprocess.TimeoutExpired):
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
+
+    def _signal_group(self, signum):
+        try:
+            os.killpg(self.pid, signum)
+        except ProcessLookupError:
+            # Exit may win the signal. Only the subsequent verification allows
+            # the controller to release the profile or report safe retirement.
+            pass

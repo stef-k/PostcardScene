@@ -6,8 +6,8 @@ import json
 import tarfile
 
 import pytest
+from test_native_install import VERSION, installer, release
 from test_native_install import bundle as bundle
-from test_native_install import installer, release
 
 
 @pytest.mark.parametrize("action", ["install", "remove", "update"])
@@ -62,7 +62,7 @@ def test_manifest_failure_precedes_host_support_and_mutation(
 def test_manifest_does_not_replace_code_owned_pins(bundle, monkeypatch):
     helper = bundle / "install_host.py"
     helper.write_text("raise AssertionError('untrusted code executed')")
-    release.write_manifest(bundle, "0.1.0.dev0", "a" * 40)
+    release.write_manifest(bundle, VERSION, "a" * 40)
     monkeypatch.setattr(
         installer.importlib.util,
         "module_from_spec",
@@ -94,8 +94,8 @@ def test_archive_roundtrip_is_deterministic_and_checksum_bound(bundle, tmp_path)
     release.write_checksums(tmp_path, (first.name,))
     release.verify_checksums(tmp_path, (first.name,))
     extracted = tmp_path / "extracted"
-    release.extract_archive(first, extracted, "0.1.0.dev0")
-    assert installer.validate_inputs(extracted)[0] == "0.1.0.dev0"
+    release.extract_archive(first, extracted, VERSION)
+    assert installer.validate_inputs(extracted)[0] == VERSION
     assert {p.name: p.read_bytes() for p in extracted.iterdir()} == {
         p.name: p.read_bytes() for p in bundle.iterdir()
     }
@@ -155,7 +155,7 @@ def test_archive_rejects_unsafe_members_before_extraction(bundle, tmp_path, dama
             archive.addfile(entry, io.BytesIO())
     extracted = tmp_path / "extracted"
     with pytest.raises(ValueError):
-        release.extract_archive(path, extracted, "0.1.0.dev0")
+        release.extract_archive(path, extracted, VERSION)
     assert not extracted.exists()
 
 

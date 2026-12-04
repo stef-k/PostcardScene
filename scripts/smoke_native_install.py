@@ -557,7 +557,10 @@ def main():
     )
     installer.directory(Path("/etc/postcardscene"), gid=shared, mode=0o750)
     installer.write_new(
-        Path("/etc/postcardscene/config.py"), installer.CONFIG, 0o640, shared
+        Path("/etc/postcardscene/config.py"),
+        installer.CONFIG + b"\nPLAYBACK_LAUNCH = False\n",
+        0o640,
+        shared,
     )
     installer.directory(STATE, runtime, shared, 0o2770)
     installer.directory(KEY.parent, web, private, 0o700)

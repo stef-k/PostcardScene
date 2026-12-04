@@ -1,7 +1,9 @@
 """Real process/pipe failure and minimal native-window probe contracts."""
 
 import os
+import select
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -32,9 +34,12 @@ def helper(tmp_path):
     script.write_text(
         "import sys\nprint('ready', flush=True)\n"
         "for line in sys.stdin:\n"
-        " if line == 'show\\n': print('activity\\nshown', flush=True)\n"
-        " elif line == 'hide\\n': print('hidden', flush=True)\n"
-        " elif line.startswith('{'): print('toggle_pause\\nupdated', flush=True)\n"
+        " tag, _, command = line.strip().partition(' ')\n"
+        " if command == 'show': print(f'activity\\n{tag} shown', flush=True)\n"
+        " elif command == 'hide': print(f'{tag} hidden', flush=True)\n"
+        " elif '\"seekable\":true' in command:\n"
+        "  print(f'seek_forward_10\\ntoggle_pause\\n{tag} updated\\nseek_back_10', flush=True)\n"
+        " elif command.startswith('{'): print(f'toggle_pause\\n{tag} updated', flush=True)\n"
     )
     return script
 
@@ -75,6 +80,12 @@ def test_overlay_protocol_repeated_show_hide_action_and_cleanup(overlay):
     overlay.update(ControlState(enabled=True, visible=True, paused=True))
     assert overlay.visible
     assert overlay.receive() == "toggle_pause"
+    overlay.update(
+        ControlState(enabled=True, visible=True, seekable=True),
+        discard_video_actions=True,
+    )
+    assert overlay.receive() == "toggle_pause"
+    assert overlay.receive() == "seek_back_10"
     overlay.update(ControlState())
     assert not overlay.visible
     assert overlay.receive() == "toggle_pause"
@@ -83,6 +94,52 @@ def test_overlay_protocol_repeated_show_hide_action_and_cleanup(overlay):
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
     assert not overlay.status.available
+
+
+@pytest.mark.parametrize("retirement_blocked", [False, True])
+def test_overlay_owns_child_during_pipe_setup(overlay, monkeypatch, retirement_blocked):
+    child = None
+    spawn, set_blocking, killpg = subprocess.Popen, os.set_blocking, os.killpg
+
+    def observe_spawn(*args, **kwargs):
+        nonlocal child
+        child = spawn(*args, **kwargs)
+        return child
+
+    def fail_stdin_setup(fd, blocking):
+        if child is not None and fd == child.stdin.fileno():
+            # A well-formed readiness frame may beat the failed pipe setup.
+            assert select.select([child.stdout], [], [], 1)[0]
+            raise OSError("private startup failure")
+        set_blocking(fd, blocking)
+
+    def signal_group(group, sig):
+        if retirement_blocked and group == child.pid:
+            raise PermissionError
+        killpg(group, sig)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", observe_spawn)
+            patch.setattr(os, "set_blocking", fail_stdin_setup)
+            patch.setattr(os, "killpg", signal_group)
+            with pytest.raises(CapabilityError, match="^startup_failed$") as caught:
+                overlay.start()
+            assert caught.value.cleanup_failed == retirement_blocked
+            if retirement_blocked:
+                assert overlay._process.child is child
+                with pytest.raises(CapabilityError, match="^startup_failed$") as retry:
+                    overlay.start()
+                assert retry.value.cleanup_failed
+        overlay.stop()
+        assert overlay._process is None and child.returncode is not None
+        assert child.stdin.closed and child.stdout.closed
+    finally:
+        if child is not None and child.returncode is None and overlay._process is None:
+            killpg(child.pid, signal.SIGKILL)
+            child.wait(timeout=2)
+            child.stdin.close()
+            child.stdout.close()
 
 
 @pytest.mark.parametrize(
@@ -122,6 +179,227 @@ def test_overlay_crash_cancel_and_unresponsive_command(overlay, helper):
     with pytest.raises(CapabilityError, match="cancelled"):
         overlay.start(cancelled=lambda: True)
     assert overlay._process is None
+
+
+@pytest.mark.parametrize(
+    "operation, frame, reason",
+    [
+        pytest.param("receive", b"invalid\n", "protocol_failed", id="invalid"),
+        pytest.param("receive", b"", "helper_exited", id="eof"),
+        pytest.param("receive", b"invalid", "helper_exited", id="fragment"),
+        pytest.param("receive", b"next\n", "helper_exited", id="dead-action"),
+        pytest.param(
+            "receive", b"next\ninvalid\n", "protocol_failed", id="action-before-invalid"
+        ),
+        pytest.param("receive", b"x" * 1024 + b"\n", "protocol_failed", id="oversize"),
+        pytest.param("show", b"activity\ninvalid\n", "protocol_failed", id="send"),
+        pytest.param("start", b"invalid\n", "protocol_failed", id="already-started"),
+        pytest.param("show_epipe", b"invalid\n", "protocol_failed", id="epipe"),
+        pytest.param("stop", b"invalid\n", "protocol_failed", id="retirement"),
+    ],
+)
+def test_overlay_classifies_queued_frames_before_peer_loss(
+    overlay, helper, monkeypatch, operation, frame, reason
+):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        f"sys.stdin.buffer.readline()\nsys.stdout.buffer.write({frame!r})\n"
+    )
+    overlay.start()
+    process = overlay._process
+    fd = process.child.stdin.fileno()
+    write = os.write
+
+    def exit_after_frame():
+        write(fd, b"exit\n")
+        # Wait for exit without reading the frame or reaping the pinned leader.
+        with os.fdopen(os.pidfd_open(process.child.pid), "rb") as peer:
+            assert select.select([peer], [], [], 1)[0]
+
+    def exit_before_write(target, data):
+        if target == fd:
+            exit_after_frame()
+        return write(target, data)
+
+    with monkeypatch.context() as patch:
+        if operation == "show_epipe":
+            patch.setattr(os, "write", exit_before_write)
+            call = overlay.show
+        else:
+            exit_after_frame()
+            assert not overlay.status.available
+            call = getattr(overlay, operation)
+        with pytest.raises(CapabilityError, match=f"^{reason}$") as failure:
+            call()
+    assert not failure.value.cleanup_failed
+    assert process.child.returncode == 0
+    assert process.child.stdin.closed and process.reader.closed
+    assert overlay._process is None
+
+
+def test_overlay_never_releases_cached_action_from_a_dead_helper(overlay, helper):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        "tag, _ = sys.stdin.readline().split()\n"
+        "print(f'next\\n{tag} shown', flush=True)\nsys.stdin.readline()\n"
+    )
+    overlay.start()
+    overlay.show()
+    process = overlay._process
+    with os.fdopen(os.pidfd_open(process.child.pid), "rb") as peer:
+        os.write(process.child.stdin.fileno(), b"exit\n")
+        assert select.select([peer], [], [], 1)[0]
+    with pytest.raises(CapabilityError, match="^helper_exited$"):
+        overlay.receive()
+    assert overlay._process is None
+
+
+def test_overlay_recognizes_pipe_eof_before_the_helper_exits(overlay, helper):
+    helper.write_text(
+        "import os, sys, time\nprint('ready', flush=True)\n"
+        "sys.stdin.readline()\nos.write(1, b'next\\ninvalid\\n')\n"
+        "os.close(1)\ntime.sleep(60)\n"
+    )
+    overlay.start()
+    process = overlay._process
+    process.child.stdin.write(b"close\n")
+    poll = select.poll()
+    poll.register(process.reader, select.POLLHUP)
+    assert poll.poll(1000) and not process.exited()
+    with pytest.raises(CapabilityError, match="^protocol_failed$"):
+        overlay.receive()
+    assert process.child.returncode is not None and overlay._process is None
+
+
+def test_overlay_does_not_accept_an_unsolicited_reply_for_the_next_command(
+    overlay, helper
+):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        "sys.stdin.readline()\nprint('0000000000000001 shown', flush=True)\n"
+        "sys.stdin.readline()\n"
+    )
+    overlay.start()
+    peer = overlay._process
+    peer.child.stdin.write(b"unsolicited\n")
+    assert select.select([peer.reader], [], [], 1)[0]
+    with pytest.raises(CapabilityError, match="^protocol_failed$"):
+        overlay.show()
+    assert overlay._process is None
+
+
+def test_overlay_rejects_predicted_reply_written_before_request(
+    overlay, helper, monkeypatch
+):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        "tag, command = sys.stdin.readline().split()\n"
+        "assert command == 'show'\n"
+        "print(f'{tag} shown', flush=True)\n"
+        "assert sys.stdin.readline() == 'emit-early\\n'\n"
+        "prediction = (int(tag, 16) + 1) % (16 ** len(tag))\n"
+        "print(f'{prediction:0{len(tag)}x} hidden', flush=True)\nsys.stdin.read()\n"
+    )
+    overlay.start()
+    overlay.show()
+    peer = overlay._process
+    fd = peer.child.stdin.fileno()
+    write = os.write
+
+    def predict_after_drain(target, data):
+        if target == fd:
+            write(fd, b"emit-early\n")
+            assert select.select([peer.reader], [], [], 1)[0]
+        return write(target, data)
+
+    monkeypatch.setattr(os, "write", predict_after_drain)
+    with pytest.raises(CapabilityError, match="^protocol_failed$"):
+        overlay.hide()
+    assert not overlay.visible and overlay._process is None
+
+
+def test_overlay_rejects_duplicate_reply_arriving_during_the_next_write(
+    overlay, helper, monkeypatch
+):
+    helper.write_text(
+        "import sys\nprint('ready', flush=True)\n"
+        "line = sys.stdin.readline().strip()\n"
+        "tag, sep, _ = line.partition(' ')\n"
+        "reply = tag + sep + 'updated' if sep else 'updated'\n"
+        "print(reply, flush=True)\n"
+        "assert sys.stdin.readline() == 'duplicate\\n'\n"
+        "print(reply, flush=True)\n"
+        "sys.stdin.read()\n"
+    )
+    overlay.start()
+    overlay.update(ControlState(enabled=True))
+    peer = overlay._process
+    fd = peer.child.stdin.fileno()
+    write = os.write
+
+    def duplicate_before_write(target, data):
+        if target == fd:
+            write(fd, b"duplicate\n")
+            assert select.select([peer.reader], [], [], 1)[0]
+        return write(target, data)
+
+    monkeypatch.setattr(os, "write", duplicate_before_write)
+    with pytest.raises(CapabilityError, match="^protocol_failed$"):
+        overlay.update(ControlState(enabled=True, visible=True))
+    assert not overlay.visible and overlay._process is None
+
+
+@pytest.mark.parametrize(
+    "reply_count, reason",
+    [(1, "timeout"), (2, "protocol_failed")],
+    ids=("late-expected-reply", "duplicate-reply"),
+)
+def test_retirement_validates_a_late_reply_in_its_original_phase(
+    overlay, helper, reply_count, reason
+):
+    helper.write_text(
+        "import signal, sys\n"
+        "def term(*_):\n tag, _ = sys.stdin.readline().split()\n"
+        f" for _ in range({reply_count}): print(f'{{tag}} shown', flush=True)\n"
+        " sys.exit(0)\nsignal.signal(signal.SIGTERM, term)\n"
+        "print('ready', flush=True)\nsignal.pause()\n"
+    )
+    overlay.start()
+    with pytest.raises(CapabilityError, match=f"^{reason}$") as failure:
+        overlay.show(timeout_seconds=0.05)
+    assert not failure.value.cleanup_failed and overlay._process is None
+    assert failure.value.primary_reason == ("timeout" if reply_count == 2 else None)
+
+
+def test_overlay_retires_peer_lost_between_liveness_check_and_state_write(
+    overlay, monkeypatch
+):
+    overlay.start()
+    process = overlay._process
+    fd = process.child.stdin.fileno()
+    write = os.write
+
+    def exit_before_write(target, data):
+        if target == fd:
+            # send() has already checked liveness. Wait for the peer to close
+            # its pipes without reaping it, then let the real write hit EPIPE.
+            os.kill(process.child.pid, signal.SIGKILL)
+            assert select.select([process.reader], [], [], 1)[0]
+            assert os.read(process.reader.fileno(), 1) == b""
+        return write(target, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "write", exit_before_write)
+        with pytest.raises(CapabilityError, match="^helper_exited$") as failure:
+            overlay.update(ControlState(enabled=True))
+    assert not failure.value.cleanup_failed
+    assert process.child.returncode == -signal.SIGKILL
+    assert process.child.stdin.closed and process.reader.closed
+    assert overlay._process is None
+
+    overlay.start()
+    overlay.update(ControlState(enabled=True))
+    assert overlay.status.available and not overlay.visible
 
 
 TRACE = (
@@ -201,17 +479,16 @@ def test_pinned_group_kills_descendant_after_launcher_exits(tmp_path):
     )
     process = HelperProcess([sys.executable, str(script)], {})
     try:
+        process.prepare_pipes()
         assert process.line(Deadline(1)) == b"ready"
         time.sleep(0.1)
         assert process.exited()
         process.stop()
         child = int(pidfile.read_text())
-        deadline = time.monotonic() + 1
-        while Path(f"/proc/{child}/stat").exists():
-            if Path(f"/proc/{child}/stat").read_text().split()[2] == "Z":
-                break
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        try:
+            assert Path(f"/proc/{child}/stat").read_text().split()[2] == "Z"
+        except FileNotFoundError:
+            pass
     finally:
         process.stop()
 
@@ -235,16 +512,44 @@ def test_failed_overlay_cleanup_preserves_primary_and_blocks_relaunch(
         raise CapabilityError("cleanup_failed")
 
     with monkeypatch.context() as patch:
-        patch.setattr(process, "stop", fail_stop)
+        patch.setattr(process, "retire", fail_stop)
         with pytest.raises(CapabilityError, match="timeout") as caught:
             overlay.show(timeout_seconds=0.05)
         assert caught.value.cleanup_failed
         assert overlay._process is process
-        with pytest.raises(CapabilityError):
+        with pytest.raises(CapabilityError, match="^timeout$") as restart:
             overlay.start()
+        assert restart.value.cleanup_failed
+        with pytest.raises(CapabilityError, match="^timeout$") as repeated_stop:
+            overlay.stop()
+        assert repeated_stop.value.cleanup_failed
+        assert overlay.status.reason == "timeout"
         assert overlay._process is process
     overlay.stop()
     assert overlay._process is None
+
+
+def test_overlay_never_replaces_a_helper_whose_group_pin_was_lost(
+    overlay, helper, monkeypatch
+):
+    helper.write_text("import sys\nprint('ready', flush=True)\nsys.stdin.readline()\n")
+    overlay.start()
+    process = overlay._process
+    process.child.stdin.write(b"exit\n")
+    process.child.wait(timeout=1)  # Deliberately reap outside the process owner.
+    signals = []
+    monkeypatch.setattr(os, "killpg", lambda *args: signals.append(args))
+    try:
+        with pytest.raises(CapabilityError, match="^cleanup_failed$") as lost:
+            overlay.receive()
+        assert lost.value.cleanup_failed
+        with pytest.raises(CapabilityError, match="^cleanup_failed$"):
+            overlay.start()
+        assert overlay._process is process and not signals
+    finally:
+        # This controlled fixture has no descendant; do not signal its old PGID.
+        process.close_pipes()
+        overlay._process = None
 
 
 def test_unavailable_session_and_missing_helper_are_typed(session):

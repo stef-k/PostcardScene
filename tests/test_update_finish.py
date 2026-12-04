@@ -40,6 +40,9 @@ def committed(managed, monkeypatch, tmp_path):
     monkeypatch.setattr(host, "KEY", private / "session.key")
     monkeypatch.setattr(host, "preserved_identities", lambda: (0, 0, 0, 0))
     home = sys.modules["postcardscene_install_home"]
+    runtime_home = tmp_path / "runtime-home"
+    (runtime_home / home.COMMON).mkdir(parents=True)
+    monkeypatch.setattr(home, "HOME", runtime_home)
     monkeypatch.setattr(home, "inspect", lambda _: "ready")
     monkeypatch.setattr(host, "require_no_processes", lambda _: None)
     states = {
@@ -177,13 +180,13 @@ def test_hard_interruption_exact_target_rerun(committed, monkeypatch, boundary):
         if boundary == "asset_sync" and directory != finish.host.ROOT:
             interrupt()
 
-    def retire(path):
-        if boundary == "retirement" and not fired:
+    def retire(path, *args, **kwargs):
+        if path == old and boundary == "retirement" and not fired:
             next(path.glob("*.whl")).unlink()
             # Interrupted recursive deletion can leave a dangling internal link.
             (path / "venv/dangling").symlink_to(path / "venv/deleted")
             interrupt()
-        rmtree(path)
+        rmtree(path, *args, **kwargs)
 
     def removed():
         if boundary == "state_before":

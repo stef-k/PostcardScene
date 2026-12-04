@@ -1,4 +1,4 @@
-"""Bounded helper plumbing shared only by the #65 graphical probes."""
+"""Bounded process and pipe plumbing for local graphical helpers."""
 
 import math
 import os
@@ -15,6 +15,7 @@ class CapabilityError(Exception):
 
     def __init__(self, reason):
         self.reason = reason
+        self.primary_reason = None
         self.cleanup_failed = False
         super().__init__(reason)
 
@@ -68,6 +69,27 @@ class Deadline:
         return min(remaining, 0.05)
 
 
+def group_running(group, check=None):
+    """Ignore dead members awaiting their own parent's reap."""
+    with os.scandir("/proc") as entries:
+        for entry in entries:
+            if check is not None:
+                check()
+            if not entry.name.isdecimal():
+                continue
+            try:
+                if os.getpgid(int(entry.name)) != group:
+                    continue
+                state, _, pgrp, *_ = (
+                    (Path(entry.path) / "stat").read_bytes().rsplit(b") ", 1)[1].split()
+                )
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            if int(pgrp) == group and state not in (b"Z", b"X"):
+                return True
+    return False
+
+
 class HelperProcess:
     """Pinned group authority plus nonblocking, capped line protocol.
 
@@ -76,6 +98,10 @@ class HelperProcess:
     """
 
     def __init__(self, argv, environment, *, trace=False):
+        self.buffer = bytearray()
+        self.max_line_bytes = 4096
+        self.reaped = False
+        self._ownership_lost = False
         try:
             self.child = subprocess.Popen(
                 argv,
@@ -91,15 +117,20 @@ class HelperProcess:
         except OSError:
             raise CapabilityError("startup_failed") from None
         self.reader = self.child.stderr if trace else self.child.stdout
-        os.set_blocking(self.reader.fileno(), False)
-        os.set_blocking(self.child.stdin.fileno(), False)
-        self.buffer = bytearray()
-        self.max_line_bytes = 4096
-        self.reaped = False
+
+    def prepare_pipes(self):
+        """Only after the caller has recorded this group's retirement authority."""
+        try:
+            os.set_blocking(self.reader.fileno(), False)
+            os.set_blocking(self.child.stdin.fileno(), False)
+        except (OSError, ValueError):
+            raise CapabilityError("startup_failed") from None
 
     def exited(self):
         if self.reaped:
             return True
+        if self._ownership_lost:
+            raise CapabilityError("cleanup_failed")
         try:
             return (
                 os.waitid(
@@ -108,14 +139,25 @@ class HelperProcess:
                 is not None
             )
         except ChildProcessError:
-            self.reaped = True
+            # A different reaper released our group pin. Never signal that ID.
+            self._ownership_lost = True
+            raise CapabilityError("cleanup_failed") from None
+        except OSError:
             raise CapabilityError("cleanup_failed") from None
 
-    def line(self, deadline):
+    def peer_lost(self):
+        if self.exited():
+            return True
+        pipes = select.poll()
+        pipes.register(self.reader, 0)
+        pipes.register(self.child.stdin, 0)
+        # With no requested I/O events, only hangup or pipe errors are reported.
+        return bool(pipes.poll(0))
+
+    def line(self, deadline, *, queued_only=False):
         while True:
             wait = deadline.check()
-            if self.exited():
-                raise CapabilityError("helper_exited")
+            peer_lost = queued_only or self.exited()
             if b"\n" in self.buffer:
                 line, _, rest = self.buffer.partition(b"\n")
                 self.buffer = bytearray(rest)
@@ -124,28 +166,53 @@ class HelperProcess:
                 return bytes(line)
             if len(self.buffer) > self.max_line_bytes:
                 raise CapabilityError("protocol_failed")
-            if not select.select([self.reader], [], [], wait)[0]:
-                continue
-            chunk = os.read(self.reader.fileno(), 4096)
+            # Exit does not discard queued bytes. Never wait for new output
+            # after peer loss, even if a descendant still holds the pipe open.
+            chunk = self._read_chunk(0 if peer_lost else wait)
+            if chunk is None:
+                if queued_only:
+                    return None
+                if not peer_lost:
+                    continue
             if not chunk:
                 raise CapabilityError("helper_exited")
             self.buffer.extend(chunk)
 
+    def _read_chunk(self, wait):
+        try:
+            if select.select([self.reader], [], [], wait)[0]:
+                return os.read(self.reader.fileno(), 4096)
+        except BlockingIOError:
+            return None
+        except (OSError, ValueError):
+            raise CapabilityError("helper_io_failed") from None
+        return None
+
     def send(self, word, deadline):
         data = word.encode("ascii") + b"\n"
+        if len(data) > self.max_line_bytes + 1:
+            raise CapabilityError("protocol_failed")
         while True:
             wait = deadline.check()
             if self.exited():
                 raise CapabilityError("helper_exited")
-            if select.select([], [self.child.stdin], [], wait)[1]:
-                try:
-                    if os.write(self.child.stdin.fileno(), data) != len(data):
-                        raise CapabilityError("protocol_failed")
-                    return
-                except OSError:
-                    raise CapabilityError("protocol_failed") from None
+            try:
+                if not select.select([], [self.child.stdin], [], wait)[1]:
+                    continue
+                sent = os.write(self.child.stdin.fileno(), data)
+            except BlockingIOError:
+                continue
+            except BrokenPipeError:
+                # The peer can close stdin after the liveness check.
+                raise CapabilityError("helper_exited") from None
+            except (OSError, ValueError):
+                raise CapabilityError("helper_io_failed") from None
+            if sent != len(data):
+                raise CapabilityError("protocol_failed")
+            return
 
-    def stop(self):
+    def retire(self):
+        """Verify group exit before releasing the leader pin and keep stdout for drain."""
         if self.reaped:
             return
         try:
@@ -153,14 +220,23 @@ class HelperProcess:
             os.killpg(self.child.pid, signal.SIGTERM)
             time.sleep(0.25)
             os.killpg(self.child.pid, signal.SIGKILL)
-            self.child.wait(timeout=0.5)
+            deadline = Deadline(0.5)
+            while not self.exited() or group_running(self.child.pid, deadline.check):
+                time.sleep(min(0.01, deadline.check()))
+            self.child.wait(timeout=deadline.check())
             self.reaped = True
-        except (OSError, subprocess.TimeoutExpired):
+        except (CapabilityError, OSError, subprocess.TimeoutExpired, ValueError):
             raise CapabilityError("cleanup_failed") from None
+
+    def close_pipes(self):
+        try:
+            self.reader.close()
         finally:
-            if self.reaped:
-                self.reader.close()
-                self.child.stdin.close()
+            self.child.stdin.close()
+
+    def stop(self):
+        self.retire()
+        self.close_pipes()
 
 
 def client_environment(session):

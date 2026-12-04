@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <3.15"
 
 [[package]]
@@ -334,7 +334,7 @@ wheels = [
 
 [[package]]
 name = "postcardscene"
-version = "0.1.0.dev0"
+version = "0.1.0.dev4"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

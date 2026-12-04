@@ -123,20 +123,13 @@ def install_packages(plan, run):
             *apt,
             "--yes",
             "--no-install-recommends",
+            "--no-remove",
             "install",
             *plan.apt_packages,
             *plan.seat_packages,
         ),
         timeout=900,
     )
-    if plan.snap and any(
-        tool.executable == "/snap/bin/chromium" and tool.state == "install_required"
-        for tool in plan.tools
-    ):
-        run(
-            ("/usr/bin/snap", "install", "chromium", "--channel=latest/stable"),
-            timeout=600,
-        )
 
 
 def bootstrap_pip(python, run):

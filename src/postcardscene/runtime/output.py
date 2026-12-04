@@ -26,12 +26,14 @@ class OutputMonitor:
         *,
         connector_override=None,
         panel_coordinator=None,
+        on_sample=None,
     ):
         self.session = session
         self.stop_event = stop_event
         self.mutation_guard = mutation_guard
         self.connector_override = connector_override
         self.panel_coordinator = panel_coordinator
+        self.on_sample = on_sample
         self.status = OutputMonitorStatus()
         self.failure = None
         self.thread = Thread(target=self.run, name="output-monitor", daemon=True)
@@ -90,6 +92,8 @@ class OutputMonitor:
                     if display is None
                     else OutputMonitorStatus("running", "running", display)
                 )
+                if self.on_sample is not None:
+                    self.on_sample()
             self.status = replace(self.status, state="stopped", reason="stopped")
         except BaseException as error:
             self.failure = error

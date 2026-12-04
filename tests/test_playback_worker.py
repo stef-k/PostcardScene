@@ -9,12 +9,14 @@ import pytest
 
 from postcardscene.display_planner import DisplayStep, PlanResult, PlanStatus
 from postcardscene.playback_configuration import Eligibility
+from postcardscene.runtime.controls import Controls
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.playback_state import PlaybackState
 from postcardscene.runtime.presentation import (
     ContentSnapshot,
     Outcome,
     PresentationError,
+    PresentedStep,
 )
 
 
@@ -44,7 +46,10 @@ class Planner:
 
 
 class Presenter:
-    def __init__(self):
+    def __init__(self, configuration=None):
+        self.configuration = (
+            configuration if configuration is not None else Configuration()
+        )
         self.calls = []
         self.threads = set()
         self.content = ContentSnapshot()
@@ -68,9 +73,12 @@ class Presenter:
             raise PresentationError(Outcome.CANCELLED)
         if self.show_error:
             raise PresentationError(self.show_error)
-        return replace(self.content, active=True, ended=False)
+        return PresentedStep(
+            replace(self.content, active=True, ended=False),
+            self.configuration(membership_id=step.membership_id),
+        )
 
-    def snapshot(self, *, cancelled):
+    def snapshot(self, *, cancelled, timeout_seconds=None):
         self.record("snapshot")
         return self.content
 
@@ -135,8 +143,8 @@ class Harness:
         self.planner = Planner(
             [PlanResult(PlanStatus.READY, step(kind, i)) for i in range(1, 40)]
         )
-        self.presenter = Presenter()
         self.configuration = Configuration(override, duration, default)
+        self.presenter = Presenter(self.configuration)
         self.status = None
         self.machine = PlaybackState(
             self.planner,
@@ -187,6 +195,14 @@ def test_video_natural_eof_wins(duration):
     assert h.status.membership_id == 2
 
 
+def test_video_deadline_retires_without_waiting_for_renderer_poll():
+    h = Harness("video", duration=1)
+    h.tick()
+    h.tick(1)
+    assert h.status.membership_id == 2
+    assert "snapshot" not in h.presenter.calls
+
+
 @pytest.mark.parametrize("kind", ["image", "web_view", "video"])
 def test_pause_freezes_budget_and_resume_continues(kind):
     h = Harness(kind, duration=10)
@@ -222,7 +238,7 @@ def test_suppression_preserves_identity_pause_and_revalidates_on_release():
     h.command("set_output_suppressed", True)
     assert h.status.reason == "suppressed" and h.status.output_suppressed
     assert h.status.membership_id == 1 and h.status.paused
-    assert h.presenter.calls[-1] == "clear"
+    assert h.presenter.calls[-1] == "stop"
     count = len(h.planner.calls)
     assert h.tick(100) is None
     assert len(h.planner.calls) == count
@@ -325,9 +341,56 @@ def make_worker(presenter, **kwargs):
         presenter,
         Event(),
         planner=Planner([PlanResult(PlanStatus.READY, step("video"))]),
-        configuration=Configuration(),
+        configuration=presenter.configuration,
         **kwargs,
     )
+
+
+def test_queued_media_controls_cannot_act_on_replacement_video():
+    presenter = Presenter()
+    presenter.content = ContentSnapshot(seekable=True)
+    clearing, release, ready = Event(), Event(), Event()
+    clear = presenter.clear
+    playing = False
+
+    def gate_clear(*, cancelled):
+        if playing:
+            clearing.set()
+            assert release.wait(2)
+        clear(cancelled=cancelled)
+
+    presenter.clear = gate_clear
+    replay = PlanResult(PlanStatus.READY, step("video"))
+    worker = PlaybackWorker(
+        None,
+        presenter,
+        Event(),
+        planner=Planner([replay, replay]),
+        configuration=presenter.configuration,
+    )
+    publish = worker._machine.publish
+
+    def notify(status):
+        publish(status)
+        if status.video is not None:
+            ready.set()
+
+    worker._machine.publish = notify
+    worker.start()
+    try:
+        assert ready.wait(2)
+        playing = True
+        navigation = worker.submit("next")
+        assert clearing.wait(2)
+        stale = worker.submit("seek_relative", 1)
+        release.set()
+        assert navigation.result(2) == Outcome.OK
+        assert stale.result(2) == Outcome.UNAVAILABLE
+        assert worker.submit("seek_relative", 2).result(2) == Outcome.OK
+        assert ("seek", 1) not in presenter.calls and ("seek", 2) in presenter.calls
+    finally:
+        release.set()
+        worker.join()
 
 
 def test_thread_serializes_cancellation_and_shutdown():
@@ -349,6 +412,62 @@ def test_thread_serializes_cancellation_and_shutdown():
     assert presenter.threads == {worker.thread.ident}
     assert worker.thread.ident != get_ident()
     assert worker.status.state == "stopped" and worker.failure is None
+
+
+@pytest.mark.parametrize(
+    "action, absent, present",
+    [
+        ("seek_forward_10", ("seek", 10), ("seek", 10)),
+        ("volume_up_10", ("volume", 80), ("volume", 30)),
+    ],
+)
+def test_controls_cannot_submit_old_video_authorization_to_replacement(
+    monkeypatch, action, absent, present
+):
+    presenter = Presenter()
+    presenter.content = ContentSnapshot(seekable=True, audio_available=True, volume=70)
+    replay = PlanResult(PlanStatus.READY, step("video"))
+    worker = PlaybackWorker(
+        None,
+        presenter,
+        Event(),
+        planner=Planner([replay, replay]),
+        configuration=presenter.configuration,
+    )
+    ready = Event()
+    publish = worker._machine.publish
+
+    def notify(status):
+        publish(status)
+        if status.video is not None:
+            ready.set()
+
+    worker._machine.publish = notify
+    submit = worker.submit
+    submitted = []
+
+    def replace_before_submit(name, value, **kwargs):
+        presenter.content = replace(presenter.content, volume=20)
+        assert submit("next").result(2) == Outcome.OK
+        submitted.append(submit(name, value, **kwargs))
+        return submitted[-1]
+
+    owner = Controls(
+        worker, SimpleNamespace(status=SimpleNamespace(available=True)), None, Event()
+    )
+    worker.start()
+    try:
+        assert ready.wait(2)
+        with monkeypatch.context() as patch:
+            patch.setattr(worker, "submit", replace_before_submit)
+            owner.activity(action)
+        assert submitted[0].result(2) == Outcome.UNAVAILABLE
+        assert absent not in presenter.calls
+        owner.activity(action)
+        assert owner._pending.result(2) == Outcome.OK
+        assert present in presenter.calls
+    finally:
+        worker.join()
 
 
 def test_mailbox_bounded_and_invalid_commands_rejected():
@@ -409,7 +528,10 @@ def test_repeated_suppression_release_keeps_playing_status():
 
 def test_already_ended_show_is_bounded_as_unavailable():
     h = Harness("video")
-    h.presenter.show = lambda *args, **kwargs: ContentSnapshot(active=False, ended=True)
+    h.presenter.show = lambda current, **kwargs: PresentedStep(
+        ContentSnapshot(active=False, ended=True),
+        h.configuration(membership_id=current.membership_id),
+    )
     for _ in range(8):
         h.tick()
     assert h.tick() == 5
@@ -440,7 +562,7 @@ def test_clear_failure_never_shows_replacement():
 
 
 def test_worker_injected_wait_advances_timed_content_without_polling():
-    presenter = Presenter()
+    presenter = Presenter(Configuration(default=12))
     now = [0.0]
     waits = []
     stop = Event()
@@ -458,7 +580,7 @@ def test_worker_injected_wait_advances_timed_content_without_polling():
         planner=Planner(
             [PlanResult(PlanStatus.READY, step("web_view", i)) for i in (1, 2)]
         ),
-        configuration=Configuration(default=12),
+        configuration=presenter.configuration,
         clock=lambda: now[0],
         wait=wait,
     )
@@ -470,13 +592,13 @@ def test_worker_injected_wait_advances_timed_content_without_polling():
 
 
 def test_join_wakes_shared_stop_during_long_dwell():
-    presenter = Presenter()
+    presenter = Presenter(Configuration(default=86400))
     worker = PlaybackWorker(
         None,
         presenter,
         Event(),
         planner=Planner([PlanResult(PlanStatus.READY, step())]),
-        configuration=Configuration(default=86400),
+        configuration=presenter.configuration,
     )
     worker.start()
     assert presenter.entered.wait(2)
@@ -491,10 +613,12 @@ def test_uncooperative_operation_reports_fatal_join_timeout(monkeypatch):
     presenter = Presenter()
     release = Event()
 
-    def show(*args, **kwargs):
+    def show(current, **kwargs):
         presenter.entered.set()
         release.wait(2)
-        return ContentSnapshot()
+        return PresentedStep(
+            ContentSnapshot(), presenter.configuration(current.membership_id)
+        )
 
     presenter.show = show
     worker = make_worker(presenter)

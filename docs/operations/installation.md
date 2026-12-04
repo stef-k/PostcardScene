@@ -33,7 +33,7 @@ See [development checks](https://github.com/stef-k/PostcardScene/blob/main/READM
 ## Verified GitHub Release bundles (#143)
 
 A candidate tag must be exactly `v<pyproject project.version>` (currently
-`v0.1.0.dev0`). Push that already-reviewed tag, or deliberately run the Native
+`v0.1.0.dev4`). Push that already-reviewed tag, or deliberately run the Native
 release workflow **on that tag**. There is no version override or tag creation.
 The workflow validates a clean exact checkout with pinned uv 0.13.5, builds and
 smokes final archive bytes, and publishes through a draft. GitHub prerelease
@@ -50,9 +50,9 @@ Download from the intended repository release into a new private directory:
 ```bash
 mkdir -m 700 postcardscene-download
 cd postcardscene-download
-gh release download v0.1.0.dev0 --repo stef-k/PostcardScene \
-  --pattern postcardscene-0.1.0.dev0-linux-native.tar.gz \
-  --pattern postcardscene-0.1.0.dev0-py3-none-any.whl --pattern SHA256SUMS
+gh release download v0.1.0.dev4 --repo stef-k/PostcardScene \
+  --pattern postcardscene-0.1.0.dev4-linux-native.tar.gz \
+  --pattern postcardscene-0.1.0.dev4-py3-none-any.whl --pattern SHA256SUMS
 sha256sum --check --strict SHA256SUMS
 ```
 
@@ -67,7 +67,7 @@ unprivileged user, then invoke the installer in an interactive terminal:
 
 ```bash
 mkdir -m 700 bundle
-tar --extract --gzip --file postcardscene-0.1.0.dev0-linux-native.tar.gz \
+tar --extract --gzip --file postcardscene-0.1.0.dev4-linux-native.tar.gz \
   --directory bundle --no-same-owner --no-same-permissions
 cd bundle
 sudo python3 -B install.py install
@@ -126,8 +126,7 @@ Failure stops staging. No system Python packages are changed.
 
 The native archive carries this installer contract, rather than a bundled uv,
 Python, pip or certificate store; the application wheel contains no trust bundle.
-Host apt/snap and Chromium retain distro/browser trust authority: keep host
-security updates current. This patch does not establish browser/OS trust health
+The host owns APT and browser trust. Keep host and Chrome security updates current. This patch does not establish browser/OS trust health
 or demonstrate exploitation. On 2026-10-22 the repository had no published GitHub
 releases or tags, so there is no existing artifact to reissue and no version bump.
 Future release candidates must include this fix and fresh final-byte checksums.
@@ -144,9 +143,9 @@ are already installed, conflicts resolved, or physical playback validated.
 
 | Managed target (Raspberry Pi 4/5-class ARM64) | Package authority |
 | --- | --- |
-| Ubuntu Server 24.04 LTS / Noble | Ubuntu archive native tools; Canonical Chromium snap, `latest/stable`, `/snap/bin/chromium`. |
+| Ubuntu Server 24.04 LTS / Noble | Ubuntu archive tools and host-installed Google Chrome Stable ARM64. |
 | Ubuntu Server 26.04 LTS / Resolute | Same authority and native runtime contracts. |
-| Raspberry Pi OS 64-bit / Debian 13 Trixie, preferably Lite | Debian/Raspberry Pi archive native tools and `chromium`, `/usr/bin/chromium`. |
+| Raspberry Pi OS 64-bit / Debian 13 Trixie, preferably Lite | Debian/Raspberry Pi archive tools only. No qualified production browser. |
 
 Point releases retain these release identities. Exact `ubuntu` with its matching
 release/codename, or `debian`/`raspbian` 13 with `trixie`, are recognized; `ID_LIKE`
@@ -155,13 +154,12 @@ does not authorize derivatives. Machine ARM64, 64-bit bootstrap userland and dpk
 This is the managed target matrix, not proof of Raspberry Pi model or HDMI support.
 
 For production, #66 must verify the installed
-[snap-compatible Wayland session and private browser profiles](../architecture/graphics-and-panel.md#production-browser-session-18966).
+[native Chrome session and private browser profiles](../architecture/graphics-and-panel.md#production-browser-session-18966).
 The installed Ubuntu/Pi 1080p Phase A evidence unblocks implementation, not
 release. Final physical 1080p graphics evidence remains mandatory. A second OS
 is tested only if it will be advertised as supported.
-The table and apt set below describe the current installer, including its
-reference mpv dependency. #93 owns removing it from clean-install and update
-preflight requirements. mpv is not a SceneCanvas release requirement.
+SceneCanvas needs no mpv package or launch setting. Clean install and update
+preflight ignore mpv and never uninstall it.
 Native 4K HDMI remains intended but physically unqualified and is not a V0
 gate. See the [display qualification status](../display-hardware.md#qualification-status)
 and the separate [video compatibility notes](../composition.md#video-compatibility).
@@ -170,10 +168,10 @@ Clean preflight rejects any existing entry at `/home/postcardscene` before
 mutation. The existing `/home` parent must be local, root-controlled and
 searchable by the service UID. Preflight does not create a home or profiles.
 
-The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `mpv`, `ddcutil`,
-`v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `systemd`,
-`systemd-sysv`, `libpam-systemd` and `libseat1`, plus Ubuntu `snapd` or Debian
-`chromium`. Other native tool paths are `/usr/bin/<tool>`. Default seat authority
+The fixed apt set includes `labwc`, `wlr-randr`, `wlopm`, `ddcutil`,
+`v4l-utils` (owns `/usr/bin/cec-ctl`), `python3`, `python3-venv`, `python3-gi`,
+`gir1.2-gtk-3.0`, `gir1.2-gtklayershell-0.1`, `systemd`, `systemd-sysv`,
+`libpam-systemd` and `libseat1`. Native tool paths are `/usr/bin/<tool>`. Default seat authority
 is logind; both seat choices require active logind/PAM for the user runtime
 directory. `--seat seatd` explicitly adds `seatd` and a socket access
 provisioning action, without automatic fallback. The packaged #62 PAM/VT
@@ -190,11 +188,10 @@ security or Debian deb/security/Raspberry Pi archive URLs; custom mirrors and
 locally supplied package versions require explicit operator resolution.
 
 Installed executable authority is checked against dpkg ownership/integrity and
-root-controlled paths before bounded version probes. Modified packages, missing
-installed executables and malformed versions fail closed. Chromium and the two
-Wayland clients use package or local snap metadata so preflight needs no
-browser launch or compositor. Ubuntu's `chromium-browser` is
-only a transition to the snap; its wrapper alone cannot satisfy Chromium.
+root-controlled paths before bounded version probes. Missing installed executables and malformed versions fail closed. The two
+Wayland clients use package metadata so no compositor is required. Ubuntu
+preflight checks the separately installed [Chrome APT prerequisite](#chrome-apt-authority-and-security-updates-93-c3c)
+without launching the browser.
 Installed labwc retains #62's 0.7.1 floor; no new media/panel version minimum is
 invented. Package presence cannot prove seat, codec, audio, CEC or DDC behavior.
 
@@ -220,13 +217,68 @@ validation remain with #66/#116/#127 and the release-candidate gates.
 Package evidence checked for #139: [Ubuntu release families](https://packages.ubuntu.com/),
 [Noble labwc 0.7.1/arm64](https://packages.ubuntu.com/noble/labwc),
 [Resolute wlopm](https://packages.ubuntu.com/resolute/wlopm),
-[Ubuntu Chromium transition](https://packages.ubuntu.com/en/chromium-browser),
-[Canonical Chromium snap](https://snapcraft.io/chromium),
-[Trixie Chromium](https://packages.debian.org/trixie/chromium) and
-[labwc](https://packages.debian.org/trixie/labwc),
+[Trixie labwc](https://packages.debian.org/trixie/labwc),
 [v4l-utils arm64 file list](https://packages.debian.org/trixie/arm64/v4l-utils/filelist),
 and [Raspberry Pi OS Trixie images](https://www.raspberrypi.com/software/operating-systems/).
 These are package/provisioning evidence, not hard-coded current version promises.
+
+### Chrome APT authority and security updates (#93 C3c)
+
+On Ubuntu the host owner installs and updates only `google-chrome-stable:arm64`
+from Google's signed Stable APT repository. It is a separately obtained vendor
+package and is not included in the PostcardScene archive. Do not fetch a browser
+from a PPA, choose another Chrome channel, or uninstall a previously installed
+browser as part of this migration.
+
+Use Google's [Linux package-signing instructions](https://www.google.com/linuxrepositories/)
+and export only the verified primary key
+`EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796` into the root-owned
+`/usr/share/keyrings/google-chrome.gpg`. Use a source-specific keyring, not a
+globally trusted key. Reconcile any existing Google entries instead of adding
+a parallel source or replacing unrelated host configuration. The package's
+canonical `/etc/apt/sources.list.d/google-chrome.sources` uses:
+
+```text
+Types: deb
+URIs: https://dl.google.com/linux/chrome-stable/deb/
+Suites: stable
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/google-chrome.gpg
+```
+
+With the signed source configured, refresh APT, check the candidate comes only
+from that source, and install the ARM64 package before PostcardScene preflight:
+
+```bash
+sudo apt-get --error-on=any update
+apt-cache policy google-chrome-stable:arm64
+sudo apt-get install --no-install-recommends --no-remove google-chrome-stable:arm64
+```
+
+Preflight validates the effective APT source, single Google signing authority,
+cached signed Release index, current cached candidate and the package-owned
+native launcher and executable. It runs no APT refresh or package mutation.
+`chrome_package_required` means the operator must install it first.
+`chrome_apt_authority_invalid` means to repair the verified source, key or
+authenticated cache. `chrome_security_update_required` means the installed
+version differs from the verified candidate. A cached index does not prove that
+every new upstream security release has been fetched.
+
+Check Google Stable security releases and refresh APT at least daily. Apply
+available Chrome security updates within 24 hours, as soon as possible for a
+known exploited issue, and restart `postcardscene-runtime.service` in the same
+maintenance window so the running browser cannot retain old code. Refresh
+APT, verify the official candidate, then use
+`sudo apt-get install --only-upgrade --no-remove google-chrome-stable:arm64`.
+Verify package integrity with `sudo dpkg --verify google-chrome-stable:arm64`
+and the installed version before restarting playback, then check runtime status.
+Ubuntu's default
+unattended-upgrades rules do not cover Google. The operator owns this policy
+even when local automation performs it. Do not hold an old build, bypass
+signatures or use another browser if the verified update is unavailable.
+Keep playback disabled until a current, verified browser is available.
+No PostcardScene installer or updater changes Chrome or its update policy.
 
 ## Managed initial installation (#140)
 
@@ -258,8 +310,8 @@ a signing key. Exact preserved-state reinstall is documented below; forward upda
 
 The mutation sequence is:
 
-1. Install the closed apt prerequisites (600-second update/900-second install
-   bounds) and, on Ubuntu, Canonical Chromium stable snap (600 seconds). Recheck
+1. Install the closed Ubuntu/Debian archive prerequisites (600-second update/900-second
+   install bounds). The Chrome prerequisite is already installed on Ubuntu. Recheck
    the clean-host preflight and require every planned tool to be installed before
    creating application roots. Package failures retain distro package-manager
    evidence and never trigger package rollback or application-state mutation.
@@ -408,7 +460,7 @@ and `partial_or_unknown`. Only the first accepts initial installation. Only
 /etc/postcardscene/config.py                existing config authority
 /var/lib/postcardscene/                     existing DB and durable state
 /var/lib/postcardscene-web/                 existing private signing authority
-/home/postcardscene/                        existing managed Chromium home, if provisioned
+/home/postcardscene/                        existing managed runtime home, if provisioned
 postcardscene + postcardscene-web           existing users and groups
 ```
 
@@ -445,7 +497,7 @@ Operator getty/display-manager changes made while removed become the state
 restored by the next removal. Installing older bytes is not database rollback;
 unproven compatibility requires the documented update/restore workflow.
 
-The private Chromium home and profiles survive ordinary remove/reinstall but
+The runtime home and all existing browser profiles survive ordinary remove/reinstall but
 are not backed up. Reinstalling a compatible bundle over previously removed
 legacy state creates the home only after the DB and key checks. It changes only
 the runtime account's passwd home, not its UID, groups, login restrictions or
@@ -808,7 +860,14 @@ from an extracted candidate; Raspberry Pi/HDMI evidence remains separate.
 Staging and backup run before service disruption. Allow downtime from timer/app
 quiescence through migration, activation and doctor checks; its length depends on
 the database and host. The snapshot captures state at backup time, not later writes
-before shutdown. No apt/snap upgrades or service identity changes occur.
+before shutdown. No host packages are installed or upgraded by the updater.
+For updates from before #93 C3, first install missing `python3-gi`,
+`gir1.2-gtk-3.0` and `gir1.2-gtklayershell-0.1` from the host archive, and
+satisfy the signed Chrome prerequisite on Ubuntu. A missing Ubuntu/Debian tool
+or GTK package rejects update preflight before quiescence. Finish-forward uses
+new isolated Chrome profiles without copying or removing previous profiles.
+The installer and updater never opt the host into managed playback. See the
+[runtime configuration](runtime.md#playback-worker-capability-89) for explicit activation.
 
 Use an existing absolute backup destination accessible to `postcardscene-web`:
 

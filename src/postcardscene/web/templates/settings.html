@@ -28,7 +28,7 @@
     <section class="card mt-4" aria-labelledby="playback-title"><div class="card-body p-4 p-md-5">
       <h2 id="playback-title" class="h4 mb-3">Playback configuration</h2>
       <p>Manage Scenes and their order in <a href="{{ url_for('sequences.index') }}">Sequences</a>. None / Idle intentionally selects no playback. Disabled Sequences can stay selected but are ineligible until enabled.</p>
-      <p>The player consumes configuration at its next bounded reevaluation. Saving does not launch media or send runtime commands. Actual playback integration and on-display controls are not available yet.</p>
+      <p>When playback is enabled, the player reads changes at its next display step or idle check. Saving does not send runtime commands. Playback controls are on the appliance display.</p>
       <form method="post" action="{{ url_for('settings.active_sequence') }}">
         {{ active_form.hidden_tag() }}
         {{ field(active_form.active_sequence_id) }}

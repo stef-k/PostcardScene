@@ -1,10 +1,11 @@
-"""Typed, target-free execution boundary for the future V0 presenter."""
+"""Typed, target-free execution boundary for V0 playback."""
 
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Callable, Protocol
 
 from postcardscene.display_planner import DisplayStep
+from postcardscene.playback_configuration import PlaybackConfiguration
 
 
 class Outcome(StrEnum):
@@ -17,7 +18,10 @@ class Outcome(StrEnum):
 
 
 class PresentationError(Exception):
-    def __init__(self, outcome: Outcome):
+    def __init__(self, outcome: Outcome, *, primary_reason: StrEnum | None = None):
+        self.primary_reason = (
+            primary_reason if isinstance(primary_reason, StrEnum) else None
+        )
         self.outcome = Outcome(outcome)
         super().__init__(self.outcome.value)
 
@@ -32,6 +36,14 @@ class ContentSnapshot:
     audio_available: bool = False
     muted: bool | None = None
     volume: int | None = None
+
+
+@dataclass(frozen=True)
+class PresentedStep:
+    """Ready content and the detached configuration used to authorize it."""
+
+    content: ContentSnapshot
+    configuration: PlaybackConfiguration
 
 
 @dataclass(frozen=True)
@@ -52,19 +64,24 @@ class PlaybackStatus:
 class Presenter(Protocol):
     """All calls belong to one worker and must bound cancellation and cleanup.
 
-    show re-resolves exact step authority and honors start_paused before video
-    can become audible. clear retires content/audio to safe black; stop is an
-    idempotent final retirement. Neither may report success with uncertain
-    authority. Raise PresentationError(CLEANUP_FAILED) in that case. Ordinary
-    failures use UNAVAILABLE; cancellation uses CANCELLED. No raw target or
-    backend exception is part of this contract. #93 supplies the implementation.
+    show re-resolves exact step authority, returns its configuration for dwell,
+    and honors start_paused before video can become audible. clear retires
+    content/audio to safe black; stop fully retires the owner, including during
+    suppression before a later presentation. Neither
+    may report success with uncertain authority. Raise PresentationError with
+    CLEANUP_FAILED in that case. Ordinary failures use UNAVAILABLE; cancellation
+    uses CANCELLED. No raw target or backend exception is part of this contract.
     """
 
     def show(
         self, step: DisplayStep, *, start_paused: bool, cancelled: Callable[[], bool]
-    ) -> ContentSnapshot: ...
+    ) -> PresentedStep: ...
 
-    def snapshot(self, *, cancelled: Callable[[], bool]) -> ContentSnapshot: ...
+    def snapshot(
+        self, *, cancelled: Callable[[], bool], timeout_seconds: float | None = None
+    ) -> ContentSnapshot | None:
+        """Read without re-presenting. None means interrupted or dwell budget expired."""
+        ...
 
     def pause(self, *, cancelled: Callable[[], bool]) -> ContentSnapshot: ...
 

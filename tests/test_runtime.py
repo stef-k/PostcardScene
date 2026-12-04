@@ -133,7 +133,9 @@ import sys
 from importlib.metadata import distribution
 class RejectWeb:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == "flask" or fullname.startswith(("flask.", "postcardscene.web")):
+        if fullname in ("flask", "postcardscene.web") or fullname.startswith(
+            ("flask.", "postcardscene.web.")
+        ):
             raise AssertionError("Runtime must not import web code")
 sys.meta_path.insert(0, RejectWeb())
 from postcardscene.runtime import RuntimeHost, Lifecycle

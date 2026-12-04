@@ -265,18 +265,43 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 
 ## Playback worker capability (#89)
 
-The independently constructible playback worker is tested with fake presenters.
-The packaged runtime performs catalog work and optional #113 panel control; #93 will wire playback and
-real image/video/web presenters after #58. There are no new operator launch settings,
-Flask playback controls, display-power commands or hardware support claims here.
+Managed playback defaults to catalog-only. On Ubuntu ARM64, once the
+[Chrome package, private profiles and GTK/layer-shell prerequisites](installation.md#chrome-apt-authority-and-security-updates-93-c3c)
+are verified, set `PLAYBACK_LAUNCH = "managed"` in trusted
+`/etc/postcardscene/config.py` and restart only `postcardscene-runtime.service`.
+Select an active Sequence in the control plane. Choose Idle for no active
+Sequence, or set `PLAYBACK_LAUNCH = False` and restart the runtime to disable
+playback and local controls. Updates leave this operator choice unchanged.
+The packaged runtime accepts only `False` or the fixed managed launcher, which
+uses the appliance Wayland session, distinct Chrome profiles and `/usr/bin/python3`
+for the GTK overlay. There is no managed launcher for Raspberry Pi OS yet.
 
-Integration starts one `PlaybackWorker` once and observes its shared RuntimeHost
-stop event. Always call `join()` on host cancellation, including failure signalled
-by the worker: it wakes long dwell waits and cancels in-flight work. Cleanup has a
-five-second join bound; a fixed `failure` or join error requires nonzero runtime
-exit so systemd can reap remaining process authority. Never restart another content
-owner over uncertain cleanup. Presenter clear/stop must provide bounded retirement
-and confirmed silence, including when the loading operation was cancelled.
+For local development outside the packaged unit, a test launcher can supply a
+mapping with exactly `command`, `trusted_profile`, `web_profile` and
+`overlay_python`. Executable and profile paths must be absolute, and profiles
+must be private and separate. The packaged runtime rejects this mapping and
+invalid configuration fails startup.
+
+The trusted Canvas stays silent even when a Widget has opted in. Saved audio
+settings are retained, but mute and volume controls are unavailable until routing
+can fail silent on device loss. Software checks do not qualify physical HDMI,
+codecs or audio routing. No Flask playback controls or display-power commands are
+added.
+
+Shutdown closes the local controls command gate, wakes playback and cancels and
+retires in-flight content before waiting on controls and the independent catalog,
+output and panel owners. Playback and controls each have a five-second join bound.
+
+A scene switch confirms native group retirement before replacing the browser.
+Failure to confirm retirement keeps playback stopped and reports a fixed cleanup
+failure. The existing output monitor wakes playback to check the static browser
+leader without polling the page, including when paused. A lost browser is
+retired before bounded fallback and the user's Pause is retained. On whole-unit
+stop or death, systemd terminates all runtime cgroup
+members. Do not follow singleton links to clear failures. Controls reconnect
+after recoverable labwc loss without restarting the playback worker.
+Seek, mute and volume clicks belong to the video shown by the overlay. A clip
+change discards old queued video clicks before accepting controls for the new clip.
 
 The local Python command seam accepts `next`, `previous`, `pause`, `resume`,
 `toggle_pause`, `seek_relative`, `mute`, `unmute`, `set_volume`, and
@@ -286,10 +311,11 @@ integer 0–100; actual availability and seek bounds remain presenter responsibi
 A full 32-command mailbox returns busy. `request_shutdown()` bypasses the mailbox.
 Do not wait for command results on the playback thread itself.
 
-Pause holds remaining dwell and automatic progression; manual navigation retains
-Pause, including video paused from its first authoritative state. Web pages remain
-live while logically paused. Suppression retires output/audio and holds progression
-without changing user Pause or claiming panel standby. Release revalidates the
+Pause holds remaining dwell and automatic progression without reopening the active
+video. Video status reads cannot delay a timed Scene past its dwell budget.
+Manual navigation retains Pause, including video paused from its first authoritative
+state. Web pages remain live while logically paused. Suppression retires output/audio
+and holds progression without changing user Pause or claiming panel standby. Release revalidates the
 current step; a video may restart from its beginning. Scheduling and panel protection
 remain later owners of this mechanism.
 

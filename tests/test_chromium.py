@@ -6,7 +6,6 @@ import signal
 import sys
 import time
 from dataclasses import replace
-from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 
@@ -76,55 +75,6 @@ def test_session_unavailable_prevents_launch(browser, session):
     assert browser._process is None
 
 
-def test_managed_contexts_use_pinned_session_and_separate_snap_compatible_profiles(
-    tmp_path, monkeypatch, session
-):
-    from postcardscene.graphics import WaylandSession
-    from postcardscene.graphics.chromium import _managed
-
-    home = tmp_path / "postcardscene"
-    monkeypatch.setattr(_managed, "HOME", home)
-    monkeypatch.setattr(
-        _managed.platform, "freedesktop_os_release", lambda: {"ID": "ubuntu"}
-    )
-    monkeypatch.setattr(
-        _managed.pwd,
-        "getpwnam",
-        lambda _: SimpleNamespace(pw_uid=os.geteuid(), pw_dir=str(home)),
-    )
-    monkeypatch.setattr(WaylandSession, "managed", lambda: session)
-    original_stat = Path.stat
-
-    def stat(path, **kwargs):
-        if path == Path("/snap/bin/chromium"):
-            return original_stat(Path("/usr/bin/true"))
-        return original_stat(path, **kwargs)
-
-    original_access = os.access
-    monkeypatch.setattr(Path, "stat", stat)
-    monkeypatch.setattr(
-        os,
-        "access",
-        lambda path, mode: path == "/snap/bin/chromium" or original_access(path, mode),
-    )
-    for subpath in reversed(Path(_managed.COMMON).parents):
-        (home / subpath).mkdir(mode=0o700)
-    parent = home / _managed.COMMON
-    parent.mkdir(mode=0o700)
-    for context in BrowserContext:
-        (parent / context.value).mkdir(mode=0o700)
-    image = ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
-    web = ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
-    assert image.session is web.session is session
-    assert image.spec.command == web.spec.command == ("/snap/bin/chromium",)
-    assert image.spec.home == web.spec.home == home
-    assert image.spec.profile_root == parent / "trusted_image"
-    assert web.spec.profile_root == parent / "untrusted_web"
-    web.spec.profile_root.chmod(0o750)
-    with pytest.raises(ChromiumError, match="invalid_spec"):
-        ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
-
-
 def test_missing_executable_is_typed_and_releases_profile(browser, session):
     controller = ChromiumController(
         session,
@@ -143,6 +93,35 @@ def test_startup_timeout_reaps_browser_and_allows_retry(browser):
     assert time.monotonic() - before < 3
     assert browser._process is None
     browser.stop()
+
+
+def test_native_stop_waits_for_delayed_group_exit(controlled, monkeypatch):
+    from postcardscene.graphics.chromium import _launch
+
+    browser, _ = controlled
+    browser.ensure_started()
+    scratch = browser._temp.path
+    signal_group = os.killpg
+    group_running = _launch.group_running
+    forced_at = None
+
+    def killpg(group, signum):
+        nonlocal forced_at
+        if signum == signal.SIGKILL and forced_at is None:
+            forced_at = time.monotonic()
+        signal_group(group, signum)
+
+    def delayed_exit(group, check=None):
+        if forced_at is not None and time.monotonic() - forced_at < 0.6:
+            return True
+        return group_running(group, check)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "killpg", killpg)
+        patch.setattr(_launch, "group_running", delayed_exit)
+        browser.stop()
+    assert forced_at is not None and browser._process is None
+    assert not scratch.exists()
 
 
 def test_context_roots_cannot_be_reused(browser, session):
@@ -456,6 +435,20 @@ def test_stale_metadata_is_removed_and_symlinks_are_not_followed(browser, tmp_pa
     assert foreign.read_text() == "secret"
 
 
+def test_damaged_metadata_does_not_prevent_retirement(controlled, tmp_path):
+    browser, _ = controlled
+    browser.ensure_started()
+    scratch = browser._temp.path
+    foreign = tmp_path / "foreign"
+    foreign.write_text("unchanged")
+    browser._profile.metadata.symlink_to(foreign)
+    browser.stop()
+    assert browser._process is None and not scratch.exists()
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        browser.ensure_started()
+    assert foreign.read_text() == "unchanged"
+
+
 @pytest.mark.parametrize(
     "reply",
     [
@@ -548,6 +541,8 @@ def test_cleanup_failure_preserves_primary_and_process_authority(
     browser, connections = controlled
     browser.ensure_started()
     connections[0].load = False
+    scratch = browser._temp.path
+    assert scratch.is_dir()
 
     def failed_cleanup():
         raise ChromiumError(Failure.CLEANUP_FAILED)
@@ -558,11 +553,13 @@ def test_cleanup_failure_preserves_primary_and_process_authority(
             browser.blank(timeout_seconds=0.05)
         assert caught.value.cleanup_failed
         assert browser._process is not None and browser._profile._lock is not None
+        assert scratch.is_dir()
         retained = browser._process
         with pytest.raises(ChromiumError, match="cleanup_failed"):
             browser.ensure_started()
         assert browser._process is retained
     browser.stop()
+    assert not scratch.exists()
 
 
 def test_lost_session_retires_healthy_browser(controlled, session):

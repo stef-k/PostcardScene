@@ -96,6 +96,7 @@ class PageControl:
         self._session = None
         self._target = None
         self._frame_document = None
+        self._abandoned = {}
 
     def attach(self, deadline: Deadline):
         version, _ = self._call("Browser.getVersion", {}, deadline, Failure.CDP_STARTUP)
@@ -148,14 +149,34 @@ class PageControl:
         if len(pages) != 1 or pages[0].get("targetId") != self._target:
             raise ChromiumError(Failure.CDP_FAILED)
 
-    def check_frame(self, url, deadline):
-        self.check(deadline)
+    def check_frame(self, url, deadline, failure=Failure.CDP_FAILED):
+        self.check(deadline, failure)
         # Target metadata can outlive a crashed renderer. Require a reply
         # from the attached main frame and verify that it is still current.
-        current = self._main_frame(deadline, Failure.CDP_FAILED)
+        current = self._main_frame(deadline, failure)
         identity = current.get("id"), current.get("loaderId")
         if self._frame_url(current) != url or identity != self._frame_document:
             raise ChromiumError(Failure.NAVIGATION_FAILED)
+
+    def video(self, url, expression, deadline, *, user_gesture):
+        failure = Failure.VIDEO_TIMEOUT
+        self.check_frame(url, deadline, failure)
+        result, _ = self._call(
+            "Runtime.evaluate",
+            {
+                "expression": expression,
+                "returnByValue": True,
+                "userGesture": user_gesture,
+            },
+            deadline,
+            failure,
+        )
+        remote = result.get("result")
+        status = remote.get("value") if isinstance(remote, dict) else None
+        if "exceptionDetails" in result or not isinstance(status, dict):
+            raise ChromiumError(Failure.CDP_FAILED)
+        self.check_frame(url, deadline, failure)
+        return status
 
     def _check(self, deadline: Deadline, failure: Failure) -> float:
         if self.process.exited():
@@ -192,6 +213,11 @@ class PageControl:
                 "Target.detachedFromTarget",
             ):
                 raise ChromiumError(Failure.CDP_FAILED)
+            reply_id = message.get("id")
+            if type(reply_id) is int and reply_id in self._abandoned:
+                if message.get("sessionId") != self._abandoned.pop(reply_id):
+                    raise ChromiumError(Failure.CDP_FAILED)
+                continue
             return message
 
     def _call(self, method, params, deadline, failure, *, browser=False):
@@ -208,7 +234,19 @@ class PageControl:
             raise ChromiumError(Failure.CDP_FAILED) from None
         events = []
         while True:
-            reply = self._receive(deadline, failure)
+            try:
+                reply = self._receive(deadline, failure)
+            except ChromiumError as error:
+                # Only a read-only video poll can keep this connection after
+                # interruption. Match and discard only that call's late reply.
+                if failure == Failure.VIDEO_TIMEOUT and error.reason in (
+                    Failure.CANCELLED,
+                    Failure.VIDEO_TIMEOUT,
+                ):
+                    if len(self._abandoned) >= 32:
+                        raise ChromiumError(Failure.CDP_FAILED) from None
+                    self._abandoned[self._sequence] = session
+                raise
             if "id" in reply:
                 if (
                     type(reply["id"]) is not int

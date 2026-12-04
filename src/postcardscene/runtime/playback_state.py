@@ -45,7 +45,7 @@ def valid_command(name, value):
     if name == "set_volume":
         return type(value) is int and 0 <= value <= 100
     if name == "seek_relative":
-        return type(value) in (int, float) and isfinite(value) and abs(value) <= 3600
+        return type(value) in (int, float) and abs(value) <= 3600
     return False
 
 
@@ -99,13 +99,23 @@ class PlaybackState:
                 self.remaining = max(0.0, self.remaining - (now - self.updated))
         self.updated = now
 
-    def clear(self):
+    def clear(self, *, primary_reason=None, retire_owner=False):
         # Retirement must finish even when a newer command cancelled show.
         # The presenter owns a bounded cleanup deadline independent of that token.
         try:
-            self.presenter.clear(cancelled=lambda: False)
+            if retire_owner:
+                self.presenter.stop()
+            else:
+                self.presenter.clear(cancelled=lambda: False)
+        except PresentationError as error:
+            raise PresentationError(
+                Outcome.CLEANUP_FAILED,
+                primary_reason=primary_reason or error.primary_reason,
+            ) from None
         except Exception:
-            raise PresentationError(Outcome.CLEANUP_FAILED) from None
+            raise PresentationError(
+                Outcome.CLEANUP_FAILED, primary_reason=primary_reason
+            ) from None
         self.content = None
 
     def idle(self, *, intentional=False):
@@ -121,15 +131,20 @@ class PlaybackState:
     def failed(self, error):
         if error.outcome == Outcome.CLEANUP_FAILED:
             raise error
-        self.clear()
+        self.clear(primary_reason=error.primary_reason or error.outcome)
         if error.outcome == Outcome.CANCELLED:
             # Keep the current identity for a state command's re-presentation.
             self.report("idle", "cancelled")
             return
+        reason = (
+            error.primary_reason
+            if self.current and self.current.kind == "video"
+            else None
+        )
         self.current = None
         self.remaining = None
         self.failures += 1
-        self.report("degraded", "unavailable")
+        self.report("degraded", reason or "unavailable")
         if self.failures >= FAILURE_LIMIT:
             self.retry_at = self.clock() + BACKOFF_SECONDS
             self.failures = 0
@@ -160,24 +175,16 @@ class PlaybackState:
         result = self.planner.revalidate(self.current)
         if result.status != PlanStatus.READY:
             raise PresentationError(Outcome.UNAVAILABLE)
-        config = self.configuration(membership_id=self.current.membership_id)
-        if (
-            config.eligibility != Eligibility.READY
-            or config.sequence.id != self.current.sequence_id
-            or config.scene.id != self.current.scene_id
-            or config.scene.widget_id != self.current.widget_id
-        ):
-            raise PresentationError(Outcome.UNAVAILABLE)
         self.report("presenting", "loading")
-        content = self.presenter.show(
+        presented = self.presenter.show(
             self.current, start_paused=self.paused, cancelled=cancelled
         )
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
-        self.accept_content(content)
+        self.accept_content(presented.content)
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
-        self.remaining = dwell_seconds(config, self.current.kind)
+        self.remaining = dwell_seconds(presented.configuration, self.current.kind)
         self.updated = self.clock()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0
@@ -224,10 +231,22 @@ class PlaybackState:
                 self.present(cancelled)
             return 0.0
         video = self.current.kind == "video"
+        # A known deadline needs no renderer reply. In particular a media
+        # stall at the deadline must not delay retirement of a timed video.
+        if not self.paused and self.remaining == 0:
+            self.advance("next", cancelled)
+            return 0.0
         if video and self.clock() >= self.poll_at:
-            self.accept_content(self.presenter.snapshot(cancelled=cancelled))
+            content = self.presenter.snapshot(
+                cancelled=cancelled,
+                timeout_seconds=None if self.paused else self.remaining,
+            )
             self.account_time()
             self.poll_at = self.clock() + VIDEO_POLL_SECONDS
+            if content is not None:
+                self.accept_content(content)
+            if cancelled():
+                return 0.0
         if not self.paused and (self.remaining == 0 or (video and self.content.ended)):
             self.advance("next", cancelled)
             return 0.0
@@ -238,6 +257,12 @@ class PlaybackState:
             wait = poll if wait is None else min(wait, poll)
         return wait
 
+    def check_static_owner(self, cancelled):
+        if self.content is not None and self.current.kind != "video":
+            content = self.presenter.snapshot(cancelled=cancelled)
+            if content is not None:
+                self.accept_content(content)
+
     def command(self, name, value, cancelled):
         self.account_time()
         if name in {"next", "previous"}:
@@ -245,7 +270,8 @@ class PlaybackState:
         if name == "set_output_suppressed":
             if value == self.suppressed:
                 return Outcome.OK
-            self.clear()
+            if value:
+                self.clear(retire_owner=True)
             self.suppressed = value
             self.retry_at = 0.0
             self.report("idle", "suppressed" if value else "idle")
@@ -284,7 +310,7 @@ class PlaybackState:
                 else operation(value, cancelled=cancelled)
             )
         except PresentationError as error:
-            if error.outcome == Outcome.UNAVAILABLE:
+            if error.outcome == Outcome.UNAVAILABLE and error.primary_reason is None:
                 return Outcome.UNAVAILABLE
             raise
         self.accept_content(content)

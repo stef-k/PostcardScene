@@ -15,6 +15,7 @@ class Failure(StrEnum):
     CDP_FAILED = "cdp_failed"
     NAVIGATION_TIMEOUT = "navigation_timeout"
     NAVIGATION_FAILED = "navigation_failed"
+    VIDEO_TIMEOUT = "video_timeout"
     BROWSER_EXITED = "browser_exited"
     CANCELLED = "cancelled"
     CLEANUP_FAILED = "cleanup_failed"

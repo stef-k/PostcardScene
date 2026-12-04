@@ -5,6 +5,9 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 
 MAX_MESSAGE_BYTES = 1024
+REQUEST_SEQUENCE_WIDTH = 16
+REQUEST_NONCE_BYTES = 16
+REQUEST_ID_WIDTH = REQUEST_SEQUENCE_WIDTH + 2 * REQUEST_NONCE_BYTES
 
 
 class Action(StrEnum):
@@ -17,6 +20,17 @@ class Action(StrEnum):
     TOGGLE_MUTE = "toggle_mute"
     VOLUME_DOWN = "volume_down_10"
     VOLUME_UP = "volume_up_10"
+
+
+VIDEO_ACTIONS = frozenset(
+    {
+        Action.SEEK_BACK,
+        Action.SEEK_FORWARD,
+        Action.TOGGLE_MUTE,
+        Action.VOLUME_DOWN,
+        Action.VOLUME_UP,
+    }
+)
 
 
 @dataclass(frozen=True)

@@ -10,12 +10,19 @@ from types import SimpleNamespace
 
 import pytest
 
-SPEC = importlib.util.spec_from_file_location(
-    "install_preflight", Path(__file__).resolve().parents[1] / "install_preflight.py"
-)
-pf = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = pf
-SPEC.loader.exec_module(pf)
+
+def load_support(name):
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).resolve().parents[1] / f"{name}.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+load_support("install_chrome")
+pf = load_support("install_preflight")
 
 
 class FixtureHost:
@@ -46,6 +53,25 @@ class FixtureHost:
         self.commands = []
         self.distro = distro
         self.codename = code
+        if distro == "ubuntu":
+            self.configure_chrome()
+
+    def configure_chrome(self):
+        chrome = pf.chrome
+        self.files[chrome.SOURCE] = (
+            f"Types: deb\nURIs: {chrome.REPO}/\nSuites: stable\nComponents: main\n"
+            f"Architectures: arm64\nSigned-By: {chrome.KEY}\n"
+        )
+        self.installed.add("google-chrome-stable:arm64")
+        for path in (
+            chrome.SOURCE,
+            chrome.KEY,
+            chrome.INDEX,
+            chrome.LAUNCHER,
+            "/opt/google/chrome/chrome",
+        ):
+            self.present.add(path)
+            self.stats[path] = SimpleNamespace(st_uid=0, st_mode=stat.S_IFREG | 0o755)
 
     def read(self, path):
         return self.files[path]
@@ -60,8 +86,6 @@ class FixtureHost:
 
     def realpath(self, path):
         return {
-            "/snap/bin/chromium": "/usr/lib/snapd/snapd",
-            "/usr/bin/snap": "/usr/lib/snapd/snapd",
             "/usr/bin/python3": "/usr/bin/python3.12",
         }.get(path, path)
 
@@ -85,7 +109,8 @@ class FixtureHost:
             package = {
                 "/usr/bin/python3": "python3-minimal",
                 "/usr/bin/python3.12": "python3.12-minimal",
-                "/usr/bin/snap": "snapd",
+                "/opt/google/chrome/google-chrome": pf.chrome.PACKAGE,
+                "/opt/google/chrome/chrome": pf.chrome.PACKAGE,
             }.get(args[2], Path(args[2]).name)
             return 0, f"{package}: {args[2]}\n"
         if args[:2] == ("/usr/bin/dpkg-query", "-W"):
@@ -95,7 +120,15 @@ class FixtureHost:
         if args[0] == "/usr/bin/python3":
             assert args[1:3] == ("-I", "-B")
             return 0, json.dumps(self.python)
+        if args[:2] == ("/usr/bin/apt-get", "indextargets"):
+            return 0, f"{pf.chrome.SOURCE}:1 yes\n"
+        if args[0] == "/usr/bin/gpg":
+            return 0, f"pub:-:4096:1:key\nfpr:::::::::{pf.chrome.SIGNER}:\n"
+        if args[0] == "/usr/bin/gpgv":
+            return 0, f"[GNUPG:] VALIDSIG subkey 0 {pf.chrome.SIGNER}\n"
         if args[0] == "/usr/bin/apt-cache":
+            if args[-1] == "google-chrome-stable:arm64":
+                return 0, chrome_policy()
             domain = (
                 "ports.ubuntu.com/ubuntu-ports"
                 if self.distro == "ubuntu"
@@ -119,6 +152,17 @@ class FixtureHost:
         raise AssertionError(f"Unexpected command: {args}")
 
 
+def chrome_policy(installed="158.0.8127.107-1", repository=None):
+    repository = repository or pf.chrome.REPO
+    version = "158.0.8127.107-1"
+    return (
+        f"google-chrome-stable:\n  Installed: {installed}\n  Candidate: {version}\n"
+        f"  Version table:\n *** {version} 500\n"
+        f"        500 {repository} stable/main arm64 Packages\n"
+        "        100 /var/lib/dpkg/status\n"
+    )
+
+
 @pytest.mark.parametrize(
     "distro,version,code",
     [
@@ -134,14 +178,21 @@ def test_supported_closed_immutable_plan(distro, version, code):
     assert result.ok, result.reasons
     plan = result.plan
     assert plan.architecture == "aarch64"
-    assert plan.apt_packages == pf.BASE_PACKAGES + (
-        ("snapd",) if distro == "ubuntu" else ("chromium",)
+    assert plan.apt_packages == pf.BASE_PACKAGES
+    assert "mpv" not in plan.apt_packages and "/usr/bin/mpv" not in host.present
+    assert not any(tool.executable == "/usr/bin/mpv" for tool in plan.tools)
+    assert "gir1.2-gtklayershell-0.1" in plan.apt_packages
+    browsers = plan.tools[len(pf.TOOLS) :]
+    assert browsers == (
+        (
+            pf.Tool(
+                "google-chrome-stable", "/opt/google/chrome/google-chrome", "installed"
+            ),
+        )
+        if distro == "ubuntu"
+        else ()
     )
-    assert plan.tools[-1].executable == (
-        "/snap/bin/chromium" if distro == "ubuntu" else "/usr/bin/chromium"
-    )
-    assert plan.snap == (("chromium", "latest/stable") if distro == "ubuntu" else ())
-    assert all(tool.state == "install_required" for tool in plan.tools)
+    assert all(tool.state == "install_required" for tool in plan.tools[: len(pf.TOOLS)])
     with pytest.raises(FrozenInstanceError):
         plan.distro = "injected"
 
@@ -355,16 +406,14 @@ def test_package_origin_and_unavailability():
 
 
 def test_browser_authorities_do_not_launch_browser():
-    host = FixtureHost("debian", "13", "trixie")
-    host.present.add("/usr/bin/chromium")
-    host.installed.add("chromium")
-    assert pf.preflight(host).plan.tools[-1].state == "installed"
-    assert not any(args[0] == "/usr/bin/chromium" for args in host.commands)
     host = FixtureHost()
-    host.present.add("/usr/bin/chromium-browser")
+    host.present.add("/snap/bin/chromium")
     result = pf.preflight(host)
     assert result.ok
-    assert result.plan.tools[-1].state == "install_required"
+    assert result.plan.tools[-1].executable == pf.chrome.LAUNCHER
+    assert not any(
+        args[0].startswith(("/opt/google/", "/snap/")) for args in host.commands
+    )
 
 
 def test_preflight_mutation_sentinel(monkeypatch, tmp_path):
@@ -429,19 +478,58 @@ def test_missing_pam_logind_and_foreign_account(seat):
     assert pf.preflight(host).reasons == ("existing_installation_unrecognized",)
 
 
-def test_installed_snap_authority_and_sanitized_failure():
+@pytest.mark.parametrize(
+    "damage", ["source", "key", "signature", "origin", "old_version", "executable"]
+)
+def test_chrome_authority_and_security_policy_fail_closed(damage):
     host = FixtureHost()
-    host.present.add("/snap/bin/chromium")
-    command = ("/usr/bin/snap", "list", "chromium")
-    host.overrides[command] = (
-        0,
-        "Name Version Rev Tracking Publisher Notes\nchromium 135.0.0 123 latest/stable canonical** -\n",
-    )
-    assert pf.preflight(host).plan.tools[-1].state == "installed"
-    host.overrides[command] = (0, "secret invalid publisher\n")
+    chrome = pf.chrome
+    reason = "chrome_apt_authority_invalid"
+    if damage == "source":
+        host.files[chrome.SOURCE] += "Trusted: yes\n"
+    elif damage == "executable":
+        host.overrides[("/usr/bin/dpkg", "--verify", "google-chrome-stable:arm64")] = (
+            0,
+            "secret modified file",
+        )
+        reason = "unsupported_tool_authority"
+    elif damage in {"key", "signature"}:
+        pf.preflight(host)
+        tool = "/usr/bin/gpg" if damage == "key" else "/usr/bin/gpgv"
+        command = next(command for command in host.commands if command[0] == tool)
+        output = (
+            "pub:foreign\nfpr:::::::::secret:\n"
+            if damage == "key"
+            else "[GNUPG:] VALIDSIG secret"
+        )
+        host.overrides[command] = (0, output)
+    else:
+        pf.preflight(host)
+        command = next(
+            command
+            for command in host.commands
+            if command[-1] == "google-chrome-stable:arm64"
+            and command[0] == "/usr/bin/apt-cache"
+        )
+        if damage == "origin":
+            host.overrides[command] = (
+                0,
+                chrome_policy(repository="https://secret.invalid/"),
+            )
+            reason = "unsupported_package_authority"
+        else:
+            host.overrides[command] = (0, chrome_policy(installed="158.0.8127.100-1"))
+            reason = "chrome_security_update_required"
     result = pf.preflight(host)
-    assert result == pf.Result(False, ("unsupported_tool_authority",))
+    assert result == pf.Result(False, (reason,))
     assert "secret" not in json.dumps(asdict(result))
+
+
+def test_ubuntu_requires_operator_installed_chrome_without_falling_back():
+    host = FixtureHost()
+    host.installed.discard("google-chrome-stable:arm64")
+    host.present.discard("/opt/google/chrome/google-chrome")
+    assert pf.preflight(host).reasons == ("chrome_package_required",)
 
 
 def test_real_read_only_command_boundary_ignores_injected_environment(
@@ -494,12 +582,12 @@ def test_mixed_or_wrong_release_package_authority_fails(source):
     assert pf.preflight(host).reasons == ("unsupported_package_authority",)
 
 
-def test_read_only_mount_and_missing_installed_snap_launcher():
+def test_read_only_mount_and_missing_installed_chrome_launcher():
     host = FixtureHost()
     host.files["/proc/self/mountinfo"] = "1 0 8:1 / / ro - ext4 /dev/root rw\n"
     assert pf.preflight(host).reasons == ("unsupported_install_storage",)
     host = FixtureHost()
-    host.present.add("/snap/chromium/current")
+    host.stats[pf.chrome.LAUNCHER].st_mode = stat.S_IFREG | 0o644
     assert pf.preflight(host).reasons == ("tool_unavailable",)
 
 

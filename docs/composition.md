@@ -122,7 +122,9 @@ Each Settings button saves only its own setting.
 The playback worker consumes active/composition changes at its next display-step
 or bounded idle reevaluation. Configuration saves do not send commands to the
 runtime or launch/stop Chromium or media; they do not promise an instant
-on-screen change. Real content wiring remains #93's responsibility.
+on-screen change. Managed playback is off by default. See the
+[runtime guide](operations/runtime.md#playback-worker-capability-89) for Ubuntu
+ARM64 activation and local controls.
 
 ## Disable and delete
 
@@ -169,6 +171,8 @@ it. The edge hotspot is disabled while the panel is visible or output is suppres
 Seek buttons appear only for seekable active video; mute and volume buttons appear
 only when video audio control is available. Unsupported actions do not interrupt
 image/web playback. Unknown mute/volume state is unavailable rather than guessed.
+The current trusted Canvas plays video silently. Saved Widget audio settings do
+not enable sound until the runtime can prevent fallback to an unintended device.
 The compositor reserves these keys for playback regardless of content focus;
 general web-page keyboard interaction is outside V0. There is no remote web
 playback API. #26 owns keymap installation and #93 connects the component to real

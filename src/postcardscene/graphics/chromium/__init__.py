@@ -15,10 +15,12 @@ from ._launch import (
     BLACK_PAGE,
     BrowserContext,
     ChromiumLaunchSpec,
+    LaunchDirectory,
     OwnedProcess,
     Profile,
     launch_arguments,
 )
+from ._video import VideoCommand, video_expression
 
 __all__ = [
     "BrowserContext",
@@ -26,6 +28,7 @@ __all__ = [
     "ChromiumError",
     "ChromiumLaunchSpec",
     "Failure",
+    "VideoCommand",
 ]
 
 
@@ -79,6 +82,7 @@ class ChromiumController:
         self._profile = Profile(spec.profile_root, context)
         self._process = None
         self._control = None
+        self._temp = None
 
     def ensure_started(
         self,
@@ -106,6 +110,8 @@ class ChromiumController:
             # A prior cleanup failure still owns this process group. A new
             # launch must never overwrite that remaining cleanup authority.
             raise ChromiumError(Failure.CLEANUP_FAILED)
+        if self._temp is not None:
+            raise ChromiumError(Failure.CLEANUP_FAILED)
         try:
             environment = self.session.client_environment()
         except (OSError, ValueError):
@@ -120,8 +126,10 @@ class ChromiumController:
             "XDG_CACHE_HOME": str(self.spec.profile_root / "cache"),
             **environment,
         }
+        self._temp = LaunchDirectory()
         self._process = OwnedProcess(
-            launch_arguments(self.spec, self._profile), environment
+            launch_arguments(self.spec, self._profile),
+            {**environment, **self._temp.environment()},
         )
         connection = _cdp.connect_browser(self._profile, self._process, deadline)
         self._control = _cdp.PageControl(connection, self._process)
@@ -154,6 +162,21 @@ class ChromiumController:
         if self._control is None:
             raise ChromiumError(Failure.BROWSER_EXITED)
         self._control.check_frame(url, Deadline(timeout_seconds, cancelled))
+
+    def control_video(
+        self, url, command, value=None, *, cancelled=None, timeout_seconds=1
+    ):
+        """Issue only fixed media commands to the exact trusted document."""
+        self._validate_frame_url(url)
+        expression = video_expression(url, command, value)
+        if self._control is None:
+            raise ChromiumError(Failure.BROWSER_EXITED)
+        return self._control.video(
+            url,
+            expression,
+            Deadline(timeout_seconds, cancelled),
+            user_gesture=command == VideoCommand.PLAY,
+        )
 
     def _validate_frame_url(self, url):
         if self.context != BrowserContext.TRUSTED_IMAGE:
@@ -192,6 +215,10 @@ class ChromiumController:
         self.stop()
         self.ensure_started(cancelled=cancelled, timeout_seconds=timeout_seconds)
 
+    def browser_exited(self) -> bool:
+        """Check the owned leader without reaping, launching or calling CDP."""
+        return self._process is None or self._process.exited()
+
     def stop(self):
         """Close CDP and TERM/KILL the pinned group, retaining failed authority."""
         failed = False
@@ -202,18 +229,14 @@ class ChromiumController:
                 failed = True
             self._control = None
         if self._process is not None:
-            try:
-                self._process.stop()
-            except ChromiumError:
-                raise ChromiumError(Failure.CLEANUP_FAILED) from None
-            self._process = None
-        try:
-            if self._profile._lock is not None:
-                self._profile.clear_metadata()
-        except (OSError, ChromiumError):
-            failed = True
-        finally:
-            self._profile.release()
+            self._process.stop()
+        self._process = None
+        if self._temp is not None:
+            self._temp.retire()
+            self._temp = None
+        # CDP metadata belongs to the profile, not to retirement. Check and
+        # clear it under the profile lock before ever starting a replacement.
+        self._profile.release()
         if failed:
             raise ChromiumError(Failure.CLEANUP_FAILED)
 

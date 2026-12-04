@@ -1,0 +1,423 @@
+"""C1 at the worker, real SQLite, image delivery and shared surface seams."""
+
+import http.client
+from threading import Event
+from time import monotonic, sleep
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+import pytest
+from sqlalchemy import event
+
+from postcardscene import domain as d
+from postcardscene.catalog import MediaItem, get_media_item
+from postcardscene.display_planner import DisplayPlanner
+from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
+from postcardscene.graphics.surfaces import ContentClass, ContentSurfaces
+from postcardscene.runtime import playback
+from postcardscene.runtime.playback import PlaybackWorker
+from postcardscene.runtime.presentation import Outcome, PresentationError
+from postcardscene.runtime.scene_presenter import ScenePresenter
+from postcardscene.settings import set_active_sequence
+
+OLD_URL = "https://example.test/old?private=original"
+NEW_URL = "https://example.test/new?private=replacement"
+
+
+def request(url, route="", method="GET"):
+    target = urlsplit(url)
+    connection = http.client.HTTPConnection(target.hostname, target.port, timeout=2)
+    try:
+        connection.request(method, target.path + route)
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+class Browser:
+    """Replace only the external browser; exercise real delivery and ownership."""
+
+    def __init__(self, context, session, calls):
+        self.context, self.session, self.calls = context, session, calls
+        self.url = None
+        self.dead = False
+        self.on_blank = lambda: None
+        self.on_frame = self.decode
+        self.on_stop = lambda: None
+
+    def blank(self, *, cancelled):
+        self.calls.append((self.context, "blank"))
+        self.on_blank()
+        if cancelled():
+            raise ChromiumError(Failure.CANCELLED)
+        self.url = None
+
+    def navigate_frame(self, url, *, cancelled, timeout_seconds):
+        assert self.url is None
+        self.url = url
+        self.on_frame(url)
+
+    def decode(self, url):
+        status, page = request(url)
+        assert status == 200
+        assets = [request(url, f"asset/{i}")[1] for i in range(page.count(b"<img "))]
+        self.calls.append((self.context, assets))
+        assert request(url, "ready", "POST")[0] == 204
+
+    def check_frame(self, url, *, cancelled, timeout_seconds):
+        assert self.url == url
+        if cancelled():
+            raise ChromiumError(Failure.CANCELLED)
+
+    def navigate(self, url, *, timeout_seconds, cancelled):
+        assert self.url is None
+        self.url = url
+        self.calls.append((self.context, url))
+
+    def browser_exited(self):
+        return self.dead
+
+    def stop(self):
+        self.calls.append((self.context, "stop"))
+        self.on_stop()
+        self.url = None
+        self.dead = False
+
+
+def scene(session, name, kind, source):
+    widget = d.create_widget(
+        session, name=name, kind=kind, source_id=source, configuration={}
+    )
+    return d.create_scene(
+        session, name=name, layout="single", placements=[("main", widget.id)]
+    ).id
+
+
+@pytest.fixture
+def composition(catalog):
+    db, source, root, policy = catalog
+    with db.transaction() as session:
+        for i in range(4):
+            path = root / f"private-{i}.jpg"
+            path.write_bytes(str(i).encode())
+            stat = path.stat()
+            session.add(
+                MediaItem(
+                    source_id=source,
+                    relative_path=path.name,
+                    media_type="image",
+                    size_bytes=stat.st_size,
+                    mtime_ns=stat.st_mtime_ns,
+                    seen_generation=1,
+                    display_width=10,
+                    display_height=20,
+                    orientation="portrait",
+                    metadata_status="ready",
+                )
+            )
+        web_source = d.create_source(
+            session, name="Web", kind="web_url", configuration={"url": OLD_URL}
+        ).id
+        pair = scene(session, "Pair", "portrait_image_pair", source)
+        web = scene(session, "Web", "web_view", web_source)
+        image = scene(session, "Image", "image", source)
+        sequence = d.create_sequence(
+            session,
+            name="Sequence",
+            mode="ordered",
+            memberships=[(pair, None), (pair, None), (web, None), (image, None)],
+        ).id
+    set_active_sequence(db, sequence)
+    return db, policy, source, web_source
+
+
+@pytest.fixture
+def rendering():
+    calls = []
+    session = object()
+    trusted = Browser(BrowserContext.TRUSTED_IMAGE, session, calls)
+    web = Browser(BrowserContext.UNTRUSTED_WEB, session, calls)
+    surfaces = ContentSurfaces(trusted, web)
+    calls.clear()
+    yield SimpleNamespace(trusted=trusted, web=web, surfaces=surfaces, calls=calls)
+    trusted.on_stop = web.on_stop = lambda: None
+    surfaces.stop()
+
+
+def wait_for(predicate):
+    end = monotonic() + 4
+    while not predicate():
+        assert monotonic() < end, "playback did not converge"
+        sleep(0.005)
+
+
+def command(worker, name, value=None, *, outcome=Outcome.OK):
+    assert worker.submit(name, value).result(timeout=4) == outcome
+
+
+def presenter_for(composition, rendering):
+    db, policy, *_ = composition
+    return ScenePresenter(db, policy, rendering.surfaces)
+
+
+def test_worker_reuses_canvas_and_replays_exact_pairs_and_current_web(
+    composition, rendering, caplog
+):
+    db, policy, _, web_source = composition
+    active_transactions = set()
+    event.listen(
+        db.engine, "checkout", lambda _, record, __: active_transactions.add(record)
+    )
+    event.listen(
+        db.engine, "checkin", lambda _, record: active_transactions.remove(record)
+    )
+
+    def outside_database():
+        assert not active_transactions
+
+    rendering.trusted.on_blank = outside_database
+    rendering.web.on_blank = outside_database
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0", b"1"])
+        command(worker, "next")
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
+        assert (ContentClass.TRUSTED_IMAGE, "stop") not in rendering.calls
+        command(worker, "next")
+        assert rendering.trusted.url is None and rendering.web.url == OLD_URL
+        web_scene_id = worker.status.scene_id
+        assert OLD_URL not in repr(worker.status)
+        command(worker, "pause")
+        assert worker.status.paused and rendering.web.url == OLD_URL
+        command(worker, "next")
+        assert rendering.web.url is None
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"0"])
+
+        def change_web_during_retirement():
+            outside_database()
+            with db.transaction(write=True) as session:
+                d.get_source(session, web_source).configuration = {"url": NEW_URL}
+                d.get_scene(session, web_scene_id).duration_seconds = 12
+
+        def change_dwell_during_presentation():
+            outside_database()
+            with db.transaction(write=True) as session:
+                d.get_scene(session, web_scene_id).duration_seconds = 20
+
+        rendering.trusted.on_stop = change_web_during_retirement
+        rendering.web.on_blank = change_dwell_during_presentation
+        command(worker, "previous")
+        assert rendering.web.url == NEW_URL
+        assert worker.status.paused and worker.status.remaining_seconds == 12
+        assert NEW_URL not in repr(worker.status)
+        rendering.trusted.on_stop = lambda: None
+        rendering.web.on_blank = outside_database
+        command(worker, "previous")
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
+        command(worker, "set_output_suppressed", True)
+        assert rendering.trusted.url is rendering.web.url is None
+        assert rendering.surfaces.active == ContentClass.NONE
+        set_active_sequence(db, None)
+        command(worker, "set_output_suppressed", False)
+        wait_for(lambda: worker.status.reason == "idle" and worker.status.kind is None)
+        assert rendering.trusted.url is rendering.web.url is None
+    finally:
+        worker.join()
+    assert rendering.surfaces.active == ContentClass.NONE
+    assert all(
+        value not in repr(worker.status) + caplog.text
+        for value in (OLD_URL, NEW_URL, "private-")
+    )
+
+
+@pytest.mark.parametrize("stale", ["pair", "scene", "widget", "source", "sequence"])
+def test_presenter_revalidates_held_step_without_new_io(composition, rendering, stale):
+    db, _, source, _ = composition
+    planner = DisplayPlanner(db)
+    planned = planner.next().step
+    assert len(planned.media) == 2
+    with db.transaction(write=True) as session:
+        if stale == "pair":
+            session.delete(get_media_item(session, source, planned.media[1][1]))
+        elif stale == "scene":
+            d.get_scene(session, planned.scene_id).enabled = False
+        elif stale == "widget":
+            d.get_widget(session, planned.widget_id).kind = "image"
+        elif stale == "source":
+            d.get_source(session, source).enabled = False
+        else:
+            d.get_sequence(session, planned.sequence_id).enabled = False
+    presenter = presenter_for(composition, rendering)
+    with pytest.raises(PresentationError, match="^unavailable$"):
+        presenter.show(planned, start_paused=False, cancelled=lambda: False)
+    assert not rendering.calls
+    assert "private-" not in repr(planner.history)
+
+
+def test_pending_image_cancellation_retires_delivery_before_next(
+    composition, rendering
+):
+    db, policy, *_ = composition
+    pending = Event()
+    urls = []
+
+    def pending_once(url):
+        urls.append(url)
+        rendering.trusted.on_frame = rendering.trusted.decode
+        pending.set()
+
+    rendering.trusted.on_frame = pending_once
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    worker.start()
+    try:
+        assert pending.wait(4)
+        command(worker, "next")
+        assert (ContentClass.TRUSTED_IMAGE, "stop") in rendering.calls
+        assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
+        with pytest.raises(ConnectionRefusedError):
+            request(urls[0])
+    finally:
+        worker.join()
+
+
+def test_unavailable_graphics_goes_black_and_backs_off(composition, rendering):
+    db, _, *_ = composition
+    attempts = []
+    backed_off = Event()
+
+    def unavailable():
+        attempts.append(1)
+        raise ChromiumError(Failure.SESSION_UNAVAILABLE)
+
+    def wait(condition, timeout):
+        if timeout > 0:
+            if not backed_off.is_set():
+                assert 4 < timeout <= 5
+                backed_off.set()
+            condition.wait(timeout)
+
+    rendering.trusted.on_blank = rendering.web.on_blank = unavailable
+    worker = PlaybackWorker(
+        db, presenter_for(composition, rendering), Event(), wait=wait
+    )
+    worker.start()
+    try:
+        assert backed_off.wait(4)
+        assert len(attempts) == 8
+        assert worker.status.state == "degraded"
+        assert rendering.trusted.url is rendering.web.url is None
+        assert rendering.surfaces.active == ContentClass.NONE
+        assert not worker.stop_event.is_set()
+        rendering.trusted.on_blank = rendering.web.on_blank = lambda: None
+        command(worker, "next")
+        assert worker.status.state == "playing"
+    finally:
+        worker.join()
+
+
+def test_failed_retirement_keeps_primary_error_and_latches(composition, rendering):
+    db, *_ = composition
+    planner = DisplayPlanner(db)
+    image = planner.next().step
+    planner.next()
+    web = planner.next().step
+    presenter = presenter_for(composition, rendering)
+
+    def unreaped():
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    rendering.trusted.on_frame = lambda url: request(url, "failed", "POST")
+    rendering.trusted.on_stop = unreaped
+    with pytest.raises(PresentationError) as caught:
+        presenter.show(image, start_paused=False, cancelled=lambda: False)
+    assert caught.value.outcome == Outcome.CLEANUP_FAILED
+    assert caught.value.primary_reason == "presentation"
+    assert rendering.surfaces.active == ContentClass.TRUSTED_IMAGE
+    with pytest.raises(PresentationError, match="^cleanup_failed$"):
+        presenter.show(web, start_paused=False, cancelled=lambda: False)
+    assert rendering.web.url is None
+
+
+@pytest.mark.parametrize("during_clear", [False, True])
+def test_worker_preserves_primary_presentation_failure_on_join(
+    composition, rendering, caplog, during_clear
+):
+    db, policy, *_ = composition
+
+    def unreaped():
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    def unavailable():
+        raise ChromiumError(Failure.SESSION_UNAVAILABLE)
+
+    if not during_clear:
+        rendering.trusted.on_frame = lambda url: request(url, "failed", "POST")
+        rendering.trusted.on_stop = unreaped
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    worker.start()
+    try:
+        if during_clear:
+            wait_for(lambda: worker.status.state == "playing")
+            rendering.trusted.on_blank = unavailable
+            rendering.trusted.on_stop = unreaped
+            command(worker, "next", outcome=Outcome.CLEANUP_FAILED)
+        assert worker.stop_event.wait(4)
+    finally:
+        with pytest.raises(RuntimeError, match="cleanup_failed") as caught:
+            worker.join()
+    assert worker.failure == worker.status.reason == "cleanup_failed"
+    primary = "browser_unavailable" if during_clear else "presentation"
+    assert f"primary: {primary}" in str(caught.value)
+    assert worker.failure_primary_reason == primary
+    assert rendering.surfaces.active == ContentClass.TRUSTED_IMAGE
+    assert rendering.calls.count((ContentClass.TRUSTED_IMAGE, "stop")) == 2
+    command(worker, "next", outcome=Outcome.REJECTED)
+    assert rendering.web.url is None
+    assert (
+        rendering.trusted.url
+        not in str(caught.value) + repr(worker.status) + caplog.text
+    )
+
+
+@pytest.mark.parametrize("stalled", [False, True])
+def test_worker_cannot_replace_owner_after_failed_or_stalled_retirement(
+    composition, rendering, monkeypatch, stalled
+):
+    db, policy, *_ = composition
+    entered, release = Event(), Event()
+
+    def fail_stop():
+        entered.set()
+        if stalled:
+            release.wait(4)
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        command(worker, "next")
+        rendering.trusted.on_stop = fail_stop
+        result = worker.submit("next")  # Cross from trusted pair to isolated web.
+        assert entered.wait(4)
+        if stalled:
+            monkeypatch.setattr(playback, "JOIN_SECONDS", 0.02)
+        else:
+            assert worker.stop_event.wait(4)
+        with pytest.raises(
+            RuntimeError, match="shutdown_timeout" if stalled else "cleanup_failed"
+        ):
+            worker.join()
+        assert rendering.surfaces.active == ContentClass.TRUSTED_IMAGE
+        assert not any(
+            context == ContentClass.UNTRUSTED_WEB for context, _ in rendering.calls
+        )
+    finally:
+        release.set()
+        worker.request_shutdown()
+        worker.thread.join(4)
+    assert not worker.thread.is_alive()
+    assert result.result(timeout=0) == Outcome.CLEANUP_FAILED

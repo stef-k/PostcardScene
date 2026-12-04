@@ -358,8 +358,8 @@ for completeness only; #134 adds no root command, sudo rule or setuid helper.
 | Mounted scan/metadata, image-frame, mounted-video helpers (`mounted_source.py`, `image_delivery.py`, `video_file_worker.py`) / validated Source and selection | Fixed Python spawn targets, shared path authority; image helper token routes; video SCM_RIGHTS transfer | Runtime children, private Pipe/socketpair; image listener loopback only | Fixed IPC failures; bounded terminate/join/kill; incomplete traversal never authorizes deletion; unreapable read helper is an error, not successful cleanup | `test_mounted_source.py`, `test_catalog_metadata.py`, `test_image_delivery_lifecycle.py`, `test_video_file.py` | `hardened here` for metadata read authority; other launch contracts `clear` |
 | Doctor child and systemctl query (`doctor/bounded.py`) / closed check identifiers | Fixed check functions/unit names; systemctl show and read-only graphics query; no dynamic config execution | Invoking host identity; no impersonation/device escalation | Child stdout/stderr suppressed; capped tool result, closed schema; check process group killed at deadline | `test_doctor.py` | `clear` |
 | Backup worker and restore systemctl (`backup/__init__.py`, `restore_host.py`) / owned operation/path | Fixed isolated Python module and operation; fixed managed unit set; destination validation remains #27 | Existing web-UID CLI/oneshot; restore is explicit root host operation, never Flask | Worker stderr discarded, bounded result pipe; inherited mutation lock prevents duplicate mutators; restore failure remains fail-stopped | `test_backup.py`, `test_backup_scheduled.py`, `test_restore_host.py`, `test_restore_execution.py` | `clear` for launch boundary; archive/recovery audit excluded |
-| Native preflight (`install_preflight.Host.command`) / fixed host/package/tool queries | Closed distro/tool/package selectors; systemd-detect-virt, dpkg/dpkg-query, apt-cache, systemctl, snap, Python/GI and tool-version probes | Existing host-admin preflight | Minimal environment, capped capture and fixed reports; group cleanup on exit/deadline | `test_install_preflight.py` | `clear` |
-| Managed install/remove/update (`install_command.command`, `install_host`, `install_services`, `install_update*`) / authenticated shipped lifecycle code | Fixed apt-get/snap, user/group provisioning, systemd-tmpfiles/systemctl, isolated Python venv/pip/Flask/schema helpers; package/path/phase authority owned by #26 | Existing root CLI; explicit runtime/web child UID with supplementary groups cleared | Noninteractive output discarded or bounded; interactive admin password prompt never puts password in argv; fixed CLI errors; inherited update/recovery lock and fail-stopped phase ownership | `test_native_install.py`, `test_update_transaction.py`, `test_update_recovery.py`, installed-Linux lane | `clear` for launch boundary; artifact/update audit excluded |
+| Native preflight (`install_preflight.Host.command`) / fixed host/package/tool queries | Closed distro/tool/package selectors; systemd-detect-virt, dpkg/dpkg-query, apt-cache, APT index targets, GPG/GPGV, systemctl, Python/GI and tool-version probes | Existing host-admin preflight | Minimal environment, capped capture and fixed reports; group cleanup on exit/deadline | `test_install_preflight.py` | `clear` |
+| Managed install/remove/update (`install_command.command`, `install_host`, `install_services`, `install_update*`) / authenticated shipped lifecycle code | Fixed apt-get, user/group provisioning, systemd-tmpfiles/systemctl, isolated Python venv/pip/Flask/schema helpers; package/path/phase authority owned by #26 | Existing root CLI; explicit runtime/web child UID with supplementary groups cleared | Noninteractive output discarded or bounded; interactive admin password prompt never puts password in argv; fixed CLI errors; inherited update/recovery lock and fail-stopped phase ownership | `test_native_install.py`, `test_update_transaction.py`, `test_update_recovery.py`, installed-Linux lane | `clear` for launch boundary; artifact/update audit excluded |
 
 ### Findings and deliberate residual limits
 
@@ -401,10 +401,21 @@ exact-candidate security/dependency closure.
 
 ### SceneCanvas video authority (#189)
 
-The audit above describes the existing software, including the mpv reference.
-#93 must preserve pinned file and process ownership when replacing native IPC
-with the [trusted SceneCanvas media endpoint](rendering.md#composable-video-contract).
-Only the selected asset is reachable for the life of its presentation. Neither
-the admin app nor the separate untrusted URL context gains media, browser or
-process authority. #66 and #93 must verify the installed session and video
-changes without treating the existing #134 audit as proof of the new paths.
+The audit above includes the mpv reference. #93 C2 uses the
+[trusted SceneCanvas media endpoint](rendering.md#composable-video-contract).
+Only the pinned FD is reachable, through an exact tokenized route with validated
+Host, origin and single byte ranges. The page and video share an origin but
+responses prohibit cross-origin sharing, sending referrers and caching.
+Chromium accepts only closed video commands against the exact trusted document,
+not caller-supplied scripts. Neither the admin app nor the separate untrusted URL
+context gains media, browser or process authority. The trusted browser launches
+muted and exposes no audio-routing commands. Intended audio requires a future
+enforceable output boundary and qualification. The #134 audit is not proof of
+these new paths.
+
+C3's Chrome launcher and profiles come only from trusted host provisioning.
+Ordinary browser retirement uses the native pinned process group. The existing
+runtime service's [control group](graphics-and-panel.md#managed-native-lifecycle-93-c3a)
+owns whole-unit termination. Profile metadata, singleton links and temporary
+files authorize neither process signals nor deletion. Flask and remote content
+gain no service authority.

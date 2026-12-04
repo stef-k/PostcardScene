@@ -117,7 +117,10 @@ mode policy, bounded hotplug polling seam and safe diagnostics; #124 runs one
 monitor in RuntimeHost, serialized with intentional signal power operations. #64 provides one packaging-neutral isolated Chromium
 lifecycle/navigation controller. #58 and #83 provide the trusted image and
 isolated web adapters, respectively. #93 connects them to runtime playback.
-Managed installation and physical support evidence remain with their owning issues.
+Ubuntu production uses only Google Chrome Stable ARM64, with the
+[signed APT prerequisite and host update policy](docs/operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
+Managed playback is off by default. The runtime guide describes the explicit
+Ubuntu ARM64 opt-in and its hardware qualification limits.
 
 ## V0 operational boundary
 
@@ -159,7 +162,7 @@ The separate `uv_build==0.12.10` packaging backend remains unchanged.
 ### Release input development
 
 `pyproject.toml` is the sole application version authority, currently
-`0.1.0.dev0` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
+`0.1.0.dev4` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
 read that distribution identity. Future release tags must equal `v<version>`;
 tag, wheel, installed/Overview version and release manifest must agree before
 publication. V0 publication belongs on GitHub Releases, with no PyPI publication
@@ -175,8 +178,8 @@ uv build --wheel --no-sources
 uv run python scripts/check_release_inputs.py
 ```
 
-When generated requirements or any installer support module (`install_inputs.py`,
-`install_host.py`, `install_preflight.py`) changes, review and refresh its corresponding `INPUT_HASHES` pin in `install.py` using `sha256sum`.
+When generated requirements or any installer support module changes, review
+and refresh its corresponding `INPUT_HASHES` pin in `install.py` using `sha256sum`.
 The release-input check requires a clean checkout, builds the final native archive
 with its manifest/external checksums, and validates the exact extracted bytes.
 
@@ -257,9 +260,10 @@ read `DATABASE_PATH` and `MEDIA_ALLOWED_ROOTS` from the same optional operator-o
 Python file selected by `POSTCARDSCENE_CONFIG`; the runtime loader does not import
 Flask. A configured missing/unreadable file or incompatible database fails runtime
 startup. The runtime performs explicitly requested catalog refreshes and monitors the
-shared graphics output. Trusted configuration optionally enables panel power;
-see [panel runtime operations](docs/operations/display.md#live-panel-runtime-and-local-control-113).
-Playback, automatic scans and scheduling are not connected.
+shared graphics output. Trusted configuration can enable local playback or panel
+power. See [runtime operations](docs/operations/runtime.md) and
+[panel runtime operations](docs/operations/display.md#live-panel-runtime-and-local-control-113).
+Automatic scans and scheduling are not connected.
 Web and runtime restart independently; Overview still reports runtime unavailable
 until a later issue chooses and connects IPC.
 

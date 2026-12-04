@@ -4,6 +4,14 @@
        Explicit None bindings suppress that fallback without a shell action. -->
   <keyboard>
     <keybind key="W-Return"><action name="None" /></keybind>
+    <keybind key="Left"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter previous</command></action></keybind>
+    <keybind key="Right"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter next</command></action></keybind>
+    <keybind key="space"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter toggle_pause</command></action></keybind>
+    <keybind key="C-Left"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter seek_back_10</command></action></keybind>
+    <keybind key="C-Right"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter seek_forward_10</command></action></keybind>
+    <keybind key="m"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter toggle_mute</command></action></keybind>
+    <keybind key="Up"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter volume_up_10</command></action></keybind>
+    <keybind key="Down"><action name="Execute"><command>/opt/postcardscene/venv/bin/postcardscene-input-emitter volume_down_10</command></action></keybind>
   </keyboard>
   <mouse>
     <context name="Root">

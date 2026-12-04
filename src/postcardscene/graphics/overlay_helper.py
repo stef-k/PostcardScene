@@ -6,9 +6,23 @@ import sys
 from dataclasses import replace
 
 if __package__:
-    from .control_protocol import Action, ControlState, buttons, decode_state
+    from .control_protocol import (
+        MAX_MESSAGE_BYTES,
+        REQUEST_ID_WIDTH,
+        Action,
+        ControlState,
+        buttons,
+        decode_state,
+    )
 else:
-    from control_protocol import Action, ControlState, buttons, decode_state
+    from control_protocol import (
+        MAX_MESSAGE_BYTES,
+        REQUEST_ID_WIDTH,
+        Action,
+        ControlState,
+        buttons,
+        decode_state,
+    )
 
 
 class Panel:
@@ -115,29 +129,40 @@ class Commands:
         while b"\n" in self.pending:
             line, _, rest = self.pending.partition(b"\n")
             self.pending[:] = rest
-            if len(line) + 1 > 1024:
+            if len(line) + 1 > MAX_MESSAGE_BYTES:
                 return False
             if line == b"stop":
                 return False
-            if line in (b"show", b"hide"):
-                state = replace(self.panel.state, enabled=True, visible=line == b"show")
-                reply = "shown" if state.visible else "hidden"
-            else:
-                try:
-                    state = decode_state(line)
-                except ValueError:
-                    return False
-                reply = "updated"
-            self.panel.update(state)
-            self.sync()
-            self.emit(reply)
-        return len(self.pending) < 1024
+            if not self._apply(line):
+                return False
+        return len(self.pending) < MAX_MESSAGE_BYTES
+
+    def _apply(self, line):
+        tag, _, command = line.partition(b" ")
+        if len(tag) != REQUEST_ID_WIDTH or any(
+            digit not in b"0123456789abcdef" for digit in tag
+        ):
+            return False
+        if command in (b"show", b"hide"):
+            state = replace(self.panel.state, enabled=True, visible=command == b"show")
+            reply = "shown" if state.visible else "hidden"
+        else:
+            try:
+                state = decode_state(command)
+            except ValueError:
+                return False
+            reply = "updated"
+        self.panel.update(state)
+        self.sync()
+        self.emit(f"{tag.decode('ascii')} {reply}")
+        return True
 
 
 def run():
     import gi
 
     gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
     gi.require_version("GtkLayerShell", "0.1")
     from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
 
@@ -163,7 +188,7 @@ def run():
             Gtk.main_quit()
             return False
         try:
-            chunk = os.read(0, 1024)
+            chunk = os.read(0, MAX_MESSAGE_BYTES)
         except BlockingIOError:
             return True
         if not commands.feed(chunk):

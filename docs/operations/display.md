@@ -216,35 +216,34 @@ Renderer lifecycle and shared surfaces remain #64/#65.
 
 ## Isolated Chromium control (#64)
 
-For the production snap integration defect and its resolution scope, see
-[Production browser session](../architecture/graphics-and-panel.md#production-browser-session-18966).
-This guide describes the existing controller. The probe workaround is not an
-operator installation instruction.
+See the [production Chrome session](../architecture/graphics-and-panel.md#production-browser-session-18966)
+for the managed package and qualification boundary. Standalone probes are not
+operator installation instructions.
 
 The controller lives in `postcardscene.graphics.chromium`. #58 uses it for
 trusted images and #83 for isolated web rendering, both under #65's shared
-surface ownership. #93 wires their use into runtime playback.
+surface ownership. #93 wires these and silent Canvas video into runtime playback.
 
-#26 must supply `ChromiumLaunchSpec(command, profile_root, environment={})` from
-trusted host configuration. `command` is a tuple whose first element is an
+#26's managed package and private profile selection supply `ChromiumLaunchSpec`.
+`command` is a tuple whose first element is an
 absolute launcher path; remaining words are package invocation arguments, never
 browser options (prefix words beginning with `-` are rejected). A direct binary,
 installer-owned wrapper, or package invocation uses the same controller and
-code-owned flags. No `/usr/bin/chromium` assumption or distro detection exists.
+code-owned flags. Managed Ubuntu selects only the canonical Chrome Stable ARM64 launcher.
 Launchers must forward the appended argv, stay in the owned process group, and
 exec or wait for Chromium; daemonizing/escaping the group is unsupported.
 
-Provision two distinct, non-nested, initially empty local roots owned by the
-dedicated non-root graphical/runtime user, mode `0700`, beneath trusted ancestors.
-Do not select an administrator's browser profile or an SMB/NFS path. Construction
-creates a context marker and a private `profile/` user-data directory; subsequent
-starts validate them and lock the marker. Cross-context reuse, symlinks, foreign
+Use two distinct, non-nested local roots owned by the dedicated non-root
+graphical/runtime user, mode `0700`, beneath trusted ancestors. Managed setup
+supplies the context marker and private `profile/` user-data directory, including
+the read-only metrics mount point. Do not select an administrator's browser
+profile or an SMB/NFS path. The controller validates and locks the marker. Cross-context reuse, symlinks, foreign
 ownership, loose permissions and adoption of nonempty unmarked roots fail closed.
 No cookie/history/profile copy or recursive permission/deletion operation occurs.
 
-Chromium's HOME/config/cache locations stay under its own root. The optional
-non-secret overlay accepts only `PATH`, `LANG`, `LC_ALL`, `SNAP_NAME` and
-`SNAP_INSTANCE_NAME`; it cannot replace the #62 Wayland environment or import
+Managed Chrome uses the dedicated runtime home with context-specific config
+and cache paths. The optional non-secret overlay accepts only `PATH`, `LANG`
+and `LC_ALL`. It cannot replace the #62 Wayland environment or import
 `DISPLAY`, `WAYLAND_SOCKET`, preload variables, proxy settings or secrets. Defaults
 are `/usr/bin:/bin` and `C.UTF-8`. Package launchers needing more must receive a
 deliberately reviewed provisioning change, not a second renderer implementation.
@@ -260,6 +259,12 @@ profile copying or login scripting. Long-lived protected credentials await #29.
 #64 owns lifecycle; #26/#11 own managed cache/root cleanup and disk bounds. No
 incognito-emulating deletion machinery is added. Never remove a root while its
 controller is running or its lock is held.
+
+The [native lifecycle](../architecture/graphics-and-panel.md#managed-native-lifecycle-93-c3a)
+uses private per-launch and systemd service temp. Read-only mounts on the
+two fresh profiles' `BrowserMetrics` directories bound per-launch metrics
+without deleting files. Do not remove any old browser package, profile or
+scratch as part of this migration.
 
 Configured web URLs accept HTTP/HTTPS, including deliberate loopback/private/LAN
 services and public/share identifiers. Source forms perform no DNS/HTTP/browser
@@ -376,19 +381,25 @@ The helper writes `ready` after toolkit/layer-shell initialization and a Wayland
 round trip, initially with neither input surface mapped. The parent sends closed
 JSON state with exactly `enabled`, `visible`, `paused`, `seekable`, `audio`, `muted`
 and `volume`. The first five fields are booleans, `muted` is boolean/null, and
-`volume` is integer 0–100/null. Updates reply `updated` after a Wayland round trip.
+`volume` is integer 0–100/null. Commands carry a 48-digit lowercase hexadecimal
+tag (16 digits of sequence and 32 of random challenge), followed by a space.
+After applying the command and completing a Wayland round trip, the helper
+replies with the same tag and `updated`, `shown` or `hidden` as appropriate.
+Only the exact outstanding reply is accepted.
 No title/path/URL/HTML/progress payload is needed. Frames are ASCII and bounded to
 1024 bytes including newline; duplicate/unknown keys and wrong types are rejected.
-The original idempotent `show`/`hide` commands (`shown`/`hidden` replies) remain
-for controlled diagnostics; `stop` exits. Nonblocking output, malformed input,
+The idempotent `show`/`hide` commands remain for controlled diagnostics; `stop`
+exits without replying. Nonblocking output, malformed input,
 EOF and parent disconnect cause retirement, with bounded process-group cleanup.
 
 Helper output and the private socket accept only `activity`, `previous`,
 `toggle_pause`, `next`, `seek_back_10`, `seek_forward_10`, `toggle_mute`,
 `volume_down_10`, `volume_up_10`. The inherited-pipe parent retains at most 16
 events. `InputChannel` binds `postcardscene-input.sock` with mode 0600 in #62's
-validated 0700 runtime directory, rejects existing endpoints and removes only its
-owned inode. Unknown/oversized datagrams fail closed. The emitter has a 100 ms
+validated 0700 runtime directory, rejects live or unverified endpoints and removes
+only its verified inode. Linux socket diagnostics must confirm the bound receiver
+without sending any input. An unverified successful bind prevents replacement.
+Unknown/oversized datagrams fail closed. The emitter has a 100 ms
 send bound and prints no raw diagnostics.
 
 The visible compact dark panel is separate from a transparent bottom-edge hotspot
@@ -397,9 +408,8 @@ maps only while enabled and hidden. Pointer enter/click/touch **at that bottom
 edge** reveals controls. Arbitrary motion over Chromium/mpv does not. Suppression
 disables both surfaces. No full-screen transparent surface intercepts content.
 
-`graphics/labwc/playback-keybindings.xml` is the version-1 production snippet for
-#26 to install inside `rc.xml`'s keyboard element, preserving its inert desktop
-fallback binding. Each entry invokes `/opt/postcardscene/venv/bin/postcardscene-input-emitter`
+The packaged labwc `rc.xml` includes the playback bindings alongside its inert
+desktop fallback binding. Each invokes `/opt/postcardscene/venv/bin/postcardscene-input-emitter`
 directly with one fixed action: Left/Right navigate, Space toggles pause,
 Ctrl+Left/Right seek ±10 seconds, M toggles mute, Up/Down adjust volume ±10.
 No shell, environment expansion or user-configurable command is used. The existing
@@ -413,18 +423,23 @@ and joins within five seconds. It alternates bounded socket/pipe reads on one
 thread, sends changed state only as needed, and forwards to #89 rather than
 executing media work. Controls start hidden and auto-hide five monotonic seconds
 after local activity, including while paused; snapshot refresh does not prolong
-visibility. Capability actions unavailable in current playback return small local
-feedback; unknown mute/volume values are not guessed. Ordinary helper/input
-failure retires both endpoints and reports unavailable; cleanup uncertainty is
-fatal and wakes shared host cancellation. #93 still owns actual construction,
-shutdown integration and runtime restart on fatal failure.
+visibility. Both inputs require a live overlay peer at dispatch. Video capability
+actions unavailable in the same playback generation return small local feedback.
+Unknown mute/volume values are not guessed. Ordinary helper or Wayland
+loss can recover after both endpoints retire and Wayland is ready again. A
+malformed helper frame or local input datagram stops automatic controls recovery
+without stopping playback, even during peer loss. Pending input is checked within
+bounded retirement and is not dispatched. Uncertain retirement is fatal and wakes
+shared host cancellation. RuntimeHost reports the fixed primary controls reason
+without logging raw input or exceptions, then exits nonzero for systemd supervision.
 
 ### Diagnostics and evidence limits
 
 `CapabilityError.reason` and `CapabilityStatus.public_diagnostics()` expose
 fixed reasons only: readiness/stopped, invalid specification, unavailable
-session/input/content, startup failure, helper exit, protocol failure, timeout,
-cancellation or cleanup failure. `cleanup_failed` preserves a primary failure
+session/input/content, startup failure, helper exit or I/O error, protocol
+failure or unverified output, timeout, cancellation or cleanup failure.
+`cleanup_failed` preserves a primary failure
 when retirement also fails. Content diagnostics include `active_content` and
 per-class last-probe availability; these are capability observations, not live
 physical-display health. Overlay status describes helper availability, while

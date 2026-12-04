@@ -192,35 +192,43 @@ thread and a maximum of 32 pending commands. `start()` is called once;
 `submit(name, value=None)` returns a Future containing a fixed `Outcome`, including
 busy/rejected/unavailable results. There is no executor pool or request-thread
 rendering. The worker serializes planner calls, presentation, video snapshots,
-transport and cleanup. #93 owns its construction in RuntimeHost and the concrete
-V0 presenter that consumes #58's image adapter. No production renderer is
-constructed by this worker capability.
+transport and cleanup. Its injectable presenter remains available for tests.
+The [C1 presenter seam](#image-and-web-presenter-93-c1) binds actual image and
+web adapters without changing the installed RuntimeHost.
 
 `PlaybackState` consumes #88 Next/Previous directly. Planner `revalidate(step)`
 reuses current composition/media validation without advancing order/history; it
 supports re-presenting a held identity. Configuration is reread for each new or
 replayed presentation. The presenter must re-resolve exact content authority at
-execution, honor `start_paused` before video becomes audible, and implement bounded
-cancellable operations. `clear` must retire all content/audio to safe black and
-`stop` must finish retirement; cleanup uncertainty raises typed `cleanup_failed`.
+execution, return that configuration snapshot for dwell, honor `start_paused`
+before video becomes audible, and implement bounded cancellable operations.
+`clear` must retire all content/audio to safe black and `stop` must finish
+retirement. Cleanup uncertainty raises typed `cleanup_failed`.
 
 Dwell uses injectable monotonic time with membership duration before Scene duration,
 then default image/pair/web dwell or natural video EOF. Timed video ends at the
-first of EOF and dwell expiry. Video state is inspected every 0.5 seconds; timed
-image/web waits sleep until their deadline or a command. Global Pause freezes the
-remaining budget and automatic progression, pauses actual video, and leaves image
+first of EOF and dwell expiry. Video state is inspected every 0.5 seconds, with
+each poll capped by remaining unpaused dwell. Expiry advances normally without
+recording a failed presentation. Image/web progression waits for its deadline
+or a command. The existing output monitor wakes playback for a coalesced,
+non-reaping local browser-leader check without browser or page I/O. A lost
+static owner retires before bounded fallback, even while paused. Global Pause
+freezes the remaining budget and automatic progression, pauses actual video, and leaves image
 or web content displayed (web scripts continue). Previous/Next use planner history
 while retaining Pause; new video receives `start_paused=True`. Pause is transient
 and is not a panel-safety override.
 
-Navigation/state commands cancel the private in-flight operation token; cancellation
+Navigation/state commands cancel the private in-flight operation token. An
+interrupted read-only video poll keeps the current browser, endpoint, video
+position and remaining dwell, so Pause can act on that presentation. Cancellation
 is not a failed-content attempt. Eight consecutive ordinary failed attempts retire
 to degraded black/idle for five seconds before continuing the planner. A successful
 presentation resets the budget. No active Sequence means intentional idle; disabled
 selection also waits five seconds for reevaluation. Ineligible occurrences consume
 the same bounded attempt budget. There is no configuration notification service.
 
-`set_output_suppressed(bool)` clears content/audio and holds progression, retaining
+`set_output_suppressed(bool)` retires the active owner and its content/audio,
+holds progression and retains
 the logical current identity and user Pause. Release revalidates/re-presents that
 identity or enters normal bounded fallback. Video position restoration is not
 promised. #9/#10 own suppression policy; this seam makes no physical-power claim.
@@ -228,12 +236,78 @@ promised. #9/#10 own suppression policy; this seam makes no physical-power claim
 Frozen thread-safe `status` contains fixed state/reason, composition IDs, remaining
 dwell at the last update and optional bounded video progress/audio capabilities.
 Media paths and web targets never enter it. No playback state is persisted.
+The controls owner gets that snapshot and its opaque video generation together.
+Capability-dependent commands carry the same generation through mailbox admission
+and execution. Replacing the video invalidates the ticket even when replaying
+the same catalog identity. General transport commands remain generation-independent.
 Unexpected thread failure or uncertain cleanup sets a fixed `failure` and the shared
 host stop event; no replacement content starts after authority loss. The owner must
 call `join()` when that event wakes: join cancels/wakes the operation or dwell wait,
 waits at most five seconds and raises on failed cleanup or an unresponsive worker.
-The daemon flag permits fatal process exit, not clean abandonment. #93 must propagate
-failure as nonzero runtime exit for systemd/cgroup cleanup; Flask remains independent.
+The daemon flag permits fatal process exit, not clean abandonment. The packaged
+runtime exits nonzero on this failure for systemd cleanup; Flask remains independent.
+
+### Image and web presenter (#93 C1)
+
+`PlaybackWorker.for_surfaces(database, path_policy, surfaces, stop_event)` binds
+one `ScenePresenter` to the existing worker. It accepts a shared #65 owner for
+the #58 trusted Canvas and #83 isolated web contexts, with no native video
+probe required. It does not configure or launch managed playback.
+
+Before handing detached inputs to either renderer, the presenter reads the
+active Sequence occurrence, executable Scene, Widget and Source authority in
+one short read transaction. Images resolve the exact one or two #88 relative
+catalog identities in order using current fit and eligibility. A missing or
+incompatible member invalidates the pair. Web replay reads the current URL and
+does not add it to history. Private relative catalog keys are not included in
+step representations, public status or logs.
+
+Cross-class replacement stops the old browser before taking new presentation
+authority. Dwell uses that same snapshot without reading configuration again
+after renderer I/O. Same-class replacement can reuse a browser after verified black
+blanking. Only the existing adapter readiness criteria count as success. Clear
+retires the document even when a command was cancelled; failed blanking is
+safe only after verified retirement. Ordinary failure or cancellation returns
+to #89 fallback. Uncertain retirement latches the presenter, blocks replacement
+and triggers the worker's fatal shutdown path. A fixed primary failure reason
+survives secondary cleanup failure in `failure_primary_reason` and the `join()`
+error, while `failure` and public status still report `cleanup_failed`. Backend
+exception text is not published.
+
+### Pinned video presenter (#93 C2)
+
+The same presenter resolves exactly one planned #71 video identity and captures
+current #72 Source authority in the short read transaction. After the
+transaction it pins and delivers the file through the
+[trusted Canvas video layer](rendering.md#composable-video-contract). It uses
+the same surface owner as images, not the historical native probe. Video
+replacement and clear retire the browser and the descriptor reader, including
+if a mounted read is stuck. #89 rejects queued seek/audio commands after their
+presentation retires, even if the same item replays. The trusted Canvas reports
+no audio capability until the host can enforce the intended output.
+
+### Managed playback delivery (#93 C3)
+
+C3a owns the [managed native lifecycle](graphics-and-panel.md#managed-native-lifecycle-93-c3a).
+Scene replacement depends on bounded, confirmed retirement. Whole-unit
+retirement and temporary storage are owned by the runtime systemd unit,
+independently of the current selection, profiles and availability of Wayland.
+Uncertain scene retirement is fatal and does not authorize another browser.
+
+C3b joins one playback worker and one controls owner under RuntimeHost. The
+fixed Chrome launcher, separate private trust roots and system GTK Python use
+the same #66 Wayland authority as the output monitor. Missing configuration
+leaves catalog-only media operation. Partial or invalid supplied authority
+fails startup closed. C3c owns clean-install and forward-update provisioning
+without changing durable operator config. The packaged runtime rejects playback
+launch groups while C3 or C4 checkpoints are incomplete.
+
+Shutdown closes the controls command gate through shared cancellation, then wakes
+and joins playback before waiting on other owners. Each worker keeps its existing
+bounded join. Other joins still run if one fails. Catalog, output and panel owners
+stay independent. RuntimeHost reports the original fixed reason for uncertain
+controls retirement, even if a later component join also fails. Automatic
+schedule/panel suppression is not wired here.
 
 ## Scheduling and time semantics
 
