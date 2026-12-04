@@ -106,22 +106,27 @@ class Database:
 
     @staticmethod
     def _begin(connection):
+        options = connection.get_execution_options()
+        if options.get("sqlite_nowait"):
+            # NullPool gives this unit of work its own connection.
+            connection.exec_driver_sql("PRAGMA busy_timeout=0")
         connection.exec_driver_sql(
-            "BEGIN IMMEDIATE"
-            if connection.get_execution_options().get("sqlite_write")
-            else "BEGIN"
+            "BEGIN IMMEDIATE" if options.get("sqlite_write") else "BEGIN"
         )
 
     @contextmanager
-    def transaction(self, *, write=False):
+    def transaction(self, *, write=False, nowait=False):
         """Commit success, roll back failure, always close; no implicit retries.
 
         write=True reserves SQLite's writer before reading a mutable snapshot.
         Use only for short DB-only units, including catalog and Source edits.
+        nowait=True leaves lock contention to the caller's next periodic pass.
         """
         with self._sessions.begin() as session:
             require_schema(
-                session.connection(execution_options={"sqlite_write": write})
+                session.connection(
+                    execution_options={"sqlite_write": write, "sqlite_nowait": nowait}
+                )
             )
             yield session
 

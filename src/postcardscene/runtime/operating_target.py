@@ -7,10 +7,10 @@ from postcardscene.runtime.panel import Outcome as PanelOutcome
 from postcardscene.runtime.presentation import Outcome as PlaybackOutcome
 from postcardscene.runtime.schedule import OperatingResult
 
-# A schedule pass can wait for both owners. Leave room in #102's polling
-# budget and let longer #112 handshakes continue in their owner thread.
-PLAYBACK_WAIT_SECONDS = 4.0
+PLAYBACK_QUEUE_SECONDS = 4.0
+PLAYBACK_RETIRE_SECONDS = 4.0
 PANEL_WAIT_SECONDS = 8.0
+WAIT_SLICE = 0.05
 
 
 def _wait_for(future, cancelled, seconds):
@@ -20,7 +20,7 @@ def _wait_for(future, cancelled, seconds):
         if remaining <= 0:
             break
         try:
-            return future.result(timeout=min(remaining, 0.05))
+            return future.result(timeout=min(remaining, WAIT_SLICE))
         except TimeoutError:
             pass
     return future.result() if future.done() else None
@@ -37,46 +37,73 @@ class PlaybackSuppression:
         self._protection = False
         self._failed = False
 
-    def set_schedule(self, suppressed: bool, *, require_protection=False):
-        return self._set(schedule=suppressed, require_protection=require_protection)
+    def set_schedule(self, suppressed: bool, remaining, *, require_protection=False):
+        return self._set(
+            remaining, schedule=suppressed, require_protection=require_protection
+        )
 
     def set_protection(self, suppressed: bool):
-        return self._set(protection=suppressed)
+        return self._set(lambda: float("inf"), protection=suppressed)
 
-    def _set(self, *, schedule=None, protection=None, require_protection=False):
-        with self._lock:
+    def _set(
+        self, remaining, *, schedule=None, protection=None, require_protection=False
+    ):
+        # A competing owner can retry; waiting for its lock must not consume
+        # this schedule pass's deadline or admit an obsolete command later.
+        if not self._lock.acquire(blocking=False):
+            return OperatingResult.UNAVAILABLE
+        try:
             if self._failed or self._playback.failure is not None:
                 return self._fatal()
-            if self._stop.is_set() or (require_protection and not self._protection):
+            if (
+                self._stop.is_set()
+                or remaining() <= 0
+                or (require_protection and not self._protection)
+            ):
                 return OperatingResult.UNAVAILABLE
             schedule = self._schedule if schedule is None else schedule
             protection = self._protection if protection is None else protection
             effective = schedule or protection
             if effective != (self._schedule or self._protection):
-                outcome = self._apply(effective)
+                outcome = self._apply(effective, remaining)
                 if outcome != OperatingResult.APPLIED:
                     return outcome
             self._schedule, self._protection = schedule, protection
             return OperatingResult.APPLIED
+        finally:
+            self._lock.release()
 
-    def _apply(self, suppressed):
+    def _apply(self, suppressed, remaining):
+        # Admit a command only if the pass can let an executing retirement
+        # finish. Queued work has not acquired renderer authority and can be
+        # cancelled. A Future already running must be settled by its owner.
+        reserve = PLAYBACK_RETIRE_SECONDS + WAIT_SLICE
+        if remaining() <= reserve:
+            return OperatingResult.UNAVAILABLE
         try:
             future = self._playback.set_output_suppressed(suppressed)
-            outcome = _wait_for(future, self._stop.is_set, PLAYBACK_WAIT_SECONDS)
+            outcome = _wait_for(
+                future,
+                lambda: self._stop.is_set() or future.running(),
+                min(PLAYBACK_QUEUE_SECONDS, remaining() - reserve),
+            )
             if outcome is None:
                 if future.cancel():
-                    # A queued command must not take effect after we report failure.
                     return OperatingResult.UNAVAILABLE
-                if future.done():
-                    outcome = future.result()
-                elif self._stop.is_set():
-                    # Playback's bounded join owns completion/retirement on stop.
-                    return OperatingResult.UNAVAILABLE
-                else:
-                    return self._fatal()
+                outcome = _wait_for(future, self._stop.is_set, PLAYBACK_RETIRE_SECONDS)
+                if outcome is None:
+                    # Playback's bounded join owns cleanup on shared shutdown.
+                    return (
+                        OperatingResult.UNAVAILABLE
+                        if self._stop.is_set()
+                        else self._fatal()
+                    )
         except Exception:
             return self._fatal()
-        if outcome == PlaybackOutcome.CLEANUP_FAILED:
+        if (
+            outcome == PlaybackOutcome.CLEANUP_FAILED
+            or self._playback.failure is not None
+        ):
             return self._fatal()
         return (
             OperatingResult.APPLIED
@@ -98,18 +125,18 @@ class ScheduleOperatingTarget:
         self._panel = panel
         self._pending = None
 
-    def __call__(self, active, cancelled):
-        if cancelled():
+    def __call__(self, active, cancelled, remaining):
+        if cancelled() or remaining() <= 0:
             return OperatingResult.UNAVAILABLE
         if not active:
-            result = self._suppression.set_schedule(True)
+            result = self._suppression.set_schedule(True, remaining)
             if result != OperatingResult.APPLIED:
                 return result
-        if cancelled():
+        if cancelled() or remaining() <= 0:
             return OperatingResult.UNAVAILABLE
 
         try:
-            outcome = self._panel_outcome(active, cancelled)
+            outcome = self._panel_outcome(active, cancelled, remaining)
         except Exception:
             return OperatingResult.CLEANUP_FAILED
         if outcome == PanelOutcome.CLEANUP_FAILED or self._panel.failure is not None:
@@ -123,7 +150,9 @@ class ScheduleOperatingTarget:
         if active and status.protection_sleep:
             # The protection owner must establish its own reason before panel sleep.
             # Check it under the same lock as the schedule release.
-            return self._suppression.set_schedule(False, require_protection=True)
+            return self._suppression.set_schedule(
+                False, remaining, require_protection=True
+            )
         if (
             outcome != PanelOutcome.READY
             or status.state != "ready"
@@ -131,13 +160,15 @@ class ScheduleOperatingTarget:
         ):
             return OperatingResult.UNAVAILABLE
         if active:
-            return self._suppression.set_schedule(False)
+            return self._suppression.set_schedule(False, remaining)
         return OperatingResult.APPLIED
 
-    def _panel_outcome(self, active, cancelled):
+    def _panel_outcome(self, active, cancelled, remaining):
         if self._pending is None or self._pending[0] != active:
             self._pending = active, self._panel.apply_operating(active)
-        outcome = _wait_for(self._pending[1], cancelled, PANEL_WAIT_SECONDS)
+        outcome = _wait_for(
+            self._pending[1], cancelled, min(PANEL_WAIT_SECONDS, remaining())
+        )
         if outcome is not None:
             self._pending = None
         # A wait can expire before a valid long wake handshake. Do not

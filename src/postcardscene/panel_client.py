@@ -36,12 +36,11 @@ VOCABULARY = {
     ),
 }
 BOOL_FIELDS = (
-    "desired_active",
-    "operating_active",
     "protection_sleep",
     "signal_sleep_owned",
     "intentional_signal_sleep",
 )
+INTENT_FIELDS = ("desired_active", "operating_active", "diagnostic_active")
 
 
 @dataclass(frozen=True)
@@ -72,9 +71,8 @@ def _decode(raw):
         }:
             raise ValueError
         return PanelResponse(response["outcome"])
-    if set(status) != set(VOCABULARY) | set(BOOL_FIELDS) | {
-        "configured",
-        "diagnostic_active",
+    if set(status) != set(VOCABULARY) | set(BOOL_FIELDS) | set(INTENT_FIELDS) | {
+        "configured"
     }:
         raise ValueError
     for key, allowed in VOCABULARY.items():
@@ -82,9 +80,9 @@ def _decode(raw):
             raise ValueError
     if any(type(status[key]) is not bool for key in BOOL_FIELDS):
         raise ValueError
-    if (
-        status["diagnostic_active"] is not None
-        and type(status["diagnostic_active"]) is not bool
+    if any(
+        status[key] is not None and type(status[key]) is not bool
+        for key in INTENT_FIELDS
     ):
         raise ValueError
     if status["evidence"] != "physical" and status["physical"] != "unknown":

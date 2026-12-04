@@ -392,6 +392,8 @@ Flask only saves durable configuration. With playback and panel power enabled,
 the runtime evaluates current intent at startup and reevaluates within 15 seconds
 after saves, clock/timezone changes and override expiry. It never replays missed
 transitions. Configuration does not send an immediate command to the runtime.
+Expired overrides stop affecting the decision even when cleanup must retry.
+Panel readiness can take longer than one reevaluation interval.
 
 Sleep retires playback and audio before requesting panel standby. It holds
 playback even when panel standby cannot be confirmed. Wake waits for panel

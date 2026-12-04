@@ -455,10 +455,11 @@ on later passes; after selection the exact identity survives intentional sleep
 and outages. No mode reconciliation is necessary for wlopm power changes, which
 retain output configuration. No second output loop or mode policy is introduced.
 
-`intentional_signal_sleep` covers pending signal sleep and latches attempted off
-until confirmed signal on, including cancelled/uncertain readback and wake. With
-the #104 join it also holds #63 mode reconciliation before the first schedule
-decision and during initial sleep while signal is still a possible backend.
+`intentional_signal_sleep` gates #63 from intentional signal sleep through
+confirmed wake and the full readiness delay. An observed already-off signal
+holds the same ownership as an attempted off, including cancelled or uncertain
+readback. With the #104 join the gate also holds before the first schedule
+decision and its initial reconciliation while signal is a possible backend.
 The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
 socket exposes this gate with the fixed #112 status and diagnostic intents; see
@@ -488,8 +489,8 @@ and bounded wlopm command/readback, releasing on success or failure.
 A reconciliation already holding the guard may finish before signal sleep;
 the subsequent off operation is the final mutation. A monitor waiting behind
 signal off must recheck and skip. During wake it still skips until #112 releases
-retained signal ownership after confirmed on. There is no concurrent wlr-randr
-mutation and wlopm operation. The guard never spans the one-second poll wait,
+retained signal ownership after confirmed on and the configured delay. There is
+no concurrent wlr-randr mutation and wlopm operation. The guard never spans the one-second poll wait,
 status publication, database work, Future completion, CEC/DDC, panel wake-delay
 waits or unrelated cleanup. Failed output-tool kill/reap is fatal ownership
 uncertainty, not an ordinary degraded snapshot permitting another pass. Either
@@ -510,8 +511,9 @@ atomically, independently of live runtime availability. It separates persisted
 policy, best-effort #113 status, fixed five-second diagnostics and configured panel
 protection. Physical confirmation requires physical evidence; signal-only status
 explicitly leaves physical state unknown, and unknown/degraded results make no
-standby claim. Test wake cannot bypass the coordinator's protection latch; tests
-change no durable policy or schedule. Flask sends only the fixed local socket
+standby claim. A joined runtime that has not adopted its first scheduling intent
+reports waiting, not Active. Test wake cannot bypass the coordinator's protection
+latch; tests change no durable policy or schedule. Flask sends only the fixed local socket
 actions and never executes hardware commands or exposes trusted host selectors.
 The page distinguishes live scheduling from pending static-protection enforcement.
 

@@ -31,8 +31,8 @@ class PanelStatus:
     )
     configured_backend: Literal["auto", "cec", "ddc", "signal"] = "auto"
     active_backend: Kind | None = None
-    desired_active: bool = True
-    operating_active: bool = True
+    desired_active: bool | None = True
+    operating_active: bool | None = True
     protection_sleep: bool = False
     diagnostic_active: bool | None = None
     signal_sleep_owned: bool = False
@@ -40,6 +40,14 @@ class PanelStatus:
     signal: State = State.UNKNOWN
     evidence: Literal["physical", "signal_only", "none"] = "none"
     reason: Reason | Literal["settings_unavailable", "wake_delay"] = Reason.UNAVAILABLE
+
+    @property
+    def effective_intent(self) -> bool | None:
+        if self.protection_sleep:
+            return False
+        if self.diagnostic_active is not None:
+            return self.diagnostic_active
+        return self.operating_active
 
 
 class PanelCoordinator:
@@ -68,9 +76,12 @@ class PanelCoordinator:
         self._clock = clock
         self._lock = Lock()
         self._changed = Event()
-        self._status = PanelStatus()
-        self._external_operating = wait_for_operating
-        self._awaiting_operating = wait_for_operating
+        self._status = (
+            PanelStatus(desired_active=None, operating_active=None)
+            if wait_for_operating
+            else PanelStatus()
+        )
+        self._signal_handoff = wait_for_operating
         self._failure = None
         self._generation = 0
         self._pending = None
@@ -92,22 +103,21 @@ class PanelCoordinator:
 
     @property
     def intentional_signal_sleep(self):
-        """Gate future output reconciliation through uncertain sleep/wake too."""
+        """Yield #63 output mutation to the panel through a signal sleep/wake."""
         with self._lock:
             s = self._status
-            if self._awaiting_operating:
-                # The output monitor can enable an output. Wait for current
-                # operating intent before it or the panel can try a default wake.
-                return True
-            signal_possible = s.active_backend == Kind.SIGNAL or (
-                self._external_operating and s.active_backend is None
+            signal_possible = s.active_backend in {None, Kind.SIGNAL}
+            return s.signal_sleep_owned or (
+                signal_possible
+                and (self._signal_handoff or s.effective_intent is False)
             )
-            return signal_possible and (
-                s.protection_sleep
-                or s.diagnostic_active is False
-                or (s.diagnostic_active is None and not s.operating_active)
-                or s.signal_sleep_owned
-            )
+
+    def _hold_signal_for_sleep(self):
+        # Called under the intent lock, including diagnostic expiry. A reversal
+        # cannot open a gap between a sleep intent and the panel's next readback.
+        s = self._status
+        if s.active_backend in {None, Kind.SIGNAL} and s.effective_intent is False:
+            self._signal_handoff = True
 
     @property
     def failure(self):
@@ -120,6 +130,8 @@ class PanelCoordinator:
                 generation is None or generation == self._generation
             ):
                 self._status = replace(self._status, **changes)
+                if "active_backend" in changes:
+                    self._hold_signal_for_sleep()
 
     def _intent(self, field, value):
         if type(value) is not bool:
@@ -131,7 +143,8 @@ class PanelCoordinator:
             if self.stop_event.is_set():
                 outcome = Outcome.STOPPED
             elif field == "diagnostic_active" and (
-                self._awaiting_operating or (value and self._status.protection_sleep)
+                self._status.operating_active is None
+                or (value and self._status.protection_sleep)
             ):
                 # Until the first operating intent there is no policy to restore.
                 outcome = Outcome.REJECTED
@@ -139,8 +152,7 @@ class PanelCoordinator:
                 self._status = replace(self._status, **{field: value}, state="starting")
                 if field == "diagnostic_active":
                     self._expires = self._clock() + TEST_SECONDS
-                elif field == "operating_active":
-                    self._awaiting_operating = False
+                self._hold_signal_for_sleep()
                 self._generation += 1
                 self._pending = result
                 outcome = None
@@ -198,6 +210,7 @@ class PanelCoordinator:
             if self._expires is not None and self._clock() >= self._expires:
                 self._expires = None
                 self._status = replace(self._status, diagnostic_active=None)
+                self._hold_signal_for_sleep()
                 expired, self._pending = self._pending, None
                 self._generation += 1
         if expired is not None:
@@ -206,13 +219,9 @@ class PanelCoordinator:
     def _target(self):
         with self._lock:
             s = self._status
-            if self._awaiting_operating and not s.protection_sleep:
+            active = s.effective_intent
+            if active is None:
                 return None
-            active = not s.protection_sleep and (
-                s.operating_active
-                if s.diagnostic_active is None
-                else s.diagnostic_active
-            )
             self._status = replace(s, desired_active=active)
             return self._generation, active
 
@@ -275,12 +284,21 @@ class PanelCoordinator:
                     )
                 )
                 and not self._wake_pending
+                and not self.status.signal_sleep_owned
                 and (
                     not self._command_issued or (active and self._matches(result, True))
                 )
             ):
                 self._selected = None
                 result = self._select(choice)
+        if (
+            not active
+            and self._selected is not None
+            and self._selected.kind == Kind.SIGNAL
+            and self._matches(result, False)
+        ):
+            # Observing an already-off output establishes sleep ownership too.
+            self._publish(signal_sleep_owned=True)
         if self._cancelled():
             return False
         if result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}:
@@ -308,8 +326,10 @@ class PanelCoordinator:
 
     def _readiness(self, result, active, wake_delay):
         matched = self._matches(result, active)
-        if matched and active and result.backend == Kind.SIGNAL:
-            self._publish(signal_sleep_owned=False)
+        signal_owned = self.status.signal_sleep_owned
+        if active and signal_owned:
+            # Even an external ON readback after owned OFF needs the handshake.
+            self._wake_pending = True
         if not active:
             self._wake_pending = False
             self._wake_ready_at = None
@@ -327,12 +347,28 @@ class PanelCoordinator:
                 return None
             self._wake_ready_at = None
             self._wake_pending = False
+        self._finish_signal_handoff(result, active, matched, signal_owned)
         self._publish(
             generation=self._pass_generation,
             state="ready" if matched else "degraded",
             reason=result.reason,
         )
         return matched
+
+    def _finish_signal_handoff(self, result, active, matched, signal_owned):
+        if (
+            active
+            and not matched
+            and (signal_owned or (result.backend == Kind.SIGNAL and self._wake_pending))
+        ):
+            return
+        if not active and (self._selected is None or result.backend == Kind.SIGNAL):
+            return
+        with self._lock:
+            if self._generation == self._pass_generation:
+                self._signal_handoff = False
+                if active and matched and result.backend == Kind.SIGNAL:
+                    self._status = replace(self._status, signal_sleep_owned=False)
 
     def _tick(self):
         self._deadline = self._clock() + POLL_SECONDS

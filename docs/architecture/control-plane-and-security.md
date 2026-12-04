@@ -151,6 +151,8 @@ request, 1024-byte receive bound and 100 ms connect/read/write timeouts without
 retries. Invalid responses and socket failures become sanitized unavailable
 feedback. Only validated fixed vocabulary reaches templates. Settings saves send
 no socket command; unavailable runtime status leaves durable management usable.
+On joined startup the operating and effective intent fields may be null until
+a decision is adopted. Neither intent field supplies physical evidence.
 Flask never imports/constructs panel hardware owners or invokes their tools.
 Accepted tests mean submitted, not completed physical transitions; cleanup failure
 requires runtime recovery and is never retried from Flask. General runtime/playback

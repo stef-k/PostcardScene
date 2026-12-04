@@ -638,7 +638,8 @@ intent, physical/signal observation, evidence, fixed reason and signal-sleep
 ownership. No selectors, serials, tool output, environment or schedule data leave
 the runtime. Accepted means submitted/read, not confirmed physical transition;
 read status to observe convergence. Signal-only evidence always leaves physical
-state unknown.
+state unknown. On joined startup the operating and effective intent fields can be
+null while the runtime waits for or adopts its first schedule decision.
 
 Tests use #112's fixed five-second transient intent. Test wake can override ordinary
 operating sleep but is rejected during protection; Test sleep temporarily overrides
@@ -657,6 +658,8 @@ slices of at most 50 ms, then recheck `intentional_signal_sleep` before any
 reconciliation. Signal holds that guard through every bounded wlopm operation
 and readback; CEC/DDC remain outside it. A pass already in progress finishes
 before signal off; a waiting pass skips until retained sleep/wake authority clears.
+This also applies when the panel finds signal already off. Ordinary output
+reconciliation resumes after verified wake and the configured readiness delay.
 Neither poll waits, DB work nor wake delays hold the guard.
 
 Startup reserves panel control and starts the coordinator before the monitor.
@@ -692,6 +695,8 @@ A save sends no runtime command.
 
 **Live panel status** is a page-load snapshot; use **Refresh live status** for a new
 bounded read. The runtime's configured/selected backend may lag saved policy.
+Before joined startup adopts a schedule decision, effective intent shows
+**Waiting for the first schedule decision**.
 Physical state confirmed means physical CEC/DDC evidence. Signal output on/off
 leaves physical panel state unknown. Unknown/degraded status never proves standby;
 blank playback is not power evidence. Unavailable/not-configured runtime, malformed

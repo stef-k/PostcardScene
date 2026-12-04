@@ -169,8 +169,14 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
     _, client, _, _ = display_ui
     response, requests, exchange = panel_peer
     status = response["status"]
+    status.update(desired_active=None, operating_active=None)
+    page = exchange(lambda: client.get("/display")).text
+    assert "Waiting for the first schedule decision" in page
+    assert "Unknown/degraded" in page and "Physical state confirmed" not in page
     status.update(
         state="ready",
+        desired_active=False,
+        operating_active=False,
         active_backend="cec",
         physical="off",
         evidence="physical",
@@ -178,6 +184,7 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
     )
     page = exchange(lambda: client.get("/display")).text
     assert "Physical state confirmed: off" in page
+    assert "Waiting for the first schedule decision" not in page
     status.update(
         active_backend="signal",
         physical="unknown",
@@ -192,7 +199,7 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         state="degraded", evidence="none", signal="unknown", reason="tool_missing"
     )
     assert "Unknown/degraded" in exchange(lambda: client.get("/display")).text
-    assert requests == [{"version": 1, "action": "status"}] * 3
+    assert requests == [{"version": 1, "action": "status"}] * 4
 
 
 @pytest.mark.parametrize(

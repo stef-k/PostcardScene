@@ -380,15 +380,17 @@ seconds. Injected synchronous targets must bound their work and honor cancellati
 an uncooperative call causes a fixed fatal shutdown timeout rather than a clean
 shutdown claim. The daemon thread preserves process exit in that case.
 
-The sole target takes active intent and a cancellation predicate, returning
+The sole target takes active intent, a shutdown predicate and a function giving
+the remaining seconds in the same pass, returning
 `applied`, `unavailable`, or `cleanup_failed`. Settled unchanged state is not
 reapplied. Read/evaluation and ordinary target failures retain the last successful
 state in status and retry at the bounded cadence. A partly applied target must
 reconcile even if the decision reverses to the last successful value.
-Expired overrides use the baseline now
-and compare-clear the exact observed authority; failed durable cleanup degrades
-without reversing that decision. Target cleanup uncertainty is fatal, sets the
-shared stop event, and prevents further transitions. Frozen lock-protected status
+Expired overrides use the baseline now and compare-clear the exact observed
+authority. Schedule reads and expiry cleanup do not wait on SQLite transaction
+locks. A contended compare-clear degrades and retries without reversing the
+current decision or delaying it behind another writer. Target cleanup uncertainty
+is fatal, sets the shared stop event, and prevents further transitions. Frozen lock-protected status
 contains lifecycle, desired/applied booleans and fixed reasons only. No runtime
 schedule status is persisted.
 
@@ -408,15 +410,19 @@ capabilities and starts no schedule worker.
 
 One process-local gate serializes two fixed reasons, schedule and protection.
 It sends #89's boolean suppression command only when their OR changes and
-commits changed reasons after authoritative completion. It cancels overdue queued
-commands or stops the process if in-flight completion is uncertain. #104 uses
+commits changed reasons after authoritative completion. Queued work has not
+acquired renderer authority and can be cancelled. An executing retirement gets
+its own bounded acknowledgment window. The gate reserves that window within the
+remaining schedule pass before submitting the command, and treats missing or
+failed retirement acknowledgment as fatal. #104 uses
 the schedule reason. #115 will own the protection reason and must establish it
 before requesting protection sleep.
 
 Sleep establishes suppression and retires playback/audio before submitting
 panel operating sleep. Panel failure keeps playback suppressed. Wake submits
 panel operating active first and waits for current readiness including #112's
-handshake. A pending generation survives across polls for long handshakes. If
+handshake. Panel waits use only the remaining pass budget. A pending generation
+survives across polls for long handshakes and a newer intent supersedes it. If
 protection owns sleep, the target can accept operating active without claiming
 physical wake or clearing the protection reason. Opposite diagnostic readiness
 does not release playback. Wake clears only the schedule reason and retains

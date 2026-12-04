@@ -172,8 +172,8 @@ def read_operating_schedule(session) -> OperatingSchedule:
         raise DatabaseError("Operating schedule settings are damaged.") from error
 
 
-def get_operating_schedule(database: Database) -> OperatingSchedule:
-    with database.transaction() as session:
+def get_operating_schedule(database: Database, *, nowait=False) -> OperatingSchedule:
+    with database.transaction(nowait=nowait) as session:
         return read_operating_schedule(session)
 
 
@@ -239,13 +239,13 @@ def clear_temporary_override(database: Database) -> None:
 
 
 def clear_expired_override(
-    database: Database, observed: OperatingSchedule, *, now: datetime
+    database: Database, observed: OperatingSchedule, *, now: datetime, nowait=False
 ) -> bool:
     """Compare-clear only the observed expired pair, preserving a concurrent edit."""
     seconds = _utc_seconds(now)
     if observed.override_until_utc is None or seconds < observed.override_until_utc:
         return False
-    with database.transaction(write=True) as session:
+    with database.transaction(write=True, nowait=nowait) as session:
         read_operating_schedule(session)
         result = session.execute(
             update(ApplicationSettings)

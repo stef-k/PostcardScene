@@ -25,14 +25,17 @@ class OperatingResult(StrEnum):
 
 
 class OperatingTarget(Protocol):
-    """Bounded synchronous operation; observe cancellation and return fixed results.
+    """Converge within the pass's remaining seconds and observe shutdown separately.
 
     Ordinary exceptions mean unavailable. Uncertain ownership/cleanup MUST return
     CLEANUP_FAILED. The coordinator cannot interrupt an uncooperative callback.
     """
 
     def __call__(
-        self, active: bool, cancelled: Callable[[], bool]
+        self,
+        active: bool,
+        cancelled: Callable[[], bool],
+        remaining: Callable[[], float],
     ) -> OperatingResult: ...
 
 
@@ -113,9 +116,9 @@ class ScheduleWorker:
         if self.failure is not None:
             raise RuntimeError("Schedule worker failed: " + self.failure)
 
-    def _tick(self):
+    def _tick(self, remaining):
         try:
-            snapshot = get_operating_schedule(self.database)
+            snapshot = get_operating_schedule(self.database, nowait=True)
             now = self._clock()
             decision = evaluate_operating_schedule(snapshot, now)
         except Exception:
@@ -123,9 +126,13 @@ class ScheduleWorker:
             return
         self._publish(desired_active=decision.active)
         cleanup_unavailable = False
-        if decision.override_expired and not self.stop_event.is_set():
+        if (
+            decision.override_expired
+            and not self.stop_event.is_set()
+            and remaining() > 0
+        ):
             try:
-                clear_expired_override(self.database, snapshot, now=now)
+                clear_expired_override(self.database, snapshot, now=now, nowait=True)
             except Exception:
                 cleanup_unavailable = True
         if self.stop_event.is_set():
@@ -135,7 +142,7 @@ class ScheduleWorker:
             # Even a reversal to the last successful intent must reconcile it.
             self._target_unsettled = True
             try:
-                result = self.target(decision.active, self.stop_event.is_set)
+                result = self.target(decision.active, self.stop_event.is_set, remaining)
             except Exception:
                 result = OperatingResult.UNAVAILABLE
             if result == OperatingResult.CLEANUP_FAILED:
@@ -154,11 +161,15 @@ class ScheduleWorker:
     def _run(self):
         try:
             while not self.stop_event.is_set():
-                started = self._elapsed()
-                self._tick()
+                deadline = self._elapsed() + POLL_SECONDS
+
+                def remaining():
+                    return max(0.0, deadline - self._elapsed())
+
+                self._tick(remaining)
                 # Account for bounded operation time; never replay missed ticks.
                 if not self.stop_event.is_set():
-                    self._wait(max(0.0, POLL_SECONDS - (self._elapsed() - started)))
+                    self._wait(remaining())
         except BaseException:
             self._fatal("worker_failed")
         finally:

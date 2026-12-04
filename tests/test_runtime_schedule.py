@@ -20,7 +20,7 @@ from postcardscene.operating_schedule import (
     set_temporary_override,
 )
 from postcardscene.power import Kind, State
-from postcardscene.runtime import Lifecycle, RuntimeHost
+from postcardscene.runtime import Lifecycle, RuntimeHost, operating_target
 from postcardscene.runtime.panel import Outcome as PanelOutcome
 from postcardscene.runtime.panel_control import PanelControl
 from postcardscene.runtime.presentation import Outcome
@@ -210,3 +210,73 @@ def test_schedule_retirement_loss_is_fatal_before_panel_sleep(
     assert playback.failure == worker.failure == "cleanup_failed"
     assert "off" not in signal.calls
     assert not host.catalog_worker.thread.is_alive()
+
+
+def test_sleep_acknowledges_retirement_after_mailbox_delay(
+    scheduled_host, endpoints, monkeypatch
+):
+    host, signal = scheduled_host
+    playback, panel, worker = (
+        host.playback_worker,
+        host.panel_coordinator,
+        host.schedule_worker,
+    )
+    web = endpoints.browsers[BrowserContext.UNTRUSTED_WEB]
+    signal.state = State.ON
+    now = [0.0]
+    blank, unblock_blank, retiring, unblock_retirement = (Event() for _ in range(4))
+    monkeypatch.setattr(operating_target, "monotonic", lambda: now[0])
+
+    original_blank = web.blank
+
+    def blocked_blank(*, cancelled):
+        blank.set()
+        assert unblock_blank.wait(3)
+        original_blank(cancelled=cancelled)
+
+    def retire():
+        retiring.set()
+        assert unblock_retirement.wait(3)
+
+    submit = playback.set_output_suppressed
+
+    def suppression(value):
+        future = submit(value)
+        result = future.result
+
+        def wait(timeout=None):
+            if future.done() or timeout is None:
+                return result(timeout)
+            now[0] += timeout
+            if now[0] >= 3.25 and not unblock_blank.is_set():
+                unblock_blank.set()
+                assert retiring.wait(2)
+            assert "off" not in signal.calls
+            if now[0] >= 4.30:
+                unblock_retirement.set()
+                return result(2)
+            raise TimeoutError
+
+        future.result = wait
+        return future
+
+    playback.start(initially_suppressed=True)
+    panel.start()
+    try:
+        worker._tick(lambda: 15 - now[0])
+        wait_for(lambda: playback.status.state == "playing")
+        monkeypatch.setattr(web, "blank", blocked_blank)
+        monkeypatch.setattr(playback, "set_output_suppressed", suppression)
+        web.on_stop = retire
+        playback.submit("next")
+        assert blank.wait(2)
+        replace_operating_schedule(worker.database, True, ())
+        worker._tick(lambda: 15 - now[0])
+        assert worker.failure is None and not host.stop_event.is_set()
+        assert worker.status.applied_active is False
+        assert playback.status.output_suppressed and signal.state == State.OFF
+    finally:
+        unblock_blank.set()
+        unblock_retirement.set()
+        playback.join()
+        panel.join()

@@ -39,7 +39,12 @@
       <dl class="row mb-0">
         <dt class="col-sm-5">Runtime configured backend</dt><dd class="col-sm-7">{{ backends[s.configured_backend] }}</dd>
         <dt class="col-sm-5">Currently selected backend</dt><dd class="col-sm-7">{{ backends[s.active_backend] }}</dd>
-        <dt class="col-sm-5">Effective intent</dt><dd class="col-sm-7">{{ 'Active' if s.desired_active else 'Sleep' }}</dd>
+        <dt class="col-sm-5">Effective intent</dt>
+        <dd class="col-sm-7">
+          {% if s.desired_active is not none %}{{ 'Active' if s.desired_active else 'Sleep' }}
+          {% elif s.operating_active is none %}Waiting for the first schedule decision
+          {% else %}Pending panel reconciliation{% endif %}
+        </dd>
         <dt class="col-sm-5">Protection requires sleep</dt><dd class="col-sm-7">{{ 'Yes' if s.protection_sleep else 'No' }}</dd>
         <dt class="col-sm-5">Diagnostic test target</dt><dd class="col-sm-7">{{ 'None' if s.diagnostic_active is none else ('Wake' if s.diagnostic_active else 'Sleep') }}</dd>
         <dt class="col-sm-5">Observed physical state</dt><dd class="col-sm-7">{{ s.physical }}</dd>

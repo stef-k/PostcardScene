@@ -1,16 +1,23 @@
 """Runtime lifecycle and controlled signal/output mutation interleavings."""
 
+import json
 from dataclasses import FrozenInstanceError
 from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
+from test_graphics_output import connector
+from test_graphics_output import display as display
+from test_graphics_output import output as display_output
 
-from postcardscene.graphics import WaylandSession
+from postcardscene.graphics import WaylandSession, output_probe
+from postcardscene.graphics import output as output_policy
 from postcardscene.graphics.mutation import DisplayMutationGuard
 from postcardscene.graphics.output import DisplayStatus
 from postcardscene.power import SignalBackend, State
 from postcardscene.runtime import Lifecycle, RuntimeHost, output
+from postcardscene.runtime.panel import Outcome as PanelOutcome
+from postcardscene.settings import set_display_power_settings
 
 
 def test_configured_host_shares_one_session_guard_and_selector(catalog):
@@ -35,6 +42,66 @@ def test_configured_host_shares_one_session_guard_and_selector(catalog):
     )
     assert RuntimeHost().output_monitor is None
     assert RuntimeHost().display_status is None
+
+
+@pytest.mark.parametrize("initially_off", [True, False])
+def test_monitor_yields_signal_wake_until_panel_readiness(
+    catalog, display, monkeypatch, initially_off
+):
+    root, _, _ = display
+    connector(root)
+    db, _, _, policy = catalog
+    set_display_power_settings(db, "signal", 30, 1800)
+    host = RuntimeHost(db, policy, {"PANEL_POWER_RUNTIME_ENABLED": True})
+    panel, monitor = host.panel_coordinator, host.output_monitor
+    signal = panel._backends[2]
+    enabled, now, commands = [not initially_off], [0.0], []
+    panel._clock = lambda: now[0]
+
+    def wlopm(args, environment, cancelled):
+        if args:
+            commands.append(("wlopm", args[0]))
+            enabled[0] = args[0] == "--on"
+        state = "on" if enabled[0] else "off"
+        return (
+            f"HDMI-A-1 {state}\n"
+            '[1.000] wl_output@7.name("HDMI-A-1")\n'
+            "[1.000] -> zwlr_output_power_manager_v1@8.get_output_power("
+            "new id zwlr_output_power_v1@9, wl_output@7)\n"
+            f"[1.000] zwlr_output_power_v1@9.mode({int(enabled[0])})\n"
+        ).encode()
+
+    def wlr_randr(args, environment, stop_event=None):
+        if args == ["--json"]:
+            return json.dumps([dict(display_output(), enabled=enabled[0])]).encode()
+        commands.append(("wlr-randr", "--on"))
+        enabled[0] = True
+
+    monkeypatch.setattr(signal._command, "run", wlopm)
+    monkeypatch.setattr(output_probe, "run_command", wlr_randr)
+    monkeypatch.setattr(output_policy, "run_command", wlr_randr)
+    sleep = panel.apply_operating(False)
+    panel._tick()
+    assert sleep.result(0) == PanelOutcome.READY and not enabled[0]
+
+    wake = panel.apply_operating(True)
+    # Give #63 the first mutation slot after the operating intent changes.
+    early = monitor.reconcile()
+    panel._tick()
+    assert early is None and not wake.done()
+    assert panel.status.reason == "wake_delay"
+    now[0] = 15
+    panel._tick()
+    assert monitor.reconcile() is None and not wake.done()
+    now[0] = 30
+    panel._tick()
+    assert wake.result(0) == PanelOutcome.READY
+    assert monitor.reconcile().state == "ready"
+    expected = [] if initially_off else [("wlopm", "--off")]
+    assert commands == [*expected, ("wlopm", "--on")]
+    enabled[0] = False  # A later output change outside the panel-owned transition.
+    assert monitor.reconcile().state == "ready"
+    assert commands[-1] == ("wlr-randr", "--on")
 
 
 def test_monitor_lifecycle_degradation_and_retained_snapshot(monkeypatch):

@@ -31,7 +31,7 @@ def run_passes(database, times, *, before=None, target=None):
     calls, statuses, waits = [], [], []
     index = 0
 
-    def apply(active, cancelled):
+    def apply(active, cancelled, remaining):
         assert not cancelled()
         calls.append(active)
         return target(active) if target else OperatingResult.APPLIED
@@ -109,7 +109,7 @@ def test_read_and_clock_failures_hold_state_and_retry(database, monkeypatch):
     now = datetime(2026, 9, 7, tzinfo=UTC)
     original = schedule.get_operating_schedule
 
-    def fail(_):
+    def fail(_, **kwargs):
         raise RuntimeError("private /path and windows")
 
     def edit(index):
@@ -173,14 +173,14 @@ def test_expiry_cleanup_failure_and_compare_clear(database, monkeypatch, concurr
     original = schedule.clear_expired_override
     attempts = 0
 
-    def clear(db, observed, *, now):
+    def clear(db, observed, *, now, nowait):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise RuntimeError("private expiry")
         if concurrent:
             set_temporary_override(db, False, 10, now=now)
-        return original(db, observed, now=now)
+        return original(db, observed, now=now, nowait=nowait)
 
     monkeypatch.setattr(schedule, "clear_expired_override", clear)
     calls, statuses = run_passes(database, [now + timedelta(minutes=2)] * 2 + [now])
@@ -196,7 +196,7 @@ def test_fatal_authority_loss_wakes_host_and_never_reapplies(database):
     stop = Event()
     calls = []
 
-    def target(active, cancelled):
+    def target(active, cancelled, remaining):
         calls.append(active)
         return OperatingResult.CLEANUP_FAILED
 
@@ -214,7 +214,7 @@ def test_shutdown_interrupts_real_wait_and_passes_cancellation(database):
     stop, applied = Event(), Event()
     tokens = []
 
-    def target(active, cancelled):
+    def target(active, cancelled, remaining):
         tokens.append(cancelled)
         applied.set()
         return OperatingResult.APPLIED
@@ -265,7 +265,7 @@ def test_poll_budget_includes_operation_time(database):
 def test_uncooperative_target_shutdown_is_fatal(database, monkeypatch):
     entered, release, stop = Event(), Event(), Event()
 
-    def target(active, cancelled):
+    def target(active, cancelled, remaining):
         entered.set()
         release.wait(2)
         return OperatingResult.APPLIED
