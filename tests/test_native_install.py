@@ -15,6 +15,8 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+VERSION = PROJECT["version"]
 SPEC = importlib.util.spec_from_file_location("native_install", ROOT / "install.py")
 installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
@@ -42,9 +44,7 @@ release = SimpleNamespace(**runpy.run_path(str(ROOT / "scripts/release_bundle.py
 def bundle(tmp_path):
     tmp_path = tmp_path / "bundle"
     tmp_path.mkdir()
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    version = project["version"]
-    info = f"postcardscene-{version}.dist-info"
+    info = f"postcardscene-{VERSION}.dist-info"
     payload = {
         "postcardscene/" + name: (ROOT / "src/postcardscene" / name).read_bytes()
         for name in (
@@ -62,11 +62,11 @@ def bundle(tmp_path):
     }
     payload.update(
         {
-            f"{info}/METADATA": f"Name: postcardscene\nVersion: {version}\nRequires-Python: >=3.11,<3.15\n".encode(),
+            f"{info}/METADATA": f"Name: postcardscene\nVersion: {VERSION}\nRequires-Python: >=3.11,<3.15\n".encode(),
             f"{info}/WHEEL": b"Root-Is-Purelib: true\nTag: py3-none-any\n",
             f"{info}/entry_points.txt": (
                 "[console_scripts]\n"
-                + "\n".join(f"{k} = {v}" for k, v in project["scripts"].items())
+                + "\n".join(f"{k} = {v}" for k, v in PROJECT["scripts"].items())
             ).encode(),
         }
     )
@@ -80,7 +80,7 @@ def bundle(tmp_path):
     writer.writerow((f"{info}/RECORD", "", ""))
     payload[f"{info}/RECORD"] = record.getvalue().encode()
     with zipfile.ZipFile(
-        tmp_path / f"postcardscene-{version}-py3-none-any.whl", "w"
+        tmp_path / f"postcardscene-{VERSION}-py3-none-any.whl", "w"
     ) as wheel:
         wheel.writestr("postcardscene/", b"")
         for name, data in payload.items():
@@ -88,7 +88,7 @@ def bundle(tmp_path):
     for name in installer.INPUT_HASHES:
         (tmp_path / name).write_bytes((ROOT / name).read_bytes())
     (tmp_path / "install.py").write_bytes((ROOT / "install.py").read_bytes())
-    release.write_manifest(tmp_path, version, "a" * 40)
+    release.write_manifest(tmp_path, VERSION, "a" * 40)
     return tmp_path
 
 
@@ -125,7 +125,7 @@ def test_corrupt_wheel_record_rejected(bundle):
     with zipfile.ZipFile(wheel, "w") as archive:
         for name, content in members.items():
             archive.writestr(name, content)
-    release.write_manifest(bundle, "0.1.0.dev0", "a" * 40)
+    release.write_manifest(bundle, VERSION, "a" * 40)
     with pytest.raises(installer.InstallError, match="invalid_wheel_record"):
         installer.validate_inputs(bundle)
 
@@ -342,7 +342,7 @@ def test_blank_wheel_record_row_rejected_safely(bundle):
     with zipfile.ZipFile(path, "w") as wheel:
         for name, content in members.items():
             wheel.writestr(name, content)
-    release.write_manifest(bundle, "0.1.0.dev0", "a" * 40)
+    release.write_manifest(bundle, VERSION, "a" * 40)
     with pytest.raises(installer.InstallError, match="invalid_wheel_record"):
         installer.validate_inputs(bundle)
 
@@ -359,7 +359,7 @@ def test_doctor_does_not_open_wheel_entry_point_allowlist(bundle):
     with zipfile.ZipFile(wheel, "w") as archive:
         for name, content in members.items():
             archive.writestr(name, content)
-    release.write_manifest(bundle, "0.1.0.dev0", "a" * 40)
+    release.write_manifest(bundle, VERSION, "a" * 40)
     with pytest.raises(installer.InstallError, match="invalid_wheel_entry_points"):
         installer.validate_inputs(bundle)
 

@@ -161,7 +161,7 @@ The separate `uv_build==0.12.10` packaging backend remains unchanged.
 ### Release input development
 
 `pyproject.toml` is the sole application version authority, currently
-`0.1.0.dev1` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
+`0.1.0.dev2` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
 read that distribution identity. Future release tags must equal `v<version>`;
 tag, wheel, installed/Overview version and release manifest must agree before
 publication. V0 publication belongs on GitHub Releases, with no PyPI publication
