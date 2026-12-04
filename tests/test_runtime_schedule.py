@@ -225,7 +225,14 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
     signal.state = State.ON
     now = [0.0]
     blank, unblock_blank, retiring, unblock_retirement = (Event() for _ in range(4))
-    monkeypatch.setattr(operating_target, "monotonic", lambda: now[0])
+    panel_waiting = Event()
+    original_wait = panel._wait
+
+    def wait_for_intent(deadline):
+        panel_waiting.set()
+        original_wait(deadline)
+
+    monkeypatch.setattr(panel, "_wait", wait_for_intent)
 
     original_blank = web.blank
 
@@ -263,8 +270,12 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
     playback.start(initially_suppressed=True)
     panel.start()
     try:
-        worker._tick(lambda: 15 - now[0])
+        # Finish the panel's startup settings read before the one nowait pass.
+        assert panel_waiting.wait(3)
+        worker._tick(lambda: 15)
+        assert worker.status.applied_active is True
         wait_for(lambda: playback.status.state == "playing")
+        monkeypatch.setattr(operating_target, "monotonic", lambda: now[0])
         monkeypatch.setattr(web, "blank", blocked_blank)
         monkeypatch.setattr(playback, "set_output_suppressed", suppression)
         web.on_stop = retire
