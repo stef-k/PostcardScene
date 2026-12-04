@@ -79,12 +79,15 @@ qualified reference and its limits.
 provisioning contract, readiness semantics and evidence limits. #63 implements
 connector/EDID/mode/hotplug policy below; #64 owns Chromium isolation/control, #65 shared
 surfaces/overlay/input capability, and #66 representative physical validation.
-#66 Phase B and #31 remain V0 release gates for native 1080p HDMI, viewport,
-hotplug and the rest of the physical graphics contract. Native 4K HDMI remains
-intended and selectable by the same output policy. Physical qualification is
-deferred to #194 and does not block any V0 gate. Advertise only physically
-qualified platform/display configurations. No second OS installation is an
-implementation prerequisite. #76 alone qualifies video formats.
+[#66 Phase B](../evidence/66-pi-phase-b.md) records the V0 native 1080p HDMI
+baseline for the tested Ubuntu/Pi 5 reference, including viewport and hotplug.
+Local input must exercise the installed compositor and production controls.
+Compositor-level virtual input on that reference is sufficient. Physical
+keyboard, mouse and touchscreen compatibility is optional and not tested.
+Native 4K HDMI remains selectable. Physical qualification is deferred to #194
+and does not block V0. Advertise only qualified platform/display configurations.
+No second OS installation is an implementation prerequisite. #76 alone
+qualifies video formats.
 
 ### One-display output policy (#63)
 

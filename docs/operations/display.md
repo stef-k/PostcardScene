@@ -469,9 +469,11 @@ Deterministic tests cover stop-before-start ordering, retained cleanup authority
 crash-to-none behavior, same-class reuse, native launcher flags/environment,
 configured buffer-backed mpv readiness, capped malformed/timeout helper protocol,
 cancellation, process-group descendant cleanup and private typed input/config.
-No tests claim physical touch, Pi/HDMI/4K, acceleration, audio or packaged-distro
-installation support. #66 must supply that evidence; #92 supplies software controls and #93 wiring,
-#6 video, #7 web policy and #10 panel power/protection.
+Those software tests do not qualify hardware. [#66 Phase B](../evidence/66-pi-phase-b.md)
+records native 1080p HDMI and the production overlay and local-input path using
+virtual input in labwc. Physical keyboard, mouse and touchscreen compatibility
+is not tested. #92 owns software controls, #93 wiring, #6 video, #7 web policy
+and #10 panel power/protection.
 
 ### Supervised video capability (#73)
 
