@@ -42,10 +42,13 @@ Advertised HDMI-CEC support must not be treated as proof that PostcardScene can 
 
 ## Qualification status
 
-- **Native 1080p HDMI** is the mandatory V0 hardware baseline (#31/#66). The
-  [#189 Pi prototype](evidence/189-pi-scenecanvas.md) ran at 1080p60, but is not
-  an installed-product qualification. Report qualified configurations only
-  once the installed evidence is recorded.
+- **Native 1080p HDMI** is the mandatory V0 graphics baseline (#31/#66).
+  [Installed Phase B](evidence/66-pi-phase-b.md) qualifies 1920×1080 at
+  60 Hz on the tested Raspberry Pi 5 and Ubuntu Server 26.04.1 ARM64
+  configuration. Boot and hotplug used real HDMI. The local control
+  mechanism was verified with Wayland virtual input on the installed
+  compositor. Physical keyboard, mouse and touchscreen compatibility is
+  optional and **NOT TESTED**.
 - **Native 4K HDMI** is intended and remains selectable by the output policy.
   It is physically unqualified. [#194](https://github.com/stef-k/PostcardScene/issues/194)
   tracks that evidence separately and does not block V0.
