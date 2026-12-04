@@ -9,7 +9,7 @@ StartLimitBurst=5
 Type=exec
 User=postcardscene
 Group=postcardscene
-Environment=POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py
+Environment=POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py POSTCARDSCENE_MANAGED_RUNTIME=1
 ExecStart=/opt/postcardscene/venv/bin/postcardscene-runtime
 Restart=on-failure
 RestartSec=5

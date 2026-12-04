@@ -276,7 +276,8 @@ Without a launch group, media operation is catalog-only. In trusted `config.py`,
 `PLAYBACK_LAUNCH = False` explicitly disables playback. For local software development only, supply a test launcher as a mapping with exactly `command` (absolute
 executable and optional launcher invocation words), `trusted_profile`,
 `web_profile` (distinct private absolute roots), and `overlay_python`
-(absolute system Python executable). The development group does not select the managed launcher. Incomplete or invalid launch configuration fails startup.
+(absolute system Python executable). The packaged runtime rejects launch groups
+until managed qualification. Incomplete or invalid launch configuration fails startup.
 
 The trusted Canvas stays silent even when a Widget has opted in. Saved audio
 settings are retained, but mute and volume controls are unavailable until routing

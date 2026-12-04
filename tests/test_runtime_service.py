@@ -34,7 +34,10 @@ def test_packaged_runtime_service_contract():
             "Type": "exec",
             "User": "postcardscene",
             "Group": "postcardscene",
-            "Environment": "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py",
+            "Environment": (
+                "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py "
+                "POSTCARDSCENE_MANAGED_RUNTIME=1"
+            ),
             "ExecStart": "/opt/postcardscene/venv/bin/postcardscene-runtime",
             "Restart": "on-failure",
             "RestartSec": "5",
@@ -103,6 +106,36 @@ def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
     )
     with pytest.raises(ChromiumError, match="invalid_spec"):
         ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+
+
+def test_packaged_runtime_rejects_complete_development_launch_group(
+    catalog, tmp_path, monkeypatch
+):
+    database = catalog[0]
+    profiles = [tmp_path / name for name in ("trusted", "web")]
+    for path in profiles:
+        path.mkdir(mode=0o700)
+    group = {
+        "command": ("/usr/bin/true",),
+        "trusted_profile": str(profiles[0]),
+        "web_profile": str(profiles[1]),
+        "overlay_python": "/usr/bin/python3",
+    }
+    config = tmp_path / "operator.py"
+    config.write_text(
+        f"DATABASE_PATH = {str(database.path)!r}\nPLAYBACK_LAUNCH = {group!r}\n"
+    )
+    monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(config))
+    monkeypatch.setenv("POSTCARDSCENE_MANAGED_RUNTIME", "1")
+
+    def stopped_host(*args):
+        host = RuntimeHost(*args)
+        host.request_shutdown()
+        return host
+
+    monkeypatch.setattr(cli, "RuntimeHost", stopped_host)
+    assert cli.main() == 1
+    assert not any(list(path.iterdir()) for path in profiles)
 
 
 @pytest.mark.parametrize(

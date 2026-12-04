@@ -1,6 +1,7 @@
 """Packaged process boundary for the runtime/player host."""
 
 import logging
+import os
 import signal
 
 from postcardscene.configuration import load_runtime_config
@@ -41,7 +42,10 @@ def _serve() -> None:
     previous_handlers = {}
     database = None
     try:
+        managed = os.environ.get("POSTCARDSCENE_MANAGED_RUNTIME") == "1"
         config = load_runtime_config()
+        if managed and config.get("PLAYBACK_LAUNCH", False) is not False:
+            raise ValueError("Managed playback is not enabled.")
         policy = PathPolicy(config["MEDIA_ALLOWED_ROOTS"])
         database = Database(config["DATABASE_PATH"])
         database.check()
