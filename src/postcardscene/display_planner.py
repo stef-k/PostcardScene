@@ -232,6 +232,7 @@ class DisplayPlanner:
             after=after,
             recent=recent,
             random_fraction=fraction,
+            wrap_ordered=first is None,
         )
 
     def _valid_history(self, step):
