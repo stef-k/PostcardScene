@@ -300,6 +300,8 @@ retired before bounded fallback and the user's Pause is retained. On whole-unit
 stop or death, systemd terminates all runtime cgroup
 members. Do not follow singleton links to clear failures. Controls reconnect
 after recoverable labwc loss without restarting the playback worker.
+Seek, mute and volume clicks belong to the video shown by the overlay. A clip
+change discards old queued video clicks before accepting controls for the new clip.
 
 The local Python command seam accepts `next`, `previous`, `pause`, `resume`,
 `toggle_pause`, `seek_relative`, `mute`, `unmute`, `set_volume`, and

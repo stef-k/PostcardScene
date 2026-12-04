@@ -37,6 +37,8 @@ def helper(tmp_path):
         " tag, _, command = line.strip().partition(' ')\n"
         " if command == 'show': print(f'activity\\n{tag} shown', flush=True)\n"
         " elif command == 'hide': print(f'{tag} hidden', flush=True)\n"
+        " elif '\"seekable\":true' in command:\n"
+        "  print(f'seek_forward_10\\ntoggle_pause\\n{tag} updated\\nseek_back_10', flush=True)\n"
         " elif command.startswith('{'): print(f'toggle_pause\\n{tag} updated', flush=True)\n"
     )
     return script
@@ -78,6 +80,12 @@ def test_overlay_protocol_repeated_show_hide_action_and_cleanup(overlay):
     overlay.update(ControlState(enabled=True, visible=True, paused=True))
     assert overlay.visible
     assert overlay.receive() == "toggle_pause"
+    overlay.update(
+        ControlState(enabled=True, visible=True, seekable=True),
+        discard_video_actions=True,
+    )
+    assert overlay.receive() == "toggle_pause"
+    assert overlay.receive() == "seek_back_10"
     overlay.update(ControlState())
     assert not overlay.visible
     assert overlay.receive() == "toggle_pause"

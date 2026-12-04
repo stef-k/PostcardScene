@@ -16,6 +16,7 @@ from .control_protocol import (
     MAX_MESSAGE_BYTES,
     REQUEST_NONCE_BYTES,
     REQUEST_SEQUENCE_WIDTH,
+    VIDEO_ACTIONS,
     Action,
     ControlState,
 )
@@ -86,11 +87,18 @@ class Overlay:
             if keep_actions and action is not None:
                 self._events.append(action)
 
-    def _expect_reply(self, deadline):
+    def _expect_reply(self, deadline, *, discard_video_actions=False):
         while self._reply is not None:
             action = self._parse_frame(self._process.line(deadline))
             if action is not None:
                 self._events.append(action)
+        if discard_video_actions:
+            # The helper applies state before its reply. Earlier validated
+            # video actions belong to the old paint, not the new controls.
+            self._events = deque(
+                (action for action in self._events if action not in VIDEO_ACTIONS),
+                maxlen=self._events.maxlen,
+            )
         self._drain(deadline, keep_actions=True)
         self._require_peer()
 
@@ -98,7 +106,15 @@ class Overlay:
         if self._process.peer_lost():
             raise CapabilityError("helper_exited")
 
-    def _command(self, command, reply, *, timeout_seconds=2, cancelled=None):
+    def _command(
+        self,
+        command,
+        reply,
+        *,
+        timeout_seconds=2,
+        cancelled=None,
+        discard_video_actions=False,
+    ):
         deadline = Deadline(timeout_seconds, cancelled)
         try:
             if self._reason != "ready":
@@ -113,7 +129,7 @@ class Overlay:
             tag = sequence + token_hex(REQUEST_NONCE_BYTES)
             self._process.send(f"{tag} {command}", deadline)
             self._reply = tag.encode("ascii") + b" " + reply
-            self._expect_reply(deadline)
+            self._expect_reply(deadline, discard_video_actions=discard_video_actions)
         except CapabilityError as error:
             self._finish(error)
 

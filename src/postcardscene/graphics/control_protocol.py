@@ -22,6 +22,17 @@ class Action(StrEnum):
     VOLUME_UP = "volume_up_10"
 
 
+VIDEO_ACTIONS = frozenset(
+    {
+        Action.SEEK_BACK,
+        Action.SEEK_FORWARD,
+        Action.TOGGLE_MUTE,
+        Action.VOLUME_DOWN,
+        Action.VOLUME_UP,
+    }
+)
+
+
 @dataclass(frozen=True)
 class ControlState:
     enabled: bool = False

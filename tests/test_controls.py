@@ -146,6 +146,34 @@ def test_actions_capabilities_and_bounded_feedback(controls):
         owner.activity("https://secret")
 
 
+def test_queued_overlay_seek_cannot_target_the_next_video(controls):
+    owner, _, submitted = controls
+    owner.playback.status = PlaybackStatus(
+        kind="video", video=ContentSnapshot(seekable=True)
+    )
+    ticket = object()
+    owner.playback.control_snapshot = lambda: (owner.playback.status, ticket)
+    owner.activity("activity")
+    owner.refresh()
+    old_paint = owner.overlay.states[-1]
+    compositor_turns = iter((False, True))
+
+    def receive_compositor(**_):
+        nonlocal ticket
+        if next(compositor_turns):
+            raise CapabilityError("cancelled")
+        ticket = object()
+
+    owner.channel.receive = receive_compositor
+    owner.overlay.receive = lambda **_: "seek_forward_10"
+    with pytest.raises(CapabilityError, match="cancelled"):
+        owner._serve()
+    assert not submitted
+    assert owner.overlay.states == [old_paint, old_paint]
+    owner.activity("seek_forward_10", from_overlay=True)
+    assert submitted == [("seek_relative", 10)]
+
+
 def test_progress_refresh_does_not_extend_visibility(controls):
     owner, clock, _ = controls
     owner.playback.status = PlaybackStatus(
