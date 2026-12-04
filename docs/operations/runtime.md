@@ -266,11 +266,11 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 ## Playback worker capability (#89)
 
 C3a qualifies the native Chrome lifecycle independently of managed playback. Packaged managed
-playback stays disabled while #93's C3/C4 checkpoints are incomplete. The
-`managed` launch group is not available during C3a. C3b owns
-one #89 worker and one #92 local controls owner. C3c owns installation and update
-activation of the #66 package, private profiles and PAM Wayland session. The
-overlay needs `/usr/bin/python3` and the distro's GTK layer-shell packages.
+playback stays disabled while #93's C3/C4 checkpoints are incomplete. C3b
+connects one #89 worker and one #92 local controls owner to the fixed Chrome
+launch group. C3c owns installation and update prerequisites for the package,
+private profiles and PAM Wayland session. The overlay needs `/usr/bin/python3`
+and the distro's GTK layer-shell packages.
 
 Without a launch group, media operation is catalog-only. In trusted `config.py`,
 `PLAYBACK_LAUNCH = False` explicitly disables playback. For local software development only, supply a test launcher as a mapping with exactly `command` (absolute

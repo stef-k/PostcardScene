@@ -291,12 +291,13 @@ retirement and temporary storage are owned by the runtime systemd unit,
 independently of the current selection, profiles and availability of Wayland.
 Uncertain scene retirement is fatal and does not authorize another browser.
 
-C3b owns one worker and one controls owner under RuntimeHost, using the same #66
-session as the output monitor. Missing configuration leaves catalog-only media
-operation. Partial or invalid supplied authority fails startup closed. C3c owns
-the managed launch group and clean-install/forward-update packaging without
-changing durable operator config. Packaged managed playback remains disabled
-while C3 or C4 checkpoints are incomplete.
+C3b joins one playback worker and one controls owner under RuntimeHost. The
+fixed Chrome launcher, separate private trust roots and system GTK Python use
+the same #66 Wayland authority as the output monitor. Missing configuration
+leaves catalog-only media operation. Partial or invalid supplied authority
+fails startup closed. C3c owns clean-install and forward-update provisioning
+without changing durable operator config. The packaged runtime rejects playback
+launch groups while C3 or C4 checkpoints are incomplete.
 
 Shutdown closes the controls command gate through shared cancellation, then wakes
 and joins playback before waiting on other owners. Each worker keeps its existing

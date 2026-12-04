@@ -16,7 +16,12 @@ from postcardscene.catalog_requests import request_catalog_reconciliation
 from postcardscene.configuration import load_runtime_config
 from postcardscene.graphics import WaylandSession
 from postcardscene.graphics._capability import CapabilityError
-from postcardscene.graphics.chromium import ChromiumError, Failure
+from postcardscene.graphics.chromium import (
+    BrowserContext,
+    ChromiumError,
+    ChromiumLaunchSpec,
+    Failure,
+)
 from postcardscene.graphics.local_input import emit
 from postcardscene.runtime import Lifecycle, RuntimeHost, cli, launch
 from postcardscene.runtime.presentation import Outcome
@@ -44,6 +49,21 @@ def configured(tmp_path, monkeypatch):
         root.mkdir(mode=0o700)
         group[key] = str(root)
     return session, readiness, group
+
+
+@pytest.fixture
+def managed_configuration(configured, monkeypatch):
+    session, readiness, group = configured
+    keys = {
+        BrowserContext.TRUSTED_IMAGE: "trusted_profile",
+        BrowserContext.UNTRUSTED_WEB: "web_profile",
+    }
+    monkeypatch.setattr(
+        launch,
+        "managed_spec",
+        lambda context: ChromiumLaunchSpec(group["command"], group[keys[context]]),
+    )
+    return session, readiness
 
 
 @pytest.fixture
@@ -95,15 +115,13 @@ def _web_scenes(database, count):
     set_active_sequence(database, sequence)
 
 
-def test_managed_launch_group_requires_later_activation(monkeypatch, tmp_path):
+def test_operator_disable_overrides_qualification_environment(monkeypatch, tmp_path):
     monkeypatch.delenv("POSTCARDSCENE_CONFIG", raising=False)
     monkeypatch.delenv("POSTCARDSCENE_PLAYBACK_LAUNCH", raising=False)
     assert load_runtime_config()["PLAYBACK_LAUNCH"] is False
     monkeypatch.setenv("POSTCARDSCENE_PLAYBACK_LAUNCH", "managed")
     config = load_runtime_config()
     assert config["PLAYBACK_LAUNCH"] == "managed"
-    with pytest.raises(ValueError, match="Managed playback is not enabled"):
-        RuntimeHost(config=config)
     config = tmp_path / "operator.py"
     config.write_text("PLAYBACK_LAUNCH = False\n")
     monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(config))
@@ -143,13 +161,16 @@ def test_invalid_launch_group_fails_before_start(catalog, configured, change):
 
 
 def test_runtime_starts_one_owner_and_local_next_replaces(
-    catalog, configured, endpoints
+    catalog, managed_configuration, endpoints
 ):
     database, _, _, policy = catalog
-    session, ready, group = configured
+    session, ready = managed_configuration
     _web_scenes(database, 2)
-    host = RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": group})
+    host = RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": "managed"})
     assert host.controls.playback is host.playback_worker
+    assert host.controls.overlay.command == ("/usr/bin/python3",)
+    assert host.output_monitor.session is session
+    assert all(browser.session is session for browser in endpoints.browsers.values())
     owner = Thread(target=host.run)
     owner.start()
     try:
@@ -189,10 +210,10 @@ def test_runtime_starts_one_owner_and_local_next_replaces(
 
 @pytest.mark.parametrize("kind", ["image", "video", "web", "cleanup_failure"])
 def test_runtime_exit_cancels_pending_delivery_and_joins_owners(
-    catalog, configured, endpoints, kind, monkeypatch, capsys, request
+    catalog, managed_configuration, endpoints, kind, monkeypatch, capsys, request
 ):
     db, source, _, policy = catalog
-    _, ready, group = configured
+    _, ready = managed_configuration
     ready.set()
     if kind == "image":
         request.getfixturevalue("composition")
@@ -200,7 +221,7 @@ def test_runtime_exit_cancels_pending_delivery_and_joins_owners(
         video_composition(catalog, media="corrupt")
     else:
         _web_scenes(db, 1)
-    host = RuntimeHost(db, policy, {"PLAYBACK_LAUNCH": group})
+    host = RuntimeHost(db, policy, {"PLAYBACK_LAUNCH": "managed"})
     actual = []
     pending = Event()
 

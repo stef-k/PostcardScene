@@ -108,8 +108,9 @@ def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
         ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
 
 
-def test_packaged_runtime_rejects_complete_development_launch_group(
-    catalog, tmp_path, monkeypatch
+@pytest.mark.parametrize("managed", [False, True])
+def test_packaged_runtime_rejects_playback_launch_group(
+    catalog, tmp_path, monkeypatch, managed
 ):
     database = catalog[0]
     profiles = [tmp_path / name for name in ("trusted", "web")]
@@ -121,20 +122,24 @@ def test_packaged_runtime_rejects_complete_development_launch_group(
         "web_profile": str(profiles[1]),
         "overlay_python": "/usr/bin/python3",
     }
+    launch = "managed" if managed else group
     config = tmp_path / "operator.py"
     config.write_text(
-        f"DATABASE_PATH = {str(database.path)!r}\nPLAYBACK_LAUNCH = {group!r}\n"
+        f"DATABASE_PATH = {str(database.path)!r}\nPLAYBACK_LAUNCH = {launch!r}\n"
     )
     monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(config))
     monkeypatch.setenv("POSTCARDSCENE_MANAGED_RUNTIME", "1")
+    constructed = []
 
     def stopped_host(*args):
+        constructed.append(True)
         host = RuntimeHost(*args)
         host.request_shutdown()
         return host
 
     monkeypatch.setattr(cli, "RuntimeHost", stopped_host)
     assert cli.main() == 1
+    assert not constructed
     assert not any(list(path.iterdir()) for path in profiles)
 
 

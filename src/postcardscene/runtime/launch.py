@@ -8,6 +8,7 @@ from postcardscene.graphics.chromium import (
     ChromiumController,
     ChromiumLaunchSpec,
 )
+from postcardscene.graphics.chromium._managed import managed_spec
 from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay import Overlay
 from postcardscene.graphics.surfaces import ContentSurfaces
@@ -36,13 +37,16 @@ def _launch_specs(group):
 
 
 def playback_components(group, session, database, policy, stop_event):
-    if group == "managed":
-        raise ValueError("Managed playback is not enabled.")
     if group is False:
         return None, None
     if database is None:
         raise ValueError("Playback requires Database.")
-    trusted, web, system_python = _launch_specs(group)
+    if group == "managed":
+        trusted = managed_spec(BrowserContext.TRUSTED_IMAGE)
+        web = managed_spec(BrowserContext.UNTRUSTED_WEB)
+        system_python = "/usr/bin/python3"
+    else:
+        trusted, web, system_python = _launch_specs(group)
     overlay = Overlay(session, system_python)
     _check_executable(overlay.command[0])
     browsers = (
