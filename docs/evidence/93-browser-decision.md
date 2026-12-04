@@ -2,8 +2,8 @@
 
 On 2026-12-04 the maintainer selected official Google Chrome Stable ARM64 as
 the sole production browser on Ubuntu. Reuse the Chromium SceneCanvas, existing
-#64 controller and PAM/labwc session. No fallback browser and no changes to
-existing host packages, browser profiles or durable application data.
+#64 controller and PAM/labwc session. The decision did not authorize a fallback
+browser or changes to host packages, browser profiles or durable application data.
 
 ## Why XtraDeb was rejected
 
@@ -108,3 +108,86 @@ The reference Pi was still running the Phase A application version
 `update_prerequisites_missing` with no plan. It made no package or service
 changes. The matching Ubuntu software lane exercises the same preflight with
 mpv absent. The Pi's existing mpv and Snap packages are not removed.
+
+## C3c installed-browser qualification
+
+On 2026-12-04 UTC, the maintainer authorized only host package installation and
+an isolated installed-browser qualification on the reference Pi. The test used
+`abb7dd041dac96fbca91e061339cf1c66a8a25a1` and its wheel with SHA-256
+`ba295de96e99dabab6ff3b170f473ba606f174b050203a02be2b67350d508162`.
+The Raspberry Pi 5 (8 GB) ran Ubuntu Server 26.04.1 ARM64,
+`7.0.0-1024-raspi`, labwc `0.9.3-1`, wlroots `0.19.2-1`, Wayland client
+`1.24.0-2` and systemd `259.9-0ubuntu0.1`. Its existing PAM/logind appliance
+session drove the LG TV on HDMI-A-2 at 1920×1080/60 Hz and scale 1.
+
+| Installed package (ARM64) | Version | APT authority |
+| --- | --- | --- |
+| `google-chrome-stable` | `158.0.8127.107-1` | Google Stable |
+| `gir1.2-gtk-3.0` | `3.24.52-0ubuntu1` | Ubuntu Resolute main |
+| `gir1.2-gtklayershell-0.1` | `0.10.0-1` | Ubuntu Resolute universe |
+
+APT installed 37 packages including dependencies, upgraded and removed none,
+and `dpkg --audit` and verification of the three named packages were clean.
+The installed launcher reports Chrome `158.0.8127.107`. The downloaded Chrome
+archive matched the signed ARM64 index and the C3a package bytes (SHA-256
+`5219b93ae567c8ccc4e80626d1c5f959147222caee961b8efa6bd2f60f1b9fa5`).
+The December 4 InRelease signature used subkey
+`0E225917414670F4442C250DFD533C07C264648F` under Google's primary
+`EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796`. The root-owned,
+source-scoped keyring and deb822 entry remained valid after Google package
+setup, with no duplicate source or globally trusted Chrome key. The installed
+version equalled the refreshed official candidate, and the upgrade-only
+simulation had nothing to apply. The actual predecessor's read-only
+`installed_managed` host preflight now returned a plan with all prerequisites
+installed. This is not a managed forward update or activation.
+
+Ubuntu periodically refreshes APT, but its effective unattended-upgrade
+origins on this host exclude Google. The operator must follow the
+[Chrome security update policy](../operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
+Check daily, apply security updates within 24 hours (sooner if actively
+exploited), verify the package, and restart the runtime in the same separately
+approved maintenance window when it is using Chrome. No automation or service
+policy was changed.
+
+The installed Chrome executable ran at its canonical path, with no browser
+payload bind mount, under a transient systemd unit using the packaged runtime's
+UID, control-group kill, private temp and read-only metrics policy. The unit
+bound only a disposable home over the appliance home, loaded the exact wheel
+code, and could not access managed configuration or database state.
+
+| Check | Result |
+| --- | --- |
+| Wayland and GTK | Managed socket ready. System GTK3 initialized and layer-shell reported support. No input or overlay interaction was tested. |
+| Browser authority and sandbox | Separate managed profiles for the trusted and untrusted contexts and loopback-only CDP. Ubuntu's ordinary `chrome (unconfined)` AppArmor label attached to the canonical executable. This label permits sandbox setup and is not an enforcing AppArmor profile. The actual renderer PIDs in both contexts had a non-root UID, nested PID namespaces, `NoNewPrivs=1` and `Seccomp=2`. |
+| Trusted portrait pair | The real image adapter reported decode and reaped the helper. Its listener was gone. The two synthetic portraits remained visible in the compositor capture from the enabled HDMI output, and Chrome reported a 1920×1080 logical viewport at DPR 1. |
+| Isolated web | The web adapter displayed a local fixture on that output, with no access to the trusted browser's test cookie for the same origin. |
+| Retirement and safe black | Two ordinary retirements and one induced browser-leader death left no live Chrome process, old CDP listener or launch scratch. Recovery displayed the web fixture again. Compositor captures were entirely black before the first launch, between owners, after the crash and after final retirement. Longest measured retirement was 0.283 s. |
+| Resource and preservation | No metrics files or per-launch scratch accumulated. The transient unit peaked at 332.1 MiB and was removed along with its disposable home. Before/after checks matched for the managed configuration, DB, active release, Snap package and profile data, and the runtime/graphics/web and snapd service invocations. |
+
+The first probe never launched because its script was in the private-temp
+namespace's hidden `/var/tmp`. A second attempt displayed the retained pair
+but did not identify renderers with an argv heuristic. The successful run
+staged the probe under `/run` and used Chrome-reported renderer PIDs
+verified against kernel cgroup and sandbox state. Neither correction changed
+the product, the installed package or its confinement. GTK reported that
+the accessibility bus was absent, but Wayland GTK/layer-shell initialization
+passed. The focused local installer, Chromium, image and web checks had 149
+passes (including the mpv-free update preflight test) and six root-only skips.
+
+Independent review passed for the isolated result. It confirmed the wheel
+payload against the tested source, package integrity and signing authority,
+all seven captures, the sandbox evidence and before/after state.
+
+This qualifies the installed browser inside the isolated service envelope on
+the native output. It does not replace the required managed-service evidence.
+The predecessor `0.1.0.dev0` stayed active, the candidate wheel carries the same
+version, and no clean install, managed forward update, service restart or
+playback activation was attempted on the Pi. A real forward update needs a
+distinct newer authenticated candidate, a verified backup and a separately
+approved controlled run. The packaged runtime deliberately rejects enabled
+playback configuration at this pin. Activation evidence must respect that
+fence. Reuse the historical Snap Phase A evidence for the unchanged PAM/logind,
+compositor and HDMI foundations, and the exact C3a native campaign for repeated
+switch and abrupt-owner-death coverage. Neither supplies installed production
+Chrome cutover evidence. Keep C3c's managed-service gate, #66 Phase B, #31,
+#76 video/audio qualification and #194 native 4K open.
