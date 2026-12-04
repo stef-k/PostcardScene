@@ -202,7 +202,7 @@ def test_supported_closed_immutable_plan(distro, version, code):
     [
         ("arch", "x86_64", "unsupported_architecture"),
         ("width", 32, "unsupported_architecture"),
-        ("python", ["CPython", [3, 10, 9], 64, "24.0"], "python_bootstrap_required"),
+        ("python", ["CPython", [3, 11, 9], 64, "24.0"], "python_bootstrap_required"),
         ("python", ["CPython", [3, 15, 0], 64, "24.0"], "python_bootstrap_required"),
         ("python", ["PyPy", [3, 12, 0], 64, "24.0"], "python_bootstrap_required"),
     ],

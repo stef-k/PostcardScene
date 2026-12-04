@@ -13,7 +13,7 @@ install/remove do not adopt extra releases, and scratch never proves a phase.
 
 ## Release inputs (#138)
 
-Released CPython 3.11–3.14 is the application compatibility boundary. Generic
+CPython 3.12–3.14 is the application compatibility boundary. Generic
 Linux CI is Python evidence only; Raspberry Pi ARM64/graphics/device support
 still requires the owning physical validation gates.
 
@@ -177,7 +177,7 @@ directory. `--seat seatd` explicitly adds `seatd` and a socket access
 provisioning action, without automatic fallback. The packaged #62 PAM/VT
 and seatd templates remain authority for later installation.
 
-`/usr/bin/python3` must already provide distro-owned CPython 3.11–3.14 and
+`/usr/bin/python3` must already provide distro-owned CPython 3.12–3.14 and
 importable venv/ensurepip with an available pip version. Missing bootstrap support
 fails `python_bootstrap_required`; an operator must supply the distro prerequisite
 before retrying. Preflight never creates a venv or installs into system Python.

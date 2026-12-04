@@ -167,7 +167,7 @@ def build(output, require_tag=True):
         "the verified target bundle, preserve config/key/durable state, and finish only "
         "forward after durable commit; retained old bytes are never a rollback slot.\n\n"
         "Managed targets remain ARM64 Ubuntu Server 24.04/26.04 and Raspberry Pi OS "
-        "64-bit / Debian 13 Trixie, with CPython 3.11–3.14. Generic artifact smoke "
+        "64-bit / Debian 13 Trixie, with CPython 3.12–3.14. Generic artifact smoke "
         "does not prove physical Pi/HDMI support or complete V0 security/recovery gates.\n\n"
         "Verify SHA256SUMS from this GitHub Release before executing extracted installer code. "
         "See docs/operations/installation.md at the exact tag for install/remove/update and recovery instructions. "

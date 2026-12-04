@@ -107,7 +107,10 @@ def stored_release(version):
         raise InstallError("managed_release_invalid")
     host.metadata(release / name)
     wheel = host.read_regular(release / name, 32 * 1024 * 1024)
-    identity = inputs.inspect_wheel(wheel, name, host.ASSETS)
+    # The installed predecessor can predate the current target's Python floor.
+    identity = inputs.inspect_wheel(
+        wheel, name, host.ASSETS, allow_previous_python_range=True
+    )
     host.metadata(release / "runtime-requirements.txt")
     if not host.read_regular(release / "runtime-requirements.txt", 32 * 1024 * 1024):
         raise InstallError("managed_release_invalid")

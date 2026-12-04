@@ -15,15 +15,15 @@ from pathlib import Path
 # Reviewed #138/#139 input pins, checked against source by release-input validation.
 # These are installer inputs, not a release manifest or published-bundle schema.
 INPUT_HASHES = {
-    "install_inputs.py": "a4df42b61b73bd877b6fd3cb0c21b9e7f532bfc949fc021f14d9b75a57969b4f",
+    "install_inputs.py": "a6ea1dedcdc2c661c880dfd4c79ce875cf39c5cd2153624862f5eb74f42e9dc3",
     "install_services.py": "0974c2f102098dfcb5a6ab1a71d18930bd1b28bb02f4eab8e62e7065a2245ee8",
     "install_host.py": "d0152a28f3835ab618d8800b8be4039354f840852eb12c22a4bd8ddc844e9299",
     "install_home.py": "97b020ab11965d82b46b8fd17195afd6f89dbbb8bd59be955bed2fcd2999187e",
     "install_chrome.py": "e1985c09ca9b5b10f56351698f45441196cf4980a0cd547aa659491dbb2bd888",
-    "install_preflight.py": "841ac4386f053e1710e04ba3123a2fc4cfefe5a690f8cfeb558fc14b0c23508c",
+    "install_preflight.py": "ae9b655b462f1c961260c079636fea76305256492b1ceae3e66a70594efc48b5",
     "install_update_state.py": "5979eea7b598c27b157e5f8f91230453d8d2430c1e2c613ea2f8ef3b53ece5d9",
-    "install_update.py": "8565bcb3d9ed68b416e3b23c82c1a0dc7fb89a31299e7030b0e4e623305c7e58",
-    "runtime-requirements.txt": "ad6fd58dc71d7fe2b6da10432cf8bd4ed3f485231f1ed72392aad9624de78deb",
+    "install_update.py": "9eab292d1145ff167347d893d75a2e7903336f53aa7e032af26be5ee4d37d0a2",
+    "runtime-requirements.txt": "b80898c7ee79fd9c3c57051cafdaf354cd8edca1f480963003bcf713afd79fee",
     "install_update_recovery.py": "9f73ea1c7af10b1c9c7c87fe0c46fb0b0bcdc23ccc11c6f6ada20e7d26577743",
     "install_update_database.py": "6a165ead4c9911578be1d297d29aae8cfc7139287659197d1abfc4410cd9bc3a",
     "install_update_transaction.py": "0424baf5491f6f76147de1b0c40d8460f545fac579f1d3abaf37cb4dbba9cf2e",

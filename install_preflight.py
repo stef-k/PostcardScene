@@ -348,7 +348,7 @@ def python_check(host):
             and bits == 64
             and len(version) == 3
             and all(type(n) is int for n in version)
-            and (3, 11) <= tuple(version[:2]) < (3, 15)
+            and (3, 12) <= tuple(version[:2]) < (3, 15)
             and re.fullmatch(r"\d+(?:\.\d+)+", pip)
         )
     except (ValueError, TypeError, AttributeError):

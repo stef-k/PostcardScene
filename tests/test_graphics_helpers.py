@@ -6,7 +6,6 @@ import signal
 import subprocess
 import sys
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -468,27 +467,29 @@ def test_mpv_process_alive_is_not_surface_ready(tmp_path, session, trace):
 
 
 def test_pinned_group_kills_descendant_after_launcher_exits(tmp_path):
-    pidfile = tmp_path / "pid"
     script = tmp_path / "fork.py"
     script.write_text(
-        "import os,signal,time\n"
-        "pid=os.fork()\n"
-        "if pid:\n print('ready', flush=True)\n time.sleep(0.05)\n os._exit(0)\n"
-        f"open({str(pidfile)!r},'w').write(str(os.getpid()))\n"
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(60)\n"
+        "import os, signal, sys, time\n"
+        "if os.fork():\n sys.stdin.readline()\n os._exit(0)\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "print(os.getpid(), flush=True)\n"
+        "time.sleep(60)\n"
     )
     process = HelperProcess([sys.executable, str(script)], {})
     try:
         process.prepare_pipes()
-        assert process.line(Deadline(1)) == b"ready"
-        time.sleep(0.1)
-        assert process.exited()
-        process.stop()
-        child = int(pidfile.read_text())
-        try:
-            assert Path(f"/proc/{child}/stat").read_text().split()[2] == "Z"
-        except FileNotFoundError:
-            pass
+        child = int(process.line(Deadline(1)))
+        # Pin both identities while live so a reaped descendant is still observable.
+        with (
+            os.fdopen(os.pidfd_open(process.child.pid), "rb") as launcher,
+            os.fdopen(os.pidfd_open(child), "rb") as descendant,
+        ):
+            process.send("exit", Deadline(1))
+            assert select.select([launcher], [], [], 1)[0]
+            assert process.exited()
+            assert not select.select([descendant], [], [], 0)[0]
+            process.stop()
+            assert select.select([descendant], [], [], 1)[0]
     finally:
         process.stop()
 

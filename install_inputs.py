@@ -30,7 +30,7 @@ def read_input(path, limit=32 * 1024 * 1024):
         return data
 
 
-def validate_wheel(data, filename, assets):
+def validate_wheel(data, filename, assets, *, allow_previous_python_range=False):
     match = re.fullmatch(r"postcardscene-([0-9][a-z0-9.]*)-py3-none-any.whl", filename)
     if not match:
         raise InstallError("invalid_wheel_identity")
@@ -56,11 +56,16 @@ def validate_wheel(data, filename, assets):
                 raise InstallError("invalid_wheel_members")
         metadata = email.parser.BytesParser().parsebytes(wheel.read(f"{info}/METADATA"))
         tags = email.parser.BytesParser().parsebytes(wheel.read(f"{info}/WHEEL"))
+        python_range = set(
+            metadata.get("Requires-Python", "").replace(" ", "").split(",")
+        )
+        supported_ranges = [{">=3.12", "<3.15"}]
+        if allow_previous_python_range:
+            supported_ranges.append({">=3.11", "<3.15"})
         if (
             metadata["Name"] != "postcardscene"
             or metadata["Version"] != version
-            or set(metadata.get("Requires-Python", "").replace(" ", "").split(","))
-            != {">=3.11", "<3.15"}
+            or python_range not in supported_ranges
             or tags["Root-Is-Purelib"] != "true"
             or tags.get_all("Tag") != ["py3-none-any"]
         ):
@@ -293,9 +298,11 @@ def migration_graph(wheel, schema):
     return revisions
 
 
-def inspect_wheel(data, filename, assets):
+def inspect_wheel(data, filename, assets, *, allow_previous_python_range=False):
     """Complete stored/target wheel identity, with no archived code execution."""
-    version = validate_wheel(data, filename, assets)
+    version = validate_wheel(
+        data, filename, assets, allow_previous_python_range=allow_previous_python_range
+    )
     python, schema = wheel_identity(data, version)
     with zipfile.ZipFile(io.BytesIO(data)) as wheel:
         graph = migration_graph(wheel, schema)
