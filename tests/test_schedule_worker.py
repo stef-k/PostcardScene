@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 from threading import Event
@@ -170,19 +172,19 @@ def test_reversal_reconciles_after_partly_applied_target(database):
 def test_expiry_cleanup_failure_and_compare_clear(database, monkeypatch, concurrent):
     now = datetime(2026, 9, 7, tzinfo=UTC)
     set_temporary_override(database, False, 1, now=now)
-    original = schedule.clear_expired_override
+    original = schedule.compare_clear_override
     attempts = 0
 
-    def clear(db, observed, *, now, nowait):
+    def clear(db, observed, *, nowait):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise RuntimeError("private expiry")
         if concurrent:
             set_temporary_override(db, False, 10, now=now)
-        return original(db, observed, now=now, nowait=nowait)
+        return original(db, observed, nowait=nowait)
 
-    monkeypatch.setattr(schedule, "clear_expired_override", clear)
+    monkeypatch.setattr(schedule, "compare_clear_override", clear)
     calls, statuses = run_passes(database, [now + timedelta(minutes=2)] * 2 + [now])
     assert calls == ([True, False] if concurrent else [True])
     assert statuses[0].state == "degraded"
@@ -190,6 +192,71 @@ def test_expiry_cleanup_failure_and_compare_clear(database, monkeypatch, concurr
     assert get_operating_schedule(database).override_active is (
         False if concurrent else None
     )
+
+
+def test_observed_expiry_survives_rollback_while_writer_blocks_cleanup(database):
+    start = datetime(2026, 9, 7, tzinfo=UTC)
+    replace_operating_schedule(database, True, ())
+    set_temporary_override(database, True, 1, now=start)
+    original = get_operating_schedule(database)
+    persisted = []
+    with closing(sqlite3.connect(database.path, check_same_thread=False)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+
+        def between_passes(index):
+            if index == 4:
+                persisted.append(get_operating_schedule(database))
+                writer.rollback()
+            if index == 5:
+                persisted.append(get_operating_schedule(database))
+                set_temporary_override(database, True, 2, now=start)
+
+        calls, statuses = run_passes(
+            database,
+            [start + timedelta(seconds=s) for s in (0, 61, 59, 120, 59, 59)],
+            before=between_passes,
+        )
+    assert calls == [True, False, True]
+    assert [s.applied_active for s in statuses] == [
+        True,
+        False,
+        False,
+        False,
+        False,
+        True,
+    ]
+    assert [s.state for s in statuses] == ["ready", *["degraded"] * 3, "ready", "ready"]
+    assert statuses[-2].reason == "schedule" and statuses[-1].reason == "override"
+    assert persisted[0] == original and persisted[1].override_active is None
+
+
+def test_shutdown_during_exclusive_wal_contention(database, monkeypatch):
+    database.check()  # Warm the application engine before taking the WAL lock.
+    stop, connecting = Event(), Event()
+    worker = ScheduleWorker(database, lambda *_: pytest.fail("target under lock"), stop)
+
+    connect = sqlite3.dbapi2.connect
+
+    def starting_connection(*args, **kwargs):
+        connecting.set()
+        return connect(*args, **kwargs)
+
+    try:
+        with closing(sqlite3.connect(database.path)) as writer:
+            writer.execute("PRAGMA locking_mode=EXCLUSIVE")
+            writer.execute("BEGIN EXCLUSIVE")
+            writer.execute("SELECT id FROM application_settings").fetchall()
+            monkeypatch.setattr(sqlite3.dbapi2, "connect", starting_connection)
+            worker.start()
+            assert connecting.wait(2)
+            started = monotonic()
+            worker.join()
+            assert monotonic() - started < 2
+    finally:
+        stop.set()
+        if worker.thread.ident is not None:
+            worker.thread.join(2)
+    assert worker.failure is None and worker.status.state == "stopped"
 
 
 def test_fatal_authority_loss_wakes_host_and_never_reapplies(database):

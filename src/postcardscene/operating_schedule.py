@@ -110,13 +110,12 @@ def _utc_seconds(now: datetime) -> float:
 
 
 def evaluate_operating_schedule(
-    snapshot: OperatingSchedule, now: datetime
+    snapshot: OperatingSchedule, now: datetime, *, override_already_expired=False
 ) -> OperatingDecision:
-    """Evaluate this instant only; repeated wall minutes obey the same rule."""
+    """Evaluate the current instant, honoring prior expiry of this exact override."""
     seconds = _utc_seconds(now)
-    expired = (
-        snapshot.override_until_utc is not None
-        and seconds >= snapshot.override_until_utc
+    expired = snapshot.override_until_utc is not None and (
+        override_already_expired or seconds >= snapshot.override_until_utc
     )
     if snapshot.override_active is not None and not expired:
         return OperatingDecision(snapshot.override_active, "override")
@@ -244,6 +243,15 @@ def clear_expired_override(
     """Compare-clear only the observed expired pair, preserving a concurrent edit."""
     seconds = _utc_seconds(now)
     if observed.override_until_utc is None or seconds < observed.override_until_utc:
+        return False
+    return compare_clear_override(database, observed, nowait=nowait)
+
+
+def compare_clear_override(
+    database: Database, observed: OperatingSchedule, *, nowait=False
+) -> bool:
+    """Clear the exact observed pair after the caller has established expiry."""
+    if observed.override_until_utc is None:
         return False
     with database.transaction(write=True, nowait=nowait) as session:
         read_operating_schedule(session)

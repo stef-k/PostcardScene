@@ -272,9 +272,11 @@ Python file selected by `POSTCARDSCENE_CONFIG`; the runtime loader does not impo
 Flask. A configured missing/unreadable file or incompatible database fails runtime
 startup. The runtime performs explicitly requested catalog refreshes and monitors the
 shared graphics output. Trusted configuration can enable local playback or panel
-power. See [runtime operations](docs/operations/runtime.md) and
+power. With both enabled, the [live operating schedule](docs/architecture/runtime-and-scheduling.md#live-operating-target-104)
+drives playback suppression and panel intent. Standalone development without both
+owners does not run that schedule. See [runtime operations](docs/operations/runtime.md) and
 [panel runtime operations](docs/operations/display.md#live-panel-runtime-and-local-control-113).
-Automatic scans and scheduling are not connected.
+Automatic catalog scans are not connected.
 Web and runtime restart independently; Overview still reports runtime unavailable
 until a later issue chooses and connects IPC.
 

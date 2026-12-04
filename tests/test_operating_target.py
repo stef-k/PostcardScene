@@ -200,7 +200,7 @@ def test_contended_override_cleanup_and_owner_waits_allow_current_reevaluation(
     writer = connect(database.path)
     monkeypatch.setattr(operating_target, "monotonic", lambda: elapsed[0])
 
-    clear = schedule.clear_expired_override
+    clear = schedule.compare_clear_override
 
     def contended_clear(db, observed, **kwargs):
         set_temporary_override(db, True, 5, now=now)
@@ -235,7 +235,7 @@ def test_contended_override_cleanup_and_owner_waits_allow_current_reevaluation(
             future.result = wait
         return future
 
-    monkeypatch.setattr(schedule, "clear_expired_override", contended_clear)
+    monkeypatch.setattr(schedule, "compare_clear_override", contended_clear)
     monkeypatch.setattr(playback, "set_output_suppressed", retire)
     monkeypatch.setattr(panel, "apply_operating", panel_intent)
 

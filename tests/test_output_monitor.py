@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime
 from threading import Event, Thread
 from types import SimpleNamespace
 
@@ -9,13 +10,22 @@ import pytest
 from test_graphics_output import connector
 from test_graphics_output import display as display
 from test_graphics_output import output as display_output
+from test_runtime_playback import _web_scenes, wait_for
+from test_runtime_playback import configured as configured
+from test_runtime_playback import endpoints as endpoints
+from test_runtime_playback import managed_configuration as managed_configuration
 
 from postcardscene.graphics import WaylandSession, output_probe
 from postcardscene.graphics import output as output_policy
 from postcardscene.graphics.mutation import DisplayMutationGuard
 from postcardscene.graphics.output import DisplayStatus
-from postcardscene.power import SignalBackend, State
-from postcardscene.runtime import Lifecycle, RuntimeHost, output
+from postcardscene.operating_schedule import (
+    replace_operating_schedule,
+    set_temporary_override,
+)
+from postcardscene.power import Reason, SignalBackend, State
+from postcardscene.power._types import PowerError
+from postcardscene.runtime import Lifecycle, RuntimeHost, operating_target, output
 from postcardscene.runtime.panel import Outcome as PanelOutcome
 from postcardscene.settings import set_display_power_settings
 
@@ -44,24 +54,19 @@ def test_configured_host_shares_one_session_guard_and_selector(catalog):
     assert RuntimeHost().display_status is None
 
 
-@pytest.mark.parametrize("initially_off", [True, False])
-def test_monitor_yields_signal_wake_until_panel_readiness(
-    catalog, display, monkeypatch, initially_off
-):
+@pytest.fixture
+def signal_output(display, monkeypatch):
     root, _, _ = display
     connector(root)
-    db, _, _, policy = catalog
-    set_display_power_settings(db, "signal", 30, 1800)
-    host = RuntimeHost(db, policy, {"PANEL_POWER_RUNTIME_ENABLED": True})
-    panel, monitor = host.panel_coordinator, host.output_monitor
-    signal = panel._backends[2]
-    enabled, now, commands = [not initially_off], [0.0], []
-    panel._clock = lambda: now[0]
+    enabled, failed_reads, commands = [False], [0], []
 
     def wlopm(args, environment, cancelled):
         if args:
             commands.append(("wlopm", args[0]))
             enabled[0] = args[0] == "--on"
+        elif failed_reads[0]:
+            failed_reads[0] -= 1
+            raise PowerError(Reason.TIMEOUT)
         state = "on" if enabled[0] else "off"
         return (
             f"HDMI-A-1 {state}\n"
@@ -77,12 +82,32 @@ def test_monitor_yields_signal_wake_until_panel_readiness(
         commands.append(("wlr-randr", "--on"))
         enabled[0] = True
 
-    monkeypatch.setattr(signal._command, "run", wlopm)
     monkeypatch.setattr(output_probe, "run_command", wlr_randr)
     monkeypatch.setattr(output_policy, "run_command", wlr_randr)
+    monkeypatch.setattr(output, "reconcile_display", output_policy.reconcile_display)
+    return wlopm, enabled, failed_reads, commands
+
+
+@pytest.mark.parametrize("sleep_origin", ["observed", "commanded", "unverified"])
+def test_monitor_yields_signal_wake_until_panel_readiness(
+    catalog, signal_output, monkeypatch, sleep_origin
+):
+    db, _, _, policy = catalog
+    set_display_power_settings(db, "signal", 30, 1800)
+    host = RuntimeHost(db, policy, {"PANEL_POWER_RUNTIME_ENABLED": True})
+    panel, monitor = host.panel_coordinator, host.output_monitor
+    wlopm, enabled, failed_reads, commands = signal_output
+    enabled[0], now = sleep_origin == "commanded", [0.0]
+    panel._clock = lambda: now[0]
+    monkeypatch.setattr(panel._backends[2]._command, "run", wlopm)
+    failed_reads[0] = int(sleep_origin == "unverified")
     sleep = panel.apply_operating(False)
     panel._tick()
-    assert sleep.result(0) == PanelOutcome.READY and not enabled[0]
+    if sleep_origin == "unverified":
+        assert sleep.result(0) == PanelOutcome.DEGRADED
+        enabled[0] = True  # Even external ON must earn readiness after uncertainty.
+    else:
+        assert sleep.result(0) == PanelOutcome.READY and not enabled[0]
 
     wake = panel.apply_operating(True)
     # Give #63 the first mutation slot after the operating intent changes.
@@ -97,11 +122,78 @@ def test_monitor_yields_signal_wake_until_panel_readiness(
     panel._tick()
     assert wake.result(0) == PanelOutcome.READY
     assert monitor.reconcile().state == "ready"
-    expected = [] if initially_off else [("wlopm", "--off")]
-    assert commands == [*expected, ("wlopm", "--on")]
+    expected = {
+        "observed": [("wlopm", "--on")],
+        "commanded": [("wlopm", "--off"), ("wlopm", "--on")],
+        "unverified": [],
+    }
+    assert commands == expected[sleep_origin]
     enabled[0] = False  # A later output change outside the panel-owned transition.
     assert monitor.reconcile().state == "ready"
     assert commands[-1] == ("wlr-randr", "--on")
+
+
+def test_joined_signal_wake_retains_handoff_after_failed_sleep_and_wake_reads(
+    catalog, managed_configuration, endpoints, signal_output, monkeypatch
+):
+    db, _, _, policy = catalog
+    _, ready = managed_configuration
+    ready.set()
+    _web_scenes(db, 1)
+    set_display_power_settings(db, "signal", 30, 1800)
+    replace_operating_schedule(db, True, ())
+    host = RuntimeHost(
+        db, policy, {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True}
+    )
+    panel, monitor = host.panel_coordinator, host.output_monitor
+    worker, playback = host.schedule_worker, host.playback_worker
+    wlopm, enabled, failed_reads, commands = signal_output
+    monkeypatch.setattr(panel._backends[2]._command, "run", wlopm)
+    now, wall = [0.0], datetime(2026, 9, 7, tzinfo=UTC)
+    panel._clock, worker._clock = lambda: now[0], lambda: wall
+    apply = panel.apply_operating
+
+    def reconcile_intent(active):
+        result = apply(active)
+        panel._tick()
+        return result
+
+    monkeypatch.setattr(panel, "apply_operating", reconcile_intent)
+    monkeypatch.setattr(operating_target, "PANEL_WAIT_SECONDS", 0)
+    playback.start(initially_suppressed=True)
+    try:
+        failed_reads[0] = 2
+        worker._tick(lambda: 15)
+        assert panel.status.signal == State.UNKNOWN and monitor.reconcile() is None
+        set_temporary_override(db, True, 2, now=wall)
+        worker._tick(lambda: 15)
+        assert failed_reads[0] == 0 and not commands and not enabled[0]
+        early = monitor.reconcile()
+        worker._tick(lambda: 15)
+        assert (panel.status.reason, commands, playback.status.output_suppressed) == (
+            "wake_delay",
+            [("wlopm", "--on")],
+            True,
+        )
+        assert early is None
+        now[0] = 15
+        failed_reads[0] = 2  # Lose both the observation and the retry's readback.
+        panel._tick()
+        assert panel.status.signal == State.UNKNOWN and monitor.reconcile() is None
+        worker._tick(lambda: 15)  # Consume degraded result.
+        worker._tick(lambda: 15)  # Reconfirm ON and restart the full delay.
+        now[0] = 30
+        panel._tick()
+        worker._tick(lambda: 15)
+        assert playback.status.output_suppressed and monitor.reconcile() is None
+        now[0] = 45
+        panel._tick()
+        worker._tick(lambda: 15)
+        wait_for(lambda: playback.status.state == "playing")
+        assert monitor.reconcile().state == "ready"
+        assert commands == [("wlopm", "--on")] * 2
+    finally:
+        playback.join()
 
 
 def test_monitor_lifecycle_degradation_and_retained_snapshot(monkeypatch):

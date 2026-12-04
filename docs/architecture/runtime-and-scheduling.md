@@ -320,12 +320,13 @@ fails startup closed. C3c owns clean-install and forward-update provisioning
 without changing durable operator config. The packaged runtime rejects playback
 launch groups while C3 or C4 checkpoints are incomplete.
 
-Shutdown closes the controls command gate through shared cancellation, then wakes
-and joins playback before waiting on other owners. Each worker keeps its existing
-bounded join. Other joins still run if one fails. Catalog, output and panel owners
-stay independent. RuntimeHost reports the original fixed reason for uncertain
-controls retirement, even if a later component join also fails. Automatic
-schedule/panel suppression is not wired here.
+Shutdown closes the controls command gate through shared cancellation. Playback
+keeps its existing bounded join, and other joins still run if one fails.
+RuntimeHost reports the original fixed reason for uncertain controls retirement,
+even if a later component join also fails. With both playback and panel owners,
+the [live operating target](#live-operating-target-104) wires schedule suppression
+and joins the schedule worker before playback. Standalone playback has no
+schedule worker.
 
 ## Scheduling and time semantics
 
@@ -386,13 +387,15 @@ the remaining seconds in the same pass, returning
 reapplied. Read/evaluation and ordinary target failures retain the last successful
 state in status and retry at the bounded cadence. A partly applied target must
 reconcile even if the decision reverses to the last successful value.
-Expired overrides use the baseline now and compare-clear the exact observed
-authority. Schedule reads and expiry cleanup do not wait on SQLite transaction
-locks. A contended compare-clear degrades and retries without reversing the
-current decision or delaying it behind another writer. Target cleanup uncertainty
-is fatal, sets the shared stop event, and prevents further transitions. Frozen lock-protected status
-contains lifecycle, desired/applied booleans and fixed reasons only. No runtime
-schedule status is persisted.
+Expired overrides use the current baseline. The running worker remembers only the
+expired state/expiry pair until compare-clear succeeds or the pair changes, so a
+backward clock correction cannot revive it during retries. If cleanup never
+committed, a new process still uses the saved pair and current clock. Schedule
+reads and expiry cleanup opt out of SQLite lock waits from connection setup onward.
+A contended compare-clear degrades and retries without reversing the decision.
+Target cleanup uncertainty is fatal, sets the shared stop event, and prevents
+further transitions. Frozen lock-protected status contains lifecycle,
+desired/applied booleans and fixed reasons only. No runtime schedule status is persisted.
 
 #103 exposes authenticated server-rendered schedule configuration using these
 persistence helpers and request-time pure evaluation. Draft Add/Remove never

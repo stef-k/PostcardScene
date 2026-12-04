@@ -81,7 +81,9 @@ class PanelCoordinator:
             if wait_for_operating
             else PanelStatus()
         )
-        self._signal_handoff = wait_for_operating
+        self._signal_handoff: Literal["startup", "wake"] | None = (
+            "startup" if wait_for_operating else None
+        )
         self._failure = None
         self._generation = 0
         self._pending = None
@@ -117,7 +119,7 @@ class PanelCoordinator:
         # cannot open a gap between a sleep intent and the panel's next readback.
         s = self._status
         if s.active_backend in {None, Kind.SIGNAL} and s.effective_intent is False:
-            self._signal_handoff = True
+            self._signal_handoff = "wake"
 
     @property
     def failure(self):
@@ -227,12 +229,16 @@ class PanelCoordinator:
 
     def _cancelled(self):
         with self._lock:
-            return (
-                self.stop_event.is_set()
-                or self._generation != self._pass_generation
-                or self._clock() >= self._deadline
-                or (self._expires is not None and self._clock() >= self._expires)
-            )
+            return self._pass_cancelled(self._clock())
+
+    def _pass_cancelled(self, now):
+        return (
+            self._failure is not None
+            or self.stop_event.is_set()
+            or self._generation != self._pass_generation
+            or now >= self._deadline
+            or (self._expires is not None and now >= self._expires)
+        )
 
     def _call(self, backend, method):
         if self._cancelled():
@@ -263,7 +269,9 @@ class PanelCoordinator:
                 self._command_issued = False
                 self._usable = result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}
                 self._selection_choice = choice
-                self._publish(active_backend=backend.kind)
+                self._publish(
+                    generation=self._pass_generation, active_backend=backend.kind
+                )
                 return result
         return result
 
@@ -326,49 +334,46 @@ class PanelCoordinator:
 
     def _readiness(self, result, active, wake_delay):
         matched = self._matches(result, active)
-        signal_owned = self.status.signal_sleep_owned
-        if active and signal_owned:
-            # Even an external ON readback after owned OFF needs the handshake.
-            self._wake_pending = True
-        if not active:
-            self._wake_pending = False
-            self._wake_ready_at = None
-        elif not matched:
-            self._wake_ready_at = None
-        elif self._wake_pending and self._wake_ready_at is None:
-            self._wake_ready_at = self._clock() + wake_delay
-        if matched and active and self._wake_ready_at is not None:
-            if self._clock() < self._wake_ready_at:
-                self._publish(
-                    generation=self._pass_generation,
-                    state="starting",
-                    reason="wake_delay",
-                )
-                return None
-            self._wake_ready_at = None
-            self._wake_pending = False
-        self._finish_signal_handoff(result, active, matched, signal_owned)
-        self._publish(
-            generation=self._pass_generation,
-            state="ready" if matched else "degraded",
-            reason=result.reason,
-        )
-        return matched
-
-    def _finish_signal_handoff(self, result, active, matched, signal_owned):
-        if (
-            active
-            and not matched
-            and (signal_owned or (result.backend == Kind.SIGNAL and self._wake_pending))
-        ):
-            return
-        if not active and (self._selected is None or result.backend == Kind.SIGNAL):
-            return
+        signal = result.backend == Kind.SIGNAL
         with self._lock:
-            if self._generation == self._pass_generation:
-                self._signal_handoff = False
-                if active and matched and result.backend == Kind.SIGNAL:
-                    self._status = replace(self._status, signal_sleep_owned=False)
+            now = self._clock()
+            if self._pass_cancelled(now):
+                return False
+            signal_owned = self._status.signal_sleep_owned
+            if not active:
+                self._wake_pending = False
+                self._wake_ready_at = None
+            elif not matched:
+                self._wake_ready_at = None
+                if signal and self._signal_handoff is not None:
+                    # The initial observation did not establish already-ON.
+                    self._signal_handoff = "wake"
+            elif self._wake_pending or (
+                signal and (signal_owned or self._signal_handoff == "wake")
+            ):
+                self._wake_pending = True
+                if self._wake_ready_at is None:
+                    self._wake_ready_at = now + wake_delay
+                if now < self._wake_ready_at:
+                    self._status = replace(
+                        self._status, state="starting", reason="wake_delay"
+                    )
+                    return None
+                self._wake_ready_at = None
+                self._wake_pending = False
+            # Only a selected physical backend or completed wake can hand back
+            # #63 reconciliation. Unknown signal never grants that authority.
+            if (self._selected is not None and not signal) or (active and matched):
+                self._signal_handoff = None
+                if signal:
+                    signal_owned = False
+            self._status = replace(
+                self._status,
+                state="ready" if matched else "degraded",
+                reason=result.reason,
+                signal_sleep_owned=signal_owned,
+            )
+            return matched
 
     def _tick(self):
         self._deadline = self._clock() + POLL_SECONDS

@@ -9,7 +9,7 @@ from time import monotonic
 from typing import Literal, Protocol
 
 from postcardscene.operating_schedule import (
-    clear_expired_override,
+    compare_clear_override,
     evaluate_operating_schedule,
     get_operating_schedule,
 )
@@ -74,6 +74,7 @@ class ScheduleWorker:
         self._status = ScheduleStatus()
         self._failure = None
         self._target_unsettled = False
+        self._expired_override = None
         # Preserve process exit if a target violates its bounded-call contract.
         self.thread = Thread(target=self._run, name="schedule", daemon=True)
 
@@ -119,11 +120,17 @@ class ScheduleWorker:
     def _tick(self, remaining):
         try:
             snapshot = get_operating_schedule(self.database, nowait=True)
-            now = self._clock()
-            decision = evaluate_operating_schedule(snapshot, now)
+            pair = snapshot.override_active, snapshot.override_until_utc
+            decision = evaluate_operating_schedule(
+                snapshot,
+                self._clock(),
+                override_already_expired=pair == self._expired_override,
+            )
         except Exception:
             self._publish(state="degraded", reason="unavailable")
             return
+        # The wall clock can move back while the exact expired row is still present.
+        self._expired_override = pair if decision.override_expired else None
         self._publish(desired_active=decision.active)
         cleanup_unavailable = False
         if (
@@ -132,9 +139,12 @@ class ScheduleWorker:
             and remaining() > 0
         ):
             try:
-                clear_expired_override(self.database, snapshot, now=now, nowait=True)
+                compare_clear_override(self.database, snapshot, nowait=True)
             except Exception:
                 cleanup_unavailable = True
+            else:
+                # Either cleared or a different pair won before the atomic update.
+                self._expired_override = None
         if self.stop_event.is_set():
             return
         if self._target_unsettled or self.status.applied_active != decision.active:

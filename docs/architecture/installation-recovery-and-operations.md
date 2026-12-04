@@ -43,9 +43,11 @@ reject missing/unrecognized/incompatible databases before application use.
 Connection policy is SQLite WAL, `foreign_keys=ON`, `synchronous=FULL`, a five-second
 busy timeout, and automatic WAL checkpoints at 1000 pages. Only explicit migration
 enables WAL; ordinary access validates it. Use SQLAlchemy `NullPool` so each unit
-of work gets a fresh connection, closed on completion. Each process constructs
-its own engine after process creation; never pass connections/sessions across
-process boundaries. SQLAlchemy emits explicit deferred `BEGIN` for consistent
+of work gets a fresh connection, closed on completion. The schedule worker opts
+into a separate zero-timeout engine so even connection setup cannot wait on a
+SQLite lock. Both paths use the same connection setup and schema validation.
+Engines are process-local; never pass connections/sessions across process
+boundaries. SQLAlchemy emits explicit deferred `BEGIN` for consistent
 transactional reads and DDL, overriding sqlite3 legacy
 transaction handling. Do not override isolation level on these connections.
 

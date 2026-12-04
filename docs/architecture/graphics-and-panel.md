@@ -457,9 +457,11 @@ retain output configuration. No second output loop or mode policy is introduced.
 
 `intentional_signal_sleep` gates #63 from intentional signal sleep through
 confirmed wake and the full readiness delay. An observed already-off signal
-holds the same ownership as an attempted off, including cancelled or uncertain
-readback. With the #104 join the gate also holds before the first schedule
-decision and its initial reconciliation while signal is a possible backend.
+holds the same ownership as an attempted off. A sleep intent holds the handoff
+even if neither OFF nor a command was established. Failed readback cannot release
+it. Signal wake then needs verified ON and the full readiness delay. With the
+#104 join the gate also holds before the first schedule decision and through its
+initial reconciliation while signal is a possible backend.
 The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
 socket exposes this gate with the fixed #112 status and diagnostic intents; see

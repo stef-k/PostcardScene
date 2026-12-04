@@ -1,11 +1,14 @@
 import json
 import sqlite3
+from contextlib import closing
+from time import monotonic
 
 import pytest
 from sqlalchemy import ForeignKey, String, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from postcardscene.operating_schedule import get_operating_schedule
 from postcardscene.persistence import (
     APPLICATION_ID,
     SCHEMA_REVISION,
@@ -101,9 +104,10 @@ def test_unknown_database_is_never_repaired(tmp_path, kind):
     for operation in ["check", "upgrade"]:
         assert app.test_cli_runner().invoke(args=["db", operation]).exit_code != 0
         assert path.read_bytes() == before
-    with pytest.raises((DatabaseError, SQLAlchemyError)):
-        with app.extensions["postcardscene.database"].transaction():
-            pytest.fail("Unexpected schema was accepted")
+    for nowait in (False, True):
+        with pytest.raises((DatabaseError, SQLAlchemyError)):
+            with app.extensions["postcardscene.database"].transaction(nowait=nowait):
+                pytest.fail("Unexpected schema was accepted")
 
 
 def test_transactions_commit_rollback_constraints_and_integrity(database):
@@ -162,3 +166,29 @@ def test_independent_connections_read_during_write_and_fail_bounded_contention(
             ]
     finally:
         player.engine.dispose()
+
+
+def test_nowait_applies_before_sqlite_connection_setup(database):
+    db = Database(database.path, timeout=0.5)
+    db.check()
+    with closing(sqlite3.connect(db.path)) as writer:
+        writer.execute("PRAGMA locking_mode=EXCLUSIVE")
+        writer.execute("BEGIN EXCLUSIVE")
+        writer.execute("SELECT id FROM application_settings").fetchall()
+        started = monotonic()
+        with pytest.raises(OperationalError, match="locked"):
+            get_operating_schedule(db, nowait=True)
+        assert monotonic() - started < 0.25
+        started = monotonic()
+        with pytest.raises(OperationalError, match="locked"):
+            get_operating_schedule(db)
+        assert monotonic() - started >= 0.45
+
+    with db.transaction(nowait=True) as session:
+        assert session.execute(text("PRAGMA busy_timeout")).scalar_one() == 0
+        assert session.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+        assert session.execute(text("PRAGMA synchronous")).scalar_one() == 2
+        assert session.execute(text("PRAGMA journal_mode")).scalar_one() == "wal"
+        assert session.execute(text("PRAGMA wal_autocheckpoint")).scalar_one() == 1000
+    with db.transaction() as session:
+        assert session.execute(text("PRAGMA busy_timeout")).scalar_one() == 500
