@@ -66,3 +66,36 @@ The software regression for delayed group-exit confirmation failed under the
 old half-second bound and passed under the new bound. It does not identify the
 exact cause of the one historic Pi failure. This was headless software evidence,
 not an exact-candidate ARM64/Wayland or installed service pass.
+
+## C3a exact-candidate native run
+
+On 2026-12-04, `1728b0f0250611a60a43b3a1ccc4d5035c211d85` passed independent
+software re-review and the authorized C3a native campaign. The final review
+verified that the packaged runtime rejects development browser mappings before
+constructing playback. Missing or disabled configuration remains catalog-only.
+
+The campaign used the existing Ubuntu ARM64 Pi PAM/labwc session and locked
+appliance UID. A transient systemd unit mounted the unmodified, extracted
+`google-chrome-stable:arm64` `158.0.8127.107-1` payload at its canonical path.
+The package SHA-256 was
+`5219b93ae567c8ccc4e80626d1c5f959147222caee961b8efa6bd2f60f1b9fa5`,
+as verified against the signed index in #66. Resolved dependencies and two
+fresh private profile roots were isolated from the actual host installation.
+The probe used `ChromiumController.managed`, not a second launcher, and the
+candidate's `ReadOnlyPaths`, `PrivateTmp` and `KillMode` policy.
+
+- Both trust contexts used native Wayland, a loopback-only CDP listener and
+  normal `chrome` AppArmor attachment. Renderer checks confirmed non-root
+  nested PID namespaces, `NoNewPrivs=1` and `Seccomp=2`. Invalid profile modes
+  and missing session authority failed closed.
+- All 100 alternating native document switches retired the previous process
+  and CDP listener. Maximum observed retirement was 0.305 s. Per-launch
+  residual scratch and persisted metrics files and bytes were zero. The
+  transient unit reported a 251.8 MiB peak.
+- All 20 abrupt owner SIGKILLs retired the cgroup, including two separate-session
+  children per launch. No old CDP socket, live browser or private temp subtree
+  survived. Installed runtime, graphics and web service PIDs were unchanged.
+
+These are C3a native lifecycle results. No browser package was installed and
+managed playback was not enabled. C3c still owns the installed package and
+update delta, and #66 Phase B and #31 remain open.
