@@ -23,11 +23,19 @@ def _selection(session, widget_id, kind):
 
 
 def select_candidate(
-    database, widget_id, kind, *, after=None, recent=(), random_fraction=None
+    database,
+    widget_id,
+    kind,
+    *,
+    after=None,
+    recent=(),
+    random_fraction=None,
+    wrap_ordered=True,
 ):
     """Return one frozen candidate, revalidating context in a short transaction.
 
-    Ordered mode uses relative-path keysets and wraps once. Shuffle accepts an
+    Ordered mode uses relative-path keysets. Ordinary progression wraps, but
+    pair lookahead can stop at the end of the current pass. Shuffle accepts an
     already drawn fraction in [0, 1), so no transaction spans RNG computation.
     COUNT plus canonical rank may scan eligible index entries in SQLite, but
     returns only one catalog row and at most 32 excluded paths to Python.
@@ -41,13 +49,13 @@ def select_candidate(
         context, query, snapshot = _selection(session, widget_id, kind)
         if random_fraction is None:
             ordered = query.order_by(MediaItem.relative_path)
-            item = None
             if after is not None and after[0] == context.source_id:
                 item = session.scalar(
                     ordered.where(MediaItem.relative_path > after[1]).limit(1)
                 )
-            if item is None:
-                item = session.scalar(ordered.limit(1))
+                if item is not None or not wrap_ordered:
+                    return snapshot(item) if item is not None else None
+            item = session.scalar(ordered.limit(1))
         else:
             count = session.scalar(
                 query.with_only_columns(func.count()).select_from(MediaItem)

@@ -49,6 +49,10 @@ Advertised HDMI-CEC support must not be treated as proof that PostcardScene can 
   mechanism was verified with Wayland virtual input on the installed
   compositor. Physical keyboard, mouse and touchscreen compatibility is
   optional and **NOT TESTED**.
+- **Photo playback** was tested on that Pi 5 through HDMI-A-2 at
+  1920×1080/60 Hz and scale 1, driving the LG TV (EDID `GSM/0001`). See the
+  [physical image evidence](evidence/59-pi-images.md) for photo quality,
+  orientation, supported formats and the limits of SDR color observations.
 - **Native 4K HDMI** is intended and remains selectable by the output policy.
   It is physically unqualified. [#194](https://github.com/stef-k/PostcardScene/issues/194)
   tracks that evidence separately and does not block V0.

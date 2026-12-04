@@ -154,6 +154,16 @@ def test_pair_lookahead_is_retained_and_not_consumed(playback, mode):
     assert step(planner).media == ((source, "a"),)
 
 
+def test_ordered_final_portrait_does_not_pair_across_wrap(playback):
+    db, (source, _, _, _) = playback
+    populate(playback, ["a", "b", "c"], kind="portrait_image_pair")
+    planner = DisplayPlanner(db)
+
+    assert step(planner).media == ((source, "a"), (source, "b"))
+    assert step(planner).media == ((source, "c"),)
+    assert step(planner).media == ((source, "a"), (source, "b"))
+
+
 def test_invalidated_exact_pair_skipped_without_rebuilding(playback):
     db, _ = playback
     populate(playback, ["a", "b", "c", "d", "e", "f"], kind="portrait_image_pair")
