@@ -6,9 +6,9 @@ places a Widget on the display; a Sequence orders Scenes and controls progressio
 
 The authenticated control interface currently manages Sources, all four V0 Widget
 kinds, single Scenes, Sequences and active playback selection. Saving these forms
-configures durable state; it does not start playback, preview content or test
-content availability. Actual playback integration (#93) remains unfinished. The
-#92 local controls component is implemented separately and awaits that wiring.
+configures durable state. The browser does not preview or test the content when
+you save it. The separate runtime plays the active Sequence when managed playback
+is enabled. See [playback selection](#select-active-playback-and-fallback-dwell).
 
 ## Configure a Widget
 
@@ -26,11 +26,6 @@ filesystem paths and web URLs remain in Sources.
 | Video (`video`) | Local or mounted directory | Enable audio: off by default; volume: integer 0–100, default 50 |
 | Web view (`web_view`) | Web URL | No Widget-specific options; edit the URL in Sources |
 
-**Contain** shows the whole image with unused space; **cover** fills the region
-with centered cropping. Portrait pairing happens automatically within the
-portrait-pair Widget using consecutive eligible portrait images. Other eligible
-images display singly; no second Scene region or manual media selection is needed.
-
 Video output-device policy belongs to the host/runtime, not the Widget. Widget
 forms do not configure selection order, shuffle, duration or raw JSON.
 
@@ -38,6 +33,42 @@ Use **Edit** to change the name, Source, options or enabled state. The kind is f
 to replace image behavior with video or web behavior, create a new Widget and
 reassign the Scene. A missing compatible Source prevents saving and links back to
 Sources; saving never creates a placeholder Source.
+
+### Image compatibility
+
+**Contain** (the default) shows the whole photo, with black where its aspect
+ratio leaves unused space. Choose **Cover** to fill the region and crop evenly
+around the center. In a portrait-pair Widget, two consecutive eligible portraits
+share equal columns, and the same fit is applied within each column. A landscape
+or square appears alone. A portrait followed by a non-portrait appears alone
+and does not skip the next photo. An unpaired final portrait in ordered playback
+appears alone before the list starts again.
+
+The catalog discovers filenames by extension, but a catalog entry (even one with
+ready metadata) does not guarantee playback. These are representative results
+from the installed Google Chrome Stable ARM64 SceneCanvas on Ubuntu Server
+26.04.1 and Raspberry Pi 5 at native 1080p HDMI.
+
+| Discovered candidate | Reference playback result |
+| --- | --- |
+| JPEG (`.jpg`, `.jpeg`) | Plays. Camera EXIF rotation tested. |
+| PNG (`.png`) | Plays. Transparent areas composite over black. |
+| WebP (`.webp`), AVIF (`.avif`) | Representative still files play. |
+| GIF (`.gif`), BMP (`.bmp`) | Representative still files play. Animated playback is not qualified. |
+| TIFF (`.tif`, `.tiff`) | Catalog recognized the sample, but Chrome did not decode it. |
+| HEIC/HEIF (`.heic`, `.heif`) | The HEVC-based sample did not pass catalog metadata and was not sent to Chrome. |
+
+Use JPEG, PNG or WebP for normal photo playback on the reference path. These
+results are not an allowlist or a guarantee for every file variant. HDR, other
+color pipelines and native 4K HDMI have not been qualified for photos.
+
+PostcardScene sends original files, including embedded ICC profiles, to Chrome
+without converting or rewriting them. Chrome handles orientation, color and
+scaling. The tested SDR profile conversion is not TV calibration. A very large
+image may be excluded by catalog safety checks. Missing files, unavailable
+mounts and decode failures are skipped, with black output if nothing can play.
+If you replace files in a Source, [refresh the catalog](sources.md#refresh-the-catalog).
+See the [Pi evidence](evidence/59-pi-images.md) for measurements and limits.
 
 ### Video compatibility
 

@@ -92,7 +92,9 @@ PostcardScene owns more than playback. The V0 Chromium SceneCanvas targets the
 intended HDMI display through Wayland/labwc without a general desktop or
 interactive login. The [display hardware guide](docs/display-hardware.md)
 distinguishes tested configurations from intended compatibility. Display output
-is separate from video source support. The installed Ubuntu 26.04 ARM64 /
+is separate from media format support. See the [image compatibility
+notes](docs/composition.md#image-compatibility) for tested photo formats,
+orientation, fit and color limits. The installed Ubuntu 26.04 ARM64 /
 Raspberry Pi 5 path qualifies representative 1080p30 H.264/MP4 and VP9/WebM
 in Chrome SceneCanvas, with optional, explicitly routed HDMI audio. See the
 [video compatibility notes](docs/composition.md#video-compatibility) for the

@@ -169,10 +169,11 @@ controller and keeps #56 responsible for selection, not rendering.
 
 Image presentation must respect EXIF orientation, preserve original bytes/profile
 data and useful 1080p/4K quality without ordinary recompression, and bound
-malformed, huge, unreachable or unsupported-image load/decode failures. #59 must
-document actual tested formats, color behavior and physical quality limitations
-before claiming supported playback. No speculative user-facing playback guide is
-created ahead of that evidence.
+malformed, huge, unreachable or unsupported-image load/decode failures.
+[#59](../evidence/59-pi-images.md) qualifies the reference photo path and
+records the [operator compatibility limits](../composition.md#image-compatibility).
+Chromium and the display stack own color management. Application code does not
+strip or replace ICC profiles, and a decoded image is not a calibration result.
 
 ## Video and audio behavior
 

@@ -155,7 +155,9 @@ Scenes. Shuffle cycles visit every occurrence once and avoid repeating a cycle's
 last occurrence immediately at the next cycle's start. Configuration is unchanged.
 One transient media stream per Widget advances across all referencing occurrences.
 `media_stream.select_candidate` uses canonical relative-path keysets and one wrap
-for ordered selection. SQLite's existing Source/path uniqueness index supports
+for ordinary ordered progression. Ordered portrait lookahead stops at the end of
+the current pass so a final portrait cannot consume the first image of the next
+pass. SQLite's existing Source/path uniqueness index supports
 these queries without a temporary ordering tree; no schema/index is added.
 
 Media shuffle uses an injected random fraction generated outside transactions,
@@ -168,8 +170,8 @@ avoid reuse until exhausted; larger libraries do not promise a full permutation.
 
 Portrait grouping uses #56's first/lookahead consumed-count contract. A rejected
 lookahead remains a revalidated identity owned by the Widget stream; only consumed
-candidates advance its cursor/recent window. A wrapped identical singleton is not
-retained as its own lookahead.
+candidates advance its cursor/recent window. A shuffled singleton is not retained
+as its own lookahead.
 
 History holds at most 32 steps, without URLs. Previous skips invalid entries
 backward and stops at the oldest usable boundary. Next/automatic progression
