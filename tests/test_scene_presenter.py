@@ -101,10 +101,15 @@ def scene(session, name, kind, source):
 
 @pytest.fixture
 def composition(catalog):
+    return configure_composition(catalog, pair_count=2)
+
+
+def configure_composition(catalog, *, pair_count):
     db, source, root, policy = catalog
+    digits = len(str(2 * pair_count - 1))
     with db.transaction() as session:
-        for i in range(4):
-            path = root / f"private-{i}.jpg"
+        for i in range(2 * pair_count):
+            path = root / f"private-{i:0{digits}}.jpg"
             path.write_bytes(str(i).encode())
             stat = path.stat()
             session.add(
@@ -131,7 +136,7 @@ def composition(catalog):
             session,
             name="Sequence",
             mode="ordered",
-            memberships=[(pair, None), (pair, None), (web, None), (image, None)],
+            memberships=[(pair, None)] * pair_count + [(web, None), (image, None)],
         ).id
     set_active_sequence(db, sequence)
     return db, policy, source, web_source
@@ -295,6 +300,75 @@ def test_previous_skips_missing_file_in_catalog_eligible_pair(
         assert worker.status.state == "paused" and worker.status.membership_id == second
         assert rendering.calls[-1] == (ContentClass.TRUSTED_IMAGE, [b"2", b"3"])
     finally:
+        worker.join()
+
+
+@pytest.mark.parametrize("interrupt,expected_pair", [("pause", 0), ("next", 2)])
+def test_previous_backoff_interrupted_by_transport(
+    catalog, rendering, interrupt, expected_pair
+):
+    composition = configure_composition(catalog, pair_count=10)
+    db, _, root, _ = catalog
+    presenter = presenter_for(composition, rendering)
+    show = presenter.show
+    failures = []
+    retry_failed = Event()
+    release_retry = Event()
+    now = 0.0
+    restored = root / "private-05.jpg"
+    parked = root.parent / restored.name
+
+    def show_pair(step, **kwargs):
+        try:
+            return show(step, **kwargs)
+        except PresentationError as error:
+            if error.outcome == Outcome.UNAVAILABLE:
+                failures.append(step.membership_id)
+                if len(failures) == 9:
+                    # Queue the command after delivery failed but before retry can continue.
+                    retry_failed.set()
+                    assert release_retry.wait(4)
+            raise
+
+    def wait(condition, timeout):
+        nonlocal now
+        if timeout is not None and 0 < timeout < 30:
+            assert timeout == 5 and failures == list(reversed(memberships[2:]))
+            parked.rename(restored)
+            now += timeout
+        elif timeout != 0:
+            condition.wait()
+
+    memberships = []
+    presenter.show = show_pair
+    worker = PlaybackWorker(db, presenter, Event(), clock=lambda: now, wait=wait)
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        for _ in range(10):
+            memberships.append(worker.status.membership_id)
+            command(worker, "next")
+        assert rendering.web.url == OLD_URL
+        for number in range(3, 20, 2):
+            missing = root / f"private-{number:02}.jpg"
+            missing.rename(root.parent / missing.name)
+
+        command(worker, "previous", outcome=Outcome.UNAVAILABLE)
+        assert retry_failed.wait(4)
+        assert now == 5 and failures == list(reversed(memberships[1:]))
+        result = worker.submit(interrupt)
+        release_retry.set()
+        assert result.result(timeout=4) == Outcome.OK
+        expected_state = "paused" if interrupt == "pause" else "playing"
+        wait_for(lambda: worker.status.state == expected_state)
+        assert worker.status.membership_id == memberships[expected_pair]
+        left = 2 * expected_pair
+        assert rendering.calls[-1] == (
+            ContentClass.TRUSTED_IMAGE,
+            [str(left).encode(), str(left + 1).encode()],
+        )
+    finally:
+        release_retry.set()
         worker.join()
 
 

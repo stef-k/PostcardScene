@@ -227,8 +227,10 @@ is not a failed-content attempt. Eight consecutive ordinary failed attempts reti
 to degraded black/idle for five seconds before continuing the planner. A successful
 presentation resets the budget. If a Previous target passes planning but cannot be
 presented, playback continues backward through exact history, including after any
-required backoff. If that search reaches the oldest boundary after retiring the
-prior content, it ends on black and ordinary recovery can resume after the backoff.
+required backoff. Pause/Resume preserves that search and any exact target held for
+re-presentation. Explicit Next supersedes it and searches forward. If the reverse
+search reaches the oldest boundary after retiring the prior content, it ends on
+black and ordinary recovery can resume after the backoff.
 No active Sequence means intentional idle; disabled
 selection also waits five seconds for reevaluation. Ineligible occurrences consume
 the same bounded attempt budget. There is no configuration notification service.

@@ -157,25 +157,28 @@ class PlaybackState:
         return self.apply_plan(self.planner.next(), cancelled)
 
     def previous(self, cancelled):
-        recovering = self.retry_previous
-        self.retry_previous = False
         while not cancelled():
             result = self.planner.previous()
             if result.status != PlanStatus.READY:
-                if recovering and result.status == PlanStatus.HISTORY_BOUNDARY:
-                    # The prior owner already retired. End the reverse search
-                    # at black before ordinary fallback can resume.
-                    self.retry_at = self.clock() + BACKOFF_SECONDS
+                if result.status == PlanStatus.HISTORY_BOUNDARY:
+                    if self.retry_previous and self.current is None:
+                        # Stay black before ordinary fallback can resume.
+                        self.retry_at = self.clock() + BACKOFF_SECONDS
+                    self.retry_previous = False
                 return self.apply_plan(result, cancelled)
+            self.retry_previous = True
             try:
                 return self.apply_plan(result, cancelled)
             except PresentationError as error:
+                if error.outcome == Outcome.CANCELLED:
+                    # The planner already moved its history cursor. Hold the
+                    # exact target even if cancellation preceded apply_plan.
+                    self.current = result.step
+                    self.remaining = None
                 if error.outcome != Outcome.UNAVAILABLE:
                     raise
                 self.failed(error)
-                recovering = True
                 if self.retry_at:
-                    self.retry_previous = True
                     return Outcome.UNAVAILABLE
         raise PresentationError(Outcome.CANCELLED)
 
@@ -217,6 +220,7 @@ class PlaybackState:
         self.updated = self.clock()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0
+        self.retry_previous = False
         self.report("paused" if self.paused else "playing", "ready")
 
     def accept_content(self, content):
