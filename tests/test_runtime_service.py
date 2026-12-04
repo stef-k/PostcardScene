@@ -108,9 +108,11 @@ def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
         ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
 
 
-@pytest.mark.parametrize("managed", [False, True])
-def test_packaged_runtime_rejects_playback_launch_group(
-    catalog, tmp_path, monkeypatch, managed
+@pytest.mark.parametrize(
+    ("choice", "expected"), [(False, 0), ("managed", 0), ("mapping", 1), (0, 1)]
+)
+def test_packaged_runtime_accepts_only_disabled_or_pinned_playback(
+    catalog, tmp_path, monkeypatch, choice, expected
 ):
     database = catalog[0]
     profiles = [tmp_path / name for name in ("trusted", "web")]
@@ -122,7 +124,7 @@ def test_packaged_runtime_rejects_playback_launch_group(
         "web_profile": str(profiles[1]),
         "overlay_python": "/usr/bin/python3",
     }
-    launch = "managed" if managed else group
+    launch = group if choice == "mapping" else choice
     config = tmp_path / "operator.py"
     config.write_text(
         f"DATABASE_PATH = {str(database.path)!r}\nPLAYBACK_LAUNCH = {launch!r}\n"
@@ -132,14 +134,12 @@ def test_packaged_runtime_rejects_playback_launch_group(
     constructed = []
 
     def stopped_host(*args):
-        constructed.append(True)
-        host = RuntimeHost(*args)
-        host.request_shutdown()
-        return host
+        constructed.append(args[2]["PLAYBACK_LAUNCH"])
+        return SimpleNamespace(run=lambda: None)
 
     monkeypatch.setattr(cli, "RuntimeHost", stopped_host)
-    assert cli.main() == 1
-    assert not constructed
+    assert cli.main() == expected
+    assert constructed == ([choice] if expected == 0 else [])
     assert not any(list(path.iterdir()) for path in profiles)
 
 

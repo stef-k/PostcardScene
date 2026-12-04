@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene.graphics._capability import CapabilityError
-from postcardscene.graphics.chromium import VideoCommand
+from postcardscene.graphics.chromium import ChromiumError, Failure, VideoCommand
 from postcardscene.graphics.surfaces import ContentClass
 from postcardscene.image_delivery import ImageDeliveryError
 from postcardscene.image_frame_context import capture_image_source
@@ -232,7 +232,20 @@ class ScenePresenter:
                 )
             except VideoError as error:
                 self._presentation_failed(error)
-        return None if cancelled() else ContentSnapshot(active=self._ready)
+        if cancelled():
+            return None
+        if self._ready:
+            try:
+                with self._surfaces.operation(self._surfaces.active) as browser:
+                    exited = browser.browser_exited()
+            except ChromiumError as error:
+                self._presentation_failed(error)
+            if exited:
+                self._stop(primary_reason=Failure.BROWSER_EXITED)
+                raise PresentationError(
+                    Outcome.UNAVAILABLE, primary_reason=Failure.BROWSER_EXITED
+                )
+        return ContentSnapshot(active=self._ready)
 
     def pause(self, *, cancelled):
         return self._transport(VideoCommand.PAUSE, cancelled=cancelled)

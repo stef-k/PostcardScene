@@ -55,6 +55,7 @@ class PlaybackWorker:
         self.stop_event = stop_event
         self._condition = Condition()
         self._commands = deque()
+        self._check_static = False
         self._operation_cancel = Event()
         self._status = PlaybackStatus()
         self._video_ticket = None
@@ -145,6 +146,17 @@ class PlaybackWorker:
     def set_output_suppressed(self, suppressed):
         return self.submit("set_output_suppressed", suppressed)
 
+    def request_static_owner_check(self):
+        """Coalesce the existing output sample into a playback-owner wakeup."""
+        with self._condition:
+            if (
+                not self._closed
+                and self._status.state in ("playing", "paused")
+                and self._status.kind != "video"
+            ):
+                self._check_static = True
+                self._condition.notify_all()
+
     def request_shutdown(self):
         self.stop_event.set()
         with self._condition:
@@ -210,7 +222,13 @@ class PlaybackWorker:
     def _loop(self):
         while not self.stop_event.is_set():
             with self._condition:
-                command = self._commands.popleft() if self._commands else None
+                check_static = self._check_static
+                self._check_static = False
+                command = (
+                    self._commands.popleft()
+                    if self._commands and not check_static
+                    else None
+                )
                 ticket = self._video_ticket
                 # Replace only under the mailbox lock, so intent arriving during
                 # an operation cannot be erased by an event.clear race.
@@ -220,6 +238,9 @@ class PlaybackWorker:
             def cancelled():
                 return self.stop_event.is_set() or token.is_set()
 
+            if check_static:
+                self._machine.execute(self._machine.check_static_owner, cancelled)
+                continue
             if command is not None:
                 name, value, result, submitted_ticket = command
                 if result.set_running_or_notify_cancel():
@@ -244,5 +265,9 @@ class PlaybackWorker:
             if isinstance(timeout, Outcome):
                 timeout = 0.0
             with self._condition:
-                if not self._commands and not self.stop_event.is_set():
+                if (
+                    not self._commands
+                    and not self._check_static
+                    and not self.stop_event.is_set()
+                ):
                     self._wait(self._condition, timeout)

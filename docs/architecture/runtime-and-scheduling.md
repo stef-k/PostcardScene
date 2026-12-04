@@ -209,9 +209,11 @@ Dwell uses injectable monotonic time with membership duration before Scene durat
 then default image/pair/web dwell or natural video EOF. Timed video ends at the
 first of EOF and dwell expiry. Video state is inspected every 0.5 seconds, with
 each poll capped by remaining unpaused dwell. Expiry advances normally without
-recording a failed presentation. Timed image/web waits sleep until their deadline
-or a command. Global Pause freezes the
-remaining budget and automatic progression, pauses actual video, and leaves image
+recording a failed presentation. Image/web progression waits for its deadline
+or a command. The existing output monitor wakes playback for a coalesced,
+non-reaping local browser-leader check without browser or page I/O. A lost
+static owner retires before bounded fallback, even while paused. Global Pause
+freezes the remaining budget and automatic progression, pauses actual video, and leaves image
 or web content displayed (web scripts continue). Previous/Next use planner history
 while retaining Pause; new video receives `start_paused=True`. Pause is transient
 and is not a panel-safety override.

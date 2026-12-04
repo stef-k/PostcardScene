@@ -160,7 +160,7 @@ def test_invalid_launch_group_fails_before_start(catalog, configured, change):
         RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": group})
 
 
-def test_runtime_starts_one_owner_and_local_next_replaces(
+def test_runtime_reuses_local_controls_and_retires_lost_paused_owner(
     catalog, managed_configuration, endpoints
 ):
     database, _, _, policy = catalog
@@ -198,6 +198,13 @@ def test_runtime_starts_one_owner_and_local_next_replaces(
         assert host.playback_worker.status.state == "playing"
         emit(session, "previous")
         wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/0")
+        emit(session, "toggle_pause")
+        wait_for(lambda: host.playback_worker.status.state == "paused")
+        before = len(endpoints.calls)
+        endpoints.browsers[BrowserContext.UNTRUSTED_WEB].dead = True
+        wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/1")
+        wait_for(lambda: host.playback_worker.status.state == "paused")
+        assert endpoints.calls[before][1] == "stop"
     finally:
         host.request_shutdown()
         owner.join(8)

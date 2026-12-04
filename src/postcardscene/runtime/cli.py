@@ -44,8 +44,9 @@ def _serve() -> None:
     try:
         managed = os.environ.get("POSTCARDSCENE_MANAGED_RUNTIME") == "1"
         config = load_runtime_config()
-        if managed and config.get("PLAYBACK_LAUNCH", False) is not False:
-            raise ValueError("Managed playback is not enabled.")
+        launch = config.get("PLAYBACK_LAUNCH", False)
+        if managed and launch is not False and launch != "managed":
+            raise ValueError("Invalid managed playback authority.")
         policy = PathPolicy(config["MEDIA_ALLOWED_ROOTS"])
         database = Database(config["DATABASE_PATH"])
         database.check()

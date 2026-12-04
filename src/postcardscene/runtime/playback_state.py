@@ -254,6 +254,12 @@ class PlaybackState:
             wait = poll if wait is None else min(wait, poll)
         return wait
 
+    def check_static_owner(self, cancelled):
+        if self.content is not None and self.current.kind != "video":
+            content = self.presenter.snapshot(cancelled=cancelled)
+            if content is not None:
+                self.accept_content(content)
+
     def command(self, name, value, cancelled):
         self.account_time()
         if name in {"next", "previous"}:

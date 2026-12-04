@@ -265,19 +265,22 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 
 ## Playback worker capability (#89)
 
-C3a qualifies the native Chrome lifecycle independently of managed playback. Packaged managed
-playback stays disabled while #93's C3/C4 checkpoints are incomplete. C3b
-connects one #89 worker and one #92 local controls owner to the fixed Chrome
-launch group. C3c owns installation and update prerequisites for the package,
-private profiles and PAM Wayland session. The overlay needs `/usr/bin/python3`
-and the distro's GTK layer-shell packages.
+Managed playback defaults to catalog-only. On Ubuntu ARM64, once the
+[Chrome package, private profiles and GTK/layer-shell prerequisites](installation.md#chrome-apt-authority-and-security-updates-93-c3c)
+are verified, set `PLAYBACK_LAUNCH = "managed"` in trusted
+`/etc/postcardscene/config.py` and restart only `postcardscene-runtime.service`.
+Select an active Sequence in the control plane. Choose Idle for no active
+Sequence, or set `PLAYBACK_LAUNCH = False` and restart the runtime to disable
+playback and local controls. Updates leave this operator choice unchanged.
+The packaged runtime accepts only `False` or the fixed managed launcher, which
+uses the appliance Wayland session, distinct Chrome profiles and `/usr/bin/python3`
+for the GTK overlay. There is no managed launcher for Raspberry Pi OS yet.
 
-Without a launch group, media operation is catalog-only. In trusted `config.py`,
-`PLAYBACK_LAUNCH = False` explicitly disables playback. For local software development only, supply a test launcher as a mapping with exactly `command` (absolute
-executable and optional launcher invocation words), `trusted_profile`,
-`web_profile` (distinct private absolute roots), and `overlay_python`
-(absolute system Python executable). The packaged runtime rejects launch groups
-until managed qualification. Incomplete or invalid launch configuration fails startup.
+For local development outside the packaged unit, a test launcher can supply a
+mapping with exactly `command`, `trusted_profile`, `web_profile` and
+`overlay_python`. Executable and profile paths must be absolute, and profiles
+must be private and separate. The packaged runtime rejects this mapping and
+invalid configuration fails startup.
 
 The trusted Canvas stays silent even when a Widget has opted in. Saved audio
 settings are retained, but mute and volume controls are unavailable until routing
@@ -291,7 +294,10 @@ output and panel owners. Playback and controls each have a five-second join boun
 
 A scene switch confirms native group retirement before replacing the browser.
 Failure to confirm retirement keeps playback stopped and reports a fixed cleanup
-failure. On whole-unit stop or death, systemd terminates all runtime cgroup
+failure. The existing output monitor wakes playback to check the static browser
+leader without polling the page, including when paused. A lost browser is
+retired before bounded fallback and the user's Pause is retained. On whole-unit
+stop or death, systemd terminates all runtime cgroup
 members. Do not follow singleton links to clear failures. Controls reconnect
 after recoverable labwc loss without restarting the playback worker.
 

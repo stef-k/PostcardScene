@@ -191,3 +191,47 @@ compositor and HDMI foundations, and the exact C3a native campaign for repeated
 switch and abrupt-owner-death coverage. Neither supplies installed production
 Chrome cutover evidence. Keep C3c's managed-service gate, #66 Phase B, #31,
 #76 video/audio qualification and #194 native 4K open.
+
+## C3c managed forward update
+
+On 2026-12-04 the public updater advanced `piserver` from the exact Phase A
+`0.1.0.dev0` installation to the independently reviewed
+[`v0.1.0.dev2` prerelease](https://github.com/stef-k/PostcardScene/releases/tag/v0.1.0.dev2).
+The immutable candidate source was `e756534073d50da43db713daf7741a1fb3db89ba`.
+The [Native release workflow](https://github.com/stef-k/PostcardScene/actions/runs/47290423405)
+built and published the authenticated archive. Published archive and wheel
+SHA-256 values were `3c7e8bfc28f3ead2c50787fc3d5ba4059f035d980e81c9da1e713440175390be`
+and `99b8a7f804cbb3c7e1cb481031427c02706747919557011edbf2ca007a8953f1`.
+The earlier `v0.1.0.dev1` tag failed five release tests that assumed the
+fixture wheel was still `dev0`. It was never published or deployed. `dev2`
+corrected the fixture expectations and retained the same application and installer code.
+
+- The live predecessor wheel matched the Phase A SHA-256
+  `029f3f618f0562997b3283dfe8e23db2c38d380583fc4206bcb2f06f9f892934`.
+  The Phase A builder also reproduced the original archive and wheel hash.
+  Both installed versions used SQLite application ID `1347633998` and
+  `0012_backup_policy`. This was a real forward release change with no schema
+  transition. The verified predecessor archive, identified by SHA-256
+  `db59d9a227527660d5636675bd564bb7f599d096d4423c5306d60ea73b279c2c`,
+  matched the live logical database, configuration and signing key before use.
+- The published target passed exact predecessor recognition and installed-host
+  preflight. The Chrome and GTK package-integrity checks were clean. Chrome
+  matched the signed Stable ARM64 candidate `158.0.8127.107-1`, with no hold
+  or pending Chrome upgrade. Google is excluded from effective unattended
+  upgrades, so the existing daily check and 24-hour patch policy still applies.
+  The updater installed no host packages. The Pi retained its existing mpv
+  and Snap, and the separate software preflight exercised mpv absence.
+- `install.py update --recovery-archive` completed successfully in 58 seconds.
+  Graphics, runtime, web and the backup timer restarted through the updater
+  and came back active/enabled. Only the target release remained active and
+  no update phase file remained. Installation-critical doctor checks and the
+  target `db check` passed. The loopback login page returned 200. No password
+  was used or reset. All logical DB rows, including the Administrator verifier,
+  and the config, key, service identities and existing Snap trees matched before
+  and after. `snapd` and SSH invocation IDs were unchanged.
+- The existing managed home gained only the two private Chrome profiles. The
+  deployed runtime retained control-group kill and had private temp and both
+  read-only BrowserMetrics mounts. On the real managed Wayland output a
+  post-update capture was entirely black at 1920×1080 with playback disabled.
+  This is managed update and disabled-service evidence. Explicit opt-in and
+  integrated playback require the separately qualified activation candidate.

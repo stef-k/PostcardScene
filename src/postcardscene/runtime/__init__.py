@@ -98,6 +98,11 @@ class RuntimeHost:
                 mutation_guard,
                 connector_override=config.get("DISPLAY_CONNECTOR"),
                 panel_coordinator=self.panel_coordinator,
+                on_sample=(
+                    self.playback_worker.request_static_owner_check
+                    if self.playback_worker is not None
+                    else None
+                ),
             )
 
     @property

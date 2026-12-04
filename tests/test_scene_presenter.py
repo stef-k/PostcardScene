@@ -41,6 +41,7 @@ class Browser:
     def __init__(self, context, session, calls):
         self.context, self.session, self.calls = context, session, calls
         self.url = None
+        self.dead = False
         self.on_blank = lambda: None
         self.on_frame = self.decode
         self.on_stop = lambda: None
@@ -74,10 +75,14 @@ class Browser:
         self.url = url
         self.calls.append((self.context, url))
 
+    def browser_exited(self):
+        return self.dead
+
     def stop(self):
         self.calls.append((self.context, "stop"))
         self.on_stop()
         self.url = None
+        self.dead = False
 
 
 def scene(session, name, kind, source):

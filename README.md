@@ -119,7 +119,8 @@ lifecycle/navigation controller. #58 and #83 provide the trusted image and
 isolated web adapters, respectively. #93 connects them to runtime playback.
 Ubuntu production uses only Google Chrome Stable ARM64, with the
 [signed APT prerequisite and host update policy](docs/operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
-Managed playback remains disabled during #93 qualification.
+Managed playback is off by default. The runtime guide describes the explicit
+Ubuntu ARM64 opt-in and its hardware qualification limits.
 
 ## V0 operational boundary
 
@@ -161,7 +162,7 @@ The separate `uv_build==0.12.10` packaging backend remains unchanged.
 ### Release input development
 
 `pyproject.toml` is the sole application version authority, currently
-`0.1.0.dev2` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
+`0.1.0.dev3` (the first stable V0 line is `0.1.x`). Installed metadata and Overview
 read that distribution identity. Future release tags must equal `v<version>`;
 tag, wheel, installed/Overview version and release manifest must agree before
 publication. V0 publication belongs on GitHub Releases, with no PyPI publication

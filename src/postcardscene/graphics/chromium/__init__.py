@@ -215,6 +215,10 @@ class ChromiumController:
         self.stop()
         self.ensure_started(cancelled=cancelled, timeout_seconds=timeout_seconds)
 
+    def browser_exited(self) -> bool:
+        """Check the owned leader without reaping, launching or calling CDP."""
+        return self._process is None or self._process.exited()
+
     def stop(self):
         """Close CDP and TERM/KILL the pinned group, retaining failed authority."""
         failed = False
