@@ -175,9 +175,10 @@ class RuntimeHost:
                     self.output_monitor.start()
                     started.append(self.output_monitor)
                 if self.playback_worker is not None:
-                    self.playback_worker.start(
-                        initially_suppressed=self.suppression is not None
-                    )
+                    if self.suppression is None:
+                        self.playback_worker.start()
+                    else:
+                        self.playback_worker.start(initially_suppressed=True)
                     started.append(self.playback_worker)
                 for component in (self.controls, self.schedule_worker):
                     if component is not None:

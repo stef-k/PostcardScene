@@ -171,7 +171,7 @@ def test_shutdown_joins_schedule_before_playback_without_releasing_pending_wake(
         assert panel_pass.wait(2)
         assert not signal.calls
         assert panel.request_test(True).result(2) == PanelOutcome.REJECTED
-        assert playback.status.output_suppressed
+        wait_for(lambda: playback.status.output_suppressed)
         allow_first_read.set()
         wait_for(lambda: panel.status.reason == "wake_delay")
         assert playback.status.output_suppressed and signal.state == State.ON
