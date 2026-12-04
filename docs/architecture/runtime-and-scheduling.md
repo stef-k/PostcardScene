@@ -285,13 +285,11 @@ no audio capability until the host can enforce the intended output.
 
 ### Managed playback delivery (#93 C3)
 
-C3a owns the [managed Snap lifecycle](graphics-and-panel.md#managed-snap-lifecycle-93-c3a)
-and actual installed Snap qualification. Use the same bounded retirement before
-playback activation and from the existing runtime service's post-stop hook. This
-must work without opening either profile and when Idle, opted out or there is no
-Wayland socket. With no remaining scope, ordinary session unavailability does not
-block catalog work. If still-live ownership cannot be ruled out, exit nonzero and
-do not start playback.
+C3a owns the [managed native lifecycle](graphics-and-panel.md#managed-native-lifecycle-93-c3a).
+Scene replacement depends on bounded, confirmed retirement. Whole-unit
+retirement and temporary storage are owned by the runtime systemd unit,
+independently of the current selection, profiles and availability of Wayland.
+Uncertain scene retirement is fatal and does not authorize another browser.
 
 C3b owns one worker and one controls owner under RuntimeHost, using the same #66
 session as the output monitor. Missing configuration leaves catalog-only media

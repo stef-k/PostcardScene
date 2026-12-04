@@ -10,15 +10,16 @@ Type=exec
 User=postcardscene
 Group=postcardscene
 Environment=POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py
-ExecStartPre=/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli retire-managed-browser
 ExecStart=/opt/postcardscene/venv/bin/postcardscene-runtime
-ExecStopPost=/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli retire-managed-browser
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=15
 TimeoutStopSec=30
 KillMode=control-group
 SendSIGKILL=yes
+PrivateTmp=yes
+# C3c provisions these directories. Catalog-only installations need not have them.
+ReadOnlyPaths=-/home/postcardscene/chrome/trusted_image/profile/BrowserMetrics -/home/postcardscene/chrome/untrusted_web/profile/BrowserMetrics
 StandardOutput=journal
 StandardError=journal
 

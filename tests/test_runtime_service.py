@@ -1,8 +1,16 @@
+import os
 from configparser import ConfigParser
 from importlib.resources import files
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from postcardscene.graphics.chromium import (
+    BrowserContext,
+    ChromiumController,
+    ChromiumError,
+)
 from postcardscene.runtime import RuntimeHost, cli
 
 
@@ -27,26 +35,74 @@ def test_packaged_runtime_service_contract():
             "User": "postcardscene",
             "Group": "postcardscene",
             "Environment": "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py",
-            "ExecStartPre": (
-                "/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli "
-                "retire-managed-browser"
-            ),
             "ExecStart": "/opt/postcardscene/venv/bin/postcardscene-runtime",
-            "ExecStopPost": (
-                "/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli "
-                "retire-managed-browser"
-            ),
             "Restart": "on-failure",
             "RestartSec": "5",
             "TimeoutStartSec": "15",
             "TimeoutStopSec": "30",
             "KillMode": "control-group",
             "SendSIGKILL": "yes",
+            "PrivateTmp": "yes",
+            "ReadOnlyPaths": (
+                "-/home/postcardscene/chrome/trusted_image/profile/BrowserMetrics "
+                "-/home/postcardscene/chrome/untrusted_web/profile/BrowserMetrics"
+            ),
             "StandardOutput": "journal",
             "StandardError": "journal",
         },
         "Install": {"WantedBy": "multi-user.target"},
     }
+
+
+def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
+    tmp_path, monkeypatch
+):
+    from postcardscene.graphics import WaylandSession
+    from postcardscene.graphics.chromium import _managed
+
+    session = object()
+    home = tmp_path / "postcardscene"
+    monkeypatch.setattr(_managed, "HOME", home)
+    monkeypatch.setattr(_managed, "LAUNCHER", Path("/usr/bin/true"))
+    monkeypatch.setattr(_managed.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(
+        _managed.platform, "freedesktop_os_release", lambda: {"ID": "ubuntu"}
+    )
+    monkeypatch.setattr(
+        _managed.pwd,
+        "getpwnam",
+        lambda _: SimpleNamespace(pw_uid=os.geteuid(), pw_dir=str(home)),
+    )
+    monkeypatch.setattr(WaylandSession, "managed", lambda: session)
+    home.mkdir(mode=0o700)
+    parent = home / "chrome"
+    parent.mkdir(mode=0o700)
+    for context in BrowserContext:
+        root = parent / context.value
+        root.mkdir(mode=0o700)
+        marker = root / ".postcardscene-chromium"
+        marker.write_text(context.value)
+        marker.chmod(0o600)
+        (root / "profile").mkdir(mode=0o700)
+        (root / "profile/BrowserMetrics").mkdir(mode=0o700)
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+    monkeypatch.setattr(os, "statvfs", lambda _: SimpleNamespace(f_flag=os.ST_RDONLY))
+    image = ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+    web = ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
+    assert image.session is web.session is session
+    assert image.spec.command == web.spec.command == ("/usr/bin/true",)
+    assert image.spec.home == web.spec.home == home
+    assert image.spec.profile_root == parent / "trusted_image"
+    assert web.spec.profile_root == parent / "untrusted_web"
+    web.spec.profile_root.chmod(0o750)
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        ChromiumController.managed(BrowserContext.UNTRUSTED_WEB)
+    monkeypatch.setattr(
+        _managed.platform, "freedesktop_os_release", lambda: {"ID": "debian"}
+    )
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
 
 
 @pytest.mark.parametrize(

@@ -413,9 +413,9 @@ muted and exposes no audio-routing commands. Intended audio requires a future
 enforceable output boundary and qualification. The #134 audit is not proof of
 these new paths.
 
-C3's launcher, profiles and reserved systemd scope come only from trusted host
-provisioning. Managed Ubuntu retirement uses the non-root appliance UID's
-[systemd scope](graphics-and-panel.md#managed-snap-lifecycle-93-c3a), not
-profile metadata, an init hook or arbitrary PID matching. The trust boundary
-does not grant Flask or remote content access to that scope. Snap scratch is
-not authority to signal processes or delete paths.
+C3's Chrome launcher and profiles come only from trusted host provisioning.
+Ordinary browser retirement uses the native pinned process group. The existing
+runtime service's [control group](graphics-and-panel.md#managed-native-lifecycle-93-c3a)
+owns whole-unit termination. Profile metadata, singleton links and temporary
+files authorize neither process signals nor deletion. Flask and remote content
+gain no service authority.

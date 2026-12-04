@@ -265,7 +265,7 @@ host/systemd authority. #26 may reuse the seam for doctor and installation check
 
 ## Playback worker capability (#89)
 
-C3a qualifies the installed browser lifecycle independently. Packaged managed
+C3a qualifies the native Chrome lifecycle independently of managed playback. Packaged managed
 playback stays disabled while #93's C3/C4 checkpoints are incomplete. The
 `managed` launch group is not available during C3a. C3b owns
 one #89 worker and one #92 local controls owner. C3c owns installation and update
@@ -273,12 +273,10 @@ activation of the #66 package, private profiles and PAM Wayland session. The
 overlay needs `/usr/bin/python3` and the distro's GTK layer-shell packages.
 
 Without a launch group, media operation is catalog-only. In trusted `config.py`,
-`PLAYBACK_LAUNCH = False` explicitly disables playback. To supply an alternate
-native Chromium setup, assign a mapping with exactly `command` (absolute
+`PLAYBACK_LAUNCH = False` explicitly disables playback. For local software development only, supply a test launcher as a mapping with exactly `command` (absolute
 executable and optional launcher invocation words), `trusted_profile`,
 `web_profile` (distinct private absolute roots), and `overlay_python`
-(absolute system Python executable). The native group does not accept the
-managed Snap launcher. Incomplete or invalid launch configuration fails startup.
+(absolute system Python executable). The development group does not select the managed launcher. Incomplete or invalid launch configuration fails startup.
 
 The trusted Canvas stays silent even when a Widget has opted in. Saved audio
 settings are retained, but mute and volume controls are unavailable until routing
@@ -290,11 +288,11 @@ Shutdown closes the local controls command gate, wakes playback and cancels and
 retires in-flight content before waiting on controls and the independent catalog,
 output and panel owners. Playback and controls each have a five-second join bound.
 
-The managed Ubuntu browser scope is retired independently of selection, profiles
-and Wayland. A missing user manager prevents a new launch. Failure to confirm
-retirement keeps playback stopped and reports a fixed cleanup failure. Do not
-follow singleton links to clear it. Controls reconnect after recoverable labwc
-loss without restarting the playback worker.
+A scene switch confirms native group retirement before replacing the browser.
+Failure to confirm retirement keeps playback stopped and reports a fixed cleanup
+failure. On whole-unit stop or death, systemd terminates all runtime cgroup
+members. Do not follow singleton links to clear failures. Controls reconnect
+after recoverable labwc loss without restarting the playback worker.
 
 The local Python command seam accepts `next`, `previous`, `pause`, `resume`,
 `toggle_pause`, `seek_relative`, `mute`, `unmute`, `set_volume`, and

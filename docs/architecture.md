@@ -162,7 +162,8 @@ logging; see the [installed service contract](operations/runtime.md#installed-ru
 with the #131 entry point and identity, bounded supervision and restricted filesystem/
 device authority. #26 retains installation and provisioning ownership. #124 connects one shared
 output monitor with [serialized signal-power coordination](architecture/graphics-and-panel.md#shared-display-mutation-124);
-physical graphics validation remains #66.
+physical graphics validation remains #66. Ubuntu production playback uses only
+official Google Chrome Stable ARM64, and remains disabled pending #93 qualification.
 
 A Chromium, cataloging, source, or media failure must be recoverable without losing access to the web administration interface. Restarting the control plane should not unnecessarily destroy the active display session.
 

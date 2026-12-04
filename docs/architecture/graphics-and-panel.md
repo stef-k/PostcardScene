@@ -43,41 +43,26 @@ children, never labwc autostart jobs. No generic supervisor is added.
 
 ### Production browser session (#189/#66)
 
-The Canonical Chromium snap could not use `/run/postcardscene-wayland` on
-the reference Pi. The physical playback probe worked when labwc exposed the
-socket in PAM's `/run/user/<uid>`, with a snap-writable profile and a
-probe-only bounded CDP startup retry. That is a diagnosis, not a production
-pass. The alternative Chrome package only passed startup on the old socket
-and did not fix the observed HEVC limitation.
+On Ubuntu the sole production browser is official Google Chrome Stable ARM64
+from Google's signed APT repository. The native launcher is
+`/opt/google/chrome/google-chrome`. C3c owns package and update authority. No
+second browser is selected for Ubuntu or for an unqualified distro. The
+[decision and probe record](../evidence/93-browser-decision.md) distinguishes
+the former Snap prerequisite from the new installed Chrome gate.
 
-#66's shared session slice uses the existing unattended PAM/logind graphics
-service for both package paths. Labwc and its managed clients use the same
-validated Wayland socket. The private control channel stays separate in
+Reuse #66's unattended PAM/logind graphics service and validated labwc socket
+in `/run/user/<uid>`. The private control channel stays separate in
 `/run/postcardscene-wayland`. Seat selection remains independent from PAM
-runtime-directory lifetime. Native distro Chromium can read the same session
-contract; differences belong in #26 provisioning, not renderer logic.
+runtime-directory lifetime. No hand-created session directories, socket
+forwarding, personal profiles, system-wide confinement changes or desktop login.
 
-The [managed home contract](installation-recovery-and-operations.md#managed-chromium-home-66)
-provides `/home/postcardscene` and two private profile roots below Chromium's
-per-user common data. `ChromiumController.managed(context)` selects the official
-package and fixed profile for the installed runtime UID on the pinned Wayland
-session. Missing or invalid authority does not fall back to another profile,
-browser or session.
-
-Use the official stable packages and their existing sandbox/interface
-permissions. No hand-created session directories, socket forwarding,
-personal profiles, system-wide confinement changes or desktop login.
-Validate ownership and peer identity, including across restart. Installed
-Chromium reproduced a late CDP handshake after publishing its endpoint.
-Only connection timeouts retry within the original deadline. Verify installed
-systemd boot, profile separation, restart and cleanup on Pi before claiming
-production support.
-The [Pi evidence](../evidence/189-pi-scenecanvas.md),
-[Snap Wayland interface](https://snapcraft.io/docs/reference/interfaces/wayland-interface/),
-[Snap home requirements](https://snapcraft.io/docs/explanation/how-snaps-work/home-outside-home/)
-and [systemd runtime lifetime](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html)
-inform this scope. The shared session change alone is not an installed
-Chromium/HDMI pass.
+`ChromiumController.managed(context)` pins the package and one fresh private
+profile root under `/home/postcardscene/chrome` for the non-root runtime UID.
+It never uses old Snap profile data. Invalid package, profile or Wayland
+authority does not select another browser, profile or session. Preserve the
+ordinary package sandbox and existing #64 bounded CDP startup retry. Installed
+Chrome qualification still requires the packaged service on the native HDMI
+target.
 
 ### Qualification boundaries
 
@@ -146,7 +131,7 @@ under intentional signal ownership as described below.
 ### Supervised Chromium controller (#64)
 
 `postcardscene.graphics.chromium.ChromiumController` is the single ordinary-Python
-browser capability for both distro paths. Its serialized synchronous API is
+browser capability for trusted and untrusted content. Its serialized synchronous API is
 `ensure_started`, `navigate`, `blank`, `restart` and `stop`, with bounded operations
 and caller cancellation predicates. It consumes `WaylandSession.inspect()` and
 `client_environment()` directly; browser/control readiness requires no physical
@@ -196,40 +181,28 @@ separate `cleanup_failed` flag, never URLs/tokens, CDP endpoints, stderr or
 profile data.
 
 Launch uses `start_new_session=True`, never `preexec_fn`. Cleanup retains the
-unreaped leader until the final process-group signal, preventing PID reuse even
-when a wrapper exits before its children. TERM receives 250 ms, then group KILL,
-bounded group exit confirmation and leader reaping complete process cleanup.
-Native C2 launches use a private, short `TMPDIR` for Chromium's singleton socket
-and other temporary files. The controller removes only the directory it created,
-after process exit is confirmed. Uncertain cleanup retains ownership and prevents
-replacement. Native launchers still use RuntimeHost's system service as outer
-supervision.
+unreaped leader until group exit is verified, preventing reuse of that group ID.
+TERM receives 250 ms, then group KILL has up to one second for exit confirmation
+and leader reaping. A signal result alone is not proof of exit. Uncertain
+retirement keeps ownership and prevents replacement. Profile CDP metadata is
+validated and cleared before reuse, not used as process ownership evidence.
 
-#### Managed Snap lifecycle (#93 C3a)
+#### Managed native lifecycle (#93 C3a)
 
-The approved boundary is one reserved Snap-compatible transient scope in the
-appliance UID's existing PAM/logind systemd user manager on cgroup v2. Each
-activation has a fresh browser process and context-specific profile and CDP
-state. The controller leases the slot with a lock on the existing installed
-`/run/postcardscene` directory and opens a caller-lifetime exec gate only after
-scope enrollment. Scope reuse requires bounded systemd retirement and
-kernel confirmation that no live members remain, including descendants that
-left the launcher's process group. Recovery targets the same reserved scope
-without reading browser profiles or requiring Wayland. An unavailable manager
-prevents launch, and an unverified potentially live scope prevents replacement.
+Ordinary scene switches retire the pinned native process group and remove only
+the private per-launch `TMPDIR` created by the controller. RuntimeHost's
+existing systemd `KillMode=control-group` handles whole-unit shutdown and
+unexpected runtime death, including crash handlers outside the browser group.
+`PrivateTmp=yes` gives the unit disposable temporary storage. There is no
+browser scope, recovery hook or separate service.
 
-Strict Snap confinement masks host `/tmp` and resets `TMPDIR`. The controller
-uses the stock package and does not allocate per-launch Snap scratch, install an
-init hook, write a launch journal, or follow singleton links for deletion.
-Scratch is replaceable package state, not process ownership or backup authority.
-Stale CDP metadata is checked before profile reuse, not when retiring a scope.
-#93 C3a requires actual installed Snap qualification. Measure retained launch
-scratch after at least 100 alternating context retirements and 20 forced deaths
-without intervening cleanup. Use the installed cleanup policy and maximum
-sustainable launch rate to substantiate the agreed 64 MiB/4,096-inode budget.
-Exclude active working files and normal profile data. An unproven bound or a
-failed scope mechanism leaves activation disabled. #65 owns shared surfaces and
-#66 retains hardware evidence.
+The unit mounts the two preprovisioned `profile/BrowserMetrics` directories
+read-only with `ReadOnlyPaths`. Managed launch requires that guard. This stops
+per-launch metric archives without clearing profile data or changing browser
+reporting policy. Missing paths do not prevent catalog-only operation. Ordinary
+cache and site-storage policy is separate. C3a verifies alternating normal stops,
+abrupt owner death, no leftover live browser or CDP, and retained scratch and
+metrics. C3c verifies the installed package and setup on the reference Pi.
 
 ### Shared surfaces and transient overlay/input (#65)
 

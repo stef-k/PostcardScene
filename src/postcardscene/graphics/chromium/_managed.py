@@ -8,46 +8,38 @@ from pathlib import Path
 
 from ._errors import ChromiumError, Failure
 from ._launch import BrowserContext, ChromiumLaunchSpec, private_directory
-from ._snap_scope import SNAP_LAUNCHER, SnapScope
 
 HOME = Path("/home/postcardscene")
-COMMON = Path("snap/chromium/common/postcardscene")
-
-
-def retire_managed_browser():
-    """Service boundary for stop/restart, even without browser configuration."""
-    try:
-        account = pwd.getpwnam("postcardscene")
-    except KeyError:
-        return
-    if account.pw_uid == os.geteuid() != 0:
-        SnapScope().recover()
+LAUNCHER = Path("/opt/google/chrome/google-chrome")
 
 
 def managed_spec(context: BrowserContext) -> ChromiumLaunchSpec:
     if not isinstance(context, BrowserContext):
         raise ChromiumError(Failure.INVALID_SPEC)
     try:
+        if (
+            platform.freedesktop_os_release()["ID"] != "ubuntu"
+            or platform.machine() != "aarch64"
+        ):
+            raise ChromiumError(Failure.INVALID_SPEC)
         account = pwd.getpwnam("postcardscene")
         if (account.pw_uid, account.pw_dir) != (os.geteuid(), str(HOME)):
             raise ChromiumError(Failure.INVALID_SPEC)
-        parent = HOME / COMMON
+        parent = HOME / "chrome"
         profile = parent / context.value
-        for path in (profile, *(p for p in profile.parents if p.is_relative_to(HOME))):
+        metrics = profile / "profile/BrowserMetrics"
+        for path in (HOME, parent, profile, metrics.parent, metrics):
             private_directory(path)
-        distro = platform.freedesktop_os_release()["ID"]
-        launcher = {
-            "ubuntu": SNAP_LAUNCHER,
-            "debian": "/usr/bin/chromium",
-            "raspbian": "/usr/bin/chromium",
-        }[distro]
-        executable = Path(launcher).stat()
+        if not os.statvfs(metrics).f_flag & os.ST_RDONLY:
+            raise ChromiumError(Failure.INVALID_SPEC)
+        executable = LAUNCHER.lstat()
         if (
             executable.st_uid != 0
             or not stat.S_ISREG(executable.st_mode)
-            or not os.access(launcher, os.X_OK)
+            or executable.st_mode & 0o022
+            or not os.access(LAUNCHER, os.X_OK)
         ):
             raise ChromiumError(Failure.INVALID_SPEC)
     except (OSError, KeyError, ValueError):
         raise ChromiumError(Failure.INVALID_SPEC) from None
-    return ChromiumLaunchSpec((launcher,), profile, home=HOME)
+    return ChromiumLaunchSpec((str(LAUNCHER),), profile, home=HOME)

@@ -8,7 +8,7 @@ from postcardscene.graphics.chromium import (
     ChromiumController,
     ChromiumLaunchSpec,
 )
-from postcardscene.graphics.chromium._snap_scope import SNAP_LAUNCHER
+from postcardscene.graphics.chromium._managed import LAUNCHER
 from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay import Overlay
 from postcardscene.graphics.surfaces import ContentSurfaces
@@ -28,7 +28,7 @@ def _launch_specs(group):
         raise ValueError("Incomplete or invalid playback launch group.")
     image = ChromiumLaunchSpec(group["command"], group["trusted_profile"])
     site = ChromiumLaunchSpec(group["command"], group["web_profile"])
-    if image.command[0] == SNAP_LAUNCHER:
+    if Path(image.command[0]).resolve() == LAUNCHER:
         raise ValueError("Managed playback is not enabled.")
     if image.profile_root.is_relative_to(site.profile_root) or (
         site.profile_root.is_relative_to(image.profile_root)

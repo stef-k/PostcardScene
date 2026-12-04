@@ -216,10 +216,9 @@ Renderer lifecycle and shared surfaces remain #64/#65.
 
 ## Isolated Chromium control (#64)
 
-For the production snap integration defect and its resolution scope, see
-[Production browser session](../architecture/graphics-and-panel.md#production-browser-session-18966).
-This guide describes the existing controller. The probe workaround is not an
-operator installation instruction.
+See the [production Chrome session](../architecture/graphics-and-panel.md#production-browser-session-18966)
+for the managed package and qualification boundary. Standalone probes are not
+operator installation instructions.
 
 The controller lives in `postcardscene.graphics.chromium`. #58 uses it for
 trusted images and #83 for isolated web rendering, both under #65's shared
@@ -230,22 +229,21 @@ surface ownership. #93 wires these and silent Canvas video into runtime playback
 absolute launcher path; remaining words are package invocation arguments, never
 browser options (prefix words beginning with `-` are rejected). A direct binary,
 installer-owned wrapper, or package invocation uses the same controller and
-code-owned flags. No `/usr/bin/chromium` assumption or distro detection exists.
+code-owned flags. Managed Ubuntu selects only the canonical Chrome Stable ARM64 launcher.
 Launchers must forward the appended argv, stay in the owned process group, and
 exec or wait for Chromium; daemonizing/escaping the group is unsupported.
 
-Provision two distinct, non-nested, initially empty local roots owned by the
-dedicated non-root graphical/runtime user, mode `0700`, beneath trusted ancestors.
-Do not select an administrator's browser profile or an SMB/NFS path. Construction
-creates a context marker and a private `profile/` user-data directory; subsequent
-starts validate them and lock the marker. Cross-context reuse, symlinks, foreign
+Use two distinct, non-nested local roots owned by the dedicated non-root
+graphical/runtime user, mode `0700`, beneath trusted ancestors. Managed setup
+supplies the context marker and private `profile/` user-data directory, including
+the read-only metrics mount point. Do not select an administrator's browser
+profile or an SMB/NFS path. The controller validates and locks the marker. Cross-context reuse, symlinks, foreign
 ownership, loose permissions and adoption of nonempty unmarked roots fail closed.
 No cookie/history/profile copy or recursive permission/deletion operation occurs.
 
-Managed Chromium uses the dedicated runtime home with context-specific config
-and cache paths. The optional
-non-secret overlay accepts only `PATH`, `LANG`, `LC_ALL`, `SNAP_NAME` and
-`SNAP_INSTANCE_NAME`; it cannot replace the #62 Wayland environment or import
+Managed Chrome uses the dedicated runtime home with context-specific config
+and cache paths. The optional non-secret overlay accepts only `PATH`, `LANG`
+and `LC_ALL`. It cannot replace the #62 Wayland environment or import
 `DISPLAY`, `WAYLAND_SOCKET`, preload variables, proxy settings or secrets. Defaults
 are `/usr/bin:/bin` and `C.UTF-8`. Package launchers needing more must receive a
 deliberately reviewed provisioning change, not a second renderer implementation.
@@ -262,12 +260,11 @@ profile copying or login scripting. Long-lived protected credentials await #29.
 incognito-emulating deletion machinery is added. Never remove a root while its
 controller is running or its lock is held.
 
-On Ubuntu, the C3a boundary uses stock Snap scratch handling and
-[systemd browser retirement](../architecture/graphics-and-panel.md#managed-snap-lifecycle-93-c3a).
-Read-only inspection of Canonical Chromium revision 3611 on the Phase A host
-found three leftover singleton sockets under Snap's private `/tmp`. That
-observation does not establish a growth bound. C3a requires installed Snap
-evidence for repeated launches and forced exits before enabling playback.
+The [native lifecycle](../architecture/graphics-and-panel.md#managed-native-lifecycle-93-c3a)
+uses private per-launch and systemd service temp. Read-only mounts on the
+two fresh profiles' `BrowserMetrics` directories bound per-launch metrics
+without deleting files. Do not remove any old browser package, profile or
+scratch as part of this migration.
 
 Configured web URLs accept HTTP/HTTPS, including deliberate loopback/private/LAN
 services and public/share identifiers. Source forms perform no DNS/HTTP/browser

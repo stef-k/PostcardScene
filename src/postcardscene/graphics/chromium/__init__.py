@@ -20,7 +20,6 @@ from ._launch import (
     Profile,
     launch_arguments,
 )
-from ._snap_scope import SNAP_LAUNCHER, SnapScope
 from ._video import VideoCommand, video_expression
 
 __all__ = [
@@ -84,7 +83,6 @@ class ChromiumController:
         self._process = None
         self._control = None
         self._temp = None
-        self._scope = None
 
     def ensure_started(
         self,
@@ -107,20 +105,17 @@ class ChromiumController:
             if self._process.exited():
                 raise ChromiumError(Failure.BROWSER_EXITED)
             if self._control is not None:
-                self._check_scope_membership()
                 self._control.check(deadline)
                 return
             # A prior cleanup failure still owns this process group. A new
             # launch must never overwrite that remaining cleanup authority.
             raise ChromiumError(Failure.CLEANUP_FAILED)
-        if self._temp is not None or self._scope is not None:
+        if self._temp is not None:
             raise ChromiumError(Failure.CLEANUP_FAILED)
         try:
             environment = self.session.client_environment()
         except (OSError, ValueError):
             raise ChromiumError(Failure.SESSION_UNAVAILABLE) from None
-        if self.spec.command == (SNAP_LAUNCHER,):
-            self._reserve_snap_scope()
         self._profile.acquire()
         environment = {
             "PATH": "/usr/bin:/bin",
@@ -131,46 +126,15 @@ class ChromiumController:
             "XDG_CACHE_HOME": str(self.spec.profile_root / "cache"),
             **environment,
         }
-        self._launch(environment, deadline)
+        self._temp = LaunchDirectory()
+        self._process = OwnedProcess(
+            launch_arguments(self.spec, self._profile),
+            {**environment, **self._temp.environment()},
+        )
         connection = _cdp.connect_browser(self._profile, self._process, deadline)
         self._control = _cdp.PageControl(connection, self._process)
-        self._check_scope_membership()
         self._control.attach(deadline)
         self._control.navigate(BLACK_PAGE, deadline)
-
-    def _launch(self, environment, deadline):
-        argv = launch_arguments(self.spec, self._profile)
-        if self._scope is None:
-            self._temp = LaunchDirectory()
-            self._process = OwnedProcess(
-                argv, {**environment, **self._temp.environment()}
-            )
-            return
-        deadline.check(Failure.STARTUP_FAILED)
-        self._process = OwnedProcess(self._scope.command(argv), environment, gated=True)
-        self._scope.authorize(self._process, deadline)
-
-    def _reserve_snap_scope(self):
-        scope = SnapScope()
-        try:
-            scope.acquire()
-        except OSError:
-            raise ChromiumError(Failure.STARTUP_FAILED) from None
-        self._scope = scope
-        scope.retire()
-        # A previous development hook or arbitrary shell code is not part of
-        # the stock installed path. Leave any such entry untouched.
-        try:
-            (self.spec.home / ".chromium-browser.init").lstat()
-        except FileNotFoundError:
-            return
-        except OSError:
-            raise ChromiumError(Failure.INVALID_SPEC) from None
-        raise ChromiumError(Failure.INVALID_SPEC)
-
-    def _check_scope_membership(self):
-        if self._scope is not None:
-            self._scope.check_membership(self._process)
 
     def navigate(
         self,
@@ -260,31 +224,15 @@ class ChromiumController:
             except ChromiumError:
                 failed = True
             self._control = None
-        try:
-            if self._scope is not None:
-                self._scope.stop(self._process)
-                self._scope.release()
-                self._scope = None
-            elif self._process is not None:
-                self._process.stop()
-        except ChromiumError:
-            raise ChromiumError(Failure.CLEANUP_FAILED) from None
+        if self._process is not None:
+            self._process.stop()
         self._process = None
         if self._temp is not None:
             self._temp.retire()
             self._temp = None
-        try:
-            # Managed metadata is checked before the next launch. A damaged
-            # profile does not make confirmed scope retirement uncertain.
-            if (
-                self.spec.command != (SNAP_LAUNCHER,)
-                and self._profile._lock is not None
-            ):
-                self._profile.clear_metadata()
-        except (OSError, ChromiumError):
-            failed = True
-        finally:
-            self._profile.release()
+        # CDP metadata belongs to the profile, not to retirement. Check and
+        # clear it under the profile lock before ever starting a replacement.
+        self._profile.release()
         if failed:
             raise ChromiumError(Failure.CLEANUP_FAILED)
 

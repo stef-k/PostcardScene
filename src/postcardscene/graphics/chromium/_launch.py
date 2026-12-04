@@ -15,12 +15,10 @@ from pathlib import Path
 from types import MappingProxyType
 
 from .._capability import group_running
-from ._errors import ChromiumError, Failure
+from ._errors import ChromiumError, Deadline, Failure
 
 BLACK_PAGE = "data:text/html,%3Chtml%20style=%22background:black%22%3E%3C/html%3E"
-ENVIRONMENT_KEYS = frozenset(
-    {"PATH", "LANG", "LC_ALL", "SNAP_NAME", "SNAP_INSTANCE_NAME"}
-)
+ENVIRONMENT_KEYS = frozenset({"PATH", "LANG", "LC_ALL"})
 
 
 class BrowserContext(StrEnum):
@@ -235,12 +233,12 @@ class OwnedProcess:
     Launcher children must not escape with setsid; systemd is outer supervision.
     """
 
-    def __init__(self, argv: list[str], environment: dict[str, str], *, gated=False):
+    def __init__(self, argv: list[str], environment: dict[str, str]):
         try:
             self._child = subprocess.Popen(
                 argv,
                 env=environment,
-                stdin=subprocess.PIPE if gated else subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 shell=False,
@@ -253,21 +251,6 @@ class OwnedProcess:
         self.pid = self._child.pid
         self._reaped = False
         self._ownership_lost = False
-
-    def release_gate(self):
-        try:
-            with self._child.stdin as gate:
-                gate.write(b"launch\n")
-        except OSError:
-            raise ChromiumError(Failure.STARTUP_FAILED) from None
-
-    def close_gate(self):
-        try:
-            if self._child.stdin is not None:
-                # EOF cannot release the pre-exec gate.
-                self._child.stdin.close()
-        except OSError:
-            raise ChromiumError(Failure.CLEANUP_FAILED) from None
 
     def exited(self) -> bool:
         if self._reaped:
@@ -289,18 +272,27 @@ class OwnedProcess:
             return
         try:
             self.exited()  # Verify that we still own the unreaped leader.
-            self.close_gate()
-            os.killpg(self.pid, signal.SIGTERM)
+            self._signal_group(signal.SIGTERM)
             time.sleep(0.25)
-            os.killpg(self.pid, signal.SIGKILL)
-            # Keep the unreaped wrapper PID pinned until descendants have
-            # exited too. A successful signal is not proof of process exit.
-            deadline = time.monotonic() + 0.5
-            while not self.exited() or group_running(self.pid):
-                if time.monotonic() >= deadline:
-                    raise ChromiumError(Failure.CLEANUP_FAILED)
-                time.sleep(0.01)
-            self._child.wait(timeout=0.5)
+            self._signal_group(signal.SIGKILL)
+            # Allow for delayed process exit, including under Pi load, without
+            # extending the budget on each /proc pass or releasing the PID pin.
+            deadline = Deadline(1.0, None)
+
+            def budget():
+                return deadline.check(Failure.CLEANUP_FAILED, interval=0.01)
+
+            while not self.exited() or group_running(self.pid, budget):
+                time.sleep(budget())
+            self._child.wait(timeout=budget())
             self._reaped = True
         except (OSError, subprocess.TimeoutExpired):
             raise ChromiumError(Failure.CLEANUP_FAILED) from None
+
+    def _signal_group(self, signum):
+        try:
+            os.killpg(self.pid, signum)
+        except ProcessLookupError:
+            # Exit may win the signal. Only the subsequent verification allows
+            # the controller to release the profile or report safe retirement.
+            pass
