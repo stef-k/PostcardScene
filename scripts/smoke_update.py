@@ -168,8 +168,8 @@ def main():
         source, target = root / "source", root / "target"
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
-        assert predecessor["schema"] == "0012_backup_policy"
-        assert candidate["schema"] == "0013_override_revision"
+        assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
+        assert candidate["schema"]["alembic_head"] == "0013_override_revision"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.
