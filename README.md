@@ -117,7 +117,9 @@ mode policy, bounded hotplug polling seam and safe diagnostics; #124 runs one
 monitor in RuntimeHost, serialized with intentional signal power operations. #64 provides one packaging-neutral isolated Chromium
 lifecycle/navigation controller. #58 and #83 provide the trusted image and
 isolated web adapters, respectively. #93 connects them to runtime playback.
-Managed installation and physical support evidence remain with their owning issues.
+Ubuntu production uses only Google Chrome Stable ARM64, with the
+[signed APT prerequisite and host update policy](docs/operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
+Managed playback remains disabled during #93 qualification.
 
 ## V0 operational boundary
 
@@ -175,8 +177,8 @@ uv build --wheel --no-sources
 uv run python scripts/check_release_inputs.py
 ```
 
-When generated requirements or any installer support module (`install_inputs.py`,
-`install_host.py`, `install_preflight.py`) changes, review and refresh its corresponding `INPUT_HASHES` pin in `install.py` using `sha256sum`.
+When generated requirements or any installer support module changes, review
+and refresh its corresponding `INPUT_HASHES` pin in `install.py` using `sha256sum`.
 The release-input check requires a clean checkout, builds the final native archive
 with its manifest/external checksums, and validates the exact extracted bytes.
 

@@ -69,9 +69,35 @@ def test_collisions_never_authorize_account_change(managed_home, kind):
             home_record = home.HOME / home.RECORD
             home_record.write_bytes(home.RECORD_BYTES)
             path = home.HOME / home.COMMON / home.CONTEXTS[1]
+            (path / "profile/BrowserMetrics").rmdir()
+            (path / "profile").rmdir()
             path.rmdir()
             path.symlink_to(foreign)
     with pytest.raises((OSError, home.InstallError)):
         home.provision(identities, lambda _: pytest.fail("modified colliding home"))
     assert account.pw_dir == str(home.host.DATABASE.parent)
     assert (foreign / "keep").is_file()
+
+
+def test_existing_managed_home_keeps_legacy_data_with_fresh_chrome_profiles(
+    managed_home,
+):
+    home, account, identities = managed_home
+    runtime, _, shared, _ = identities
+    home.HOME.mkdir(mode=0o700)
+    os.chown(home.HOME, runtime, shared)
+    account.pw_dir = str(home.HOME)
+    (home.HOME / home.RECORD).write_bytes(home.RECORD_BYTES)
+    legacy = home.HOME / "snap/chromium/common/postcardscene/trusted_image/profile"
+    legacy.mkdir(parents=True)
+    data = legacy / "Cookies"
+    data.write_bytes(b"old profile remains untouched")
+    old = data.stat()
+    home.provision(identities, lambda args: subprocess.run(args, check=True))
+    for role in home.CONTEXTS:
+        root = home.HOME / "chrome" / role
+        assert (root / home.MARKER).read_bytes() == role.encode("ascii")
+        assert (root / "profile/BrowserMetrics").is_dir()
+    assert data.read_bytes() == b"old profile remains untouched"
+    assert os.path.samestat(old, data.stat())
+    home.provision(identities, lambda _: pytest.fail("replaced an existing home"))

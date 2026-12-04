@@ -266,26 +266,13 @@ def test_unavailable_service_state_uses_installer_recovery(operation):
             host.require_stopped(preflight)
 
 
-@pytest.mark.parametrize("state", ["installed", "install_required"])
-def test_closed_packages_preserve_already_installed_chromium(state):
-    plan = SimpleNamespace(
-        apt_packages=("labwc", "snapd"),
-        seat_packages=(),
-        snap=("chromium", "latest/stable"),
-        tools=(SimpleNamespace(executable="/snap/bin/chromium", state=state),),
-    )
+def test_closed_packages_leave_chrome_to_host_security_policy():
+    plan = SimpleNamespace(apt_packages=("labwc",), seat_packages=())
     calls = []
     host.install_packages(plan, lambda args, **kw: calls.append(args))
     assert calls[0][-1] == "update"
-    assert calls[1][-3:] == ("install", "labwc", "snapd")
-    assert (len(calls) == 3) == (state == "install_required")
-    if state == "install_required":
-        assert calls[-1] == (
-            "/usr/bin/snap",
-            "install",
-            "chromium",
-            "--channel=latest/stable",
-        )
+    assert calls[1][-2:] == ("install", "labwc")
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize("bootstrap_failure", [False, True])

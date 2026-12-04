@@ -135,15 +135,14 @@ def test_exact_version_rejected_before_staging(update, monkeypatch):
 
 
 def test_managed_preflight_requires_installed_packages(monkeypatch):
-    host = FixtureHost("debian", "13", "trixie")
-    host.installed.update(pf.BASE_PACKAGES + ("chromium",))
+    host = FixtureHost()
+    host.installed.update(pf.BASE_PACKAGES)
     for package, executable in pf.TOOLS:
         host.present.add("/usr/bin/" + executable)
         host.overrides[("/usr/bin/dpkg-query", "-S", "/usr/bin/" + executable)] = (
             0,
             f"{package}: /usr/bin/{executable}\n",
         )
-    host.present.add("/usr/bin/chromium")
     for unit in pf.UNITS:
         args = (
             "/usr/bin/systemctl",
@@ -184,7 +183,9 @@ def test_managed_preflight_requires_installed_packages(monkeypatch):
         "managed_graphics_conflict",
     )
     assert not any(
-        c[0] in ("/usr/bin/apt-get", "/usr/sbin/useradd") for c in host.commands
+        c[0] == "/usr/sbin/useradd"
+        or c[:2] in {("/usr/bin/apt-get", "update"), ("/usr/bin/apt-get", "install")}
+        for c in host.commands
     )
 
 

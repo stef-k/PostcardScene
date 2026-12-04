@@ -14,6 +14,11 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+if __name__ == "postcardscene_install_preflight":
+    import postcardscene_install_chrome as chrome
+else:
+    import install_chrome as chrome
+
 ROOTS = (
     "/opt/postcardscene",
     "/etc/postcardscene",
@@ -92,7 +97,6 @@ class Plan:
     apt_packages: tuple[str, ...]
     seat_packages: tuple[str, ...]
     seat: str
-    snap: tuple[str, ...]
     tools: tuple[Tool, ...]
     actions: tuple[str, ...]
     installation: str = "clean"
@@ -233,7 +237,7 @@ def package_status(host, package):
     return output.strip() == "installed"
 
 
-def owned(host, package, path):
+def package_file(host, package, path, *, prefix="/usr/"):
     status, output = host.command(("/usr/bin/dpkg-query", "-S", path))
     if status or not any(
         line in (f"{package}: {path}", f"{package}:arm64: {path}")
@@ -241,12 +245,16 @@ def owned(host, package, path):
     ):
         raise Rejected("unsupported_tool_authority")
     resolved = host.realpath(path)
-    if not resolved.startswith("/usr/"):
+    if not resolved.startswith(prefix):
         raise Rejected("unsupported_tool_authority")
     for ancestor in (Path(resolved), *Path(resolved).parents):
         info = host.lstat(str(ancestor))
         if info.st_uid != 0 or info.st_mode & 0o022:
             raise Rejected("unsupported_tool_authority")
+
+
+def owned(host, package, path):
+    package_file(host, package, path)
     status, output = host.command(("/usr/bin/dpkg", "--verify", package))
     if status or output.strip():
         raise Rejected("unsupported_tool_authority")
@@ -272,11 +280,20 @@ def package_available(host, package, distro, release):
     versions = {candidate}
     if installed and installed.group(1) != "(none)":
         versions.add(installed.group(1))
-    domains = (
-        r"(?:ports|archive|security)\.ubuntu\.com"
-        if distro == "ubuntu"
-        else r"(?:deb|security)\.debian\.org|archive\.raspberrypi\.com"
-    )
+    if package == chrome.PACKAGE + ":arm64":
+        if installed is None or installed.group(1) != candidate:
+            raise Rejected("chrome_security_update_required")
+        repository = re.escape(chrome.REPO) + "/?"
+        suite = "stable/main"
+    else:
+        domains = (
+            r"(?:ports|archive|security)\.ubuntu\.com"
+            if distro == "ubuntu"
+            else r"(?:deb|security)\.debian\.org|archive\.raspberrypi\.com"
+        )
+        repository = r"https?://(?:" + domains + r")/\S*"
+        codename = {"24.04": "noble", "26.04": "resolute", "13": "trixie"}[release]
+        suite = codename + r"(?:-updates|-security|-backports)?/\S+"
     for version in versions:
         section = re.search(
             r"^ +(?:\*\*\* )?" + re.escape(version) + r" \d+\n((?: {8,}.*\n?)*)",
@@ -290,14 +307,11 @@ def package_available(host, package, distro, release):
             for line in section.group(1).splitlines()
             if "/var/lib/dpkg/status" not in line
         ]
-        codename = {"24.04": "noble", "26.04": "resolute", "13": "trixie"}[release]
         for source in sources:
             if (
                 len(source) != 5
-                or not re.fullmatch(r"https?://(?:" + domains + r")/\S*", source[1])
-                or not re.fullmatch(
-                    codename + r"(?:-updates|-security|-backports)?/\S+", source[2]
-                )
+                or not re.fullmatch(repository, source[1])
+                or not re.fullmatch(suite, source[2])
                 or source[3:] != ["arm64", "Packages"]
             ):
                 raise Rejected("unsupported_package_authority")
@@ -497,8 +511,8 @@ def tool_check(host, package, executable):
     owned(host, package, path)
     if not host.lstat(host.realpath(path)).st_mode & 0o111:
         raise Rejected("tool_unavailable")
-    if executable in ("chromium", "wlr-randr", "wlopm"):
-        # Browser wrappers can write per-user state; Wayland clients may connect.
+    if executable in ("wlr-randr", "wlopm"):
+        # Wayland clients may connect instead of printing a version.
         status, output = host.command(
             (
                 "/usr/bin/dpkg-query",
@@ -517,39 +531,17 @@ def tool_check(host, package, executable):
     return Tool(package, path, "installed")
 
 
-def chromium_snap(host):
-    for path in (
-        "/usr/local/bin/chromium",
-        "/usr/local/bin/chromium-browser",
-        "/usr/bin/chromium",
-    ):
-        if host.exists(path):
-            raise Rejected("unsupported_tool_authority")
-    if host.exists("/usr/bin/chromium-browser"):
-        owned(host, "chromium-browser", "/usr/bin/chromium-browser")
-    if not host.exists("/snap/bin/chromium"):
-        if host.exists("/snap/chromium/current"):
+def chrome_check(host, distro, release):
+    if not package_status(host, chrome.PACKAGE + ":arm64"):
+        raise Rejected("chrome_package_required")
+    chrome.verify_source(host)
+    package_available(host, chrome.PACKAGE + ":arm64", distro, release)
+    for path in (chrome.LAUNCHER, "/opt/google/chrome/chrome"):
+        package_file(host, chrome.PACKAGE, path, prefix="/opt/google/chrome/")
+        mode = host.lstat(path).st_mode
+        if not stat.S_ISREG(mode) or not mode & 0o111:
             raise Rejected("tool_unavailable")
-        return Tool("chromium", "/snap/bin/chromium", "install_required")
-    owned(host, "snapd", "/usr/bin/snap")
-    status, output = host.command(("/usr/bin/snap", "list", "chromium"))
-    rows = output.splitlines()
-    fields = rows[1].split() if len(rows) == 2 else []
-    if (
-        status
-        or len(fields) != 6
-        or fields[0] != "chromium"
-        or not re.fullmatch(r"\d+(?:\.\d+)+", fields[1])
-        or fields[3] != "latest/stable"
-        or fields[4] not in ("canonical✓", "canonical**")
-        or fields[5] != "-"
-    ):
-        raise Rejected("unsupported_tool_authority")
-    if host.lstat("/snap/bin/chromium").st_uid != 0:
-        raise Rejected("unsupported_tool_authority")
-    if host.realpath("/snap/bin/chromium") != host.realpath("/usr/bin/snap"):
-        raise Rejected("unsupported_tool_authority")
-    return Tool("chromium", "/snap/bin/chromium", "installed")
+    return Tool(chrome.PACKAGE, chrome.LAUNCHER, "installed")
 
 
 def preflight(host=None, *, seat="logind", installation="clean"):
@@ -566,7 +558,7 @@ def preflight(host=None, *, seat="logind", installation="clean"):
         python_version = python_check(host)
         storage_check(host, installation)
         actions = service_check(host, seat, installation)
-        packages = BASE_PACKAGES + (("snapd",) if distro == "ubuntu" else ("chromium",))
+        packages = BASE_PACKAGES
         seat_packages = ("seatd",) if seat == "seatd" else ()
         for package in packages + seat_packages:
             package_available(host, package, distro, release)
@@ -576,9 +568,7 @@ def preflight(host=None, *, seat="logind", installation="clean"):
             raise Rejected("update_prerequisites_missing")
         tools = tuple(tool_check(host, p, e) for p, e in TOOLS)
         if distro == "ubuntu":
-            tools += (chromium_snap(host),)
-        else:
-            tools += (tool_check(host, "chromium", "chromium"),)
+            tools += (chrome_check(host, distro, release),)
         if installation == "installed_managed" and any(
             tool.state != "installed" for tool in tools
         ):
@@ -593,19 +583,18 @@ def preflight(host=None, *, seat="logind", installation="clean"):
                 True,
                 "/usr/bin/python3",
                 python_version,
-                "ubuntu-archive-and-canonical-snap"
+                "ubuntu-archive-and-signed-google-chrome"
                 if distro == "ubuntu"
                 else "debian-rpi-archive",
                 packages,
                 seat_packages,
                 seat,
-                ("chromium", "latest/stable") if distro == "ubuntu" else (),
                 tools,
                 actions,
                 installation,
             ),
         )
-    except Rejected as exc:
+    except (Rejected, chrome.AuthorityError) as exc:
         return Result(False, (str(exc),))
     except (OSError, ValueError, IndexError, KeyError, subprocess.SubprocessError):
         return Result(False, ("host_inspection_unavailable",))
@@ -627,8 +616,6 @@ def main():
             "Apt packages: "
             + ", ".join(result.plan.apt_packages + result.plan.seat_packages)
         )
-        if result.plan.snap:
-            print("Snap: " + " ".join(result.plan.snap))
         print(
             "Missing tools: "
             + (

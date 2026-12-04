@@ -257,8 +257,10 @@ generic x86 CI remains portability evidence. Distro differences are provisioning
 data, never alternate application or graphics architectures.
 
 The frozen result contains either safe failure categories with no plan, or a
-closed immutable package/tool/seat/action plan. Ubuntu uses archive tools and
-Canonical's Chromium snap; Debian/RPi uses native Chromium. Distro CPython
+closed immutable package/tool/seat/action plan. Ubuntu checks the separately
+installed Google Chrome Stable ARM64 package against Google's scoped signed APT
+authority. The installer package plan contains only distro archive packages.
+Other recognized host families have no production browser fallback. Distro CPython
 3.11–3.14 with venv/ensurepip is required before provisioning. Default logind/PAM
 and explicit seatd retain #62 ownership. Missing installable tools are actionable;
 unknown package authority, unsafe/non-local roots, existing unrecognized
@@ -338,33 +340,29 @@ Linux CI proves real distinct-UID SQLite/WAL/SHM and panel socket cooperation,
 private-key/Wayland/device separation and canonical runtime/web service identity.
 It does not establish ARM64 provisioning, graphics boot or physical HDMI support.
 
-### Managed Chromium home (#66)
+### Managed runtime home (#66, #93)
 
 New managed installs use the locked runtime account's private
-`/home/postcardscene` home. Both packages use two sibling profile roots below
-`snap/chromium/common/postcardscene` in that home so the Ubuntu snap can access
-them across snap revisions. The native package does not depend on Snap. The
-installer reserves the entire home, never adopts an existing tree, and publishes
-a complete directory with a root-owned ownership record before any browser starts.
-The web account and `/var/lib/postcardscene` durable SQLite authority do not change.
-C3c owns managed activation on installation and update. Packaged playback stays
-disabled until #93's checkpoints pass. Existing operator config bytes are
-preserved and updates do not install packages.
+`/home/postcardscene` home and two private Chrome roots under `chrome`. The
+installer publishes each context marker, its `profile` directory and the
+`BrowserMetrics` mount point as one subtree. systemd mounts only the two
+metrics directories read-only. App installation and update never install the
+Google package or rewrite its APT source. The host owner follows the
+[Chrome security-update policy](../operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
+The web account and durable SQLite paths do not change. Playback stays
+disabled while qualification is incomplete.
 
-The exact older managed layout has the legacy passwd home and no new home.
-An authenticated forward update checks for collisions before disruption. Only
-after DB commit, under the same recovery lock with both UIDs quiesced, does
-finish-forward publish the new home and change the runtime passwd home without
-moving files. A committed retry can finish an absent or already-published home
-transition. Nothing before DB commit changes the passwd home or browser paths.
+After database commit, finish-forward can create a previously absent managed
+home or add the new Chrome subtree to a recognized home. Both UIDs are
+quiesced under the existing recovery lock. A legacy passwd home changes without
+moving files. Existing profiles, packages and operator configuration are not
+adopted, moved or deleted. Unrecognized or unsafe Chrome paths fail closed.
+Retries recognize a fully published subtree and do not replace it.
 
-Removal keeps the private home with its accounts, outside the payload, cache and
-portable backup. A compatible reinstall reuses the recognized home, or makes the
-same transition from exact legacy preserved state after DB/key compatibility and
-process retirement checks. Interrupted ordinary installation/reinstall still
-follows its existing fail-closed staging/activation rules. Unknown paths or
-authority are never fixed by recursive repair. Browser data is private,
-replaceable local state, not portable recovery authority.
+Removal preserves the managed home and accounts. A compatible reinstall retains
+the existing tree and adds missing Chrome paths only after DB/key and process
+checks. Browser profiles are replaceable local state outside portable recovery
+authority.
 
 ### Managed removal and reinstall (#142)
 
