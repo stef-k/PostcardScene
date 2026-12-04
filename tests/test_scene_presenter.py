@@ -14,9 +14,16 @@ from postcardscene.catalog import MediaItem, get_media_item
 from postcardscene.display_planner import DisplayPlanner
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
 from postcardscene.graphics.surfaces import ContentClass, ContentSurfaces
+from postcardscene.playback_configuration import resolve_active_sequence
 from postcardscene.runtime import playback
 from postcardscene.runtime.playback import PlaybackWorker
-from postcardscene.runtime.presentation import Outcome, PresentationError
+from postcardscene.runtime.playback_state import PlaybackState
+from postcardscene.runtime.presentation import (
+    ContentSnapshot,
+    Outcome,
+    PresentationError,
+    PresentedStep,
+)
 from postcardscene.runtime.scene_presenter import ScenePresenter
 from postcardscene.settings import set_active_sequence
 
@@ -162,8 +169,8 @@ def wait_for(predicate):
         sleep(0.005)
 
 
-def command(worker, name, value=None, *, outcome=Outcome.OK):
-    assert worker.submit(name, value).result(timeout=4) == outcome
+def command(worker, name, value=None, *, outcome=Outcome.OK, timeout=4):
+    assert worker.submit(name, value).result(timeout=timeout) == outcome
 
 
 def presenter_for(composition, rendering):
@@ -353,8 +360,9 @@ def test_previous_backoff_interrupted_by_transport(
             missing = root / f"private-{number:02}.jpg"
             missing.rename(root.parent / missing.name)
 
-        command(worker, "previous", outcome=Outcome.UNAVAILABLE)
-        assert retry_failed.wait(4)
+        # Bound aggregate delivery I/O separately from the injected five-second backoff.
+        command(worker, "previous", outcome=Outcome.UNAVAILABLE, timeout=30)
+        assert retry_failed.wait(10)
         assert now == 5 and failures == list(reversed(memberships[1:]))
         result = worker.submit(interrupt)
         release_retry.set()
@@ -370,6 +378,88 @@ def test_previous_backoff_interrupted_by_transport(
     finally:
         release_retry.set()
         worker.join()
+
+
+@pytest.mark.parametrize("change", ["idle", "disable", "replace", "exhaust"])
+def test_previous_backoff_distinguishes_fresh_epoch_from_exhaustion(catalog, change):
+    db, *_ = configure_composition(catalog, pair_count=8)
+    planner = DisplayPlanner(db)
+    now = 0.0
+    shown = []
+    statuses = []
+    unavailable = False
+
+    def show(step, **kwargs):
+        shown.append(step)
+        if unavailable:
+            raise PresentationError(Outcome.UNAVAILABLE)
+        return PresentedStep(
+            ContentSnapshot(),
+            resolve_active_sequence(db, membership_id=step.membership_id),
+        )
+
+    presenter = SimpleNamespace(show=show, clear=lambda **kw: None, stop=lambda: None)
+    state = PlaybackState(
+        planner,
+        planner.configuration,
+        presenter,
+        lambda: now,
+        statuses.append,
+    )
+
+    def command(name, value=None):
+        return state.execute(
+            lambda cancel: state.command(name, value, cancel), lambda: False
+        )
+
+    def tick():
+        return state.execute(state.tick, lambda: False)
+
+    for _ in range(9):
+        assert command("next") == Outcome.OK
+    first = shown[0]
+    selected = first.sequence_id
+    unavailable = True
+    assert command("previous") == Outcome.UNAVAILABLE
+    assert shown[9:] == shown[7::-1] and tick() == 5
+    if change == "idle":
+        set_active_sequence(db, None)
+    elif change == "disable":
+        with db.transaction(write=True) as session:
+            d.get_sequence(session, selected).enabled = False
+    elif change == "replace":
+        with db.transaction(write=True) as session:
+            selected = d.create_sequence(
+                session,
+                name="Replacement",
+                mode="ordered",
+                memberships=[(first.scene_id, None)],
+            ).id
+        set_active_sequence(db, selected)
+    else:
+        command("set_output_suppressed", True)
+        assert tick() is None
+        command("set_output_suppressed", False)
+        assert tick() == 5
+
+    unavailable = False
+    now = 5.0
+    tick()
+    if change in {"idle", "disable"}:
+        assert statuses[-1].state == ("idle" if change == "idle" else "degraded")
+        assert planner.history == () and tick() == 5
+        with db.transaction(write=True) as session:
+            d.get_sequence(session, selected).enabled = True
+        set_active_sequence(db, selected)
+        now = 10.0
+    elif change == "exhaust":
+        assert statuses[-1].state != "playing" and tick() == 5
+        now = 10.0
+    tick()
+    assert statuses[-1].state == "playing"
+    assert shown[-1].sequence_id == selected
+    if change != "exhaust":
+        assert len(planner.history) == 1 and shown[-1].media == first.media
 
 
 def test_pending_image_cancellation_retires_delivery_before_next(

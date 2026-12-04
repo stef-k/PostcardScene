@@ -225,15 +225,17 @@ interrupted read-only video poll keeps the current browser, endpoint, video
 position and remaining dwell, so Pause can act on that presentation. Cancellation
 is not a failed-content attempt. Eight consecutive ordinary failed attempts retire
 to degraded black/idle for five seconds before continuing the planner. A successful
-presentation resets the budget. If a Previous target passes planning but cannot be
-presented, playback continues backward through exact history, including after any
-required backoff. Pause/Resume preserves that search and any exact target held for
-re-presentation. Explicit Next supersedes it and searches forward. If the reverse
-search reaches the oldest boundary after retiring the prior content, it ends on
-black and ordinary recovery can resume after the backoff.
-No active Sequence means intentional idle; disabled
-selection also waits five seconds for reevaluation. Ineligible occurrences consume
-the same bounded attempt budget. There is no configuration notification service.
+presentation resets the budget. Ordinary Previous planning or presentation failure
+retries backward through exact history in the same planner epoch. Pause/Resume and
+output suppression preserve that search, any exact target held for re-presentation,
+and the retry deadline. Success ends the search. Explicit Next supersedes it and
+searches forward. Genuine history exhaustion after retiring the prior content holds
+black for five seconds before ordinary forward recovery. An observed new planner
+epoch discards the old search and any held reverse target without an exhaustion
+delay. No active Sequence means intentional idle. Idle or disabled selection ends
+the search and waits five seconds for configuration reevaluation. Ineligible
+occurrences consume the same bounded attempt budget. There is no configuration
+notification service.
 
 `set_output_suppressed(bool)` retires the active owner and its content/audio,
 holds progression and retains

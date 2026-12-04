@@ -25,6 +25,8 @@ def step(kind="image", identity=1):
 
 
 class Planner:
+    epoch = object()
+
     def __init__(self, steps):
         self.steps = iter(steps)
         self.calls = []
@@ -549,6 +551,40 @@ def test_previous_replay_keeps_pause_and_rereads_duration():
     assert h.status.membership_id == 1
     assert h.status.remaining_seconds == 12 and h.status.paused
     assert h.configuration.reads[-1] == 1
+
+
+def test_previous_planning_failure_retries_backward():
+    h = Harness()
+    h.tick()
+    h.command("next")
+    plans = iter([PlanResult(PlanStatus.FAILURE), PlanResult(PlanStatus.READY, step())])
+    h.planner.previous = lambda: next(plans)
+    assert h.command("previous") == Outcome.UNAVAILABLE
+    h.tick()
+    assert h.status.membership_id == 1
+
+
+def test_held_previous_target_is_not_replayed_when_its_epoch_changes():
+    h = Harness()
+    h.tick()
+    h.command("next")
+    h.command("pause")
+    h.command("set_output_suppressed", True)
+    h.planner.previous = lambda: PlanResult(PlanStatus.READY, step())
+    assert h.command("previous") == Outcome.OK
+    assert h.status.membership_id == 1
+
+    def revalidate(held):
+        # A mode change can reset history without changing membership IDs.
+        h.planner.epoch = object()
+        return PlanResult(PlanStatus.READY, held)
+
+    h.planner.revalidate = revalidate
+    h.command("set_output_suppressed", False)
+    h.tick()
+    h.tick()
+    assert h.presenter.calls[-1] == ("show", 3, True)
+    assert h.status.membership_id == 3 and h.status.paused
 
 
 def test_clear_failure_never_shows_replacement():

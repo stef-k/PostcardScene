@@ -69,6 +69,7 @@ class DisplayPlanner:
         self._reset()
 
     def _reset(self):
+        self._epoch_token = object()
         self._streams = {}
         self._history = []
         self._cursor = -1
@@ -78,6 +79,11 @@ class DisplayPlanner:
     @property
     def history(self):
         return tuple(self._history)
+
+    @property
+    def epoch(self):
+        """Opaque identity of the current transient streams and history."""
+        return self._epoch_token
 
     @staticmethod
     def _epoch_key(configuration):
@@ -90,7 +96,8 @@ class DisplayPlanner:
             tuple((m.id, m.scene_id) for m in sequence.memberships),
         )
 
-    def _refresh(self):
+    def configuration(self):
+        """Observe active selection and reset stale history before it is reused."""
         configuration = resolve_active_sequence(self.database)
         key = self._epoch_key(configuration)
         if key != self._epoch:
@@ -108,7 +115,7 @@ class DisplayPlanner:
     def revalidate(self, step):
         """Resolve a held current identity without advancing order or history."""
         try:
-            self._refresh()
+            self.configuration()
             if self._valid_history(step):
                 return PlanResult(PlanStatus.READY, step)
             return PlanResult(PlanStatus.INELIGIBLE)
@@ -117,7 +124,7 @@ class DisplayPlanner:
 
     def _request(self, direction):
         try:
-            configuration = self._refresh()
+            configuration = self.configuration()
             if configuration.eligibility != Eligibility.READY:
                 return PlanResult(PlanStatus.INELIGIBLE)
             replay = self._replay(direction)

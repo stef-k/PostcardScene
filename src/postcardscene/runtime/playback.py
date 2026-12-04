@@ -2,12 +2,10 @@
 
 from collections import deque
 from concurrent.futures import Future
-from functools import partial
 from threading import Condition, Event, Thread
 from time import monotonic
 
 from postcardscene.display_planner import DisplayPlanner
-from postcardscene.playback_configuration import resolve_active_sequence
 from postcardscene.runtime.playback_state import PlaybackState, valid_command
 from postcardscene.runtime.presentation import (
     Outcome,
@@ -65,9 +63,10 @@ class PlaybackWorker:
         self._failure_primary_reason = None
         self._closed = False
         self._wait = wait or (lambda condition, timeout: condition.wait(timeout))
+        planner = planner if planner is not None else DisplayPlanner(database)
         self._machine = PlaybackState(
-            planner if planner is not None else DisplayPlanner(database),
-            configuration or partial(resolve_active_sequence, database),
+            planner,
+            configuration or planner.configuration,
             presenter,
             clock,
             self._publish,
