@@ -5,10 +5,13 @@ from threading import Event
 from time import monotonic
 
 import pytest
+from test_panel_coordinator import rig as rig
 
+from postcardscene import panel_client
 from postcardscene.power import Kind, PowerResult, Reason, Status
-from postcardscene.runtime.panel import PanelCoordinator
+from postcardscene.runtime.panel import Outcome, PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl
+from postcardscene.settings import set_display_power_settings
 
 
 class UnavailableBackend:
@@ -58,6 +61,51 @@ def test_status_tests_and_protection_use_coordinator_only(control):
     owner._expire_test()
     assert owner.status.diagnostic_active is None
     assert owner.status.protection_sleep
+
+
+def test_v1_status_round_trips_signal_handoff_states(rig, tmp_path, monkeypatch):
+    _, (cec, ddc, signal), db = rig
+    set_display_power_settings(db, "signal", 30, 1800)
+    now = [0.0]
+    owner = PanelCoordinator(
+        db,
+        Event(),
+        cec=cec,
+        ddc=ddc,
+        signal=signal,
+        wait_for_operating=True,
+        clock=lambda: now[0],
+    )
+    tmp_path.chmod(0o700)
+    server = PanelControl(owner, owner.stop_event, tmp_path / "panel.sock")
+    monkeypatch.setattr(panel_client, "SOCKET_PATH", str(server.path))
+
+    def check(state, desired, held):
+        response = panel_client.read_status()
+        assert response.outcome == "accepted" and response.status is not None
+        assert response.status["state"] == state
+        assert response.status["desired_active"] is desired
+        assert response.status["intentional_signal_sleep"] is held
+
+    server.start()
+    try:
+        check("starting", None, True)
+        signal.failure = Status.DEGRADED
+        sleep = owner.apply_operating(False)
+        owner._tick()
+        assert sleep.result(0) == Outcome.DEGRADED
+        check("degraded", False, True)
+        signal.failure = None
+        wake = owner.apply_operating(True)
+        owner._tick()
+        assert not wake.done()
+        check("starting", True, True)
+        now[0] = 30
+        owner._tick()
+        assert wake.result(0) == Outcome.READY
+        check("ready", True, False)
+    finally:
+        server.stop()
 
 
 @pytest.mark.parametrize(

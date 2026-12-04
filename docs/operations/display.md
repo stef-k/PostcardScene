@@ -635,7 +635,9 @@ as unavailable. Responses fit one packet of at most 1024 bytes:
 `version`, `outcome` (`accepted|unavailable|rejected|cleanup_failed`) and `status`.
 Status contains configured/lifecycle/backend, operating/protection/test and effective
 intent, physical/signal observation, evidence, fixed reason and signal-sleep
-ownership. No selectors, serials, tool output, environment or schedule data leave
+ownership. In v1 `intentional_signal_sleep` is always JSON `true` or `false` when
+configured, including startup, wake delay and degraded status.
+No selectors, serials, tool output, environment or schedule data leave
 the runtime. Accepted means submitted/read, not confirmed physical transition;
 read status to observe convergence. Signal-only evidence always leaves physical
 state unknown. On joined startup the operating and effective intent fields can be
@@ -658,8 +660,10 @@ slices of at most 50 ms, then recheck `intentional_signal_sleep` before any
 reconciliation. Signal holds that guard through every bounded wlopm operation
 and readback; CEC/DDC remain outside it. A pass already in progress finishes
 before signal off; a waiting pass skips until retained sleep/wake authority clears.
-This also applies when the panel finds signal already off. Ordinary output
-reconciliation resumes after verified wake and the configured readiness delay.
+This also applies when the panel finds signal already off. A backend setting
+change does not relinquish an unresolved Signal handoff. Ordinary output
+reconciliation resumes after verified Signal ON and the configured readiness delay.
+Failed or cancelled wake readback restarts the delay at the next verified ON.
 Neither poll waits, DB work nor wake delays hold the guard.
 
 Startup reserves panel control and starts the coordinator before the monitor.

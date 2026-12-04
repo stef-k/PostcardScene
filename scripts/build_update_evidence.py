@@ -151,7 +151,8 @@ def main():
             "hash-pinned pip 26.2.2",
             "installer host pin",
         ],
-        "limitation": "same-schema update; ancestor migration uses separate installed-target fixture",
+        "schemas": "0012_backup_policy -> 0013_override_revision",
+        "limitation": "software-only update; 0011 migration also uses a separate installed-target fixture",
     }
     (output / "provenance.json").write_text(json.dumps(evidence, indent=2) + "\n")
     print(json.dumps(evidence), flush=True)

@@ -432,8 +432,10 @@ after an explicit settings change before any command has been issued.
 Matching physical CEC/DDC or effective signal observations avoid repeated commands.
 A wake request from off/unknown must establish on and complete the configured
 wake delay before readiness; an initially confirmed on observation needs no delay.
-The allowance survives interrupted/uncertain wake readback until on is established.
-New sleep intent interrupts that allowance. Frozen lock-protected status reports
+A failed or cancelled wake observation invalidates elapsed readiness time, even
+if a newer intent superseded the observation. Verified ON starts a fresh delay.
+Diagnostic expiry does not shorten it, and a new effective sleep interrupts it.
+Only a current generation can publish readiness. Frozen lock-protected status reports
 only lifecycle, backend choices, three intent fields, effective target, physical
 and signal observations, evidence class and fixed reasons. Signal-only readiness
 always retains unknown physical state. No selector, tool output or exception text
@@ -459,12 +461,16 @@ retain output configuration. No second output loop or mode policy is introduced.
 confirmed wake and the full readiness delay. An observed already-off signal
 holds the same ownership as an attempted off. A sleep intent holds the handoff
 even if neither OFF nor a command was established. Failed readback cannot release
-it. Signal wake then needs verified ON and the full readiness delay. With the
+it. A configured backend change cannot replace a selected Signal owner while
+this handoff is unresolved. CEC/DDC physical ON is not evidence that the Wayland
+output is awake. After verified Signal ON and the full readiness delay, the new
+backend can be selected normally. With the
 #104 join the gate also holds before the first schedule decision and through its
 initial reconciliation while signal is a possible backend.
 The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
-socket exposes this gate with the fixed #112 status and diagnostic intents; see
+socket exposes this gate as a strict JSON boolean, never an internal phase, with
+the fixed #112 status and diagnostic intents. See
 [operations](../operations/display.md#live-panel-runtime-and-local-control-113).
 [The #104 target](runtime-and-scheduling.md#live-operating-target-104) waits for
 playback retirement before requesting operating sleep and uses this owner's

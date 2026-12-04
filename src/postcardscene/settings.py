@@ -45,6 +45,11 @@ class ApplicationSettings(Base):
             name="schedule_override_pair",
         ),
         CheckConstraint(
+            "typeof(schedule_override_revision) = 'integer' "
+            "AND schedule_override_revision >= 0",
+            name="schedule_override_revision",
+        ),
+        CheckConstraint(
             "typeof(default_scene_dwell_seconds) = 'integer' AND "
             "default_scene_dwell_seconds BETWEEN 1 AND 86400",
             name="default_scene_dwell_range",
@@ -64,6 +69,7 @@ class ApplicationSettings(Base):
     schedule_enabled: Mapped[bool] = mapped_column(default=False, server_default="0")
     schedule_override_active: Mapped[bool | None]
     schedule_override_until_utc: Mapped[int | None]
+    schedule_override_revision: Mapped[int] = mapped_column(server_default="0")
     timezone: Mapped[str] = mapped_column(String(255))
     active_sequence_id: Mapped[int | None] = mapped_column(
         ForeignKey("sequence.id", ondelete="SET NULL")

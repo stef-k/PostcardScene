@@ -230,6 +230,36 @@ def test_observed_expiry_survives_rollback_while_writer_blocks_cleanup(database)
     assert persisted[0] == original and persisted[1].override_active is None
 
 
+def test_identical_replacement_wins_after_failed_expiry_cleanup(database):
+    start = datetime(2026, 9, 7, tzinfo=UTC)
+    replace_operating_schedule(database, True, ())
+    set_temporary_override(database, True, 1, now=start)
+    original = get_operating_schedule(database)
+    rolled_back = start + timedelta(seconds=1)
+    with closing(sqlite3.connect(database.path, check_same_thread=False)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+
+        def between_passes(index):
+            if index == 2:
+                # Restart has no transient marker and re-evaluates the uncleared save.
+                calls, _ = run_passes(database, [rolled_back])
+                assert calls == [True]
+                writer.rollback()
+                set_temporary_override(database, True, 1, now=start)
+
+        calls, statuses = run_passes(
+            database,
+            [start, start + timedelta(seconds=62), rolled_back],
+            before=between_passes,
+        )
+    assert statuses[1].applied_active is False and statuses[1].state == "degraded"
+    assert calls == [True, False, True]
+    replacement = get_operating_schedule(database)
+    assert replacement.override_active is original.override_active is True
+    assert replacement.override_until_utc == original.override_until_utc
+    assert replacement != original
+
+
 def test_shutdown_during_exclusive_wal_contention(database, monkeypatch):
     database.check()  # Warm the application engine before taking the WAL lock.
     stop, connecting = Event(), Event()

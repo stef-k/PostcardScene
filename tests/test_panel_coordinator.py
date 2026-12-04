@@ -462,3 +462,33 @@ def test_signal_sleep_gate_survives_interrupted_off_and_uncertain_wake(rig):
     worker.stop_event.set()
     worker._tick()
     assert signal.calls == before
+
+
+def test_cancelled_first_signal_probe_keeps_sleep_handoff(rig):
+    worker, (_, ddc, signal), db = rig
+    set_display_power_settings(db, "signal", 30, 1800)
+    now = [0.0]
+    worker._clock = lambda: now[0]
+    signal.state = State.OFF
+    sleep = worker.apply_operating(False)
+    wake = []
+
+    def interrupt(method, cancelled):
+        assert method == "probe"
+        set_display_power_settings(db, "ddc", 30, 1800)
+        wake.append(worker.apply_operating(True))
+        assert cancelled()
+
+    signal.hook, signal.failure = interrupt, Status.CANCELLED
+    worker._tick()
+    assert sleep.result(0) == Outcome.SUPERSEDED
+    assert not wake[0].done() and worker.intentional_signal_sleep
+    signal.hook = signal.failure = None
+    worker._tick()
+    assert signal.calls == ["probe", "observe", "on"]
+    assert worker.status.reason == "wake_delay" and not ddc.calls
+    now[0] = 30
+    worker._tick()
+    assert wake[0].result(0) == Outcome.READY
+    worker._tick()
+    assert worker.status.active_backend == Kind.DDC

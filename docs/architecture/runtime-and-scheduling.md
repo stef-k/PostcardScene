@@ -367,10 +367,12 @@ One optional temporary bool override wins over either schedule baseline until
 its absolute UTC Unix-second expiry. Its two settings fields are both null or
 both populated. `set_temporary_override` accepts integer 1–10080 minutes (seven
 days maximum) and an optional aware UTC instant; expiry uses whole Unix seconds.
-`clear_temporary_override` resumes the schedule immediately. Expired overrides
-are ignored and `clear_expired_override` compare-clears the observed state/expiry
-pair so a different concurrent override survives. Once cleared, a backward clock
-jump cannot resurrect it. Each mutation owns a short database-only transaction.
+Every successful save atomically increments the durable override revision, even
+when both values are unchanged. `clear_temporary_override` resumes the schedule
+immediately; neither manual nor expiry clear resets the revision. Expiry cleanup
+compare-clears only the still-present save at the observed revision. A concurrent
+replacement survives, and a cleared save cannot return after a backward clock
+jump. Each mutation owns a short database-only transaction.
 
 #102 adds independently constructible `runtime.schedule.ScheduleWorker`: one
 stdlib thread sharing RuntimeHost cancellation, immediate evaluation and a fixed
@@ -388,9 +390,10 @@ reapplied. Read/evaluation and ordinary target failures retain the last successf
 state in status and retry at the bounded cadence. A partly applied target must
 reconcile even if the decision reverses to the last successful value.
 Expired overrides use the current baseline. The running worker remembers only the
-expired state/expiry pair until compare-clear succeeds or the pair changes, so a
-backward clock correction cannot revive it during retries. If cleanup never
-committed, a new process still uses the saved pair and current clock. Schedule
+expired revision until compare-clear succeeds or the save changes, so a backward
+clock correction cannot revive it during retries. A new process has no such
+marker. If cleanup never committed, it evaluates the saved override against the
+current clock and can use it again if the clock has moved behind its expiry. Schedule
 reads and expiry cleanup opt out of SQLite lock waits from connection setup onward.
 A contended compare-clear degrades and retries without reversing the decision.
 Target cleanup uncertainty is fatal, sets the shared stop event, and prevents

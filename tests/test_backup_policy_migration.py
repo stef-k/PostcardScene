@@ -42,14 +42,12 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
                 table: connection.exec_driver_sql(f'SELECT * FROM "{table}"').all()
                 for table in tables
             }
-        assert (
-            upgrade_database(db.path).schema_revision
-            == SCHEMA_REVISION
-            == "0012_backup_policy"
-        )
+        assert upgrade_database(db.path).schema_revision == SCHEMA_REVISION
         assert get_backup_policy(db) == (BackupPolicy(), BackupHistory())
         with db.engine.connect() as connection:
             for table, rows in before.items():
+                if table == "application_settings":
+                    rows = [(*row, 0) for row in rows]  # 0013 adds the revision.
                 assert (
                     connection.exec_driver_sql(f'SELECT * FROM "{table}"').all() == rows
                 )

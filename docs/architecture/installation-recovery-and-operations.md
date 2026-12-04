@@ -76,7 +76,11 @@ single revision with matching file identity; it refuses unknown/unversioned
 nonempty databases. Revisions are immutable once shipped. Future schema changes
 update the expected revision and must demonstrate preservation across upgrade.
 Identity supports comparison/recording for #26/#27 but is not by itself proof of
-backup or cross-version restore compatibility.
+backup or cross-version restore compatibility. `0013_override_revision` adds a
+nonnegative revision defaulting to zero without changing an existing override or
+other durable data. It requires the same explicit migration and old-schema
+recovery point as other forward changes. Restore still requires the archive's
+exact application version and schema.
 
 `Database.check()` validates identity/WAL, SQLite quick integrity and foreign-key
 integrity without repair. Compatibility/integrity failures raise `DatabaseError`;
@@ -516,9 +520,10 @@ and committed target-symlink scratch. Focused root tests retain finer atomic-wri
 unknown-head, post-activation failure, partial retirement and timer/final cleanup
 coverage. No extra CI lane or historical release matrix is introduced.
 
-The first pair is same-schema: upgrade/check still execute, but this is not a
-cross-release schema transition. A separate installed-target fixture executes upgrade/check from recognized
-`0011_display_power_settings` to target head, preserving prior data. Future real releases should use the immediately
+The frozen predecessor has schema `0012_backup_policy`. The current pair exercises
+a real forward migration to `0013_override_revision`, including preservation of
+the prior override and initialization of its revision. A separate installed-target
+fixture upgrades from recognized `0011_display_power_settings`. Future real releases should use the immediately
 previous supported release when available. The x86 preflight/graphics substitutions
 prove software authority only, never ARM64/Pi/HDMI/4K/acceleration/audio capability.
 

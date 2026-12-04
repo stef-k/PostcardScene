@@ -120,17 +120,17 @@ class ScheduleWorker:
     def _tick(self, remaining):
         try:
             snapshot = get_operating_schedule(self.database, nowait=True)
-            pair = snapshot.override_active, snapshot.override_until_utc
+            revision = snapshot.override_revision
             decision = evaluate_operating_schedule(
                 snapshot,
                 self._clock(),
-                override_already_expired=pair == self._expired_override,
+                override_already_expired=revision == self._expired_override,
             )
         except Exception:
             self._publish(state="degraded", reason="unavailable")
             return
-        # The wall clock can move back while the exact expired row is still present.
-        self._expired_override = pair if decision.override_expired else None
+        # A backward clock correction does not revive this save during cleanup.
+        self._expired_override = revision if decision.override_expired else None
         self._publish(desired_active=decision.active)
         cleanup_unavailable = False
         if (
@@ -143,7 +143,7 @@ class ScheduleWorker:
             except Exception:
                 cleanup_unavailable = True
             else:
-                # Either cleared or a different pair won before the atomic update.
+                # Either cleared or replaced before the atomic update.
                 self._expired_override = None
         if self.stop_event.is_set():
             return

@@ -23,7 +23,7 @@ from postcardscene.operating_schedule import (
     replace_operating_schedule,
     set_temporary_override,
 )
-from postcardscene.power import Reason, SignalBackend, State
+from postcardscene.power import Kind, PowerResult, Reason, SignalBackend, State, Status
 from postcardscene.power._types import PowerError
 from postcardscene.runtime import Lifecycle, RuntimeHost, operating_target, output
 from postcardscene.runtime.panel import Outcome as PanelOutcome
@@ -133,7 +133,8 @@ def test_monitor_yields_signal_wake_until_panel_readiness(
     assert commands[-1] == ("wlr-randr", "--on")
 
 
-def test_joined_signal_wake_retains_handoff_after_failed_sleep_and_wake_reads(
+@pytest.fixture
+def joined_signal(
     catalog, managed_configuration, endpoints, signal_output, monkeypatch
 ):
     db, _, _, policy = catalog
@@ -145,9 +146,9 @@ def test_joined_signal_wake_retains_handoff_after_failed_sleep_and_wake_reads(
     host = RuntimeHost(
         db, policy, {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True}
     )
-    panel, monitor = host.panel_coordinator, host.output_monitor
+    panel = host.panel_coordinator
     worker, playback = host.schedule_worker, host.playback_worker
-    wlopm, enabled, failed_reads, commands = signal_output
+    wlopm, *_ = signal_output
     monkeypatch.setattr(panel._backends[2]._command, "run", wlopm)
     now, wall = [0.0], datetime(2026, 9, 7, tzinfo=UTC)
     panel._clock, worker._clock = lambda: now[0], lambda: wall
@@ -161,39 +162,116 @@ def test_joined_signal_wake_retains_handoff_after_failed_sleep_and_wake_reads(
     monkeypatch.setattr(panel, "apply_operating", reconcile_intent)
     monkeypatch.setattr(operating_target, "PANEL_WAIT_SECONDS", 0)
     playback.start(initially_suppressed=True)
-    try:
-        failed_reads[0] = 2
-        worker._tick(lambda: 15)
-        assert panel.status.signal == State.UNKNOWN and monitor.reconcile() is None
-        set_temporary_override(db, True, 2, now=wall)
-        worker._tick(lambda: 15)
-        assert failed_reads[0] == 0 and not commands and not enabled[0]
-        early = monitor.reconcile()
-        worker._tick(lambda: 15)
-        assert (panel.status.reason, commands, playback.status.output_suppressed) == (
-            "wake_delay",
-            [("wlopm", "--on")],
-            True,
+    yield host, db, now, wall, signal_output
+    playback.join()
+
+
+@pytest.mark.parametrize("replacement", [None, "cec", "ddc"])
+def test_joined_signal_wake_retains_handoff_after_failed_sleep_and_wake_reads(
+    joined_signal, monkeypatch, replacement
+):
+    host, db, now, wall, (_, enabled, failed_reads, commands) = joined_signal
+    panel, monitor = host.panel_coordinator, host.output_monitor
+    worker, playback = host.schedule_worker, host.playback_worker
+    if replacement:
+        backend = panel._backends[0 if replacement == "cec" else 1]
+        physical_on = PowerResult(
+            Kind(replacement), Status.PHYSICAL, Reason.CONFIRMED, physical=State.ON
         )
-        assert early is None
-        now[0] = 15
-        failed_reads[0] = 2  # Lose both the observation and the retry's readback.
+        monkeypatch.setattr(backend, "probe", lambda _: physical_on)
+        monkeypatch.setattr(backend, "observe", lambda _: physical_on)
+    failed_reads[0] = 2
+    worker._tick(lambda: 15)
+    assert panel.status.signal == State.UNKNOWN and monitor.reconcile() is None
+    if replacement:
+        set_display_power_settings(db, replacement, 30, 1800)
+    set_temporary_override(db, True, 2, now=wall)
+    worker._tick(lambda: 15)
+    assert failed_reads[0] == 0 and not commands and not enabled[0]
+    assert panel.status.active_backend == Kind.SIGNAL
+    assert panel.status.state == "degraded" and playback.status.output_suppressed
+    assert monitor.reconcile() is None
+
+    worker._tick(lambda: 15)
+    assert (panel.status.reason, commands, playback.status.output_suppressed) == (
+        "wake_delay",
+        [("wlopm", "--on")],
+        True,
+    )
+    now[0] = 15
+    failed_reads[0] = 2  # Lose both the observation and the retry's readback.
+    panel._tick()
+    assert panel.status.signal == State.UNKNOWN and monitor.reconcile() is None
+    worker._tick(lambda: 15)  # Consume degraded result.
+    worker._tick(lambda: 15)  # Reconfirm ON and restart the full delay.
+    now[0] = 30
+    panel._tick()
+    worker._tick(lambda: 15)
+    assert playback.status.output_suppressed and monitor.reconcile() is None
+    now[0] = 45
+    panel._tick()
+    worker._tick(lambda: 15)
+    wait_for(lambda: playback.status.state == "playing")
+    assert monitor.reconcile().state == "ready"
+    assert commands == [("wlopm", "--on")] * 2
+    if replacement:
         panel._tick()
-        assert panel.status.signal == State.UNKNOWN and monitor.reconcile() is None
-        worker._tick(lambda: 15)  # Consume degraded result.
-        worker._tick(lambda: 15)  # Reconfirm ON and restart the full delay.
-        now[0] = 30
+        assert panel.status.active_backend == Kind(replacement)
+        assert panel.status.physical == State.ON
+        enabled[0] = False
+        set_display_power_settings(db, "signal", 30, 1800)
         panel._tick()
-        worker._tick(lambda: 15)
-        assert playback.status.output_suppressed and monitor.reconcile() is None
-        now[0] = 45
+        assert panel.status.active_backend == Kind.SIGNAL
+        assert panel.status.reason == "wake_delay"
+        assert monitor.reconcile() is None
+        now[0] = 75
         panel._tick()
-        worker._tick(lambda: 15)
-        wait_for(lambda: playback.status.state == "playing")
+        assert panel.status.state == "ready"
         assert monitor.reconcile().state == "ready"
-        assert commands == [("wlopm", "--on")] * 2
-    finally:
-        playback.join()
+
+
+def test_diagnostic_supersession_does_not_inherit_lost_wake_interval(
+    joined_signal, monkeypatch
+):
+    host, db, now, wall, (wlopm, _, _, commands) = joined_signal
+    panel, monitor = host.panel_coordinator, host.output_monitor
+    worker, playback = host.schedule_worker, host.playback_worker
+    worker._tick(lambda: 15)
+    set_temporary_override(db, True, 2, now=wall)
+    worker._tick(lambda: 15)
+    assert panel.status.reason == "wake_delay"
+    diagnostic = []
+
+    def interrupt(args, env, cancelled):
+        if not args and not diagnostic:
+            diagnostic.append(panel.request_test(True))
+            assert cancelled()
+            raise PowerError(Reason.TIMEOUT)
+        return wlopm(args, env, cancelled)
+
+    monkeypatch.setattr(panel._backends[2]._command, "run", interrupt)
+    now[0] = 14
+    panel._tick()
+    assert not diagnostic[0].done()
+    assert playback.status.output_suppressed and monitor.reconcile() is None
+    now[0] = 15
+    panel._tick()
+    worker._tick(lambda: 15)  # Consume the superseded operating generation.
+    now[0] = 19
+    panel._tick()
+    assert diagnostic[0].result(0) == PanelOutcome.SUPERSEDED
+    worker._tick(lambda: 15)
+    for now[0] in (30, 44.99):
+        panel._tick()
+        worker._tick(lambda: 15)
+        assert panel.status.reason == "wake_delay"
+        assert playback.status.output_suppressed and monitor.reconcile() is None
+    now[0] = 45
+    panel._tick()
+    worker._tick(lambda: 15)
+    wait_for(lambda: playback.status.state == "playing")
+    assert monitor.reconcile().state == "ready"
+    assert commands == [("wlopm", "--on")]
 
 
 def test_monitor_lifecycle_degradation_and_retained_snapshot(monkeypatch):

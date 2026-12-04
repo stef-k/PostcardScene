@@ -392,7 +392,10 @@ Flask only saves durable configuration. With playback and panel power enabled,
 the runtime evaluates current intent at startup and reevaluates within 15 seconds
 after saves, clock/timezone changes and override expiry. It never replays missed
 transitions. Configuration does not send an immediate command to the runtime.
-Expired overrides stop affecting the decision even when cleanup must retry.
+An observed expired override stays ineffective in the running process during
+cleanup retries, even after a backward clock correction. A new save replaces it
+even if the state and expiry are identical. If the runtime restarts before
+cleanup commits, it evaluates the saved override against the current clock.
 Panel readiness can take longer than one reevaluation interval.
 
 Sleep retires playback and audio before requesting panel standby. It holds

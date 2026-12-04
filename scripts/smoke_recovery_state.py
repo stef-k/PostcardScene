@@ -4,6 +4,7 @@ import json
 import secrets
 import sqlite3
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 DATABASE = Path("/var/lib/postcardscene/postcardscene.sqlite3")
@@ -34,6 +35,7 @@ def seed():
     from postcardscene.operating_schedule import (
         WeeklyWindow,
         replace_operating_schedule,
+        set_temporary_override,
     )
     from postcardscene.persistence import Database
     from postcardscene.settings import set_active_sequence, set_timezone
@@ -44,6 +46,7 @@ def seed():
     set_password(db, "recovery-original", secrets.token_urlsafe(32))
     set_timezone(db, "Europe/Athens")
     replace_operating_schedule(db, True, (WeeklyWindow(2, 321, 987),))
+    set_temporary_override(db, False, 10080, now=datetime.now(UTC))
     replace_backup_policy(db, False, "/unavailable/recovery-policy", 17, 4)
     record_backup_attempt(db, 1234567890000000000)
     with db.transaction() as session:
