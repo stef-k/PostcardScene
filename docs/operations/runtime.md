@@ -106,8 +106,8 @@ a durable cache or an application log tree.
 both configured IP transport modes; no private network namespace is introduced.
 The runtime-owned 0750 `/run/postcardscene` remains visible and read-only: connecting
 to its 0660 socket does not require directory writes. The shared primary GID
-satisfies the existing SO_PEERCRED check for the fixed `status|test_on|test_off`
-protocol. Web gets no device supplementary groups or hardware command authority.
+satisfies the existing SO_PEERCRED check for the status-only panel socket.
+Web gets no device supplementary groups or hardware command authority.
 
 #26 provisions both identities, trusted config, shared DB/WAL/SHM permissions,
 private web key, package/static assets and any proxy, then copies/enables this
@@ -388,14 +388,26 @@ the decision. **Resume schedule now** clears the override and returns to the sav
 baseline. These actions do not save an unsaved weekly draft. There is no indefinite
 override; Keep active never disables panel/static-content protection.
 
-Flask only saves durable configuration. The schedule worker reevaluates within
-15 seconds once connected, including after restarts and clock/timezone changes.
-The worker capability exists, but its live playback/panel target and RuntimeHost
-wiring remain #104; physical power and panel protection remain #10. Saving a
-schedule or override does not yet control or prove panel standby/wake, playback,
-or audio suppression. The page sends no runtime commands or hardware probes.
+Flask only saves durable configuration. With playback and panel power enabled,
+the runtime evaluates current intent at startup and reevaluates within 15 seconds
+after saves, clock/timezone changes and override expiry. It never replays missed
+transitions. Configuration does not send an immediate command to the runtime.
+An observed expired override stays ineffective in the running process during
+cleanup retries, even after a backward clock correction. A new save replaces it
+even if the state and expiry are identical. If the runtime restarts before
+cleanup commits, it evaluates the saved override against the current clock.
+Panel readiness can take longer than one reevaluation interval.
 
-
+Under the revised #104 contract, pending acceptance and merge, Sleep retires
+playback and audio before requesting panel standby. It holds
+playback even when panel standby cannot be confirmed. Wake waits for panel
+readiness and any configured wake delay, then checks current Active readiness
+at the playback release boundary. A user Pause
+survives sleep and wake. Exact video position is not guaranteed. Keep active
+cannot bypass panel protection. Unavailable operations retry on the bounded cadence.
+The [Display page](display.md#display-settings-and-status) distinguishes
+signal-only evidence from physical state. A schedule decision or blank screen
+does not prove physical standby. Physical standby/wake qualification remains #116.
 
 ## Security audit and host trust (#134)
 

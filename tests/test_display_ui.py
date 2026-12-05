@@ -20,11 +20,12 @@ def panel_peer(tmp_path, monkeypatch):
     monkeypatch.setattr(panel_client, "SOCKET_PATH", path)
     requests = []
     response = {
-        "version": 1,
+        "version": 2,
         "outcome": "accepted",
         "status": {
             "configured": True,
             **asdict(PanelStatus()),
+            "desired_active": True,
             "intentional_signal_sleep": False,
         },
     }
@@ -125,52 +126,37 @@ def test_policy_roundtrip_unavailable_and_atomic_validation(display_ui, monkeypa
         assert explanation in page
 
 
-def test_auth_csrf_and_fixed_actions(display_ui, panel_peer):
+def test_display_requires_auth_csrf_and_has_no_power_actions(display_ui):
     app, client, db, post = display_ui
-    response, requests, exchange = panel_peer
     anonymous = app.test_client()
     token = re.search(
         r'name="csrf_token"[^>]*value="([^"]+)"', anonymous.get("/login").text
     )[1]
     assert anonymous.get("/display").location.startswith("/login")
+    assert anonymous.post("/display", data={"csrf_token": token}).location.startswith(
+        "/login"
+    )
     before = (get_display_power_settings(db), get_operating_schedule(db))
-    for path in ("/display", "/display/test-wake", "/display/test-sleep"):
-        assert anonymous.post(path, data={"csrf_token": token}).location.startswith(
-            "/login"
-        )
-        for csrf in (None, "bad"):
-            assert client.post(path, data={"csrf_token": csrf}).status_code == 400
-    for path, action in (
-        ("/display/test-wake", "test_on"),
-        ("/display/test-sleep", "test_off"),
-    ):
-        assert client.get(path).status_code == 405
-        assert (
-            exchange(
-                lambda: post(path, action="arbitrary", duration=999, backend="ddc")
-            ).status_code
-            == 302
-        )
-        assert requests[-1] == {"version": 1, "action": action}
-    assert len(requests) == 2
+    for csrf in (None, "bad"):
+        assert client.post("/display", data={"csrf_token": csrf}).status_code == 400
+    for path in ("/display/test-wake", "/display/test-sleep"):
+        assert post(path).status_code == client.get(path).status_code == 404
+    assert "Diagnostic test" not in client.get("/display").text
     assert (get_display_power_settings(db), get_operating_schedule(db)) == before
-    assert "does not confirm a power transition" in client.get("/display").text
-    for outcome, message in (
-        ("rejected", "cannot override panel protection"),
-        ("cleanup_failed", "runtime recovery is required"),
-        ("unavailable", "could not be confirmed"),
-    ):
-        response["outcome"] = outcome
-        exchange(lambda: post("/display/test-wake"))
-        assert message in client.get("/display").text
 
 
 def test_physical_signal_and_degraded_status(display_ui, panel_peer):
     _, client, _, _ = display_ui
     response, requests, exchange = panel_peer
     status = response["status"]
+    status.update(desired_active=None, operating_active=None)
+    page = exchange(lambda: client.get("/display")).text
+    assert "Waiting for the first schedule decision" in page
+    assert "Unknown/degraded" in page and "Physical state confirmed" not in page
     status.update(
         state="ready",
+        desired_active=False,
+        operating_active=False,
         active_backend="cec",
         physical="off",
         evidence="physical",
@@ -178,6 +164,7 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
     )
     page = exchange(lambda: client.get("/display")).text
     assert "Physical state confirmed: off" in page
+    assert "Waiting for the first schedule decision" not in page
     status.update(
         active_backend="signal",
         physical="unknown",
@@ -192,21 +179,76 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         state="degraded", evidence="none", signal="unknown", reason="tool_missing"
     )
     assert "Unknown/degraded" in exchange(lambda: client.get("/display")).text
-    assert requests == [{"version": 1, "action": "status"}] * 3
+    assert requests == [{"version": 2, "action": "status"}] * 4
 
 
 @pytest.mark.parametrize(
     "payload",
     [
         b"broken /private/path",
-        b"x" * 1025,
         b"[]",
         b'{"version":true,"outcome":"accepted","status":{}}',
     ],
 )
 def test_bad_protocol_is_unavailable(panel_peer, payload):
-    _, _, exchange = panel_peer
+    _, requests, exchange = panel_peer
     assert exchange(panel_client.read_status, payload) == panel_client.PanelResponse()
+    assert requests == [{"version": 2, "action": "status"}]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-32"])
+def test_non_utf8_status_is_unavailable(panel_peer, encoding):
+    response, requests, exchange = panel_peer
+    # A configured response would exceed the packet bound in UTF-32.
+    response.update(
+        outcome="rejected",
+        status={
+            "configured": False,
+            "state": "unavailable",
+            "reason": "not_configured",
+        },
+    )
+    payload = json.dumps(response).encode(encoding)
+    assert len(payload) <= 1024
+    assert exchange(panel_client.read_status, payload) == panel_client.PanelResponse()
+    assert exchange(panel_client.read_status) == panel_client.PanelResponse("rejected")
+    assert requests == [{"version": 2, "action": "status"}] * 2
+
+
+@pytest.mark.parametrize(
+    "malform",
+    [
+        pytest.param(lambda raw: raw.replace(b'"version":2', b'"version":1'), id="v1"),
+        pytest.param(
+            lambda raw: raw.replace(b'"version":2', b'"version":1,"version":2'),
+            id="v1-then-v2",
+        ),
+        pytest.param(
+            lambda raw: raw.replace(b'"version":2', b'"version":2,"version":1'),
+            id="v2-then-v1",
+        ),
+        pytest.param(
+            lambda raw: raw.replace(
+                b'"intentional_signal_sleep":false',
+                b'"intentional_signal_sleep":true,"intentional_signal_sleep":false',
+            ),
+            id="duplicate-nested-status",
+        ),
+        pytest.param(lambda raw: raw + b"\xff", id="invalid-utf8"),
+        pytest.param(lambda raw: raw.ljust(1025), id="oversized"),
+    ],
+)
+def test_bad_framing_is_unavailable_without_changing_request(panel_peer, malform):
+    response, requests, exchange = panel_peer
+    valid = json.dumps(response, separators=(",", ":")).encode()
+    assert (
+        exchange(panel_client.read_status, malform(valid))
+        == panel_client.PanelResponse()
+    )
+    assert exchange(panel_client.read_status, valid) == panel_client.PanelResponse(
+        "accepted", response["status"]
+    )
+    assert requests == [{"version": 2, "action": "status"}] * 2
 
 
 def test_untrusted_status_never_reaches_page(display_ui, panel_peer):

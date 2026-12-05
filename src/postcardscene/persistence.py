@@ -12,7 +12,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.pool import NullPool
 
 APPLICATION_ID = 0x5053434E  # PSCN, SQLite file identity (not a release number).
-SCHEMA_REVISION = "0012_backup_policy"
+SCHEMA_REVISION = "0013_override_revision"
 DEFAULT_DATABASE_PATH = Path("/var/lib/postcardscene/postcardscene.sqlite3")
 
 
@@ -65,7 +65,7 @@ def check_integrity(connection):
 
 
 class Database:
-    """One engine per process; one connection/session per unit of work."""
+    """Process-local engines; one connection/session per unit of work."""
 
     def __init__(self, path=DEFAULT_DATABASE_PATH, *, timeout=5.0, create=False):
         path = Path(path)
@@ -82,15 +82,21 @@ class Database:
             database=path.as_uri(),
             query={"mode": "rwc" if create else "rw", "uri": "true"},
         )
-        self.engine = create_engine(
+        self.engine = self._engine(url, timeout)
+        self._sessions = sessionmaker(self.engine, autoflush=False)
+        # Connection setup itself can need a WAL lock, before BEGIN is emitted.
+        self._nowait_sessions = sessionmaker(self._engine(url, 0), autoflush=False)
+
+    def _engine(self, url, timeout):
+        engine = create_engine(
             url,
             poolclass=NullPool,
             connect_args={"timeout": timeout},
             hide_parameters=True,
         )
-        event.listen(self.engine, "connect", self._configure_connection)
-        event.listen(self.engine, "begin", self._begin)
-        self._sessions = sessionmaker(self.engine, autoflush=False)
+        event.listen(engine, "connect", self._configure_connection)
+        event.listen(engine, "begin", self._begin)
+        return engine
 
     @staticmethod
     def _configure_connection(connection, _record):
@@ -106,20 +112,21 @@ class Database:
 
     @staticmethod
     def _begin(connection):
+        options = connection.get_execution_options()
         connection.exec_driver_sql(
-            "BEGIN IMMEDIATE"
-            if connection.get_execution_options().get("sqlite_write")
-            else "BEGIN"
+            "BEGIN IMMEDIATE" if options.get("sqlite_write") else "BEGIN"
         )
 
     @contextmanager
-    def transaction(self, *, write=False):
+    def transaction(self, *, write=False, nowait=False):
         """Commit success, roll back failure, always close; no implicit retries.
 
         write=True reserves SQLite's writer before reading a mutable snapshot.
         Use only for short DB-only units, including catalog and Source edits.
+        nowait=True leaves lock contention to the caller's next periodic pass.
         """
-        with self._sessions.begin() as session:
+        sessions = self._nowait_sessions if nowait else self._sessions
+        with sessions.begin() as session:
             require_schema(
                 session.connection(execution_options={"sqlite_write": write})
             )

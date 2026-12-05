@@ -141,13 +141,14 @@ def test_override_precedence_expiry_restart_and_backward_clock(database, active)
         reopened.engine.dispose()
 
 
-def test_compare_clear_preserves_concurrent_override(database):
+@pytest.mark.parametrize("identical", [False, True])
+def test_compare_clear_preserves_concurrent_override(database, identical):
     now = instant("2026-09-07T10:00:00")
     set_temporary_override(database, True, 1, now=now)
     observed = get_operating_schedule(database)
     writer = Database(database.path)
     try:
-        set_temporary_override(writer, False, 10080, now=now)
+        set_temporary_override(writer, identical, 1 if identical else 10080, now=now)
         newer = get_operating_schedule(writer)
         assert not clear_expired_override(
             database, observed, now=now + timedelta(minutes=1)

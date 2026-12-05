@@ -5,6 +5,7 @@ import socket
 from dataclasses import dataclass
 
 SOCKET_PATH = "/run/postcardscene/panel-control.sock"
+VERSION = 2
 LIMIT = 1024
 TIMEOUT = 0.1
 
@@ -36,12 +37,25 @@ VOCABULARY = {
     ),
 }
 BOOL_FIELDS = (
-    "desired_active",
-    "operating_active",
     "protection_sleep",
     "signal_sleep_owned",
     "intentional_signal_sleep",
 )
+INTENT_FIELDS = ("desired_active", "operating_active")
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate panel JSON member.")
+        result[key] = value
+    return result
+
+
+def decode_packet(raw: bytes) -> object:
+    """Parse a UTF-8 panel packet, rejecting duplicates in every JSON object."""
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
 
 
 @dataclass(frozen=True)
@@ -50,13 +64,13 @@ class PanelResponse:
     status: dict | None = None
 
 
-def _decode(raw):
-    response = json.loads(raw)
+def _decode(raw: bytes) -> PanelResponse:
+    response = decode_packet(raw)
     if (
         type(response) is not dict
         or set(response) != {"version", "outcome", "status"}
         or type(response["version"]) is not int
-        or response["version"] != 1
+        or response["version"] != VERSION
         or response["outcome"]
         not in ("accepted", "unavailable", "rejected", "cleanup_failed")
     ):
@@ -72,9 +86,8 @@ def _decode(raw):
         }:
             raise ValueError
         return PanelResponse(response["outcome"])
-    if set(status) != set(VOCABULARY) | set(BOOL_FIELDS) | {
-        "configured",
-        "diagnostic_active",
+    if set(status) != set(VOCABULARY) | set(BOOL_FIELDS) | set(INTENT_FIELDS) | {
+        "configured"
     }:
         raise ValueError
     for key, allowed in VOCABULARY.items():
@@ -82,9 +95,9 @@ def _decode(raw):
             raise ValueError
     if any(type(status[key]) is not bool for key in BOOL_FIELDS):
         raise ValueError
-    if (
-        status["diagnostic_active"] is not None
-        and type(status["diagnostic_active"]) is not bool
+    if any(
+        status[key] is not None and type(status[key]) is not bool
+        for key in INTENT_FIELDS
     ):
         raise ValueError
     if status["evidence"] != "physical" and status["physical"] != "unknown":
@@ -92,27 +105,17 @@ def _decode(raw):
     return PanelResponse(response["outcome"], status)
 
 
-def _exchange(action):
+def read_status():
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
             client.settimeout(TIMEOUT)
             client.connect(SOCKET_PATH)
-            client.sendall(json.dumps({"version": 1, "action": action}).encode("ascii"))
+            client.sendall(
+                json.dumps({"version": VERSION, "action": "status"}).encode("ascii")
+            )
             raw, _, flags, _ = client.recvmsg(LIMIT)
             if not raw or flags & socket.MSG_TRUNC:
                 return PanelResponse()
         return _decode(raw)
     except (OSError, ValueError, TypeError, RecursionError):
         return PanelResponse()
-
-
-def read_status():
-    return _exchange("status")
-
-
-def test_wake():
-    return _exchange("test_on")
-
-
-def test_sleep():
-    return _exchange("test_off")

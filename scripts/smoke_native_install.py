@@ -53,8 +53,9 @@ def worker(action):
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
             client.settimeout(2)
             client.connect(str(SOCKET))
-            client.sendall(b'{"version":1,"action":"status"}')
-            assert json.loads(client.recv(1024))["outcome"] == "unavailable"
+            client.sendall(b'{"version":2,"action":"status"}')
+            response = json.loads(client.recv(1024))
+            assert response["version"] == 2 and response["outcome"] == "unavailable"
         for operation in (
             lambda: SOCKET.unlink(),
             lambda: (SOCKET.parent / "foreign").write_text("forbidden"),

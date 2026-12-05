@@ -1,4 +1,4 @@
-"""Current-state schedule convergence; real operating target wiring belongs to #104."""
+"""Current-state schedule convergence over one bounded operating target."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -9,7 +9,7 @@ from time import monotonic
 from typing import Literal, Protocol
 
 from postcardscene.operating_schedule import (
-    clear_expired_override,
+    compare_clear_override,
     evaluate_operating_schedule,
     get_operating_schedule,
 )
@@ -25,14 +25,17 @@ class OperatingResult(StrEnum):
 
 
 class OperatingTarget(Protocol):
-    """Bounded synchronous operation; observe cancellation and return fixed results.
+    """Converge within the pass's remaining seconds and observe shutdown separately.
 
     Ordinary exceptions mean unavailable. Uncertain ownership/cleanup MUST return
     CLEANUP_FAILED. The coordinator cannot interrupt an uncooperative callback.
     """
 
     def __call__(
-        self, active: bool, cancelled: Callable[[], bool]
+        self,
+        active: bool,
+        cancelled: Callable[[], bool],
+        remaining: Callable[[], float],
     ) -> OperatingResult: ...
 
 
@@ -70,6 +73,8 @@ class ScheduleWorker:
         self._lock = Lock()
         self._status = ScheduleStatus()
         self._failure = None
+        self._target_unsettled = False
+        self._expired_override = None
         # Preserve process exit if a target violates its bounded-call contract.
         self.thread = Thread(target=self._run, name="schedule", daemon=True)
 
@@ -112,26 +117,42 @@ class ScheduleWorker:
         if self.failure is not None:
             raise RuntimeError("Schedule worker failed: " + self.failure)
 
-    def _tick(self):
+    def _tick(self, remaining):
         try:
-            snapshot = get_operating_schedule(self.database)
-            now = self._clock()
-            decision = evaluate_operating_schedule(snapshot, now)
+            snapshot = get_operating_schedule(self.database, nowait=True)
+            revision = snapshot.override_revision
+            decision = evaluate_operating_schedule(
+                snapshot,
+                self._clock(),
+                override_already_expired=revision == self._expired_override,
+            )
         except Exception:
             self._publish(state="degraded", reason="unavailable")
             return
+        # A backward clock correction does not revive this save during cleanup.
+        self._expired_override = revision if decision.override_expired else None
         self._publish(desired_active=decision.active)
         cleanup_unavailable = False
-        if decision.override_expired and not self.stop_event.is_set():
+        if (
+            decision.override_expired
+            and not self.stop_event.is_set()
+            and remaining() > 0
+        ):
             try:
-                clear_expired_override(self.database, snapshot, now=now)
+                compare_clear_override(self.database, snapshot, nowait=True)
             except Exception:
                 cleanup_unavailable = True
+            else:
+                # Either cleared or replaced before the atomic update.
+                self._expired_override = None
         if self.stop_event.is_set():
             return
-        if self.status.applied_active != decision.active:
+        if self._target_unsettled or self.status.applied_active != decision.active:
+            # A partly applied transition can change an owner before failing.
+            # Even a reversal to the last successful intent must reconcile it.
+            self._target_unsettled = True
             try:
-                result = self.target(decision.active, self.stop_event.is_set)
+                result = self.target(decision.active, self.stop_event.is_set, remaining)
             except Exception:
                 result = OperatingResult.UNAVAILABLE
             if result == OperatingResult.CLEANUP_FAILED:
@@ -140,6 +161,7 @@ class ScheduleWorker:
             if result != OperatingResult.APPLIED:
                 self._publish(state="degraded", reason="unavailable")
                 return
+            self._target_unsettled = False
             self._publish(applied_active=decision.active)
         self._publish(
             state="degraded" if cleanup_unavailable else "ready",
@@ -149,11 +171,15 @@ class ScheduleWorker:
     def _run(self):
         try:
             while not self.stop_event.is_set():
-                started = self._elapsed()
-                self._tick()
+                deadline = self._elapsed() + POLL_SECONDS
+
+                def remaining():
+                    return max(0.0, deadline - self._elapsed())
+
+                self._tick(remaining)
                 # Account for bounded operation time; never replay missed ticks.
                 if not self.stop_event.is_set():
-                    self._wait(max(0.0, POLL_SECONDS - (self._elapsed() - started)))
+                    self._wait(remaining())
         except BaseException:
             self._fatal("worker_failed")
         finally:

@@ -127,7 +127,10 @@ def update_drill(
         assert ACTIVE.with_name("venv.postcardscene-update.new").is_symlink()
     pairs = {p: p.read_bytes() for p in destination.iterdir()}
     invoke(target, destination)
-    assert state("snapshot") == expected
+    upgraded = json.loads(expected)
+    # 0013 appends the revision without changing any predecessor data.
+    upgraded["application_settings"][0].append(0)
+    assert json.loads(state("snapshot")) == upgraded
     assert all(p.read_bytes() == data for p, data in preserved.items())
     assert all(p.read_bytes() == data for p, data in pairs.items())
     assert len(list(destination.glob("*.tar.gz"))) >= 1
@@ -165,9 +168,8 @@ def main():
         source, target = root / "source", root / "target"
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
-        assert predecessor["schema"] == candidate["schema"], (
-            "First-release same-schema fixture changed"
-        )
+        assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
+        assert candidate["schema"]["alembic_head"] == "0013_override_revision"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.

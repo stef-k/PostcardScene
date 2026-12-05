@@ -55,13 +55,18 @@ class Backend:
 
 
 @pytest.fixture
-def rig(tmp_path):
+def rig(tmp_path, request):
     db = Database(tmp_path / "panel.sqlite3")
     upgrade_database(db.path)
     set_display_power_settings(db, "auto", 0, 1800)
     backends = [Backend(kind) for kind in Kind]
     worker = PanelCoordinator(
-        db, Event(), cec=backends[0], ddc=backends[1], signal=backends[2]
+        db,
+        Event(),
+        cec=backends[0],
+        ddc=backends[1],
+        signal=backends[2],
+        wait_for_operating=getattr(request, "param", False),
     )
     yield worker, backends, db
     if worker.thread.ident is not None:
@@ -87,34 +92,23 @@ def test_startup_idempotence_and_real_event_wakeup(rig):
     assert worker.status.state == "stopped"
 
 
-def test_closed_hierarchy_and_fixed_diagnostic_expiry(rig):
+def test_protection_overrides_operating_and_release_reuses_current_intent(rig):
     worker, (cec, _, _), _ = rig
-    now = [0.0]
-    worker._clock = lambda: now[0]
     worker._tick()
-    worker.apply_operating(False)
-    worker._tick()
-    worker.request_test(True)
-    worker._tick()
-    assert worker.status.physical == State.ON
     worker.set_protection(True)
     worker._tick()
-    assert worker.request_test(True).result() == Outcome.REJECTED
-    worker.apply_operating(True)
+    active = worker.apply_operating(True)
     worker._tick()
+    assert active.result() == Outcome.READY
+    assert worker.status.operating_active and not worker.status.desired_active
     assert worker.status.physical == State.OFF
-    worker.request_test(False)
-    worker.set_protection(False)
+
+    cleared = worker.set_protection(False)
+    assert worker.status_for_intent(active) is None
     worker._tick()
-    assert worker.status.physical == State.OFF
-    now[0] = 4.99
-    worker._tick()
-    assert worker.status.physical == State.OFF
-    now[0] = 5.0
-    worker._tick()
+    assert cleared.result() == Outcome.READY
     assert worker.status.physical == State.ON
-    assert worker.status.diagnostic_active is None
-    assert [c for c in cec.calls if c in {"on", "off"}] == ["off", "on", "off", "on"]
+    assert [c for c in cec.calls if c in {"on", "off"}] == ["off", "on"]
 
 
 @pytest.mark.parametrize("choice,selected", [("cec", Kind.CEC), ("auto", Kind.DDC)])
@@ -148,7 +142,7 @@ def test_signal_truth_and_sleeping_backend_change(rig):
 
 
 def test_unknown_owner_retries_without_fallback_and_fatal_cleanup(rig):
-    worker, (cec, ddc, signal), _ = rig
+    worker, (cec, ddc, signal), db = rig
     cec.failure = Status.DEGRADED
     worker._tick()
     worker._tick()
@@ -157,14 +151,28 @@ def test_unknown_owner_retries_without_fallback_and_fatal_cleanup(rig):
     cec.failure = None
     worker._tick()
     assert worker.status.state == "ready"
-    cec.failure = Status.CLEANUP_FAILED
+    assert worker.status.physical == State.ON
+    set_display_power_settings(db, "cec", 0, 1800)
+    cec.failure = Status.UNAVAILABLE
+    worker._tick()
+    assert worker.status.active_backend == Kind.CEC
+    assert worker.status.state == "degraded"
+    assert worker.status.physical == State.UNKNOWN and worker.status.evidence == "none"
+    cec.failure = None
+    worker._tick()
+    assert worker.status.state == "ready" and worker.status.physical == State.ON
+    set_display_power_settings(db, "ddc", 0, 1800)
+    ddc.failure = Status.CLEANUP_FAILED
     worker._tick()
     assert worker.stop_event.is_set()
+    assert worker.status.active_backend == Kind.CEC
     assert worker.status.state == "error"
-    assert not ddc.calls and not signal.calls
+    assert worker.status.reason == Reason.CLEANUP_FAILED
+    assert worker.status.physical == State.UNKNOWN and worker.status.evidence == "none"
+    assert ddc.calls == ["probe"] and not signal.calls
 
 
-def test_wake_handshake_and_diagnostic_expiry_during_delay(rig):
+def test_wake_handshake_restarts_after_operating_sleep_during_delay(rig):
     worker, (cec, _, _), db = rig
     now = [0.0]
     worker._clock = lambda: now[0]
@@ -173,10 +181,11 @@ def test_wake_handshake_and_diagnostic_expiry_during_delay(rig):
     assert worker.status.state == "ready"
     worker.apply_operating(False)
     worker._tick()
-    result = worker.request_test(True)
+    result = worker.apply_operating(True)
     worker._tick()
     assert not result.done() and worker.status.reason == "wake_delay"
     now[0] = 5
+    worker.apply_operating(False)
     worker._tick()
     assert result.result() == Outcome.SUPERSEDED
     assert worker.status.physical == State.OFF
@@ -197,6 +206,9 @@ def test_settings_failure_holds_last_state_and_redacts(rig, monkeypatch):
     calls = list(cec.calls)
     pending = worker.apply_operating(False)
     original = panel.get_display_power_settings
+    before_read = worker.status
+    assert before_read.desired_active is False and before_read.state == "starting"
+    assert before_read.physical == State.ON
 
     def fail(_):
         raise RuntimeError("secret /device/path")
@@ -205,7 +217,8 @@ def test_settings_failure_holds_last_state_and_redacts(rig, monkeypatch):
     worker._tick()
     assert pending.result() == Outcome.DEGRADED
     assert cec.calls == calls
-    assert worker.status.desired_active is True
+    assert worker.status.desired_active is False and worker.status.physical == State.ON
+    assert worker.status.reason == "settings_unavailable"
     assert "secret" not in repr(worker.status)
     monkeypatch.setattr(panel, "get_display_power_settings", original)
     worker._tick()
@@ -263,6 +276,24 @@ def test_new_intent_cancels_inflight_generation(rig):
     assert cec.calls == ["probe"]
     worker._tick()
     assert worker.status.physical == State.OFF
+
+
+def test_ready_future_completing_after_supersession_has_no_authority(rig, monkeypatch):
+    worker, _, _ = rig
+    wake = worker.apply_operating(True)
+    complete = wake.set_result
+
+    def finish_after_protection(outcome):
+        worker.set_protection(True)
+        complete(outcome)
+
+    monkeypatch.setattr(wake, "set_result", finish_after_protection)
+    worker._tick()
+    assert wake.result(0) == Outcome.READY
+    assert worker.status.state == "starting" and worker.status.desired_active is False
+    worker._tick()
+    assert worker.status.state == "ready" and worker.status.physical == State.OFF
+    assert worker.status_for_intent(wake) is None
 
 
 def test_lost_sleep_readback_retains_authority_and_can_wake(rig):
@@ -392,34 +423,6 @@ def test_precancelled_start_has_no_backend_calls(rig):
     assert worker.apply_operating(True).result() == Outcome.STOPPED
 
 
-def test_diagnostic_expiry_during_io_reconverges_immediately(rig):
-    worker, (cec, _, _), _ = rig
-    now = [0.0]
-    worker._clock = lambda: now[0]
-    worker.apply_operating(False)
-    worker.request_test(True)
-
-    def expire(method, cancelled):
-        now[0] = 5.0
-        cec.hook = None
-        assert cancelled()
-
-    cec.hook = expire
-    deadlines = []
-
-    def wait(deadline):
-        deadlines.append(deadline)
-        if len(deadlines) == 2:
-            worker.stop_event.set()
-
-    worker._wait = wait
-    worker.start()
-    worker.thread.join(2)
-    worker.join()
-    assert deadlines == [5.0, 20.0]
-    assert cec.state == State.OFF
-
-
 def test_auto_can_skip_newly_definitive_unavailability_before_any_command(rig):
     worker, (cec, ddc, signal), _ = rig
     cec.failure = Status.DEGRADED
@@ -446,13 +449,14 @@ def test_signal_sleep_gate_survives_interrupted_off_and_uncertain_wake(rig):
 
     signal.hook = interrupt
     worker._tick()
-    # The off call changed intent before readback publication. The old ON
-    # observation cannot permit output reconciliation during uncertain ownership.
-    assert worker.status.signal == State.ON
+    # The off call superseded its own readback. Neither the old ON nor the
+    # superseded OFF can be published, and uncertain ownership still holds.
+    assert worker.status.signal == State.UNKNOWN and worker.status.evidence == "none"
     assert worker.intentional_signal_sleep
     signal.failure = Status.DEGRADED
+    set_display_power_settings(db, "ddc", 0, 1800)
     worker._tick()
-    assert worker.intentional_signal_sleep
+    assert worker.intentional_signal_sleep and not ddc.calls
     signal.failure = None
     signal.hook = None
     worker._tick()
@@ -462,3 +466,115 @@ def test_signal_sleep_gate_survives_interrupted_off_and_uncertain_wake(rig):
     worker.stop_event.set()
     worker._tick()
     assert signal.calls == before
+
+
+def test_cancelled_first_signal_probe_keeps_sleep_handoff(rig):
+    worker, (_, ddc, signal), db = rig
+    set_display_power_settings(db, "signal", 30, 1800)
+    now = [0.0]
+    worker._clock = lambda: now[0]
+    signal.state = State.OFF
+    sleep = worker.apply_operating(False)
+    wake = []
+
+    def interrupt(method, cancelled):
+        assert method == "probe"
+        set_display_power_settings(db, "ddc", 30, 1800)
+        wake.append(worker.apply_operating(True))
+        assert cancelled()
+
+    signal.hook, signal.failure = interrupt, Status.CANCELLED
+    worker._tick()
+    assert sleep.result(0) == Outcome.SUPERSEDED
+    assert not wake[0].done() and worker.intentional_signal_sleep
+    signal.hook = signal.failure = None
+    worker._tick()
+    assert signal.calls == ["probe", "observe", "on"]
+    assert worker.status.reason == "wake_delay" and not ddc.calls
+    now[0] = 30
+    worker._tick()
+    assert wake[0].result(0) == Outcome.READY
+    worker._tick()
+    assert worker.status.active_backend == Kind.DDC
+
+
+def test_signal_off_observed_during_backend_change_requires_wake(rig):
+    worker, (_, ddc, signal), db = rig
+    now = [0.0]
+    worker._clock = lambda: now[0]
+    set_display_power_settings(db, "signal", 30, 1800)
+    worker._tick()
+    assert worker.status.state == "ready" and signal.calls == ["probe"]
+
+    signal.state = State.OFF
+    set_display_power_settings(db, "ddc", 30, 1800)
+    worker._tick()
+    assert worker.status.active_backend == Kind.SIGNAL
+    assert worker.intentional_signal_sleep and worker.status.reason == "wake_delay"
+    assert signal.calls == ["probe", "observe", "on"] and not ddc.calls
+
+    now[0] = 30
+    worker._tick()
+    assert worker.status.state == "ready" and not ddc.calls
+    worker._tick()
+    assert worker.status.active_backend == Kind.DDC and ddc.calls == ["probe"]
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True, ids=["joined"])
+@pytest.mark.parametrize(
+    "blocker", ["sleep", "protection", "superseded", "stop", "cleanup"]
+)
+def test_missing_startup_signal_does_not_replace_over_intent_or_cleanup(rig, blocker):
+    worker, (_, ddc, signal), db = rig
+    set_display_power_settings(db, "signal", 30, 1800)
+    signal.failure = Status.UNAVAILABLE
+    worker.apply_operating(True)
+    worker._tick()
+    assert worker.intentional_signal_sleep and signal.calls == ["probe"]
+    set_display_power_settings(db, "ddc", 30, 1800)
+
+    if blocker == "sleep":
+        worker.apply_operating(False)
+    elif blocker == "protection":
+        worker.set_protection(True)
+    elif blocker == "superseded":
+        signal.hook = lambda *_: worker.apply_operating(True)
+    elif blocker == "stop":
+        signal.hook = lambda *_: worker.stop_event.set()
+    elif blocker == "cleanup":
+        signal.failure = Status.CLEANUP_FAILED
+
+    worker._tick()
+    assert signal.calls == ["probe", "observe"] and not ddc.calls
+    assert (
+        worker.status.active_backend == Kind.SIGNAL and worker.intentional_signal_sleep
+    )
+    assert worker.stop_event.is_set() == (blocker in {"stop", "cleanup"})
+    assert (worker.failure == "cleanup_failed") == (blocker == "cleanup")
+
+
+def test_superseded_signal_to_ddc_replacement_has_no_stale_evidence(rig):
+    worker, (_, ddc, _), db = rig
+    set_display_power_settings(db, "signal", 0, 1800)
+    worker._tick()
+    assert worker.status.state == "ready" and worker.status.signal == State.ON
+    set_display_power_settings(db, "ddc", 0, 1800)
+    ddc.state = State.OFF
+
+    def interrupt(method, cancelled):
+        if method == "on":
+            pending = worker.status
+            assert pending.active_backend == Kind.DDC and pending.state == "starting"
+            assert pending.signal == pending.physical == State.UNKNOWN
+            assert pending.evidence == "none"
+            worker.set_protection(True)
+            assert cancelled()
+
+    ddc.hook = interrupt
+    worker._tick()
+    assert worker.status.state == "starting"
+    assert worker.status.evidence == "none"  # The cancelled ON result cannot publish.
+    worker._tick()
+    assert worker.status.active_backend == Kind.DDC and worker.status.state == "ready"
+    assert worker.status.operating_active and worker.status.protection_sleep
+    assert worker.status.physical == State.OFF and worker.status.signal == State.UNKNOWN

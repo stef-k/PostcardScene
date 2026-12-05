@@ -101,7 +101,10 @@ in Chrome SceneCanvas, with optional, explicitly routed HDMI audio. See the
 tested profiles, mounted-media limits and unqualified combinations, including
 HEVC and native 4K source video.
 
-Display power management is separate from graphics rendering. The application should support configurable schedules and attempt physical panel standby using the best available method:
+Display power management is separate from graphics rendering. With playback and
+panel power enabled, the operating schedule silences playback before requesting
+panel standby. Playback resumes only after panel wake is ready, and stays paused
+if you had paused it. The panel coordinator can use:
 
 1. HDMI-CEC for compatible TVs.
 2. DDC/CI for compatible monitors.
@@ -269,9 +272,11 @@ Python file selected by `POSTCARDSCENE_CONFIG`; the runtime loader does not impo
 Flask. A configured missing/unreadable file or incompatible database fails runtime
 startup. The runtime performs explicitly requested catalog refreshes and monitors the
 shared graphics output. Trusted configuration can enable local playback or panel
-power. See [runtime operations](docs/operations/runtime.md) and
+power. With both enabled, the [live operating schedule](docs/architecture/runtime-and-scheduling.md#live-operating-target-104)
+drives playback suppression and panel intent. Standalone development without both
+owners does not run that schedule. See [runtime operations](docs/operations/runtime.md) and
 [panel runtime operations](docs/operations/display.md#live-panel-runtime-and-local-control-113).
-Automatic scans and scheduling are not connected.
+Automatic catalog scans are not connected.
 Web and runtime restart independently; Overview still reports runtime unavailable
 until a later issue chooses and connects IPC.
 
@@ -481,7 +486,9 @@ the host timezone database installed and current. This stores appliance
 configuration only: it does not change the host clock. **Schedule** uses this
 timezone for weekly active windows and bounded temporary active/sleep overrides;
 see the [schedule operator guide](docs/operations/runtime.md#weekly-schedule-and-temporary-overrides).
-Schedule shows configured intent; live playback/panel integration remains pending. The dark/light toggle remains a browser-local presentation choice.
+Schedule shows configured intent rather than observed panel state. Physical
+standby and wake depend on the display and backend. The dark/light toggle remains
+a browser-local presentation choice.
 
 **Overview** shows the installed application version and the exact schema revision
 only after the shared database health check succeeds. An unsuccessful check shows

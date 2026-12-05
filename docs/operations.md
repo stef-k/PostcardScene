@@ -77,9 +77,9 @@ See [Panel power capabilities (#111)](operations/display.md#panel-power-capabili
 
 See [Live panel runtime and local control (#113)](operations/display.md#live-panel-runtime-and-local-control-113).
 
-## Display settings, status and tests
+## Display settings and status
 
-See [Display settings, status and tests](operations/display.md#display-settings-status-and-tests).
+See [Display settings and status](operations/display.md#display-settings-and-status).
 
 ## Installed read-only diagnostics (#141)
 

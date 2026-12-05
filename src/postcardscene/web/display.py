@@ -1,4 +1,4 @@
-"""Authenticated display policy and fixed local panel diagnostics."""
+"""Authenticated display policy and read-only local panel status."""
 
 from flask import (
     Blueprint,
@@ -70,26 +70,7 @@ def index():
     return render_template(
         "display.html",
         form=form,
-        test_form=FlaskForm(),
         policy=policy,
         live=live,
         error=error,
     ), 503 if error else 200
-
-
-@display.post("/display/test-wake")
-@display.post("/display/test-sleep", endpoint="test_sleep")
-@login_required
-def test_wake():
-    form = FlaskForm()
-    if form.validate_on_submit():
-        wake = request.endpoint == "display.test_wake"
-        result = panel_client.test_wake() if wake else panel_client.test_sleep()
-        feedback = {
-            "accepted": "Diagnostic test submitted for five seconds; this does not confirm a power transition. Refresh live status to check convergence.",
-            "unavailable": "Runtime panel status unavailable. Diagnostic test could not be confirmed.",
-            "rejected": "Diagnostic test rejected. Test wake cannot override panel protection.",
-            "cleanup_failed": "Runtime panel failure. Diagnostic test cannot proceed; runtime recovery is required.",
-        }
-        flash(feedback[result.outcome])
-    return redirect(url_for("display.index"))

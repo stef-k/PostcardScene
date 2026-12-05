@@ -108,10 +108,16 @@ class PlaybackWorker:
                     self._video_ticket = object()
                 self._status = status
 
-    def start(self):
+    def start(self, *, initially_suppressed=False):
+        if initially_suppressed and self.thread.ident is None:
+            # No presentation exists to retire before the first schedule decision.
+            self._machine.suppressed = True
+            self._machine.report("idle", "suppressed")
         self.thread.start()
 
-    def submit(self, name, value=None, *, video_ticket=_CURRENT_VIDEO):
+    def submit(
+        self, name, value=None, *, video_ticket=_CURRENT_VIDEO, release_if_ready=None
+    ):
         """Submit a command, optionally authorized by an earlier control snapshot."""
         result = Future()
         with self._condition:
@@ -131,7 +137,7 @@ class PlaybackWorker:
             elif len(self._commands) >= MAILBOX_LIMIT:
                 result.set_result(Outcome.BUSY)
             else:
-                self._commands.append((name, value, result, current))
+                self._commands.append((name, value, result, current, release_if_ready))
                 if name in {
                     "next",
                     "previous",
@@ -144,8 +150,10 @@ class PlaybackWorker:
                 self._condition.notify_all()
         return result
 
-    def set_output_suppressed(self, suppressed):
-        return self.submit("set_output_suppressed", suppressed)
+    def set_output_suppressed(self, suppressed, *, release_if_ready=None):
+        return self.submit(
+            "set_output_suppressed", suppressed, release_if_ready=release_if_ready
+        )
 
     def request_static_owner_check(self):
         """Coalesce the existing output sample into a playback-owner wakeup."""
@@ -212,7 +220,7 @@ class PlaybackWorker:
                 self._closed = True
                 pending = tuple(self._commands)
                 self._commands.clear()
-            for _, _, result, _ in pending:
+            for _, _, result, _, _ in pending:
                 if result.set_running_or_notify_cancel():
                     result.set_result(Outcome.REJECTED)
             self._machine.content = None
@@ -243,8 +251,11 @@ class PlaybackWorker:
                 self._machine.execute(self._machine.check_static_owner, cancelled)
                 continue
             if command is not None:
-                name, value, result, submitted_ticket = command
+                name, value, result, submitted_ticket, release_if_ready = command
                 if result.set_running_or_notify_cancel():
+                    if self.stop_event.is_set():
+                        result.set_result(Outcome.REJECTED)
+                        continue
                     # A queued control belongs to the video visible on submission,
                     # even when Previous replays the same catalog identity.
                     if name in _VIDEO_COMMANDS and (
@@ -254,7 +265,9 @@ class PlaybackWorker:
                         continue
                     try:
                         outcome = self._machine.execute(
-                            lambda cancel: self._machine.command(name, value, cancel),
+                            lambda cancel: self._machine.command(
+                                name, value, cancel, release_if_ready=release_if_ready
+                            ),
                             cancelled,
                         )
                     except BaseException:

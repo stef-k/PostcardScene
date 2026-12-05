@@ -322,8 +322,8 @@ SQLite enforces non-null values, backend vocabulary, integer storage and ranges.
 These settings are durable appliance state for backup/restore. CEC/DDC selectors
 remain trusted host/install authority, outside these administrator policy fields.
 #111 supplies backend execution, #112/#113 runtime ownership, and #114 the
-authenticated Display policy/status/test page. Schedule/playback integration,
-live protection enforcement and physical evidence remain #104/#115/#116.
+authenticated Display policy/status page. #104 joins live scheduling and
+playback. Live protection enforcement and physical evidence remain #115/#116.
 
 The host/runtime remains alive while the panel sleeps so administration, scheduling, catalog reconciliation, and later provider refresh can continue.
 
@@ -396,23 +396,22 @@ Pi/display compatibility, actual standby or non-root permission claims.
 `runtime.panel.PanelCoordinator` is independently constructed with a database,
 shared stop Event and exclusive CEC/DDC/signal backend instances. Its one thread
 owns every backend call. #113 supplies live RuntimeHost construction and local
-transport below; #114 supplies Display UI. Schedule/playback suppression and
-static-dwell enforcement remain later work.
+transport below; #114 supplies Display UI. Suppression is owned outside the
+panel coordinator. #115 retains static-dwell enforcement.
 
-The closed hierarchy is protection sleep > transient diagnostic > operating
-intent. Operating defaults active, protection clear. `apply_operating(bool)`,
-`set_protection(bool)` and `request_test(bool)` return generation-specific Futures;
-callers wait with a bounded `result(timeout=...)`. A new submission supersedes the
-pending generation without replaying a queue. READY means the effective policy
-converged, not that an operating Wake bypassed protection: callers must inspect
-status before releasing presentation. Diagnostic Wake is rejected under protection;
-otherwise a test replaces only the previous test and expires after five monotonic
-seconds, restoring current operating/protection policy. It is never persisted.
-Timeout does not retract an intent, and cancelling its Future is not supported.
+**Scope correction in #104 / PR #206, pending acceptance and merge.** The
+original #112–#114 transient diagnostics are historical contracts, not part of
+the revised V0 scope. Prior acceptance evidence still applies to surviving
+requirements. The closed hierarchy is protection sleep over operating intent.
+Operating defaults active, protection clear. `apply_operating(bool)` and
+`set_protection(bool)` return generation-specific Futures. A new submission
+supersedes the pending generation without replay. READY means the effective
+target converged, which can be Sleep under protection. Timeout does not retract
+an intent, and cancelling its Future is not supported.
 
 Startup probes immediately. Intent changes wake the thread; health reconciliation
 has a fixed 15-second budget including hardware operations. Backend cancellation
-also observes changed intents, test expiry and the pass deadline. Shared-stop
+also observes changed intents and the pass deadline. Shared-stop
 checks occur within 50 ms during idle/handshake waits. Join cancels and waits at
 most five seconds; timeout, unexpected worker failure or backend cleanup uncertainty
 sets shared cancellation and a fixed fatal error. No replacement backend operation
@@ -432,12 +431,20 @@ after an explicit settings change before any command has been issued.
 Matching physical CEC/DDC or effective signal observations avoid repeated commands.
 A wake request from off/unknown must establish on and complete the configured
 wake delay before readiness; an initially confirmed on observation needs no delay.
-The allowance survives interrupted/uncertain wake readback until on is established.
-New sleep intent interrupts that allowance. Frozen lock-protected status reports
-only lifecycle, backend choices, three intent fields, effective target, physical
-and signal observations, evidence class and fixed reasons. Signal-only readiness
-always retains unknown physical state. No selector, tool output or exception text
-is exposed and no physical hardware support is claimed.
+A failed or cancelled wake observation invalidates elapsed readiness time, even
+if a newer intent superseded the observation. Verified ON starts a fresh delay.
+A new effective sleep interrupts it. Intent submission publishes under the
+owner's existing lock. An effective target change immediately withdraws readiness before any
+settings or hardware I/O. The last observation may remain visible while the new
+target is pending. A superseded Future cannot authorize playback. Only the
+current generation can establish fresh readiness. Frozen status reports lifecycle,
+backend choices, operating and protection intent, their effective target, physical and
+signal observations, evidence class and fixed reasons. If the current owner's
+observation invalidates readiness or prior evidence, status becomes pending with
+unknown evidence before any further probe or command, even when the owner stays
+the same. A replacement must establish readiness from its own evidence.
+Signal-only readiness always retains unknown physical state. No selector, tool
+output or exception text is exposed and no physical hardware support is claimed.
 
 ### Live panel ownership (#113)
 
@@ -455,13 +462,29 @@ on later passes; after selection the exact identity survives intentional sleep
 and outages. No mode reconciliation is necessary for wlopm power changes, which
 retain output configuration. No second output loop or mode policy is introduced.
 
-`intentional_signal_sleep` covers pending signal sleep and latches attempted off
-until confirmed signal on, including cancelled/uncertain readback and wake. The
-#124 output monitor suspends #63 mode reconciliation while this gate holds.
+`intentional_signal_sleep` gates #63 from intentional signal sleep through
+confirmed wake and the full readiness delay. An observed already-off signal
+holds the same ownership as an attempted off. A sleep intent holds the handoff
+even if neither OFF nor a command was established. Failed readback cannot release
+it. A configured backend change cannot replace a selected Signal owner while
+this handoff is unresolved. CEC/DDC physical ON is not evidence that the Wayland
+output is awake. After verified Signal ON and the full readiness delay, the new
+backend can be selected normally. With the
+#104 join the gate also holds before the first schedule decision and through its
+initial reconciliation while signal is a possible backend. Definitive Signal
+unavailability alone leaves this startup hold provisional. Under effective
+Active intent, an explicit replacement is allowed before any command attempt if
+no OFF, sleep, wake or uncertain authority was acquired. The replacement must
+establish Active readiness from its own observations before playback can resume.
+The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
-socket exposes this gate with the fixed #112 status and diagnostic intents; see
-[operations](../operations/display.md#live-panel-runtime-and-local-control-113). #104/#115
-retain scheduling, playback suppression and static-protection integration.
+socket exposes this gate as a strict JSON boolean, never an internal phase, with
+the fixed #112 status in strict status-only v2. See
+[operations](../operations/display.md#live-panel-runtime-and-local-control-113).
+[The #104 target](runtime-and-scheduling.md#live-operating-target-104) waits for
+playback retirement before requesting operating sleep and uses this owner's
+effective readiness at the actual playback suppression change on wake. Protection
+retains priority over operating intent.
 
 ### Shared display mutation (#124)
 
@@ -481,8 +504,8 @@ and bounded wlopm command/readback, releasing on success or failure.
 A reconciliation already holding the guard may finish before signal sleep;
 the subsequent off operation is the final mutation. A monitor waiting behind
 signal off must recheck and skip. During wake it still skips until #112 releases
-retained signal ownership after confirmed on. There is no concurrent wlr-randr
-mutation and wlopm operation. The guard never spans the one-second poll wait,
+retained signal ownership after confirmed on and the configured delay. There is
+no concurrent wlr-randr mutation and wlopm operation. The guard never spans the one-second poll wait,
 status publication, database work, Future completion, CEC/DDC, panel wake-delay
 waits or unrelated cleanup. Failed output-tool kill/reap is fatal ownership
 uncertainty, not an ordinary degraded snapshot permitting another pass. Either
@@ -500,13 +523,14 @@ physical HDMI/hotplug evidence. Signal off never proves physical panel standby.
 
 The authenticated server-rendered Display page edits the complete #110 policy
 atomically, independently of live runtime availability. It separates persisted
-policy, best-effort #113 status, fixed five-second diagnostics and configured panel
-protection. Physical confirmation requires physical evidence; signal-only status
-explicitly leaves physical state unknown, and unknown/degraded results make no
-standby claim. Test wake cannot bypass the coordinator's protection latch; tests
-change no durable policy or schedule. Flask sends only the fixed local socket
-actions and never executes hardware commands or exposes trusted host selectors.
-The page explicitly labels pending schedule/playback and protection enforcement.
+policy, best-effort #113 status and configured panel protection. Physical
+confirmation requires physical evidence; signal-only status leaves physical
+state unknown, and unknown/degraded results make no standby claim. A joined
+runtime that has not adopted its first scheduling intent reports waiting, not
+Active. The Display page has no transient power actions. Existing Schedule
+overrides are the manual operating controls and do not bypass protection.
+Flask never executes hardware commands or exposes trusted host selectors.
+The page distinguishes live scheduling from pending static-protection enforcement.
 
 ## Burn-in and static-content protection
 

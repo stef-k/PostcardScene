@@ -87,6 +87,7 @@ class OperatingSchedule:
     windows: tuple[WeeklyWindow, ...] = ()
     override_active: bool | None = None
     override_until_utc: int | None = None
+    override_revision: int = 0
 
     def __post_init__(self):
         if type(self.timezone) is not str:
@@ -94,6 +95,8 @@ class OperatingSchedule:
         validate_timezone(self.timezone)
         _validate_windows(self.enabled, self.windows)
         _validate_override(self.override_active, self.override_until_utc)
+        if type(self.override_revision) is not int or self.override_revision < 0:
+            raise ValueError("Override revision must be a nonnegative integer.")
 
 
 @dataclass(frozen=True)
@@ -110,13 +113,12 @@ def _utc_seconds(now: datetime) -> float:
 
 
 def evaluate_operating_schedule(
-    snapshot: OperatingSchedule, now: datetime
+    snapshot: OperatingSchedule, now: datetime, *, override_already_expired=False
 ) -> OperatingDecision:
-    """Evaluate this instant only; repeated wall minutes obey the same rule."""
+    """Evaluate the current instant, honoring prior expiry of this exact override."""
     seconds = _utc_seconds(now)
-    expired = (
-        snapshot.override_until_utc is not None
-        and seconds >= snapshot.override_until_utc
+    expired = snapshot.override_until_utc is not None and (
+        override_already_expired or seconds >= snapshot.override_until_utc
     )
     if snapshot.override_active is not None and not expired:
         return OperatingDecision(snapshot.override_active, "override")
@@ -138,13 +140,14 @@ def read_operating_schedule(session) -> OperatingSchedule:
     row = session.execute(
         text(
             "SELECT timezone, schedule_enabled, schedule_override_active, "
-            "schedule_override_until_utc FROM application_settings WHERE id = 1"
+            "schedule_override_until_utc, schedule_override_revision "
+            "FROM application_settings WHERE id = 1"
         )
     ).one_or_none()
     if row is None:
         raise DatabaseError("Application settings row is missing.")
     try:
-        timezone, enabled, active, until = row
+        timezone, enabled, active, until, revision = row
         if type(enabled) is not int or enabled not in (0, 1):
             raise ValueError
         if active is not None and (type(active) is not int or active not in (0, 1)):
@@ -167,13 +170,14 @@ def read_operating_schedule(session) -> OperatingSchedule:
             windows,
             None if active is None else bool(active),
             until,
+            revision,
         )
     except ValueError as error:
         raise DatabaseError("Operating schedule settings are damaged.") from error
 
 
-def get_operating_schedule(database: Database) -> OperatingSchedule:
-    with database.transaction() as session:
+def get_operating_schedule(database: Database, *, nowait=False) -> OperatingSchedule:
+    with database.transaction(nowait=nowait) as session:
         return read_operating_schedule(session)
 
 
@@ -224,7 +228,12 @@ def set_temporary_override(
         session.execute(
             update(ApplicationSettings)
             .where(ApplicationSettings.id == 1)
-            .values(schedule_override_active=active, schedule_override_until_utc=until)
+            .values(
+                schedule_override_active=active,
+                schedule_override_until_utc=until,
+                schedule_override_revision=ApplicationSettings.schedule_override_revision
+                + 1,
+            )
         )
 
 
@@ -239,22 +248,30 @@ def clear_temporary_override(database: Database) -> None:
 
 
 def clear_expired_override(
-    database: Database, observed: OperatingSchedule, *, now: datetime
+    database: Database, observed: OperatingSchedule, *, now: datetime, nowait=False
 ) -> bool:
-    """Compare-clear only the observed expired pair, preserving a concurrent edit."""
+    """Compare-clear only the observed expired save, preserving a replacement."""
     seconds = _utc_seconds(now)
     if observed.override_until_utc is None or seconds < observed.override_until_utc:
         return False
-    with database.transaction(write=True) as session:
+    return compare_clear_override(database, observed, nowait=nowait)
+
+
+def compare_clear_override(
+    database: Database, observed: OperatingSchedule, *, nowait=False
+) -> bool:
+    """Clear the exact observed save after the caller has established expiry."""
+    if observed.override_until_utc is None:
+        return False
+    with database.transaction(write=True, nowait=nowait) as session:
         read_operating_schedule(session)
         result = session.execute(
             update(ApplicationSettings)
             .where(
                 ApplicationSettings.id == 1,
-                ApplicationSettings.schedule_override_active
-                == observed.override_active,
-                ApplicationSettings.schedule_override_until_utc
-                == observed.override_until_utc,
+                ApplicationSettings.schedule_override_revision
+                == observed.override_revision,
+                ApplicationSettings.schedule_override_until_utc.is_not(None),
             )
             .values(schedule_override_active=None, schedule_override_until_utc=None)
         )
