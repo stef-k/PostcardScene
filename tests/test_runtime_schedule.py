@@ -233,7 +233,13 @@ def test_joined_schedule_waits_through_signal_wake_delay(
         panel_wait(deadline)
 
     def blocked_observation(args, environment, cancelled):
-        if not args and now[0] == 5 and not observing.is_set():
+        # A final Sleep poll can still run after the test advances the clock.
+        if (
+            not args
+            and panel.status.desired_active is True
+            and not cancelled()
+            and not observing.is_set()
+        ):
             observing.set()
             assert finish.wait(4)
         return wlopm(args, environment, cancelled)
