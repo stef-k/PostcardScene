@@ -48,20 +48,14 @@ class Panel:
 
     def apply_operating(self, active):
         self.calls.append(("panel", active))
-        self.status = replace(
-            self.status,
-            operating_active=active,
-            desired_active=not self.status.protection_sleep
-            and (
-                active
-                if self.status.diagnostic_active is None
-                else self.status.diagnostic_active
-            ),
-        )
+        self.status = replace(self.status, operating_active=active)
         self.pending = Future()
         if self.outcome is not None:
             self.pending.set_result(self.outcome)
         return self.pending
+
+    def status_for_intent(self, future):
+        return self.status if future is self.pending else None
 
 
 @pytest.fixture

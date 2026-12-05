@@ -5,12 +5,15 @@ from queue import Queue
 from threading import Event, Thread
 
 import pytest
+from test_graphics_output import display as display
+from test_output_monitor import signal_output as signal_output
 from test_panel_coordinator import Backend
 from test_runtime_playback import _web_scenes, wait_for
 from test_runtime_playback import configured as configured
 from test_runtime_playback import endpoints as endpoints
 from test_runtime_playback import managed_configuration as managed_configuration
 
+from postcardscene import panel_client
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
 from postcardscene.graphics.local_input import emit
 from postcardscene.operating_schedule import (
@@ -127,6 +130,123 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         transitions = [c for c in signal.calls if c in {"on", "off"}]
         assert transitions == ["on", "off", "on", "off"]
     finally:
+        host.request_shutdown()
+        owner.join(8)
+    assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
+
+
+def test_diagnostic_sleep_expiry_cannot_release_joined_schedule_before_wake(
+    catalog, managed_configuration, endpoints, signal_output, tmp_path, monkeypatch
+):
+    db, _, _, policy = catalog
+    managed_configuration[1].set()
+    _web_scenes(db, 1)
+    set_display_power_settings(db, "signal", 30, 1800)
+    replace_operating_schedule(db, True, ())
+    host = RuntimeHost(
+        db, policy, {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True}
+    )
+    panel, monitor, server = (
+        host.panel_coordinator,
+        host.output_monitor,
+        host.panel_control,
+    )
+    worker, playback = host.schedule_worker, host.playback_worker
+    server.path = tmp_path / "panel.sock"
+    monkeypatch.setattr(panel_client, "SOCKET_PATH", str(server.path))
+    wlopm, enabled, _, commands = signal_output
+    now, wall = [0.0], datetime(2026, 9, 7, tzinfo=UTC)
+    panel._clock, worker._clock = lambda: now[0], lambda: wall
+    reevaluate, pass_done, gate, read_status, observing, finish = (
+        Event() for _ in range(6)
+    )
+    delay_started, delay_checked = Event(), Event()
+    panel_wait = panel._wait
+    wait_for_future = operating_target._wait_for
+
+    def schedule_wait(seconds):
+        pass_done.set()
+        wait_for(lambda: reevaluate.is_set() or host.stop_event.is_set())
+        reevaluate.clear()
+
+    def before_release(future, cancelled, seconds):
+        outcome = wait_for_future(future, cancelled, seconds)
+        if outcome == PanelOutcome.READY and panel.status.diagnostic_active is False:
+            gate.set()
+            assert read_status.wait(4)
+        return outcome
+
+    def wait_after_panel_pass(deadline):
+        if now[0] == 5 and panel.status.reason == "wake_delay":
+            delay_started.set()
+        if now[0] == 34.99:
+            delay_checked.set()
+        panel_wait(deadline)
+
+    def blocked_observation(args, environment, cancelled):
+        if not args and now[0] == 5 and not observing.is_set():
+            observing.set()
+            assert finish.wait(4)
+        return wlopm(args, environment, cancelled)
+
+    monkeypatch.setattr(worker, "_wait", schedule_wait)
+    monkeypatch.setattr(panel, "_wait", wait_after_panel_pass)
+    monkeypatch.setattr(operating_target, "_wait_for", before_release)
+    monkeypatch.setattr(panel._backends[2]._command, "run", blocked_observation)
+    owner = Thread(target=host.run)
+    owner.start()
+    try:
+        assert pass_done.wait(4) and worker.status.applied_active is False
+        pass_done.clear()
+        assert panel_client.test_sleep().outcome == "accepted"
+        wait_for(
+            lambda: (
+                panel.status.diagnostic_active is False
+                and panel.status.state == "ready"
+            )
+        )
+        set_temporary_override(db, True, 2, now=wall)
+        reevaluate.set()
+        assert gate.wait(4)
+
+        now[0] = 5
+        panel._changed.set()
+        assert observing.wait(4)
+        pending = panel_client.read_status().status
+        assert pending["desired_active"] is True and pending["signal"] == "off"
+        assert pending["intentional_signal_sleep"] and not enabled[0] and not commands
+        read_status.set()
+        assert pass_done.wait(4)
+        if worker.status.applied_active is True:
+            wait_for(lambda: playback.status.state == "playing")
+        assert (
+            worker.status.applied_active,
+            playback.status.output_suppressed,
+            pending["state"],
+        ) == (False, True, "starting")
+        wait_for(lambda: monitor.status.state == "suspended")
+
+        finish.set()
+        assert delay_started.wait(4)
+        assert panel.status.signal == State.ON and commands == [("wlopm", "--on")]
+        now[0] = 34.99
+        panel._changed.set()
+        assert delay_checked.wait(4)
+        assert panel.status.state == "starting" and panel.intentional_signal_sleep
+        assert playback.status.output_suppressed and monitor.reconcile() is None
+        now[0] = 35
+        panel._changed.set()
+        wait_for(lambda: panel.status.state == "ready")
+        pass_done.clear()
+        reevaluate.set()
+        assert pass_done.wait(4) and worker.status.applied_active is True
+        wait_for(lambda: playback.status.state == "playing")
+        wait_for(lambda: monitor.status.state == "running")
+        assert not panel.intentional_signal_sleep
+        assert commands == [("wlopm", "--on")]
+    finally:
+        read_status.set()
+        finish.set()
         host.request_shutdown()
         owner.join(8)
     assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED

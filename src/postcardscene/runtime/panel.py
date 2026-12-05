@@ -31,7 +31,6 @@ class PanelStatus:
     )
     configured_backend: Literal["auto", "cec", "ddc", "signal"] = "auto"
     active_backend: Kind | None = None
-    desired_active: bool | None = True
     operating_active: bool | None = True
     protection_sleep: bool = False
     diagnostic_active: bool | None = None
@@ -42,7 +41,7 @@ class PanelStatus:
     reason: Reason | Literal["settings_unavailable", "wake_delay"] = Reason.UNAVAILABLE
 
     @property
-    def effective_intent(self) -> bool | None:
+    def desired_active(self) -> bool | None:
         if self.protection_sleep:
             return False
         if self.diagnostic_active is not None:
@@ -56,7 +55,8 @@ class PanelCoordinator:
     Intent methods return one generation's Future. Callers use result(timeout=...)
     to wait boundedly; timeout does not retract policy. A newer intent supersedes
     the prior pending generation, without a replay queue. Only READY establishes
-    effective target convergence (inspect status for protection and evidence).
+    effective target convergence for that generation. Use status_for_intent
+    before acting on a settled result.
     """
 
     def __init__(
@@ -76,10 +76,8 @@ class PanelCoordinator:
         self._clock = clock
         self._lock = Lock()
         self._changed = Event()
-        self._status = (
-            PanelStatus(desired_active=None, operating_active=None)
-            if wait_for_operating
-            else PanelStatus()
+        self._status = PanelStatus(
+            operating_active=None if wait_for_operating else True
         )
         self._signal_handoff: Literal["startup", "wake"] | None = (
             "startup" if wait_for_operating else None
@@ -87,6 +85,7 @@ class PanelCoordinator:
         self._failure = None
         self._generation = 0
         self._pending = None
+        self._settled = None
         self._expires = None
         self._selected = None
         self._usable = False
@@ -103,6 +102,13 @@ class PanelCoordinator:
         with self._lock:
             return self._status
 
+    def status_for_intent(self, result: Future[Outcome]) -> PanelStatus | None:
+        """Read current status only for the generation that settled this Future."""
+        with self._lock:
+            if self._settled is result and not self.stop_event.is_set():
+                return self._status
+            return None
+
     @property
     def intentional_signal_sleep(self) -> bool:
         """Yield #63 output mutation to the panel through a signal sleep/wake."""
@@ -114,7 +120,7 @@ class PanelCoordinator:
         # Called under the intent lock, including diagnostic expiry. A reversal
         # cannot open a gap between a sleep intent and the panel's next readback.
         s = self._status
-        if s.effective_intent is False:
+        if s.desired_active is False:
             self._wake_verified_at = None
             if s.active_backend in {None, Kind.SIGNAL}:
                 self._signal_handoff = "wake"
@@ -131,13 +137,28 @@ class PanelCoordinator:
             ):
                 self._status = replace(self._status, **changes)
 
+    def _transition_intent(self, *, pending=None, **changes):
+        # Under the intent lock: publish the new target and withdraw readiness
+        # together. The last observation still describes the selected backend,
+        # not convergence for a different target.
+        status = replace(self._status, **changes)
+        if status.desired_active != self._status.desired_active:
+            status = replace(status, state="starting", reason=Reason.UNAVAILABLE)
+        elif pending is not None:
+            status = replace(status, state="starting")
+        self._status = status
+        self._hold_signal_for_sleep()
+        self._generation += 1
+        self._settled = None
+        previous, self._pending = self._pending, pending
+        return previous
+
     def _intent(self, field, value):
         if type(value) is not bool:
             raise ValueError("Panel intent must be boolean")
         result = Future()
         result.set_running_or_notify_cancel()
         with self._lock:
-            previous = self._pending
             if self.stop_event.is_set():
                 outcome = Outcome.STOPPED
             elif field == "diagnostic_active" and (
@@ -147,12 +168,9 @@ class PanelCoordinator:
                 # Until the first operating intent there is no policy to restore.
                 outcome = Outcome.REJECTED
             else:
-                self._status = replace(self._status, **{field: value}, state="starting")
                 if field == "diagnostic_active":
                     self._expires = self._clock() + TEST_SECONDS
-                self._hold_signal_for_sleep()
-                self._generation += 1
-                self._pending = result
+                previous = self._transition_intent(pending=result, **{field: value})
                 outcome = None
         # Future callbacks may reenter the coordinator; never run them under lock.
         if outcome is not None:
@@ -179,7 +197,7 @@ class PanelCoordinator:
         with self._lock:
             if self._status.state not in {"stopped", "error"}:
                 self._status = replace(self._status, state="stopping")
-        self.stop_event.set()
+            self.stop_event.set()
         self._changed.set()
         self.thread.join(JOIN_SECONDS)
         if self.thread.is_alive():
@@ -198,7 +216,7 @@ class PanelCoordinator:
                 signal=State.UNKNOWN,
                 evidence="none",
             )
-        self.stop_event.set()
+            self.stop_event.set()
         self._changed.set()
 
     def _settle(self, generation, outcome):
@@ -206,29 +224,23 @@ class PanelCoordinator:
             pending = None
             if generation == self._generation:
                 pending, self._pending = self._pending, None
+                if pending is not None:
+                    self._settled = pending
         if pending is not None:
             pending.set_result(outcome)
 
     def _expire_test(self):
         expired = None
         with self._lock:
-            if self._expires is not None and self._clock() >= self._expires:
+            if (
+                not self.stop_event.is_set()
+                and self._expires is not None
+                and self._clock() >= self._expires
+            ):
                 self._expires = None
-                self._status = replace(self._status, diagnostic_active=None)
-                self._hold_signal_for_sleep()
-                expired, self._pending = self._pending, None
-                self._generation += 1
+                expired = self._transition_intent(diagnostic_active=None)
         if expired is not None:
             expired.set_result(Outcome.SUPERSEDED)
-
-    def _target(self):
-        with self._lock:
-            s = self._status
-            active = s.effective_intent
-            if active is None:
-                return None
-            self._status = replace(s, desired_active=active)
-            return self._generation, active
 
     def _cancelled(self):
         with self._lock:
@@ -266,7 +278,7 @@ class PanelCoordinator:
             ):
                 return
             if (s.state == "ready" or s.evidence != "none") and (
-                not self._matches(result, s.effective_intent)
+                not self._matches(result, s.desired_active)
                 or (result.physical, result.signal) != (s.physical, s.signal)
             ):
                 self._mark_pending(s.active_backend)
@@ -457,10 +469,10 @@ class PanelCoordinator:
             self._settle(generation, Outcome.DEGRADED)
             return
         self._publish(configured_backend=settings.display_power_backend)
-        target = self._target()
-        if target is None:
+        with self._lock:
+            generation, active = self._generation, self._status.desired_active
+        if active is None:
             return
-        generation, active = target
         self._pass_generation = generation
         ready = self._reconcile(active, settings)
         if self._cancelled():

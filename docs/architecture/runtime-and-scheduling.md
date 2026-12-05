@@ -430,9 +430,12 @@ panel operating active first and waits for current readiness including #112's
 handshake. Panel waits use only the remaining pass budget. A pending generation
 survives across polls for long handshakes and a newer intent supersedes it. If
 protection owns sleep, the target can accept operating active without claiming
-physical wake or clearing the protection reason. Opposite diagnostic readiness
-does not release playback. Wake clears only the schedule reason and retains
-user Pause. See [panel power ownership](graphics-and-panel.md#live-panel-ownership-113).
+physical wake or clearing the protection reason. An ordinary wake releases
+playback only when the settled result still belongs to the current panel
+generation and the same snapshot confirms readiness for Active. Opposite
+diagnostic readiness cannot be reused when the diagnostic expires. Wake clears
+only the schedule reason and retains user Pause. See
+[panel power ownership](graphics-and-panel.md#live-panel-ownership-113).
 
 The worker consumes saves, timezone changes, clock corrections and override
 expiry within the existing 15-second reevaluation cadence. Owner convergence

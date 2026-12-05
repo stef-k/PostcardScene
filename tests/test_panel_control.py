@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import socket
 from threading import Event
 from time import monotonic
@@ -274,6 +275,78 @@ def test_live_status_drops_invalidated_cec_evidence(
             "state": "degraded",
             "reason": "unavailable" if fallback else "tool_timeout",
         }
+    finally:
+        finish.set()
+        server.stop()
+        owner.join()
+
+
+def test_diagnostic_expiry_publishes_pending_sleep_in_socket_and_display(
+    sources_ui, tmp_path, monkeypatch
+):
+    _, client, db, _, _ = sources_ui
+    set_display_power_settings(db, "cec", 0, 1800)
+    cec = CecBackend("/dev/cec0")
+    now, physical = [0.0], [1]  # Standby.
+    observing, finish = Event(), Event()
+
+    def cec_tool(args, env, cancelled):
+        match args[-1]:
+            case "--image-view-on":
+                physical[0] = 0
+            case "--standby":
+                physical[0] = 1
+            case "--give-device-power-status":
+                if now[0] == 5 and not observing.is_set():
+                    observing.set()
+                    assert finish.wait(4)
+                return cec_reply(physical[0])
+        return CEC_INFO
+
+    monkeypatch.setattr(cec._command, "run", cec_tool)
+    owner = PanelCoordinator(
+        db, Event(), cec=cec, ddc=None, signal=None, clock=lambda: now[0]
+    )
+    server = PanelControl(owner, owner.stop_event, tmp_path / "panel.sock")
+    monkeypatch.setattr(panel_client, "SOCKET_PATH", str(server.path))
+    initial_sleep = owner.apply_operating(False)
+    server.start()
+    owner.start()
+    try:
+        assert initial_sleep.result(4) == Outcome.READY
+        token = re.search(
+            r'name="csrf_token"[^>]*value="([^"]+)"', client.get("/display").text
+        )[1]
+        assert (
+            client.post("/display/test-wake", data={"csrf_token": token}).status_code
+            == 302
+        )
+        wait_for(
+            lambda: owner.status.state == "ready" and owner.status.physical == State.ON
+        )
+
+        now[0] = 5
+        owner._changed.set()
+        assert observing.wait(4)
+        pending = panel_client.read_status().status
+        page = client.get("/display").text
+        assert (
+            pending["diagnostic_active"] is None and pending["desired_active"] is False
+        )
+        assert re.search(r"Effective intent</dt>\s*<dd[^>]*>\s*Sleep\s*</dd>", page)
+        assert (pending["state"], pending["physical"], pending["evidence"]) == (
+            "starting",
+            "on",
+            "physical",
+        )
+        assert "starting / unavailable" in page and "ready / confirmed" not in page
+        assert "Physical state confirmed: on" in page
+
+        finish.set()
+        wait_for(
+            lambda: owner.status.state == "ready" and owner.status.physical == State.OFF
+        )
+        assert panel_client.read_status().status["physical"] == "off"
     finally:
         finish.set()
         server.stop()

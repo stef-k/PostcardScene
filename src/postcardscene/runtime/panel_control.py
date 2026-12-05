@@ -18,9 +18,11 @@ LIMIT = 1024
 def panel_status(coordinator):
     if coordinator is None:
         return {"configured": False, "state": "unavailable", "reason": "not_configured"}
+    status = coordinator.status
     return {
         "configured": True,
-        **asdict(coordinator.status),
+        **asdict(status),
+        "desired_active": status.desired_active,
         "intentional_signal_sleep": coordinator.intentional_signal_sleep,
     }
 

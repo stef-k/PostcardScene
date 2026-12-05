@@ -117,6 +117,31 @@ def test_closed_hierarchy_and_fixed_diagnostic_expiry(rig):
     assert [c for c in cec.calls if c in {"on", "off"}] == ["off", "on", "off", "on"]
 
 
+def test_unchanged_expiry_preserves_observation_not_future_authority(rig, monkeypatch):
+    worker, (cec, _, _), _ = rig
+    now = [0.0]
+    worker._clock = lambda: now[0]
+    test = worker.request_test(True)
+    worker._tick()
+    assert test.result() == Outcome.READY
+    initial = worker.status_for_intent(test)
+    settings = panel.get_display_power_settings
+
+    def read(database):
+        status = worker.status
+        assert status.diagnostic_active is None and status.desired_active is True
+        assert status.state == "ready" and status.physical == State.ON
+        assert worker.status_for_intent(test) is None
+        return settings(database)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(panel, "get_display_power_settings", read)
+        now[0] = 5
+        worker._tick()
+    assert initial.state == worker.status.state == "ready"
+    assert cec.calls == ["probe", "observe"]
+
+
 @pytest.mark.parametrize("choice,selected", [("cec", Kind.CEC), ("auto", Kind.DDC)])
 def test_strict_selection_and_auto_priority(rig, choice, selected):
     worker, (cec, ddc, signal), db = rig
@@ -211,6 +236,9 @@ def test_settings_failure_holds_last_state_and_redacts(rig, monkeypatch):
     calls = list(cec.calls)
     pending = worker.apply_operating(False)
     original = panel.get_display_power_settings
+    before_read = worker.status
+    assert before_read.desired_active is False and before_read.state == "starting"
+    assert before_read.physical == State.ON
 
     def fail(_):
         raise RuntimeError("secret /device/path")
@@ -219,7 +247,8 @@ def test_settings_failure_holds_last_state_and_redacts(rig, monkeypatch):
     worker._tick()
     assert pending.result() == Outcome.DEGRADED
     assert cec.calls == calls
-    assert worker.status.desired_active is True
+    assert worker.status.desired_active is False and worker.status.physical == State.ON
+    assert worker.status.reason == "settings_unavailable"
     assert "secret" not in repr(worker.status)
     monkeypatch.setattr(panel, "get_display_power_settings", original)
     worker._tick()
@@ -277,6 +306,24 @@ def test_new_intent_cancels_inflight_generation(rig):
     assert cec.calls == ["probe"]
     worker._tick()
     assert worker.status.physical == State.OFF
+
+
+def test_ready_future_completing_after_supersession_has_no_authority(rig, monkeypatch):
+    worker, _, _ = rig
+    wake = worker.apply_operating(True)
+    complete = wake.set_result
+
+    def finish_after_protection(outcome):
+        worker.set_protection(True)
+        complete(outcome)
+
+    monkeypatch.setattr(wake, "set_result", finish_after_protection)
+    worker._tick()
+    assert wake.result(0) == Outcome.READY
+    assert worker.status.state == "starting" and worker.status.desired_active is False
+    worker._tick()
+    assert worker.status.state == "ready" and worker.status.physical == State.OFF
+    assert worker.status_for_intent(wake) is None
 
 
 def test_lost_sleep_readback_retains_authority_and_can_wake(rig):
@@ -411,7 +458,7 @@ def test_diagnostic_expiry_during_io_reconverges_immediately(rig):
     now = [0.0]
     worker._clock = lambda: now[0]
     worker.apply_operating(False)
-    worker.request_test(True)
+    diagnostic = worker.request_test(True)
 
     def expire(method, cancelled):
         now[0] = 5.0
@@ -431,6 +478,7 @@ def test_diagnostic_expiry_during_io_reconverges_immediately(rig):
     worker.thread.join(2)
     worker.join()
     assert deadlines == [5.0, 20.0]
+    assert diagnostic.result(0) == Outcome.SUPERSEDED
     assert cec.state == State.OFF
 
 

@@ -435,9 +435,14 @@ wake delay before readiness; an initially confirmed on observation needs no dela
 A failed or cancelled wake observation invalidates elapsed readiness time, even
 if a newer intent superseded the observation. Verified ON starts a fresh delay.
 Diagnostic expiry does not shorten it, and a new effective sleep interrupts it.
-Only a current generation can publish readiness. Frozen lock-protected status reports
-only lifecycle, backend choices, three intent fields, effective target, physical
-and signal observations, evidence class and fixed reasons. If the current owner's
+Intent submission and diagnostic expiry publish through one lock-protected
+transition. An effective target change immediately withdraws readiness before any
+settings or hardware I/O. The last observation may remain visible while the new
+target is pending. Expiry to the same target need not discard that convergence,
+but a superseded Future cannot authorize playback. Only the current generation
+can establish fresh readiness. Frozen status reports only lifecycle, backend
+choices, three intent fields, their derived effective target, physical and
+signal observations, evidence class and fixed reasons. If the current owner's
 observation invalidates readiness or prior evidence, status becomes pending with
 unknown evidence before any further probe or command, even when the owner stays
 the same. A replacement must establish readiness from its own evidence.

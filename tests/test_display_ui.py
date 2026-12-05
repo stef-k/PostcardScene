@@ -25,6 +25,7 @@ def panel_peer(tmp_path, monkeypatch):
         "status": {
             "configured": True,
             **asdict(PanelStatus()),
+            "desired_active": True,
             "intentional_signal_sleep": False,
         },
     }

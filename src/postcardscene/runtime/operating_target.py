@@ -136,7 +136,7 @@ class ScheduleOperatingTarget:
             return OperatingResult.UNAVAILABLE
 
         try:
-            outcome = self._panel_outcome(active, cancelled, remaining)
+            future, outcome = self._panel_outcome(active, cancelled, remaining)
         except Exception:
             return OperatingResult.CLEANUP_FAILED
         if outcome == PanelOutcome.CLEANUP_FAILED or self._panel.failure is not None:
@@ -144,8 +144,8 @@ class ScheduleOperatingTarget:
         if cancelled() or outcome not in {PanelOutcome.READY, PanelOutcome.DEGRADED}:
             return OperatingResult.UNAVAILABLE
 
-        status = self._panel.status
-        if status.operating_active != active:
+        status = self._panel.status_for_intent(future)
+        if status is None or status.operating_active != active:
             return OperatingResult.UNAVAILABLE
         if active and status.protection_sleep:
             # The protection owner must establish its own reason before panel sleep.
@@ -166,11 +166,10 @@ class ScheduleOperatingTarget:
     def _panel_outcome(self, active, cancelled, remaining):
         if self._pending is None or self._pending[0] != active:
             self._pending = active, self._panel.apply_operating(active)
-        outcome = _wait_for(
-            self._pending[1], cancelled, min(PANEL_WAIT_SECONDS, remaining())
-        )
+        future = self._pending[1]
+        outcome = _wait_for(future, cancelled, min(PANEL_WAIT_SECONDS, remaining()))
         if outcome is not None:
             self._pending = None
         # A wait can expire before a valid long wake handshake. Do not
         # supersede that generation on an unchanged decision.
-        return outcome
+        return future, outcome
