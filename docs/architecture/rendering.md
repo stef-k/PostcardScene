@@ -536,15 +536,68 @@ no URL/target or successful-page state. #8 owns subsequent skip/fallback decisio
 path on the #31 native 1080p reference only. The mixed-Sequence and final
 security gates remain separate.
 
-### Guarded static re-presentation (#115)
+## Guarded static re-presentation (#115)
 
-A same-key candidate that would retain the old static interval must remain
-off the visible output until the existing presentation owner can confirm
-readiness and current authority and publish it strictly before the original
-monotonic deadline. Do not equate CDP load completion, a later cancellation or
-an uncommitted planner cursor with withholding visible pixels. An early load
-does not authorize a late reveal. A pending candidate cannot replace the last
-ready step or extend its deadline.
+This is planned behavior. It applies to same-key candidates that would retain
+the old static interval, including rollover, running or paused outage recovery
+and same-key Previous/Next. A different configured target, an authorized
+deliberate Activity or Toggle Pause reveal that starts a new exposure, and
+ordinary wake after completed suppression ends the old exposure are not
+guarded repeats.
+
+A guarded candidate must remain non-paintable until the existing presentation
+owner can publish it ready, with current authority, strictly before the original
+monotonic deadline. A preflight skip leaves a still-authoritative ready
+presentation or confirmed saver in place. If handover already retired it,
+leave verified safe black or restore the saver through the existing owner.
+Cancel or retire failed work through that owner. No unverified browser
+replacement, second browser, overlay cover or panel action may stand in for
+safe surface ownership. Uncertain retirement remains fatal.
+
+### Trusted SceneCanvas publication
+
+The current image and video documents can paint before their adapter reports
+readiness. For guarded restores and repeats, the existing trusted scene document
+must withhold all candidate media from paint starting with its first render.
+Prepare under the existing controller and surface owner. Wait for all required
+image decodes or the confirmed decoded frame in the required paused state.
+Neither member of a portrait pair can be paintable independently. The final
+operation makes the complete image or pair, or the paused frame, paintable.
+
+Enforce readiness, the still-current presentation authority and the original
+deadline in the same trusted Canvas operation that enables paint, without
+deferring the change to a later callback. Bind publication to the exact
+prepared document/candidate and the serialized presentation that owns it.
+Order it against invalidation under the existing ownership and cancellation
+rules. A stale, superseded or cancelled operation cannot later reveal its
+document. If the owner cannot establish current authority there, refuse
+publication. Compare to the worker's monotonic cutoff in the same timebase or
+using a conservative monotonic translation that cannot extend it. Do not start
+a fresh timer when the document, readiness result or reveal command arrives.
+At or after the cutoff, reject without making the content paintable.
+
+A controller-side check before sending a reveal, a browser load milestone,
+or a later worker readiness result is not the publication gate. A delayed
+acknowledgment cannot authorize a reveal or renew age. Commit a guarded history
+change only on confirmed, authorized publication in the current epoch. An
+unexpired held restore keeps its original age and does not commit history.
+Use the existing cancellation/retirement and retry accounting on rejection or
+failure. If an adapter cannot enforce this boundary, skip the guarded candidate
+without exposing it. An unexpired, fully ready held single image or pair must
+still be able to publish. The gate is software paint eligibility, not a
+compositor fence or a claim about exact HDMI scan-out timing.
+
+For acceptance, start from confirmed saver or verified black. Start guarded
+preparation before expiry, then hold readiness or the reveal operation until
+the cutoff or later. Verify no paintable image or paused frame, including after
+the late work completes. For a pair, let one member decode while the other is
+pending and verify neither can paint before or after a late second decode.
+Also show an unexpired single image and pair publishing successfully at their
+original age, and rejection, failure and cancellation preserving safe ownership,
+committed history and existing retry accounting. Inspect the paint boundary,
+not just the return value.
+
+### Isolated web preflight
 
 The current `WebRenderer.show` blanks, then navigates the foreground kiosk;
 its main-document load milestone arrives after navigation starts and is not a
@@ -552,19 +605,7 @@ visibility gate. The one-active-surface contract has no verified hidden load
 and reveal path for this kiosk. For #115, reject a guarded same-URL repeat
 before issuing target navigation, even before expiry. Apply this check to the
 fresh configured URL at the final `ScenePresenter` authority read, including
-after a verified cross-owner retirement. It covers normal rollover, running
-or paused outage recovery and same-key Previous/Next. A different configured
-target or a successful deliberate Activity or Toggle Pause reveal that starts
-a new exposure is not a guarded repeat. Neither is ordinary scheduled wake
-after suppression ends the old exposure.
-
-A preflight skip leaves a still-authoritative ready page or confirmed saver
-in place, without a reload or new age. If handover already retired it, stay on
-confirmed safe black or restore the saver through the existing owner. Keep
-the original deadline and bounded retry behavior. Cancel/retire failed work
-through the verified surface owner; no unverified browser replacement, second
-browser, overlay cover or panel action may stand in for safe visible ownership.
-Uncertain retirement remains fatal.
+after a verified cross-owner retirement.
 
 For acceptance, start from confirmed saver or black. Request a repeat before
 expiry whose target can paint early but completes main-document load after

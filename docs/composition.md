@@ -239,13 +239,15 @@ The planned #115 clock/date screensaver will use the bottom-edge hotspot and
 the on-screen controls. #115 will turn off the compositor playback shortcuts
 listed above because a delayed key cannot be tied to the playback state that
 received it. This also applies during ordinary playback after a recovery or wake.
-Bottom-edge Activity will try to reveal the retained presentation without
-changing Pause. Previous/Next will navigate once and preserve Pause, without
-choosing the expired content. Play/Pause will toggle once and try to reveal the
-held presentation in the resulting state. A successful Activity or Play/Pause
-reveal can restart the static interval. An outage does not reset it. While
-paused, only the unexpired held presentation can return automatically, and
-only if it can be shown without risking a late reveal. Otherwise the saver
-remains available. Actions for a retired saver do not carry over to recovered
-or woken media. Seek/audio controls are
+Click or touch the saver hotspot to try to reveal the retained presentation
+without changing Pause. Moving the pointer within the hotspot can show only
+the controls. Pointer entry alone, a parked pointer or controls auto-hide
+will not reveal held content or reset its age. Previous/Next will navigate once
+and preserve Pause, without choosing the expired content. Play/Pause will
+toggle once and try to reveal the held presentation in the resulting state.
+A successful deliberate reveal can restart the static interval. An outage
+does not reset it. While paused, only the unexpired held presentation can
+return automatically, and it must be ready and safe to show before its original
+deadline. Otherwise the saver remains available. Actions for a retired saver
+do not carry over to recovered or woken media. Seek/audio controls are
 unavailable on the saver. Scheduled Sleep still disables all local controls.

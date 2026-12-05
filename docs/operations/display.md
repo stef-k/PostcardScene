@@ -425,6 +425,8 @@ No shell, environment expansion or user-configurable command is used. The existi
 These reserved keys are appliance playback policy; arbitrary web-page keyboard
 interaction is not a V0 goal. No installed compositor configuration is modified
 by runtime or Flask.
+This describes the shipped bindings. The [planned #115 saver](#utility-screensaver-planned-115)
+will disable those action-only shortcuts and retain the on-screen controls.
 
 `runtime.controls.Controls(playback, overlay, channel, stop_event)` starts once
 and joins within five seconds. It alternates bounded socket/pipe reads on one
@@ -735,11 +737,20 @@ mounted media outage. Time spent waiting still counts toward the old content's
 static limit. On recovery, running playback tries different eligible content
 first and falls back to the unexpired retained item only if no different item
 can be shown in that bounded pass. While paused, only the unexpired retained
-item is considered. Neither path automatically reloads the same web URL. The
-current kiosk could show the page before confirming it is ready. A deliberate
-reveal from the saver can still start a new interval. If new files are not
-indexed, request [catalog refresh](../sources.md) as usual. **None / Idle**
-stays black by choice. See the [local control behavior](../composition.md#local-playback-controls).
+item is considered. A retained image, complete portrait pair or paused video
+frame can return only if ready and safe to show before its original cutoff.
+Ready media that misses that cutoff stays hidden. Neither path automatically
+reloads the same web URL because the current kiosk could show it before
+confirming readiness. If new files are not indexed, request
+[catalog refresh](../sources.md) as usual. **None / Idle** stays black by choice.
+
+On the saver, click or touch the bottom-edge hotspot to try to reveal the
+held content without changing Pause. Hover alone cannot exit the saver or
+reset the static interval, even if the hotspot reappears under the pointer
+when the controls hide. Use the [on-screen controls](../composition.md#local-playback-controls)
+to navigate or toggle Pause. A successful deliberate reveal can start a new
+static interval. Ordinary playback still reveals controls on pointer-enter.
+
 Scheduled Sleep will still turn off output and silence media before requesting
 panel sleep. The saver never requests power; working power status is not a
 prerequisite for the saver while standalone playback is active.

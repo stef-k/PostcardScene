@@ -244,6 +244,11 @@ The bottom panel uses OVERLAY with zero exclusive zone and genuinely unmaps on
 hide. A separate transparent **8 logical-pixel bottom-edge** surface enables
 pointer/touch reveal only while controls are hidden and output is not suppressed.
 There is no full-screen hidden interceptor or global pointer observation.
+In the planned [#115 input contract](runtime-and-scheduling.md#local-action-admission),
+ordinary pointer-enter still shows chrome. A saver hotspot remap or focus
+change under an already positioned pointer is not activation. Use the same
+hotspot and acknowledged input paint for a fresh click or touch to request
+held-content reveal. Local motion on the saver hotspot is chrome-only.
 
 `graphics.local_input.InputChannel` carries the same nine typed actions through
 an owner-only runtime-directory socket. The packaged labwc `rc.xml` maps fixed

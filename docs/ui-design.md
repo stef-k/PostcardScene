@@ -69,8 +69,11 @@ pause and status refresh do not prevent auto-hide. A separate transparent
 8-logical-pixel bottom-edge hotspot accepts pointer enter/click/touch only while
 the main panel is hidden. Suppression disables both surfaces. Arbitrary pointer
 motion over content does not reveal controls. The planned #115 utility saver
-is not suppression. It reuses the same transient overlay/hotspot with no
-video-only controls. Both input sources follow the
+is not suppression. It reuses the same transient overlay and hotspot, without
+video-only controls. Ordinary playback preserves pointer-enter chrome reveal.
+On the saver, movement within the mapped hotspot can show controls, but
+entry or focus from a remap is inert. Only a fresh click or touch activation
+on the hotspot requests held-content reveal. Overlay actions follow the
 [local admission boundary](architecture/runtime-and-scheduling.md#local-action-admission)
 so an action for a retired saver cannot affect recovered media. Scheduled
 Sleep still disables both surfaces. The installed #93 path was exercised
