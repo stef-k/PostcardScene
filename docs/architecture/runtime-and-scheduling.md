@@ -515,9 +515,11 @@ read. This cadence is independent of panel configuration, not another scheduler.
 
 ### Expiry-aware planning and history
 
-Use the existing planner and its one history of at most 32 entries. When
-expiry guards a transition, inspect candidates before committing a new
-entry or moving the committed history cursor. Revalidate exact presentation
+Use the existing planner and its one history of at most 32 entries. Guard
+saver-recovery/navigation probes, attempts with a latched exclusion, and
+same-key attempts that could reach the static deadline before readiness,
+including an ordinary Next. Inspect guarded candidates before committing a
+new entry or moving the committed history cursor. Revalidate exact presentation
 authority before showing a candidate. For web, compare the fresh validated
 configured request URL privately, including during replay and at the final
 authority read before presentation. Do not retain it in history or substitute
@@ -560,9 +562,10 @@ can deliberately restart exposure for the same held key. Normal dwell
 precedence and the existing Pause freeze still apply.
 
 On automatic recovery, an available held key can return only if unexpired.
-Running playback may use another eligible presentation; paused playback
-revalidates only the held step and never automatically advances. At or after
-expiry, the unavailable saver becomes an expiry saver before recovery. A
+Running playback may use another eligible presentation. Paused playback
+revalidates only the held step and restores it only if its fresh content
+matches the unexpired held key. At or after expiry, the unavailable saver
+becomes an expiry saver before recovery. A
 single photo or repeated web URL cannot reappear merely through a remount,
 reload or retry. While paused with no valid held step, wait for explicit
 navigation or resume. Observe selection at existing saver retry/policy
