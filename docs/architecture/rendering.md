@@ -539,31 +539,37 @@ security gates remain separate.
 
 ## Guarded static re-presentation (#115)
 
-This is planned behavior. It applies to same-key candidates that would retain
-the old static interval, including rollover, running or paused outage recovery
-and same-key Previous/Next. A different configured target, an authorized
-deliberate Activity or Toggle Pause reveal that starts a new exposure, and
-ordinary wake after completed suppression ends the old exposure are not
+This is planned behavior. Trusted same-key media retaining its original
+interval requires guarded publication. A foreground web candidate matching
+the active exposure's configured URL is rejected before target navigation.
+A genuinely different URL may paint provisionally before authoritative
+readiness. Apply the [playback history rules](runtime-and-scheduling.md#expiry-aware-planning-and-history)
+independently of paint. A different ready static key, a successful authorized
+Activity or Toggle Pause reveal from a confirmed saver, and successful
+readiness after completed scheduled suppression start new exposures, not
 guarded repeats.
 
-A guarded candidate must remain non-paintable until the existing presentation
-owner can publish it ready, with current authority, strictly before the original
-monotonic deadline. A preflight skip leaves a still-authoritative ready
-presentation or confirmed saver in place. If handover already retired it,
-leave verified safe black or restore the saver through the existing owner.
-Cancel or retire failed work through that owner. No unverified browser
-replacement, second browser, overlay cover or panel action may stand in for
-safe surface ownership. Uncertain retirement remains fatal.
+A rejected, failed or cancelled attempt does not replace the last-ready held
+identity. Keep a still-authoritative presentation or confirmed saver where
+safe. If handover already retired it, leave verified black or restore the
+saver through the existing owner. Cancel or retire failed work through that
+owner. Uncertain retirement remains fatal. No unverified browser replacement,
+second browser, overlay cover or panel action may stand in for safe surface
+ownership.
 
 ### Trusted SceneCanvas publication
 
 The current image and video documents can paint before their adapter reports
-readiness. For guarded restores and repeats, the existing trusted scene document
-must withhold all candidate media from paint starting with its first render.
-Prepare under the existing controller and surface owner. Wait for all required
-image decodes or the confirmed decoded frame in the required paused state.
-Neither member of a portrait pair can be paintable independently. The final
-operation makes the complete image or pair, or the paused frame, paintable.
+readiness. Guard every trusted single image, ordered portrait pair or paused
+video frame attempt that retains the original static interval, whatever time
+remains. This includes early Previous/Next, normal dwell rollover, history
+replay and running or paused recovery. Inspect without committing and
+revalidate the candidate before presentation. The existing trusted scene
+document must withhold all candidate media from paint starting with its first
+render. Prepare under the existing controller and surface owner. Wait for all
+required image decodes or confirmation of the decoded frame in the required
+paused state. The final operation makes the complete image or pair, or the
+paused frame, paintable. Neither portrait member can paint independently.
 
 Enforce readiness, the still-current presentation authority and the original
 deadline in the same trusted Canvas operation that enables paint, without
@@ -580,23 +586,25 @@ At or after the cutoff, reject without making the content paintable.
 A controller-side check before sending a reveal, a browser load milestone,
 or a later worker readiness result is not the publication gate. A delayed
 acknowledgment cannot authorize a reveal or renew age. Commit a guarded history
-change only on confirmed, authorized publication in the current epoch. An
-unexpired held restore keeps its original age and does not commit history.
+change only on confirmed, authorized publication in the current epoch. A
+successful same-key publication keeps its original age. A held restore does
+not commit history. Rejection, failure or cancellation does not append,
+evict or move committed history or change the last-ready held identity.
 Use the existing cancellation/retirement and retry accounting on rejection or
 failure. If an adapter cannot enforce this boundary, skip the guarded candidate
 without exposing it. An unexpired, fully ready held single image or pair must
 still be able to publish. The gate is software paint eligibility, not a
 compositor fence or a claim about exact HDMI scan-out timing.
 
-For acceptance, start from confirmed saver or verified black. Start guarded
-preparation before expiry, then hold readiness or the reveal operation until
-the cutoff or later. Verify no paintable image or paused frame, including after
-the late work completes. For a pair, let one member decode while the other is
-pending and verify neither can paint before or after a late second decode.
-Also show an unexpired single image and pair publishing successfully at their
-original age, and rejection, failure and cancellation preserving safe ownership,
-committed history and existing retry accounting. Inspect the paint boundary,
-not just the return value.
+For acceptance, with pair P1 authoritative at 60/1800 seconds, press Next to
+select P2 with the same ordered pair. Decode one member and delay or fail the
+other. Verify neither can paint, P2 does not commit, and P1's original age and
+held identity remain. If both members are ready and published before expiry,
+verify atomic publication and one guarded commitment without renewing age.
+With both ready but publication delayed until the exact deadline, verify
+no paint or commitment. Exercise the corresponding single-image, paused-video,
+Previous, rollover, replay, held restoration from saver/black and cancellation
+paths. Inspect the paint boundary, not just the return value.
 
 ### Isolated web preflight
 
@@ -616,19 +624,32 @@ the old exposure.
 
 Do not reload the held page, publish the repeat or reset static age. A skip
 preserves a still-authoritative page or confirmed saver where safe, otherwise
-use the established saver/verified-black fallback after retirement. In the
-[A1 → A2 → B example](runtime-and-scheduling.md#expiry-aware-planning-and-history),
-the same bounded Next skips A2 without committing it and can display and commit
-different-URL B only when B is authoritatively ready.
+use the established saver/verified-black fallback after retirement. Test
+preflight from healthy playback and from confirmed saver or verified black
+with a same-URL page that could paint before a delayed load. Verify zero
+target navigation and zero paint from the repeat, not just an unchanged
+history or a rejected result.
 
-For acceptance, start from confirmed saver or black. Request a repeat before
-expiry whose target can paint early but completes main-document load after
-expiry. At the presenter/WebRenderer boundary, the foreground seam must reject
-before target navigation and leave confirmed saver or black throughout.
-If testing a seam that can start a hidden navigation, start it before expiry
-and hold readiness past the deadline. The page must never become visible,
-including after delayed readiness arrives. Verify visible ownership or absence
-of foreground navigation, not just unchanged history or a rejected result.
+### Different-URL foreground navigation
+
+After the final preflight check, a genuinely different configured URL uses
+the existing foreground kiosk. Partial HTML may become visible before its
+main-document load milestone or while the readiness result is pending. This
+paint is provisional. Only successful readiness from the still-current
+presentation and epoch authorizes history commitment, new static age and
+replacement of the last-ready held identity. Cancellation, epoch changes and
+another authoritative presentation invalidate any pending result.
+
+In the [A1 → A2 → B example](runtime-and-scheduling.md#expiry-aware-planning-and-history),
+the same bounded Next skips A2 with no target navigation, paint or commitment,
+then navigates to B. Exercise B with visible HTML and a delayed load. Verify
+its provisional paint does not advance history or replace held A1. On success
+verify one commitment and B's new age and held identity. On timeout or failure,
+retire B through the existing owner and use the bounded retry/fallback rules.
+Never leave an incomplete or failed page as authoritative, and treat uncertain
+retirement as fatal. Do not add a hidden staging renderer, publication
+framework, additional browser or compositor overlay to hide ordinary
+different-URL loading.
 
 ## Live updates
 

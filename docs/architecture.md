@@ -186,8 +186,9 @@ Scene, renderer or panel intent. The operating schedule owns scheduled standby
 and wake. Static protection reduces exposure but cannot guarantee panel safety.
 The [local input contract](architecture/runtime-and-scheduling.md#local-action-admission)
 separates chrome reveal from deliberate saver activation. The
-[publication contract](architecture/rendering.md#guarded-static-re-presentation-115)
-keeps guarded media off the visible output until authorized before expiry.
+[presentation contract](architecture/rendering.md#guarded-static-re-presentation-115)
+gates trusted same-key paint before expiry, skips same-URL web navigation
+and lets different URLs paint provisionally before playback commits them.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status socket](architecture/control-plane-and-security.md#local-panel-control-113).

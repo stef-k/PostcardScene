@@ -735,18 +735,25 @@ not restart its age. Healthy running video keeps its normal playback behavior.
 While a web page's static interval is active, automatic progression and
 Previous/Next skip candidates with the same configured URL, even before the
 limit is near. The player does not reload the page for a skipped occurrence.
-It looks for another eligible item in the requested direction.
+It looks for another eligible item in the requested direction. A different
+URL may show part of its page while loading. The player updates history and
+starts that page's static timer only when it is ready. A timeout or load
+failure adds nothing to history and does not replace the last ready item
+held for recovery.
+
+A repeat of the same single image, portrait pair or paused video frame has
+to be fully ready and safe to show before its original cutoff, even early
+in the interval. Neither member of a pair appears on its own. A repeat that
+fails or misses the cutoff does not change history or restart the timer.
 
 The same screen will cover an unavailable selected presentation, including a
 mounted media outage. Time spent waiting still counts toward the old content's
 static limit. On recovery, running playback tries different eligible content
 first and falls back to the unexpired retained item only if no different item
 can be shown in that bounded pass. While paused, only the unexpired retained
-item is considered. A retained image, complete portrait pair or paused video
-frame can return only if ready and safe to show before its original cutoff.
-Ready media that misses that cutoff stays hidden. Neither path automatically
-reloads the same web URL because the current kiosk could show it before
-confirming readiness. If new files are not indexed, request
+item is considered. The same cutoff applies to restoring retained media.
+Neither path automatically reloads the same web URL because the current kiosk
+could show it before confirming readiness. If new files are not indexed, request
 [catalog refresh](../sources.md) as usual. **None / Idle** stays black by choice.
 
 On the saver, click or touch the bottom-edge hotspot to try to reveal the

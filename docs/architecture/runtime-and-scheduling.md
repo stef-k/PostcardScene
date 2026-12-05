@@ -486,10 +486,10 @@ Same-content repeats, reloads, overlay activity, Pause and temporary
 unavailability do not stop or reset age. Black retry intervals and time on the
 unavailable-content saver count toward the same interval. Evaluate expiry
 (`age >= maximum`) before any automatic re-presentation, including normal dwell
-rollover and unavailable-content recovery. A guarded repeat must pass the
-[visible-publication gate](rendering.md#guarded-static-re-presentation-115)
-before the original deadline. Starting a load earlier does not authorize a
-later reveal, and readiness rejection alone cannot prevent provisional paint.
+rollover and unavailable-content recovery. A trusted same-key repeat must pass
+the [trusted publication gate](rendering.md#trusted-scenecanvas-publication)
+before the original deadline. Starting preparation earlier does not authorize
+a later reveal. Foreground web uses the separate preflight below.
 At a shared dwell and static deadline, use one expiry-aware forward transition.
 
 Different ready static content starts a fresh interval. Confirmed video resume,
@@ -516,12 +516,16 @@ read. This cadence is independent of panel configuration, not another scheduler.
 
 ### Expiry-aware planning and history
 
-Use the existing planner and its one history of at most 32 entries. Guard
-saver-recovery/navigation probes, attempts with a latched exclusion, and
-same-key attempts that could reach the static deadline before readiness.
-Inspect guarded candidates before committing a new entry or moving the
-committed history cursor. Revalidate exact presentation authority before
-showing a candidate.
+Use the existing planner and its one history of at most 32 entries. Inspect
+without committing for saver-recovery/navigation probes, attempts with a
+latched exclusion, every trusted same-key candidate that retains the original
+static interval, and foreground web candidates subject to preflight. Revalidate
+exact presentation authority before showing a candidate. For trusted single
+images, ordered portrait pairs and paused video frames, apply guarded
+publication regardless of time remaining, including early Previous/Next,
+normal dwell rollover, history replay and restoration while the exposure
+remains active. A fresh authority read that finds a trusted same-key match
+must honor the same gate.
 
 For foreground web, apply the [same-URL preflight](rendering.md#isolated-web-preflight)
 unconditionally while the original static exposure remains active. This
@@ -529,8 +533,9 @@ includes ordinary Next and normal dwell rollover even early in healthy
 playback, forward history replay, Previous, and running or paused recovery.
 Do not classify an attempt by estimated time remaining. Privately resolve
 and compare the fresh validated configured request URL during inspection
-and recheck equality at the final presentation authority read. Keep these
-web candidates provisional through that check, even if initially different.
+and recheck equality at the final presentation authority read, including
+after verified cross-owner retirement. Keep these web candidates uncommitted
+through that check, even if initially different.
 Never store the URL in history or use occurrence, Scene or Widget identity as
 a proxy for equality. Reject a same-URL candidate at preflight, before target
 navigation or publication, including one that becomes a match at the final
@@ -541,18 +546,29 @@ after confirmed saver entry, and presentations after completed scheduled
 suppression or another defined end to the old exposure are not rejected by
 this preflight.
 
+A genuinely different URL uses the existing foreground kiosk navigation and
+may paint partial HTML while load and readiness are pending. Provisional
+visibility is not authoritative readiness. Only successful readiness from the
+still-current presentation in the current epoch starts the new URL's static
+age, replaces the last-ready held identity and commits its new step or replay.
+If load fails or times out, retire the failed page through the existing owner
+and apply bounded retry/traversal and fallback. Never keep an incomplete or
+failed page as the authoritative presentation. Uncertain retirement is fatal.
+
 Next, whether automatic or explicit, checks forward history before new
 planning. Previous scans backward through existing history only. Skip
 preflight rejections, expired matches, invalid entries and recoverable
 failures in the requested direction. Replays neither append nor consume media
 streams. New forward planning still visits occurrences and consumes attempted
 stream positions under the ordinary ordered/shuffled and portrait grouping
-rules. After a preflight skip, continue the same guarded operation in the
+rules. After a preflight skip, continue the same bounded operation in the
 requested direction without restarting at the skipped candidate.
 
 Only an authorized, ready presentation in the current epoch commits the
 guarded attempt: append a ready new step or move the cursor to a ready replay.
-A guarded repeat also requires confirmation of gated publication.
+A trusted same-key repeat also requires confirmation of gated publication and
+retains the original age. A pending result cannot commit after cancellation,
+an epoch change or another presentation becoming authoritative.
 A held-step restore uses revalidation, not a new plan or a replay. It leaves
 the committed history and cursor unchanged and does not draw from media streams.
 An excluded, ineligible, failed or cancelled probe does not add or evict an
@@ -564,19 +580,21 @@ bounded search, including forward history across backoff. Any inspection
 position belongs to the existing planner and epoch, not another history.
 An explicit Previous/Next ends with that action and leaves no deferred
 direction or probe for a later retry. An epoch change discards stale
-inspection and held state. Ordinary planning and replay outside this guard
+inspection and held state. Ordinary planning and replay outside these rules
 keep their existing semantics.
 
-For example, in the healthy ordered `A1 → A2 → B` Sequence, A1 and A2 resolve
-to the same configured URL and B resolves to a different URL. At 60 seconds
-of A1's 1800-second limit, Next inspects A2 and spends that attempt without
-reloading A or resetting its age. It neither appends A2 nor evicts an entry
-or moves the committed cursor. The same bounded Next continues to B. When B
-is authoritatively ready, display B, start its age and append B as the next
-committed step. If B fails, do not commit it. Continue within the existing
-attempt limit. If nothing succeeds, preserve A1 where it is still authoritative
-and safe, or use the established saver/verified-black fallback after retirement.
-Keep A1's last-ready identity and original static age, with no deferred Next.
+In the healthy ordered `A1 → A2 → B` Sequence, A1 is authoritative at
+60/1800 seconds. A2 resolves to the same URL. Next spends one inspection on A2
+without target navigation, provisional paint, reloading A1, resetting its age
+or changing committed history. The same bounded Next starts foreground
+navigation to different-URL B. B can paint HTML before its load milestone but
+remains provisional while readiness is pending. On authoritative success,
+append B once, start its static age and make B the last-ready held step.
+On timeout or failure, commit nothing for B and continue within the existing
+bound after verified retirement. If nothing succeeds, preserve A1 where it is
+still authoritative and safe, or use confirmed saver or verified black if
+its surface retired. Until authoritative replacement, retain A1's held
+identity and original age. No explicit direction or probe is deferred.
 
 ### Exit, recovery and scheduled sleep
 
