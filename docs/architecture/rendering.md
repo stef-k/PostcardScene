@@ -504,10 +504,11 @@ login provisioning nor session portability. #64 owns profile/process lifecycle;
 no profile wipe/copy machinery is added to emulate incognito.
 
 Scene duration and Sequence overrides own dwell, executed later by #8. Each new
-web presentation navigates freshly; V0 has no web-specific duration or periodic
-reload option. Third-party pages may continue their own scripts/timers/network;
-Pause holds Scene progression without freezing web execution. #82 launches no
-browser and adds no Scene/Sequence execution.
+web presentation navigates freshly. A candidate rejected by the planned
+[#115 preflight](#isolated-web-preflight) is not a new presentation. V0 has no
+web-specific duration or periodic reload option. Third-party pages may continue
+their own scripts/timers/network; Pause holds Scene progression without freezing
+web execution. #82 launches no browser and adds no Scene/Sequence execution.
 Production CDP stays private to local controller authority and is not a Flask API.
 
 #83 implements synchronous `web_renderer.WebRenderer(surfaces)` with
@@ -602,10 +603,23 @@ not just the return value.
 The current `WebRenderer.show` blanks, then navigates the foreground kiosk;
 its main-document load milestone arrives after navigation starts and is not a
 visibility gate. The one-active-surface contract has no verified hidden load
-and reveal path for this kiosk. For #115, reject a guarded same-URL repeat
-before issuing target navigation, even before expiry. Apply this check to the
-fresh configured URL at the final `ScenePresenter` authority read, including
-after a verified cross-owner retirement.
+and reveal path for this kiosk. For #115, reject every foreground same-URL
+repeat before target navigation while the original static exposure remains
+active, regardless of estimated time remaining. This includes early ordinary
+Next and dwell rollover, forward history replay, Previous, and running or
+paused recovery. Compare the fresh validated configured request URL during
+inspection and recheck at the final `ScenePresenter` authority read before
+target navigation, including after a verified cross-owner retirement. If
+that read changes a different target to the held URL, reject it at preflight
+as well. The exceptions above still apply, including another defined end to
+the old exposure.
+
+Do not reload the held page, publish the repeat or reset static age. A skip
+preserves a still-authoritative page or confirmed saver where safe, otherwise
+use the established saver/verified-black fallback after retirement. In the
+[A1 → A2 → B example](runtime-and-scheduling.md#expiry-aware-planning-and-history),
+the same bounded Next skips A2 without committing it and can display and commit
+different-URL B only when B is authoritatively ready.
 
 For acceptance, start from confirmed saver or black. Request a repeat before
 expiry whose target can paint early but completes main-document load after

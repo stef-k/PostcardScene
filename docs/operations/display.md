@@ -732,6 +732,11 @@ playback is paused at expiry, the existing SceneCanvas will show a small, slowly
 moving local clock, date and weekday on black. Repeating the same content does
 not restart its age. Healthy running video keeps its normal playback behavior.
 
+While a web page's static interval is active, automatic progression and
+Previous/Next skip candidates with the same configured URL, even before the
+limit is near. The player does not reload the page for a skipped occurrence.
+It looks for another eligible item in the requested direction.
+
 The same screen will cover an unavailable selected presentation, including a
 mounted media outage. Time spent waiting still counts toward the old content's
 static limit. On recovery, running playback tries different eligible content

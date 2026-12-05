@@ -144,7 +144,7 @@ configuration change and planning failure without exposing raw exception values.
 Each new forward call attempts one configured occurrence; #89 owns retries and backoff.
 In ordinary playback a successful new plan enters history when returned. The
 execution owner decides when to request progression and how to handle a subsequent
-display failure. The [#115 expiry guard](#expiry-aware-planning-and-history)
+display failure. The [#115 static-content guard](#expiry-aware-planning-and-history)
 is the exception to committing a plan or replay cursor before presentation.
 
 Frozen `DisplayStep` records Sequence/membership/Scene/Widget identities, content
@@ -518,23 +518,37 @@ read. This cadence is independent of panel configuration, not another scheduler.
 
 Use the existing planner and its one history of at most 32 entries. Guard
 saver-recovery/navigation probes, attempts with a latched exclusion, and
-same-key attempts that could reach the static deadline before readiness,
-including an ordinary Next. Inspect guarded candidates before committing a
-new entry or moving the committed history cursor. Revalidate exact presentation
-authority before showing a candidate. For web, compare the fresh validated
-configured request URL privately, including during replay and at the final
-authority read before renderer operations. Do not retain it in history or
-substitute membership or Widget identity. A candidate that changes from
-different to same at that read is subject to the same repeat guard. If the
-read or deadline rules it out, do not publish it.
+same-key attempts that could reach the static deadline before readiness.
+Inspect guarded candidates before committing a new entry or moving the
+committed history cursor. Revalidate exact presentation authority before
+showing a candidate.
+
+For foreground web, apply the [same-URL preflight](rendering.md#isolated-web-preflight)
+unconditionally while the original static exposure remains active. This
+includes ordinary Next and normal dwell rollover even early in healthy
+playback, forward history replay, Previous, and running or paused recovery.
+Do not classify an attempt by estimated time remaining. Privately resolve
+and compare the fresh validated configured request URL during inspection
+and recheck equality at the final presentation authority read. Keep these
+web candidates provisional through that check, even if initially different.
+Never store the URL in history or use occurrence, Scene or Widget identity as
+a proxy for equality. Reject a same-URL candidate at preflight, before target
+navigation or publication, including one that becomes a match at the final
+read. Keep the still-authoritative presentation or confirmed saver if safe;
+after retirement, use the existing saver/verified-black fallback. A skip
+does not reset static age. Different URLs, authorized deliberate reveals
+after confirmed saver entry, and presentations after completed scheduled
+suppression or another defined end to the old exposure are not rejected by
+this preflight.
 
 Next, whether automatic or explicit, checks forward history before new
 planning. Previous scans backward through existing history only. Skip
-expired matches, invalid entries and recoverable failures in the requested
-direction. Replays neither append nor consume media streams. New forward
-planning still visits occurrences and consumes attempted stream positions
-under the ordinary ordered/shuffled and portrait grouping rules. Skipping
-one candidate cannot restart the search repeatedly at that candidate.
+preflight rejections, expired matches, invalid entries and recoverable
+failures in the requested direction. Replays neither append nor consume media
+streams. New forward planning still visits occurrences and consumes attempted
+stream positions under the ordinary ordered/shuffled and portrait grouping
+rules. After a preflight skip, continue the same guarded operation in the
+requested direction without restarting at the skipped candidate.
 
 Only an authorized, ready presentation in the current epoch commits the
 guarded attempt: append a ready new step or move the cursor to a ready replay.
@@ -552,6 +566,17 @@ An explicit Previous/Next ends with that action and leaves no deferred
 direction or probe for a later retry. An epoch change discards stale
 inspection and held state. Ordinary planning and replay outside this guard
 keep their existing semantics.
+
+For example, in the healthy ordered `A1 → A2 → B` Sequence, A1 and A2 resolve
+to the same configured URL and B resolves to a different URL. At 60 seconds
+of A1's 1800-second limit, Next inspects A2 and spends that attempt without
+reloading A or resetting its age. It neither appends A2 nor evicts an entry
+or moves the committed cursor. The same bounded Next continues to B. When B
+is authoritatively ready, display B, start its age and append B as the next
+committed step. If B fails, do not commit it. Continue within the existing
+attempt limit. If nothing succeeds, preserve A1 where it is still authoritative
+and safe, or use the established saver/verified-black fallback after retirement.
+Keep A1's last-ready identity and original static age, with no deferred Next.
 
 ### Exit, recovery and scheduled sleep
 
