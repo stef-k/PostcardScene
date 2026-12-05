@@ -732,12 +732,14 @@ not restart its age. Healthy running video keeps its normal playback behavior.
 
 The same screen will cover an unavailable selected presentation, including a
 mounted media outage. Time spent waiting still counts toward the old content's
-static limit. When storage or a web scene recovers, the player does not
-automatically show that content again if it has expired. Running playback can
-choose different eligible content. While paused, only the unexpired retained
-presentation can return automatically. If new files are not indexed, request
-[catalog refresh](../sources.md) as usual. **None / Idle** stays black by
-choice. See the [local control behavior](../composition.md#local-playback-controls).
+static limit. On recovery, running playback tries different eligible content
+first and falls back to the unexpired retained item only if no different item
+can be shown in that bounded pass. While paused, only the unexpired retained
+item is considered. Neither path automatically reloads the same web URL. The
+current kiosk could show the page before confirming it is ready. A deliberate
+reveal from the saver can still start a new interval. If new files are not
+indexed, request [catalog refresh](../sources.md) as usual. **None / Idle**
+stays black by choice. See the [local control behavior](../composition.md#local-playback-controls).
 Scheduled Sleep will still turn off output and silence media before requesting
 panel sleep. The saver never requests power; working power status is not a
 prerequisite for the saver while standalone playback is active.

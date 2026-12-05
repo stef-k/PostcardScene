@@ -247,8 +247,20 @@ There is no full-screen hidden interceptor or global pointer observation.
 
 `graphics.local_input.InputChannel` carries the same nine typed actions through
 an owner-only runtime-directory socket. The packaged labwc `rc.xml` maps fixed
-compositor keys to one absolute emitter plus one allowlisted action. No shell, raw key stream, DOM/CDP
-injection, browser control API or additional renderer authority is involved.
+compositor keys to one absolute emitter plus one allowlisted action. Labwc
+[`Execute`](https://github.com/labwc/labwc/blob/a98fd8f9742ef7621c8b479353409fd06b82cf75/src/action.c#L1076-L1082)
+spawns that command without event time or playback scope. Even the emitter
+process's start time cannot prove scope at dispatch. Labwc's
+[double fork](https://github.com/labwc/labwc/blob/a98fd8f9742ef7621c8b479353409fd06b82cf75/src/common/spawn.c#L61-L87)
+can delay the emitter's creation after dispatch. The emitter looks up the current
+socket only when it runs. Rotating that socket, draining datagrams or checking
+generation after send cannot distinguish a delayed invocation from a new key.
+The planned [#115 admission boundary](runtime-and-scheduling.md#local-action-admission)
+disables the action-only playback bindings and drops legacy action-only input
+before it reaches Controls activity or mailbox admission. Keep those reserved
+keys inert rather than exposing new page input. The overlay and hotspot stay
+available when scoped. No shell, raw key stream, DOM/CDP injection, browser
+control API or additional renderer authority is involved.
 
 `runtime.controls.Controls` owns one cancellable control/input thread. It
 forwards actions to #89's bounded mailbox, reads its

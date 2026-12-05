@@ -235,13 +235,17 @@ general web-page keyboard interaction is outside V0. There is no remote web
 playback API. See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md)
 for the native compositor input evidence and its physical-peripheral limits.
 
-The planned #115 clock/date screensaver will use these same local controls.
+The planned #115 clock/date screensaver will use the bottom-edge hotspot and
+the on-screen controls. #115 will turn off the compositor playback shortcuts
+listed above because a delayed key cannot be tied to the playback state that
+received it. This also applies during ordinary playback after a recovery or wake.
 Bottom-edge Activity will try to reveal the retained presentation without
 changing Pause. Previous/Next will navigate once and preserve Pause, without
 choosing the expired content. Play/Pause will toggle once and try to reveal the
 held presentation in the resulting state. A successful Activity or Play/Pause
 reveal can restart the static interval. An outage does not reset it. While
-paused, only the unexpired held presentation returns automatically. If
-content cannot be shown, the saver remains available. Actions for a retired
-saver do not carry over to recovered or woken media. Seek/audio controls are
+paused, only the unexpired held presentation can return automatically, and
+only if it can be shown without risking a late reveal. Otherwise the saver
+remains available. Actions for a retired saver do not carry over to recovered
+or woken media. Seek/audio controls are
 unavailable on the saver. Scheduled Sleep still disables all local controls.

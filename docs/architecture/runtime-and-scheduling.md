@@ -486,9 +486,10 @@ Same-content repeats, reloads, overlay activity, Pause and temporary
 unavailability do not stop or reset age. Black retry intervals and time on the
 unavailable-content saver count toward the same interval. Evaluate expiry
 (`age >= maximum`) before any automatic re-presentation, including normal dwell
-rollover and unavailable-content recovery. If a repeat starts loading before
-its deadline, do not accept it as ready at or after the deadline. The existing
-bounded load/cancellation path must not use a pending repeat to extend exposure.
+rollover and unavailable-content recovery. A guarded repeat must pass the
+[visible-publication gate](rendering.md#guarded-static-re-presentation-115)
+before the original deadline. Starting a load earlier does not authorize a
+later reveal, and readiness rejection alone cannot prevent provisional paint.
 At a shared dwell and static deadline, use one expiry-aware forward transition.
 
 Different ready static content starts a fresh interval. Confirmed video resume,
@@ -522,9 +523,10 @@ including an ordinary Next. Inspect guarded candidates before committing a
 new entry or moving the committed history cursor. Revalidate exact presentation
 authority before showing a candidate. For web, compare the fresh validated
 configured request URL privately, including during replay and at the final
-authority read before presentation. Do not retain it in history or substitute
-membership or Widget identity. If the final read or deadline rules out a
-candidate, it is not shown as the replacement.
+authority read before renderer operations. Do not retain it in history or
+substitute membership or Widget identity. A candidate that changes from
+different to same at that read is subject to the same repeat guard. If the
+read or deadline rules it out, do not publish it.
 
 Next, whether automatic or explicit, checks forward history before new
 planning. Previous scans backward through existing history only. Skip
@@ -534,10 +536,12 @@ planning still visits occurrences and consumes attempted stream positions
 under the ordinary ordered/shuffled and portrait grouping rules. Skipping
 one candidate cannot restart the search repeatedly at that candidate.
 
-Only a ready result in the current epoch commits the guarded attempt:
-append a ready new step, or move the cursor to a ready replay. An excluded,
-ineligible, failed or cancelled probe does not add or evict an entry or
-commit a replay cursor. It cannot replace the last ready held step. Charge
+Only an authorized, ready presentation in the current epoch commits the
+guarded attempt: append a ready new step or move the cursor to a ready replay.
+A held-step restore uses revalidation, not a new plan or a replay. It leaves
+the committed history and cursor unchanged and does not draw from media streams.
+An excluded, ineligible, failed or cancelled probe does not add or evict an
+entry, commit a replay cursor or replace the last ready held step. Charge
 inspected skips and ordinary failures to the existing attempt budget, with
 the existing backoff. Cancellation is not a content failure. Automatic
 forward recovery continues past candidates already inspected in the same
@@ -561,16 +565,14 @@ Only a successful Activity or Toggle Pause reveal after confirmed saver entry
 can deliberately restart exposure for the same held key. Normal dwell
 precedence and the existing Pause freeze still apply.
 
-On automatic recovery, an available held key can return only if unexpired.
-Running playback may use another eligible presentation. Paused playback
-revalidates only the held step and restores it only if its fresh content
-matches the unexpired held key. At or after expiry, the unavailable saver
-becomes an expiry saver before recovery. A
-single photo or repeated web URL cannot reappear merely through a remount,
-reload or retry. While paused with no valid held step, wait for explicit
-navigation or resume. Observe selection at existing saver retry/policy
-wakes even while paused. A selection epoch change invalidates stale held
-state, and No Sequence or disabled selection retires the saver to black.
+Before automatic recovery, reevaluate expiry. At or after the deadline the
+unavailable saver becomes an expiry saver and the held key is excluded from
+automatic output. A remount, reload or retry does not remove that exclusion.
+Paused playback revalidates only the held step. Restore it paused only if its
+fresh content matches the unexpired held key and can be safely published. With
+no such step, wait for explicit navigation or resume. Observe selection at
+existing saver retry/policy wakes even while paused. A selection epoch change
+invalidates stale held state; No Sequence or disabled selection retires to black.
 
 Indexed media can recover when storage returns; newly available unindexed
 items still need the existing catalog refresh. A probe needing the shared
@@ -586,17 +588,56 @@ is unchanged, and the completed scheduled interruption permits a new static
 interval. There is no persisted latch. Uncertain retirement fails stopped
 and never starts a replacement renderer or issues a new panel command.
 
+#### Running recovery after unavailability
+
+While running, search forward for a different eligible presentation first,
+including when both the interrupted content and a different candidate are back
+on the first retry. Inspect forward history, then fresh plans. Skip held-key
+matches on this pass, including if a fresh final authority read finds a match.
+Invalid candidates and recoverable presentation failures do not end the search
+while attempts remain. Accept the first different ready presentation and commit
+it under the guarded history rules. Running-video failure retains its existing
+supervision and forward recovery; it does not create a static fallback interval.
+
+A same-epoch held static step is a fallback, not the next plan. While it is
+unexpired, reserve the last slot of the existing eight-attempt window for one
+held revalidation/presentation if no different result succeeds. Use at least
+one slot for forward inspection in each search window. If only one slot
+remained on entry, use it for forward inspection and take the normal backoff
+if that attempt fails. Recheck expiry, epoch, fresh content equality and safe
+publication before restoring the held step. If it is already excluded, use the
+remaining slot for forward inspection instead. A successful held return retains
+the original age and commits no history change. If it fails, charge that slot
+and return to the existing bounded recovery/backoff with the saver or safe
+black. Do not immediately retry the held step or rewind traversal. Cancellation
+does not spend a failed attempt or trigger a fallback. There is no separate
+retry budget, pending playback queue or change to scheduled wake revalidation.
+
+Exercise a running outage of A with both A and the next eligible B available
+before A expires. B wins even if a forward replay of A comes first. If B fails,
+continue the same search. With no successful alternative, verify an unexpired
+held A can return without a new age or history change, and that failed or late
+A remains on saver/black with the same backoff and no traversal rewind.
+
 ### Local action admission
 
 Playback owns one private local admission scope. An ordinary scope spans
 ordinary media replacements; a saver scope belongs to one ready saver
-generation. The existing Controls owner and both input sources carry this
-scope, not a new input owner or queue. Bind each compositor action at the
-trusted emitter before sending it to the existing channel. Bind each
-overlay action to the acknowledged paint that produced it, before it can
-queue on the helper pipe. Do not infer either binding from a newer Controls
-snapshot when a buffered action is read. Drop actions without proven
-current scope.
+generation. The existing Controls owner carries proven scope to playback.
+Bind each overlay action to the acknowledged paint that produced it, before
+it can queue on the helper pipe. A scope change needs a new input paint even
+if the controls look identical. Drop frames or callbacks whose producing
+paint cannot be established. If needed, retire the old input mapping through
+the existing helper lifecycle before opening the replacement. Do not infer
+scope from a newer Controls snapshot.
+
+For a compositor action, original-event authority must be attached at labwc
+dispatch, before the emitter can be delayed. The [packaged Execute seam](graphics-and-panel.md#shared-surfaces-and-transient-overlayinput-65)
+has no such proof. #115 disables those action-only playback shortcuts and
+rejects their invocations throughout the runtime, including ordinary playback
+after reopening. Do not let an emitter mint scope from any later read. The
+existing overlay and bottom-edge hotspot provide scoped local controls. No
+new input owner, queue, capture or replay is needed.
 
 The worker checks the scope at mailbox admission, before letting an action
 cancel work, and again at execution before changing state. Invalidate the
@@ -609,3 +650,12 @@ suppression release; wake does not reauthorize buffered input. Stop closes
 admission permanently for that runtime. An action that already won worker
 serialization may finish once within existing bounds, but neither an old
 producer frame nor a queued mailbox command can act on the replacement.
+
+For software acceptance, delay a legacy Right invocation from a visible saver
+before the emitter's first runtime/scope read. Release it after automatic
+recovery to ordinary playback. Repeat with an invocation made during scheduled
+Sleep, released after current Active readiness and a new input paint. Neither
+may reveal controls, cancel work or act on the recovered/woken content. Also
+reject stale overlay frames and queued commands without blocking fresh actions
+from the acknowledged replacement paint or ordinary overlay navigation between
+ordinary media presentations.

@@ -536,6 +536,45 @@ no URL/target or successful-page state. #8 owns subsequent skip/fallback decisio
 path on the #31 native 1080p reference only. The mixed-Sequence and final
 security gates remain separate.
 
+### Guarded static re-presentation (#115)
+
+A same-key candidate that would retain the old static interval must remain
+off the visible output until the existing presentation owner can confirm
+readiness and current authority and publish it strictly before the original
+monotonic deadline. Do not equate CDP load completion, a later cancellation or
+an uncommitted planner cursor with withholding visible pixels. An early load
+does not authorize a late reveal. A pending candidate cannot replace the last
+ready step or extend its deadline.
+
+The current `WebRenderer.show` blanks, then navigates the foreground kiosk;
+its main-document load milestone arrives after navigation starts and is not a
+visibility gate. The one-active-surface contract has no verified hidden load
+and reveal path for this kiosk. For #115, reject a guarded same-URL repeat
+before issuing target navigation, even before expiry. Apply this check to the
+fresh configured URL at the final `ScenePresenter` authority read, including
+after a verified cross-owner retirement. It covers normal rollover, running
+or paused outage recovery and same-key Previous/Next. A different configured
+target or a successful deliberate Activity or Toggle Pause reveal that starts
+a new exposure is not a guarded repeat. Neither is ordinary scheduled wake
+after suppression ends the old exposure.
+
+A preflight skip leaves a still-authoritative ready page or confirmed saver
+in place, without a reload or new age. If handover already retired it, stay on
+confirmed safe black or restore the saver through the existing owner. Keep
+the original deadline and bounded retry behavior. Cancel/retire failed work
+through the verified surface owner; no unverified browser replacement, second
+browser, overlay cover or panel action may stand in for safe visible ownership.
+Uncertain retirement remains fatal.
+
+For acceptance, start from confirmed saver or black. Request a repeat before
+expiry whose target can paint early but completes main-document load after
+expiry. At the presenter/WebRenderer boundary, the foreground seam must reject
+before target navigation and leave confirmed saver or black throughout.
+If testing a seam that can start a hidden navigation, start it before expiry
+and hold readiness past the deadline. The page must never become visible,
+including after delayed readiness arrives. Verify visible ownership or absence
+of foreground navigation, not just unchanged history or a rejected result.
+
 ## Live updates
 
 Some scenes may benefit from server-to-renderer updates without full reloads, especially later Wayfarer live-location views.
