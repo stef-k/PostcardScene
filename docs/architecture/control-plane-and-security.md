@@ -154,7 +154,7 @@ On joined startup the operating and effective intent fields may be null until
 a decision is adopted. Neither intent field supplies physical evidence.
 Flask never imports/constructs panel hardware owners or invokes their tools.
 Cleanup failure requires runtime recovery and is never retried from Flask. General runtime/playback
-IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-status-and-tests).
+IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).
 See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
 
 ## Authentication, network exposure, and secrets

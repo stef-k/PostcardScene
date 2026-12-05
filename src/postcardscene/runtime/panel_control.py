@@ -9,7 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 from threading import Event, Thread
 
-from postcardscene.panel_client import LIMIT, VERSION
+from postcardscene.panel_client import LIMIT, VERSION, decode_packet
 
 SOCKET_PATH = Path("/run/postcardscene/panel-control.sock")
 
@@ -103,7 +103,7 @@ class PanelControl:
 
     def _dispatch(self, raw):
         try:
-            request = json.loads(raw)
+            request = decode_packet(raw)
             if (
                 type(request) is not dict
                 or set(request) != {"version", "action"}

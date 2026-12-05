@@ -186,15 +186,69 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
     "payload",
     [
         b"broken /private/path",
-        b"x" * 1025,
         b"[]",
         b'{"version":true,"outcome":"accepted","status":{}}',
-        b'{"version":1,"outcome":"unavailable","status":{"configured":false,"state":"unavailable","reason":"not_configured"}}',
     ],
 )
 def test_bad_protocol_is_unavailable(panel_peer, payload):
-    _, _, exchange = panel_peer
+    _, requests, exchange = panel_peer
     assert exchange(panel_client.read_status, payload) == panel_client.PanelResponse()
+    assert requests == [{"version": 2, "action": "status"}]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-32"])
+def test_non_utf8_status_is_unavailable(panel_peer, encoding):
+    response, requests, exchange = panel_peer
+    # A configured response would exceed the packet bound in UTF-32.
+    response.update(
+        outcome="rejected",
+        status={
+            "configured": False,
+            "state": "unavailable",
+            "reason": "not_configured",
+        },
+    )
+    payload = json.dumps(response).encode(encoding)
+    assert len(payload) <= 1024
+    assert exchange(panel_client.read_status, payload) == panel_client.PanelResponse()
+    assert exchange(panel_client.read_status) == panel_client.PanelResponse("rejected")
+    assert requests == [{"version": 2, "action": "status"}] * 2
+
+
+@pytest.mark.parametrize(
+    "malform",
+    [
+        pytest.param(lambda raw: raw.replace(b'"version":2', b'"version":1'), id="v1"),
+        pytest.param(
+            lambda raw: raw.replace(b'"version":2', b'"version":1,"version":2'),
+            id="v1-then-v2",
+        ),
+        pytest.param(
+            lambda raw: raw.replace(b'"version":2', b'"version":2,"version":1'),
+            id="v2-then-v1",
+        ),
+        pytest.param(
+            lambda raw: raw.replace(
+                b'"intentional_signal_sleep":false',
+                b'"intentional_signal_sleep":true,"intentional_signal_sleep":false',
+            ),
+            id="duplicate-nested-status",
+        ),
+        pytest.param(lambda raw: raw + b"\xff", id="invalid-utf8"),
+        pytest.param(lambda raw: raw.ljust(1025), id="oversized"),
+    ],
+)
+def test_bad_framing_is_unavailable_without_changing_request(panel_peer, malform):
+    response, requests, exchange = panel_peer
+    valid = json.dumps(response, separators=(",", ":")).encode()
+    assert (
+        exchange(panel_client.read_status, malform(valid))
+        == panel_client.PanelResponse()
+    )
+    assert exchange(panel_client.read_status, valid) == panel_client.PanelResponse(
+        "accepted", response["status"]
+    )
+    assert requests == [{"version": 2, "action": "status"}] * 2
 
 
 def test_untrusted_status_never_reaches_page(display_ui, panel_peer):

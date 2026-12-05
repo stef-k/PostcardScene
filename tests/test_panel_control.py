@@ -8,6 +8,7 @@ from time import monotonic
 import pytest
 from test_graphics_output import display as display
 from test_output_monitor import signal_output as signal_output
+from test_panel_coordinator import Backend
 from test_panel_coordinator import rig as rig
 from test_power_backends import CEC_INFO, cec_reply
 from test_runtime_playback import configured as configured
@@ -41,11 +42,11 @@ class UnavailableBackend:
 @pytest.fixture
 def control(tmp_path):
     tmp_path.chmod(0o700)
-    backend = UnavailableBackend()
+    backend = Backend(Kind.SIGNAL)
     owner = PanelCoordinator(None, Event(), cec=backend, ddc=backend, signal=backend)
     server = PanelControl(owner, owner.stop_event, tmp_path / "panel.sock")
     server.start()
-    yield server, owner
+    yield server, owner, backend
     server.stop()
 
 
@@ -60,7 +61,7 @@ def exchange(server, request):
 
 
 def test_reading_protected_status_cannot_change_intent(control):
-    server, owner = control
+    server, owner, backend = control
     owner.set_protection(True)
     before = owner.status
     response = exchange(server, b'{"version":2,"action":"status"}')
@@ -70,6 +71,7 @@ def test_reading_protected_status_cannot_change_intent(control):
     assert status["operating_active"] is True and status["desired_active"] is False
     assert status["protection_sleep"] is True and "diagnostic_active" not in status
     assert owner.status is before
+    assert not backend.calls
 
 
 def test_v2_status_round_trips_signal_handoff_states(rig, tmp_path, monkeypatch):
@@ -333,39 +335,51 @@ def test_protection_publishes_pending_sleep_in_socket_and_display(
 @pytest.mark.parametrize(
     "raw",
     [
-        b"x" * 1025,
+        pytest.param(b'{"version":2,"action":"status"}'.ljust(1025), id="oversized"),
         b"{",
         b"[]",
         b'{"version":true,"action":"status"}',
         b'{"version":1,"action":"status"}',
+        pytest.param('{"version":2,"action":"status"}'.encode("utf-16"), id="utf16"),
+        pytest.param('{"version":2,"action":"status"}'.encode("utf-32"), id="utf32"),
+        pytest.param(b'{"version":1,"version":2,"action":"status"}', id="v1-then-v2"),
+        pytest.param(b'{"version":2,"version":1,"action":"status"}', id="v2-then-v1"),
+        pytest.param(
+            b'{"version":2,"action":"test_on","action":"status"}', id="old-then-status"
+        ),
+        pytest.param(
+            b'{"version":2,"action":"status","action":"test_on"}', id="status-then-old"
+        ),
         b'{"version":2,"action":"test_on"}',
         b'{"version":2,"action":"test_off"}',
         b'{"version":2,"action":"status","path":"secret"}',
         b'{"version":2,"action":{}}',
-        b"\xff",
+        pytest.param(b'{"version":2,"action":"status"}\xff', id="invalid-utf8"),
     ],
 )
-def test_rejected_packets_never_submit_intent(control, raw):
-    server, owner = control
+def test_rejected_packets_never_submit_intent_or_touch_hardware(control, raw):
+    server, owner, backend = control
     before = owner.status
     response = exchange(server, raw)
     assert response["outcome"] == "rejected"
     assert owner.status is before
+    assert not backend.calls
     assert "secret" not in json.dumps(response)
 
 
 def test_unauthorized_peer_and_private_endpoint(control, monkeypatch):
-    server, owner = control
+    server, owner, backend = control
     assert server.path.stat().st_mode & 0o777 == 0o600
     assert server.path.stat().st_uid == os.geteuid()
     before = owner.status
     monkeypatch.setattr(server, "_authorized", lambda client: False)
     assert exchange(server, b'{"version":2,"action":"status"}')["outcome"] == "rejected"
     assert owner.status is before
+    assert not backend.calls
 
 
 def test_silent_client_shutdown_is_bounded_and_removes_only_owned_socket(control):
-    server, _ = control
+    server, _, _ = control
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
         client.connect(str(server.path))
         start = monotonic()

@@ -44,14 +44,28 @@ BOOL_FIELDS = (
 INTENT_FIELDS = ("desired_active", "operating_active")
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate panel JSON member.")
+        result[key] = value
+    return result
+
+
+def decode_packet(raw: bytes) -> object:
+    """Parse a UTF-8 panel packet, rejecting duplicates in every JSON object."""
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+
+
 @dataclass(frozen=True)
 class PanelResponse:
     outcome: str = "unavailable"
     status: dict | None = None
 
 
-def _decode(raw):
-    response = json.loads(raw)
+def _decode(raw: bytes) -> PanelResponse:
+    response = decode_packet(raw)
     if (
         type(response) is not dict
         or set(response) != {"version", "outcome", "status"}
