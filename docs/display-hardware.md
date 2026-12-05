@@ -76,7 +76,7 @@ For a display used substantially as a digital photography frame, prefer spending
 
 Premium gaming refresh rates, VRR, tuner features, smart-TV application performance, AI television features, and other television-platform extras are not PostcardScene requirements. They may be present on a suitable panel but should not drive the selection unless the installation has another use for them.
 
-OLED is not excluded, but its cost and static-content considerations should be weighed against the intended unattended-display workload. PostcardScene includes panel-protection responsibilities regardless of panel technology.
+OLED is not excluded, but its cost and static-content considerations should be weighed against the intended unattended-display workload. The planned [static-content precaution](operations/display.md#utility-screensaver-planned-115) is independent of panel type and does not guarantee burn-in prevention. It is separate from physical scheduled sleep.
 
 ## Current candidate displays
 

@@ -180,6 +180,15 @@ V0 executes only `single` Scenes through this worker. A portrait pair is one
 Widget, not two Scene regions. Persisted split layouts are non-executable. Rich
 multi-Widget composition belongs to V1.
 See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md).
+The [planned utility screensaver (#115)](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
+is a system-owned presentation in the same trusted SceneCanvas, not another
+Scene, renderer or panel intent. The operating schedule owns scheduled standby
+and wake. Static protection reduces exposure but cannot guarantee panel safety.
+The [local input contract](architecture/runtime-and-scheduling.md#local-action-admission)
+separates chrome reveal from deliberate saver activation. The
+[presentation contract](architecture/rendering.md#guarded-static-re-presentation-115)
+gates trusted same-key paint before expiry, skips same-URL web navigation
+and lets different URLs paint provisionally before playback commits them.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status socket](architecture/control-plane-and-security.md#local-panel-control-113).
@@ -196,7 +205,7 @@ no subsystem document is standalone authority detached from this overview.
 | [Composition and catalog](architecture/composition-and-catalog.md) | Composition persistence, filesystem authority, catalog reconciliation and later provider context/cache boundaries. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |
 | [Runtime and scheduling](architecture/runtime-and-scheduling.md) | Runtime lifecycle, display-step planning, playback execution and operating schedules. |
-| [Graphics and panel](architecture/graphics-and-panel.md) | Wayland/labwc, output policy, Chromium/shared surfaces, overlay/input and physical panel protection. |
+| [Graphics and panel](architecture/graphics-and-panel.md) | Wayland/labwc, output policy, Chromium/shared surfaces, overlay/input and physical panel power. |
 | [Control plane and security](architecture/control-plane-and-security.md) | Flask management surfaces, authentication, network exposure, secrets and privilege boundaries. |
 | [Installation, recovery and operations](architecture/installation-recovery-and-operations.md) | Package bootstrap, shared persistence/migrations, reliability, release/install/update, backup/restore and release evidence. |
 

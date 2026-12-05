@@ -425,6 +425,8 @@ No shell, environment expansion or user-configurable command is used. The existi
 These reserved keys are appliance playback policy; arbitrary web-page keyboard
 interaction is not a V0 goal. No installed compositor configuration is modified
 by runtime or Flask.
+This describes the shipped bindings. The [planned #115 saver](#utility-screensaver-planned-115)
+will disable those action-only shortcuts and retain the on-screen controls.
 
 `runtime.controls.Controls(playback, overlay, channel, stop_event)` starts once
 and joins within five seconds. It alternates bounded socket/pipe reads on one
@@ -543,7 +545,7 @@ environment.
 The ordinary-Python CEC, DDC and signal capabilities are implemented independently
 of the running appliance. #113 constructs them when trusted host configuration
 enables the live panel group below. The schedule uses that owner through #104.
-Static-protection enforcement remains #115.
+Static-content protection and the utility screensaver are planned in #115.
 
 The future installation/doctor owner (#26) must provide the fixed trusted tools
 `/usr/bin/cec-ctl`, `/usr/bin/ddcutil` and `/usr/bin/wlopm`, with normal non-root
@@ -629,7 +631,9 @@ packet, maximum 1024 bytes, with exactly these keys:
 
 This is the revised #104 contract accepted and merged in PR #206.
 Version 2 accepts only `status`, with no additional arguments, v1 compatibility
-or negotiation. Update web and runtime together. A mixed-version pair cannot
+or negotiation. Planned #115 changes both ends to strict v3 on this same
+endpoint, removing only the protection-sleep status field. Update web and
+runtime together. A mixed-version pair cannot
 read live panel status; durable settings remain usable. The listener handles one client at a time with
 100 ms receive/send bounds. Oversized/malformed/unauthorized packets are rejected;
 clients should use a bounded timeout and treat absent socket, timeout or disconnect
@@ -678,8 +682,8 @@ with nonzero exit rather than replacing the owner. In-process
 that snapshot as on/off/ready. No new status IPC, renderer or labwc configuration
 is introduced. Wlopm changes power without requiring a mode reapply.
 [Live scheduling](runtime.md#weekly-schedule-and-temporary-overrides) joins the
-existing playback and panel owners. #115 retains static protection, and #116
-owns physical support evidence. Software checks make no physical standby/wake
+existing playback and panel owners. #115 is the planned presentation precaution,
+and #116 owns scheduled power and screensaver evidence on actual hardware. Software checks make no physical standby/wake
 or Raspberry Pi support claim.
 
 ## Display settings and status
@@ -693,11 +697,9 @@ Uncertain command authority never permits stacking another backend. Device selec
 and permissions remain trusted host provisioning, outside this form.
 
 Wake delay follows an actual wake transition before presentation release; already
-confirmed on does not incur that delay. Maximum static dwell is a non-disableable
-safety ceiling, separate from playback dwell. Playback Pause and schedule Keep
-active do not disable panel protection. Live static-content and stalled-video
-enforcement remains #115. The runtime reads saved policy on its bounded cadence.
-A save sends no runtime command.
+confirmed on does not incur that delay. Maximum static dwell is available to
+configure now, but is not enforced yet. It is separate from Scene/Sequence
+duration. A save sends no runtime command.
 
 **Live panel status** is a page-load snapshot; use **Refresh live status** for a new
 bounded read. The runtime's configured/selected backend may lag saved policy.
@@ -711,6 +713,57 @@ local paths or raw errors.
 
 Use the existing [Schedule overrides](runtime.md#weekly-schedule-and-temporary-overrides) for manual
 **Sleep** or **Keep active**. They obey the same playback and power ordering as
-the weekly schedule, and **Keep active** cannot bypass protection. Display has
-no transient test actions. Physical standby/wake qualification remains #116.
+the weekly schedule. **Keep active** does not change what playback presents.
+Display has no transient test actions. Physical standby/wake qualification
+remains #116.
+
+## Utility screensaver (planned #115)
+
+The planned feature is a precaution against prolonged static exposure, not a
+guarantee against burn-in or a manufacturer-rated limit. [Issue #115](https://github.com/stef-k/PostcardScene/issues/115)
+retains the **1800-second (30-minute)** default and inclusive integer range
+of **300–14400 seconds (5 minutes to 4 hours)**. There is no Off setting in V0.
+Existing saved values stay unchanged without a migration. Four hours is still
+a limit, not a disable switch.
+
+When eligible static content has stayed unchanged for the configured duration,
+running playback will try to show different content first. If it cannot, or if
+playback is paused at expiry, the existing SceneCanvas will show a small, slowly
+moving local clock, date and weekday on black. Repeating the same content does
+not restart its age. Healthy running video keeps its normal playback behavior.
+
+While a web page's static interval is active, automatic progression and
+Previous/Next skip candidates with the same configured URL, even before the
+limit is near. The player does not reload the page for a skipped occurrence.
+It looks for another eligible item in the requested direction. A different
+URL may show part of its page while loading. The player updates history and
+starts that page's static timer only when it is ready. A timeout or load
+failure adds nothing to history and does not replace the last ready item
+held for recovery.
+
+A repeat of the same single image, portrait pair or paused video frame has
+to be fully ready and safe to show before its original cutoff, even early
+in the interval. Neither member of a pair appears on its own. A repeat that
+fails or misses the cutoff does not change history or restart the timer.
+
+The same screen will cover an unavailable selected presentation, including a
+mounted media outage. Time spent waiting still counts toward the old content's
+static limit. On recovery, running playback tries different eligible content
+first and falls back to the unexpired retained item only if no different item
+can be shown in that bounded pass. While paused, only the unexpired retained
+item is considered. The same cutoff applies to restoring retained media.
+Neither path automatically reloads the same web URL because the current kiosk
+could show it before confirming readiness. If new files are not indexed, request
+[catalog refresh](../sources.md) as usual. **None / Idle** stays black by choice.
+
+On the saver, click or touch the bottom-edge hotspot to try to reveal the
+held content without changing Pause. Hover alone cannot exit the saver or
+reset the static interval, even if the hotspot reappears under the pointer
+when the controls hide. Use the [on-screen controls](../composition.md#local-playback-controls)
+to navigate or toggle Pause. A successful deliberate reveal can start a new
+static interval. Ordinary playback still reveals controls on pointer-enter.
+
+Scheduled Sleep will still turn off output and silence media before requesting
+panel sleep. The saver never requests power; working power status is not a
+prerequisite for the saver while standalone playback is active.
 

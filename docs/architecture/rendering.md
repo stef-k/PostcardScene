@@ -35,6 +35,31 @@ nor alternate engines justify replacing that foundation. The installed Ubuntu/Pi
 physical 1080p graphics evidence. #76 qualifies video after #93, independently
 of native 4K HDMI, whose physical qualification is deferred to #194.
 
+## System utility presentation (planned #115)
+
+Serve the bundled clock/date document through the existing trusted SceneCanvas
+controller and single shared surface owner. It is neither a stored Scene/Widget
+nor a third-party Web Scene. Reuse trusted navigation/readiness, cancellation,
+blanking and verified retirement. Never leave video/audio or an isolated web
+owner running behind the saver. A failing Canvas degrades to safe black and
+ordinary recovery, not another browser owner or a power command.
+
+Show local hour/minute, date and weekday in the configured application IANA
+timezone, including date rollover and DST. Use the local system clock, packaged
+assets and fonts, no network or data provider. Use a black background and a
+small, comfortably readable, muted information group. Keep the whole group
+within safe insets of the active logical viewport, including after reflow.
+Move smoothly around the safe regions on a continuous loop, taking at least
+one minute between regions. No jumps in steady state, rapid bounce, blinking,
+fixed bright marks, seconds display or ornamental animation. Icons, if used,
+follow the same dim treatment and move with the group. Motion and clock updates
+belong to the document, not a runtime render loop.
+
+Future Weather and Calendar support should reuse their ordinary presentation
+components and cached data providers inside this system-owned presentation.
+Missing or unusably stale optional data must not replace or obscure the clock
+and date. V0 adds no registry, widget schema, provider, credentials, or cache.
+
 ## Image behavior
 
 ### Image Widget semantics and selection (#56)
@@ -97,7 +122,7 @@ by the consumption count. It owns display-step history, dwell execution,
 Previous/Next, Play/Pause and common auto-hiding controls. Scene duration and
 Sequence overrides remain #19/#20 configuration. Shared transitions remain #8;
 #57 may use a simple fixed image-local fade without another Widget option.
-#10 owns static-dwell/panel protection, including while paused.
+#115 owns the planned static presentation precaution, including while paused.
 
 ### Trusted image frame delivery (#57)
 
@@ -479,10 +504,11 @@ login provisioning nor session portability. #64 owns profile/process lifecycle;
 no profile wipe/copy machinery is added to emulate incognito.
 
 Scene duration and Sequence overrides own dwell, executed later by #8. Each new
-web presentation navigates freshly; V0 has no web-specific duration or periodic
-reload option. Third-party pages may continue their own scripts/timers/network;
-Pause holds Scene progression without freezing web execution. #82 launches no
-browser and adds no Scene/Sequence execution.
+web presentation navigates freshly. A candidate rejected by the planned
+[#115 preflight](#isolated-web-preflight) is not a new presentation. V0 has no
+web-specific duration or periodic reload option. Third-party pages may continue
+their own scripts/timers/network; Pause holds Scene progression without freezing
+web execution. #82 launches no browser and adds no Scene/Sequence execution.
 Production CDP stays private to local controller authority and is not a Flask API.
 
 #83 implements synchronous `web_renderer.WebRenderer(surfaces)` with
@@ -510,6 +536,120 @@ no URL/target or successful-page state. #8 owns subsequent skip/fallback decisio
 [#84](../evidence/66-pi-phase-b.md#installed-web-scenes-84) qualifies the web
 path on the #31 native 1080p reference only. The mixed-Sequence and final
 security gates remain separate.
+
+## Guarded static re-presentation (#115)
+
+This is planned behavior. Trusted same-key media retaining its original
+interval requires guarded publication. A foreground web candidate matching
+the active exposure's configured URL is rejected before target navigation.
+A genuinely different URL may paint provisionally before authoritative
+readiness. Apply the [playback history rules](runtime-and-scheduling.md#expiry-aware-planning-and-history)
+independently of paint. A different ready static key, a successful authorized
+Activity or Toggle Pause reveal from a confirmed saver, and successful
+readiness after completed scheduled suppression start new exposures, not
+guarded repeats.
+
+A rejected, failed or cancelled attempt does not replace the last-ready held
+identity. Keep a still-authoritative presentation or confirmed saver where
+safe. If handover already retired it, leave verified black or restore the
+saver through the existing owner. Cancel or retire failed work through that
+owner. Uncertain retirement remains fatal. No unverified browser replacement,
+second browser, overlay cover or panel action may stand in for safe surface
+ownership.
+
+### Trusted SceneCanvas publication
+
+The current image and video documents can paint before their adapter reports
+readiness. Guard every trusted single image, ordered portrait pair or paused
+video frame attempt that retains the original static interval, whatever time
+remains. This includes early Previous/Next, normal dwell rollover, history
+replay and running or paused recovery. Inspect without committing and
+revalidate the candidate before presentation. The existing trusted scene
+document must withhold all candidate media from paint starting with its first
+render. Prepare under the existing controller and surface owner. Wait for all
+required image decodes or confirmation of the decoded frame in the required
+paused state. The final operation makes the complete image or pair, or the
+paused frame, paintable. Neither portrait member can paint independently.
+
+Enforce readiness, the still-current presentation authority and the original
+deadline in the same trusted Canvas operation that enables paint, without
+deferring the change to a later callback. Bind publication to the exact
+prepared document/candidate and the serialized presentation that owns it.
+Order it against invalidation under the existing ownership and cancellation
+rules. A stale, superseded or cancelled operation cannot later reveal its
+document. If the owner cannot establish current authority there, refuse
+publication. Compare to the worker's monotonic cutoff in the same timebase or
+using a conservative monotonic translation that cannot extend it. Do not start
+a fresh timer when the document, readiness result or reveal command arrives.
+At or after the cutoff, reject without making the content paintable.
+
+A controller-side check before sending a reveal, a browser load milestone,
+or a later worker readiness result is not the publication gate. A delayed
+acknowledgment cannot authorize a reveal or renew age. Commit a guarded history
+change only on confirmed, authorized publication in the current epoch. A
+successful same-key publication keeps its original age. A held restore does
+not commit history. Rejection, failure or cancellation does not append,
+evict or move committed history or change the last-ready held identity.
+Use the existing cancellation/retirement and retry accounting on rejection or
+failure. If an adapter cannot enforce this boundary, skip the guarded candidate
+without exposing it. An unexpired, fully ready held single image or pair must
+still be able to publish. The gate is software paint eligibility, not a
+compositor fence or a claim about exact HDMI scan-out timing.
+
+For acceptance, with pair P1 authoritative at 60/1800 seconds, press Next to
+select P2 with the same ordered pair. Decode one member and delay or fail the
+other. Verify neither can paint, P2 does not commit, and P1's original age and
+held identity remain. If both members are ready and published before expiry,
+verify atomic publication and one guarded commitment without renewing age.
+With both ready but publication delayed until the exact deadline, verify
+no paint or commitment. Exercise the corresponding single-image, paused-video,
+Previous, rollover, replay, held restoration from saver/black and cancellation
+paths. Inspect the paint boundary, not just the return value.
+
+### Isolated web preflight
+
+The current `WebRenderer.show` blanks, then navigates the foreground kiosk;
+its main-document load milestone arrives after navigation starts and is not a
+visibility gate. The one-active-surface contract has no verified hidden load
+and reveal path for this kiosk. For #115, reject every foreground same-URL
+repeat before target navigation while the original static exposure remains
+active, regardless of estimated time remaining. This includes early ordinary
+Next and dwell rollover, forward history replay, Previous, and running or
+paused recovery. Compare the fresh validated configured request URL during
+inspection and recheck at the final `ScenePresenter` authority read before
+target navigation, including after a verified cross-owner retirement. If
+that read changes a different target to the held URL, reject it at preflight
+as well. The exceptions above still apply, including another defined end to
+the old exposure.
+
+Do not reload the held page, publish the repeat or reset static age. A skip
+preserves a still-authoritative page or confirmed saver where safe, otherwise
+use the established saver/verified-black fallback after retirement. Test
+preflight from healthy playback and from confirmed saver or verified black
+with a same-URL page that could paint before a delayed load. Verify zero
+target navigation and zero paint from the repeat, not just an unchanged
+history or a rejected result.
+
+### Different-URL foreground navigation
+
+After the final preflight check, a genuinely different configured URL uses
+the existing foreground kiosk. Partial HTML may become visible before its
+main-document load milestone or while the readiness result is pending. This
+paint is provisional. Only successful readiness from the still-current
+presentation and epoch authorizes history commitment, new static age and
+replacement of the last-ready held identity. Cancellation, epoch changes and
+another authoritative presentation invalidate any pending result.
+
+In the [A1 → A2 → B example](runtime-and-scheduling.md#expiry-aware-planning-and-history),
+the same bounded Next skips A2 with no target navigation, paint or commitment,
+then navigates to B. Exercise B with visible HTML and a delayed load. Verify
+its provisional paint does not advance history or replace held A1. On success
+verify one commitment and B's new age and held identity. On timeout or failure,
+retire B through the existing owner and use the bounded retry/fallback rules.
+Never leave an incomplete or failed page as authoritative, and treat uncertain
+retirement as fatal. Do not add a hidden staging renderer, publication
+framework, additional browser or compositor overlay to hide ordinary
+different-URL loading.
 
 ## Live updates
 

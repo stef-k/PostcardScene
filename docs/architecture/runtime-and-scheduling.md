@@ -73,8 +73,8 @@ truthful display snapshot. Both properties are in-process only, for later #26
 use, without general IPC or web API. Suspension does not prove physical standby.
 See the [shared mutation ordering](graphics-and-panel.md#shared-display-mutation-124).
 #104 joins the schedule to both playback and panel power as described below.
-#115 owns static protection and #66 retains physical Raspberry Pi/HDMI/hotplug
-evidence.
+#115 owns planned static protection and #116 retains physical schedule/panel
+and screensaver qualification on the #66 Raspberry Pi/HDMI baseline.
 
 ## Scene/sequence runtime behavior
 
@@ -101,7 +101,7 @@ Progression duration precedence is membership `duration_override_seconds`, then
 Scene `duration_seconds`, then application default dwell for image/portrait-pair
 and web content. Untimed video uses natural EOF; explicitly timed video advances
 at EOF or the dwell deadline, whichever occurs first. This normal progression
-policy is distinct from #10 maximum-static-dwell/panel protection. #87 freezes
+policy is distinct from #115 maximum static duration. #87 freezes
 configuration semantics only; later #8 children execute timers and completion.
 
 `playback_configuration.resolve_active_sequence(database, membership_id=...)`
@@ -142,8 +142,10 @@ is persisted. #91 exposes active selection and dwell in authenticated Settings.
 `PlanResult` distinguishes ready, temporarily ineligible, history boundary,
 configuration change and planning failure without exposing raw exception values.
 Each new forward call attempts one configured occurrence; #89 owns retries and backoff.
-A successful new plan enters history when returned. The execution owner decides
-when to request progression and how to handle a subsequent display failure.
+In ordinary playback a successful new plan enters history when returned. The
+execution owner decides when to request progression and how to handle a subsequent
+display failure. The [#115 static-content guard](#expiry-aware-planning-and-history)
+is the exception to committing a plan or replay cursor before presentation.
 
 Frozen `DisplayStep` records Sequence/membership/Scene/Widget identities, content
 kind and exact canonical `(source_id, relative_path)` media identities only.
@@ -219,7 +221,7 @@ static owner retires before bounded fallback, even while paused. Global Pause
 freezes the remaining budget and automatic progression, pauses actual video, and leaves image
 or web content displayed (web scripts continue). Previous/Next use planner history
 while retaining Pause; new video receives `start_paused=True`. Pause is transient
-and is not a panel-safety override.
+and does not exempt visible content from the planned #115 static precaution.
 
 Navigation/state commands cancel the private in-flight operation token. An
 interrupted read-only video poll keeps the current browser, endpoint, video
@@ -253,7 +255,9 @@ Media paths and web targets never enter it. No playback state is persisted.
 The controls owner gets that snapshot and its opaque video generation together.
 Capability-dependent commands carry the same generation through mailbox admission
 and execution. Replacing the video invalidates the ticket even when replaying
-the same catalog identity. General transport commands remain generation-independent.
+the same catalog identity. Ordinary transport stays independent of media
+generations, subject to the [#115 local admission boundary](#local-action-admission)
+across saver, suppression and stop transitions.
 Unexpected thread failure or uncertain cleanup sets a fixed `failure` and the shared
 host stop event; no replacement content starts after authority loss. The owner must
 call `join()` when that event wakes: join cancels/wakes the operation or dwell wait,
@@ -407,7 +411,8 @@ separate POST/CSRF actions. No request starts runtime work or sends commands.
 
 ### Live operating target (#104)
 
-This is the independently accepted contract merged in PR #206.
+The live schedule join was independently accepted and merged in PR #206.
+The planned #115 simplification is called out below.
 
 With both owners configured, RuntimeHost starts exactly one schedule worker
 after playback, controls and panel ownership exist. Playback starts held and
@@ -422,23 +427,22 @@ commits changed reasons after authoritative completion. Queued work has not
 acquired renderer authority and can be cancelled. An executing retirement gets
 its own bounded acknowledgment window. The gate reserves that window within the
 remaining schedule pass before submitting the command, and treats missing or
-failed retirement acknowledgment as fatal. #104 uses
-the schedule reason. #115 will own the protection reason and must establish it
-before requesting protection sleep.
+failed retirement acknowledgment as fatal. The protection slot shipped as
+infrastructure, not as an active product behavior. #115 supersedes that slot
+and the associated panel intent. The change retains a schedule-only suppression
+path, the bounded queue/retirement acknowledgment and fail-stop ordering.
 
 Sleep establishes suppression and retires playback/audio before submitting
 panel operating sleep. Panel failure keeps playback suppressed. Wake submits
 panel operating active first and waits for current readiness including #112's
 handshake. Panel waits use only the remaining pass budget. A pending generation
-survives across polls for long handshakes and a newer intent supersedes it. If
-protection owns sleep, the target can accept operating active without claiming
-physical wake or clearing the protection reason. An ordinary wake releases
-playback only when the existing intent identity still belongs to the current
-panel generation and effective Active is ready at the suppression-state change.
+survives across polls for long handshakes and a newer intent supersedes it.
+Wake releases playback only when the existing intent identity still belongs to
+the current panel generation and Active is ready at the suppression-state change.
 The playback worker makes that change under the panel intent lock, ordered
 against invalidation. The lock does not span rendering, backend I/O or waits.
 If readiness is lost before execution, playback stays suppressed and scheduling
-retries. Wake clears only the schedule reason and retains Pause and logical step. See
+retries. Wake clears schedule suppression and retains Pause and logical step. See
 [panel power ownership](graphics-and-panel.md#live-panel-ownership-113).
 
 The worker consumes saves, timezone changes, clock corrections and override
@@ -446,11 +450,277 @@ expiry within the existing 15-second reevaluation cadence. Owner convergence
 can take longer when a wake delay or recoverable failure is involved. In-process
 `host.schedule_status` uses only #102's fixed vocabulary. Shutdown closes both
 command seams via the shared stop event, joins scheduling first, then retires
-playback and the remaining owners without clearing reasons or requesting power.
-Cleanup uncertainty is fatal.
+playback and the remaining owners without releasing suppression or requesting
+power. Cleanup uncertainty is fatal.
 
 ### Content scheduling
 
 Later content rules may control which sequence/scenes are appropriate at a given time. Rich conditional scenes are primarily V2 work.
 
 Scheduling logic belongs to the long-running application runtime, not Flask request handlers.
+
+## Static-content protection and utility screensaver (#115)
+
+This is the planned [#115 contract](https://github.com/stef-k/PostcardScene/issues/115),
+not implemented behavior. Playback owns static exposure and all presentation
+transitions. The saver is an alternative presentation, not output suppression
+or a Sequence step. It does not own power and does not require the optional
+panel runtime. Preserve normal duration precedence, history, logical Pause and
+held playback identity. Explicit No Sequence / Idle (including a deliberately
+disabled selection) stays black. A selected playback configuration that cannot
+present eligible content uses the saver at the existing bounded idle/retry
+point. Confirmed renderer unavailability still falls back to safe black.
+
+### Static age and bounded progression
+
+Start one worker-private monotonic age at authoritative static readiness.
+Compare content equality, not membership, Widget or renderer generation.
+Images use the ordered Source-relative media identities of the successful
+frame and web uses the validated configured request URL from the presentation
+authority snapshot. Paused video uses the pinned catalog identity, with a
+confirmed changed paused seek starting a fresh age. No raw target becomes public.
+There is no image hashing, DOM observation or claim of visual equivalence
+across distinct configured targets.
+
+Same-content repeats, reloads, overlay activity, Pause and temporary
+unavailability do not stop or reset age. Black retry intervals and time on the
+unavailable-content saver count toward the same interval. Evaluate expiry
+(`age >= maximum`) before any automatic re-presentation, including normal dwell
+rollover and unavailable-content recovery. A trusted same-key repeat must pass
+the [trusted publication gate](rendering.md#trusted-scenecanvas-publication)
+before the original deadline. Starting preparation earlier does not authorize
+a later reveal. Foreground web uses the separate preflight below.
+At a shared dwell and static deadline, use one expiry-aware forward transition.
+
+Different ready static content starts a fresh interval. Confirmed video resume,
+observed No Sequence/disabled selection, and completed scheduled suppression end
+the old exposure. Restart starts a fresh transient epoch. A successful deliberate
+reveal from the saver may also start a fresh interval for the same key.
+Running video keeps existing supervision. There is no new video watchdog.
+
+On expiry, running playback tries a different eligible presentation in normal
+forward order. If its bounded attempt fails, show or keep the saver. At paused
+expiry, go directly to the saver without advancing. Keep the last ready logical
+step through failed probes while its planner epoch is valid. Once expiry is
+observed, keep the excluded key through temporary losses, safe black, failed
+probes and a threshold increase, until a different presentation is ready,
+a deliberate reveal succeeds or the exposure ends as above.
+
+Use the current playback mailbox, monotonic wait and retry deadline. The
+worker bounds policy rereads to 15 seconds while static content or the saver
+is in use, also reading at presentation/retry boundaries. Lowering the maximum
+to or below current age takes effect at the next successful read. A transient
+read failure retains the last valid policy. Without one, do not invent
+threshold/timezone values. Use existing retry/degraded handling until a valid
+read. This cadence is independent of panel configuration, not another scheduler.
+
+### Expiry-aware planning and history
+
+Use the existing planner and its one history of at most 32 entries. Inspect
+without committing for saver-recovery/navigation probes, attempts with a
+latched exclusion, every trusted same-key candidate that retains the original
+static interval, and foreground web candidates subject to preflight. Revalidate
+exact presentation authority before showing a candidate. For trusted single
+images, ordered portrait pairs and paused video frames, apply guarded
+publication regardless of time remaining, including early Previous/Next,
+normal dwell rollover, history replay and restoration while the exposure
+remains active. A fresh authority read that finds a trusted same-key match
+must honor the same gate.
+
+For foreground web, apply the [same-URL preflight](rendering.md#isolated-web-preflight)
+unconditionally while the original static exposure remains active. This
+includes ordinary Next and normal dwell rollover even early in healthy
+playback, forward history replay, Previous, and running or paused recovery.
+Do not classify an attempt by estimated time remaining. Privately resolve
+and compare the fresh validated configured request URL during inspection
+and recheck equality at the final presentation authority read, including
+after verified cross-owner retirement. Keep these web candidates uncommitted
+through that check, even if initially different.
+Never store the URL in history or use occurrence, Scene or Widget identity as
+a proxy for equality. Reject a same-URL candidate at preflight, before target
+navigation or publication, including one that becomes a match at the final
+read. Keep the still-authoritative presentation or confirmed saver if safe;
+after retirement, use the existing saver/verified-black fallback. A skip
+does not reset static age. Different URLs, authorized deliberate reveals
+after confirmed saver entry, and presentations after completed scheduled
+suppression or another defined end to the old exposure are not rejected by
+this preflight.
+
+A genuinely different URL uses the existing foreground kiosk navigation and
+may paint partial HTML while load and readiness are pending. Provisional
+visibility is not authoritative readiness. Only successful readiness from the
+still-current presentation in the current epoch starts the new URL's static
+age, replaces the last-ready held identity and commits its new step or replay.
+If load fails or times out, retire the failed page through the existing owner
+and apply bounded retry/traversal and fallback. Never keep an incomplete or
+failed page as the authoritative presentation. Uncertain retirement is fatal.
+
+Next, whether automatic or explicit, checks forward history before new
+planning. Previous scans backward through existing history only. Skip
+preflight rejections, expired matches, invalid entries and recoverable
+failures in the requested direction. Replays neither append nor consume media
+streams. New forward planning still visits occurrences and consumes attempted
+stream positions under the ordinary ordered/shuffled and portrait grouping
+rules. After a preflight skip, continue the same bounded operation in the
+requested direction without restarting at the skipped candidate.
+
+Only an authorized, ready presentation in the current epoch commits the
+guarded attempt: append a ready new step or move the cursor to a ready replay.
+A trusted same-key repeat also requires confirmation of gated publication and
+retains the original age. A pending result cannot commit after cancellation,
+an epoch change or another presentation becoming authoritative.
+A held-step restore uses revalidation, not a new plan or a replay. It leaves
+the committed history and cursor unchanged and does not draw from media streams.
+An excluded, ineligible, failed or cancelled probe does not add or evict an
+entry, commit a replay cursor or replace the last ready held step. Charge
+inspected skips and ordinary failures to the existing attempt budget, with
+the existing backoff. Cancellation is not a content failure. Automatic
+forward recovery continues past candidates already inspected in the same
+bounded search, including forward history across backoff. Any inspection
+position belongs to the existing planner and epoch, not another history.
+An explicit Previous/Next ends with that action and leaves no deferred
+direction or probe for a later retry. An epoch change discards stale
+inspection and held state. Ordinary planning and replay outside these rules
+keep their existing semantics.
+
+In the healthy ordered `A1 → A2 → B` Sequence, A1 is authoritative at
+60/1800 seconds. A2 resolves to the same URL. Next spends one inspection on A2
+without target navigation, provisional paint, reloading A1, resetting its age
+or changing committed history. The same bounded Next starts foreground
+navigation to different-URL B. B can paint HTML before its load milestone but
+remains provisional while readiness is pending. On authoritative success,
+append B once, start its static age and make B the last-ready held step.
+On timeout or failure, commit nothing for B and continue within the existing
+bound after verified retirement. If nothing succeeds, preserve A1 where it is
+still authoritative and safe, or use confirmed saver or verified black if
+its surface retired. Until authoritative replacement, retain A1's held
+identity and original age. No explicit direction or probe is deferred.
+
+### Exit, recovery and scheduled sleep
+
+While the saver is visible, the existing controls and its transient overlay
+remain available, without video-only transport. Activity from a fresh,
+deliberate hotspot click or touch on the acknowledged saver input paint
+revalidates/reveals the held step without changing Pause or advancing a planner
+cursor. Chrome reveal is not Activity for playback.
+Previous/Next make one bounded navigation in that direction, preserving
+Pause and honoring any expired key. Toggle Pause changes the flag once and
+tries to reveal the held step in the resulting state. If no eligible result
+is ready, keep or restore the saver and do not queue the command for later.
+Only a successful deliberate Activity or Toggle Pause reveal after confirmed
+saver entry can restart exposure for the same held key. Normal dwell precedence
+and the existing Pause freeze still apply.
+
+Before automatic recovery, reevaluate expiry. At or after the deadline the
+unavailable saver becomes an expiry saver and the held key is excluded from
+automatic output. A remount, reload or retry does not remove that exclusion.
+Paused playback revalidates only the held step. Restore it paused only if its
+fresh content matches the unexpired held key and can be safely published. With
+no such step, wait for explicit navigation or resume. Observe selection at
+existing saver retry/policy wakes even while paused. A selection epoch change
+invalidates stale held state; No Sequence or disabled selection retires to black.
+
+Indexed media can recover when storage returns; newly available unindexed
+items still need the existing catalog refresh. A probe needing the shared
+surface can briefly use black and restore the saver on safe failure. Do not
+retire a visible saver for an empty planning check. Failed saver or renderer
+unavailability stays safely black and retries on the existing cadence.
+
+Scheduled Sleep takes precedence. Retire the saver and any media/audio before
+panel sleep and disable controls. Drop rather than defer local commands while
+suppressed. On scheduled wake, still-current Active readiness releases
+suppression and triggers ordinary revalidation or unavailable fallback. Pause
+is unchanged, and the completed scheduled interruption permits a new static
+interval. There is no persisted latch. Uncertain retirement fails stopped
+and never starts a replacement renderer or issues a new panel command.
+
+#### Running recovery after unavailability
+
+While running, search forward for a different eligible presentation first,
+including when both the interrupted content and a different candidate are back
+on the first retry. Inspect forward history, then fresh plans. Skip held-key
+matches on this pass, including if a fresh final authority read finds a match.
+Invalid candidates and recoverable presentation failures do not end the search
+while attempts remain. Accept the first different ready presentation and commit
+it under the guarded history rules. Running-video failure retains its existing
+supervision and forward recovery; it does not create a static fallback interval.
+
+A same-epoch held static step is a fallback, not the next plan. While it is
+unexpired, reserve the last slot of the existing eight-attempt window for one
+held revalidation/presentation if no different result succeeds. Use at least
+one slot for forward inspection in each search window. If only one slot
+remained on entry, use it for forward inspection and take the normal backoff
+if that attempt fails. Recheck expiry, epoch, fresh content equality and safe
+publication before restoring the held step. If it is already excluded, use the
+remaining slot for forward inspection instead. A successful held return retains
+the original age and commits no history change. If it fails, charge that slot
+and return to the existing bounded recovery/backoff with the saver or safe
+black. Do not immediately retry the held step or rewind traversal. Cancellation
+does not spend a failed attempt or trigger a fallback. There is no separate
+retry budget, pending playback queue or change to scheduled wake revalidation.
+
+Exercise a running outage of A with both A and the next eligible B available
+before A expires. B wins even if a forward replay of A comes first. If B fails,
+continue the same search. With no successful alternative, verify an unexpired
+held A can return without a new age or history change, and that failed or late
+A remains on saver/black with the same backoff and no traversal rewind.
+
+### Local action admission
+
+Playback owns one private local admission scope. An ordinary scope spans
+ordinary media replacements; a saver scope belongs to one ready saver
+generation. The existing Controls owner carries proven scope to playback.
+Bind each overlay action to the acknowledged paint that produced it, before
+it can queue on the helper pipe. A scope change needs a new input paint even
+if the controls look identical. Drop frames or callbacks whose producing
+paint cannot be established. If needed, retire the old input mapping through
+the existing helper lifecycle before opening the replacement. Do not infer
+scope from a newer Controls snapshot.
+
+Distinguish pointer presence from activation at the hotspot's producing input
+paint. Ordinary pointer-enter still reveals chrome only. On the saver, mere
+entry is inert, including focus or enter generated by a stationary pointer,
+surface remapping, paint refresh or auto-hide. Pointer movement within the
+already mapped saver hotspot can reveal chrome only, making the separate
+navigation and Play/Pause buttons accessible without revealing held content.
+Initial pointer coordinates on a new mapping do not prove movement.
+Report a fresh click or touch activation once, not a held button/contact across
+remapping or both touch and its emulated click. Only deliberate scoped
+activation may send Activity to playback. A chrome-only event cannot enter
+the playback mailbox, cancel work or reset static age.
+
+For a compositor action, original-event authority must be attached at labwc
+dispatch, before the emitter can be delayed. The [packaged Execute seam](graphics-and-panel.md#shared-surfaces-and-transient-overlayinput-65)
+has no such proof. #115 disables those action-only playback shortcuts and
+rejects their invocations throughout the runtime, including ordinary playback
+after reopening. Do not let an emitter mint scope from any later read. The
+existing overlay and bottom-edge hotspot provide scoped local controls. No
+new input owner, queue, capture or replay is needed.
+
+The worker checks the scope at mailbox admission, before letting an action
+cancel work, and again at execution before changing state. Invalidate the
+scope before entering, replacing or leaving a saver or suppressing output,
+including an automatic handover. During these transitions and while
+suppressed, admit no new local actions.
+Reopen with a fresh scope only when the replacement input authority is
+established. Wake still requires current Active readiness at the actual
+suppression release; wake does not reauthorize buffered input. Stop closes
+admission permanently for that runtime. An action that already won worker
+serialization may finish once within existing bounds, but neither an old
+producer frame nor a queued mailbox command can act on the replacement.
+
+For software acceptance, delay a legacy Right invocation from a visible saver
+before the emitter's first runtime/scope read. Release it after automatic
+recovery to ordinary playback. Repeat with an invocation made during scheduled
+Sleep, released after current Active readiness and a new input paint. Neither
+may reveal controls, cancel work or act on the recovered/woken content. Also
+reject stale overlay frames and queued commands without blocking fresh actions
+from the acknowledged replacement paint or ordinary overlay navigation between
+ordinary media presentations.
+
+Park the pointer in the bottom eight logical pixels and let a paused singleton
+image expire into the saver. Refresh or remap the acknowledged input paint
+under the parked pointer, including after controls auto-hide. Verify no
+automatic saver exit, held-content reveal or static age renewal. Verify fresh
+scoped click and touch can each perform the approved Activity reveal, and
+ordinary pointer-enter still reveals controls during ordinary playback.

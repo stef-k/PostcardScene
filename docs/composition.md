@@ -166,7 +166,8 @@ until re-enabled; disabling does not erase selection or its occurrences.
 Set **Fallback Scene dwell in seconds** with **Save fallback dwell**. Its default
 is **30 seconds**, and accepted values are integers **1–86400**. It applies only
 to otherwise untimed image, portrait-pair and web Scenes, not untimed video. This
-normal progression setting is separate from panel-protection/static-dwell safety.
+normal progression setting is separate from the planned
+[maximum static duration](operations/display.md#utility-screensaver-planned-115).
 Each Settings button saves only its own setting.
 
 The playback worker consumes active/composition changes at its next display-step
@@ -233,3 +234,20 @@ The compositor reserves these keys for playback regardless of content focus;
 general web-page keyboard interaction is outside V0. There is no remote web
 playback API. See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md)
 for the native compositor input evidence and its physical-peripheral limits.
+
+The planned #115 clock/date screensaver will use the bottom-edge hotspot and
+the on-screen controls. #115 will turn off the compositor playback shortcuts
+listed above because a delayed key cannot be tied to the playback state that
+received it. This also applies during ordinary playback after a recovery or wake.
+Click or touch the saver hotspot to try to reveal the retained presentation
+without changing Pause. Moving the pointer within the hotspot can show only
+the controls. Pointer entry alone, a parked pointer or controls auto-hide
+will not reveal held content or reset its age. Previous/Next will navigate once
+and preserve Pause, without choosing the expired content. Play/Pause will
+toggle once and try to reveal the held presentation in the resulting state.
+A successful deliberate reveal can restart the static interval. An outage
+does not reset it. While paused, only the unexpired held presentation can
+return automatically, and it must be ready and safe to show before its original
+deadline. Otherwise the saver remains available. Actions for a retired saver
+do not carry over to recovered or woken media. Seek/audio controls are
+unavailable on the saver. Scheduled Sleep still disables all local controls.

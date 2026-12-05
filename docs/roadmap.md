@@ -172,43 +172,36 @@ temporary overrides, with a request-time configured decision and DB-only saves.
 #104 was accepted and merged in PR #206. It connects playback suppression
 and panel operating intent in RuntimeHost. Sleep retires playback/audio before
 panel-off. Wake checks current Active readiness at the release boundary without
-clearing Pause or bypassing protection. Existing Schedule overrides are the
+clearing Pause. Existing Schedule overrides are the
 manual operating controls. Physical standby/wake remains #116.
 
-### Display power and panel protection
+### Display power and static-content protection
 
-#110 persists configuration only in the singleton appliance settings: closed
-`auto|cec|ddc|signal` backend choice (default `auto`, capability priority CEC ->
-DDC -> signal; explicit selection is strict), integer wake handshake delay 0–30
-seconds (default 5), and non-disableable static safety ceiling 300–14400 seconds
-(default 1800). Invalid replacements preserve prior policy; damaged storage fails
-explicitly. Safety age is independent of playback dwell and continues during Pause;
-new presentations, including successful Previous/Next, reset it, while overlay
-reveal and schedule Keep active do not bypass it. Images/web are potentially static;
-progressing unpaused video is not static solely due to unchanged Scene identity.
-#111 adds bounded CEC/DDC/signal capabilities with verified physical or signal-only
-observations and explicit cleanup uncertainty. #112 adds the independently
-constructible single panel coordinator, bounded convergence and wake readiness.
-#113 wires the live panel owner and #114 provides the Display UI. The revised
-#104 contract keeps protection above operating intent, removes transient
-diagnostic Wake/Sleep without replacement, and makes the local socket strict
-status-only v2. Earlier transient-action acceptance is historical. Static-protection enforcement and
-physical evidence remain #115/#116, as defined in the
-[Graphics and panel contract](architecture/graphics-and-panel.md).
+#110 persists the backend choice (`auto|cec|ddc|signal`, automatic CEC -> DDC
+-> signal priority and strict explicit selection), wake delay (0–30 seconds,
+default 5), and currently unenforced maximum static duration (300–14400
+seconds, default 1800). #111–#114 supply bounded hardware owners, verified
+physical or signal-only status, readiness, local status and Display settings.
+#104 removed transient diagnostic Wake/Sleep and moved the local socket to
+strict status-only v2. Its accepted schedule/playback join remains intact.
 
+[#115](https://github.com/stef-k/PostcardScene/issues/115) plans a
+hardware-agnostic static-content precaution in the existing player and
+SceneCanvas. Normal dwell still applies. Running playback prefers a different
+eligible result at static expiry. If that is not available, or if playback is
+paused at expiry, the built-in clock/date saver takes over. It also covers
+unavailable selected playback, reusing bounded recovery. Deliberate Idle is
+black. No protection standby, power-on arbitration, duplicate video watchdog
+or burn-in guarantee. Existing retirement, safe blanking and fatal recovery
+remain. #115 retains the default of 1800 seconds and inclusive 300–14400 range
+with no Off in V0. Saved values stay unchanged without a migration. An outage
+does not renew static age or make an expired presentation eligible again.
 
-- display-power abstraction
-- configurable backend selection
-- HDMI-CEC backend
-- DDC/CI backend
-- DRM/KMS or HDMI-signal fallback where supported
-- configurable wake/handshake delay
-- safe/degraded behavior when a preferred backend is unavailable
-- maximum static-content dwell safeguards where relevant
-- renderer/player watchdog
-- safe blanking when playback/runtime stalls
-- fallback toward panel standby for prolonged severe failure
-- display sleep always silences/stops media audio
+[#116](https://github.com/stef-k/PostcardScene/issues/116) still qualifies
+scheduled sleep/wake, backend/device truthfulness and the visible utility
+screensaver on real Pi/HDMI. Nothing in #115 hands physical panel authority to
+the screensaver. See [runtime](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
+and [panel power](architecture/graphics-and-panel.md#display-power-management).
 
 ### Linux graphics/runtime and unattended operation
 
@@ -385,6 +378,9 @@ Goal: move from a capable media appliance to the richer ambient-information expe
 - configurable refresh/cache behavior
 - weather widget(s)
 - graceful stale-data behavior
+- reusable Weather presentation and cached provider state for the utility
+  screensaver, including conditions, temperature and relevant daily forecast;
+  omit missing or unusably stale data without affecting its offline clock/date
 
 ### News and feeds
 
@@ -432,6 +428,10 @@ Include:
 - local cached state
 - source freshness/error metadata
 - rendering from cached state rather than blocking directly on normal remote requests
+- when Calendar or another appropriate information Widget reaches its owning
+  later milestone, reuse its regular authorized data provider, cache and
+  presentation pieces in the utility screensaver. No duplicate data pipeline
+  or new V0 dependency. Calendar is not assigned to a specific milestone here
 
 ### Live renderer updates
 
@@ -523,7 +523,11 @@ Potential V2 improvements include:
 - richer map/context overlays
 - improved scene transition choreography
 
-Visual richness must not compromise reliability, privacy, security, or panel-safety behavior.
+Visual richness must not compromise reliability, privacy, security, or the
+static-exposure precaution. If contextual Weather or an approved Calendar
+capability is suitable for the saver, reuse the owning Widget/provider boundary
+and its location/privacy rules. Unavailable optional information never obscures
+the offline clock/date.
 
 ### V2 completion criteria
 
