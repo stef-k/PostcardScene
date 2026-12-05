@@ -73,8 +73,8 @@ truthful display snapshot. Both properties are in-process only, for later #26
 use, without general IPC or web API. Suspension does not prove physical standby.
 See the [shared mutation ordering](graphics-and-panel.md#shared-display-mutation-124).
 #104 joins the schedule to both playback and panel power as described below.
-#115 owns static protection and #66 retains physical Raspberry Pi/HDMI/hotplug
-evidence.
+#115 owns planned static protection and #116 retains physical schedule/panel
+and screensaver qualification on the #66 Raspberry Pi/HDMI baseline.
 
 ## Scene/sequence runtime behavior
 
@@ -101,7 +101,7 @@ Progression duration precedence is membership `duration_override_seconds`, then
 Scene `duration_seconds`, then application default dwell for image/portrait-pair
 and web content. Untimed video uses natural EOF; explicitly timed video advances
 at EOF or the dwell deadline, whichever occurs first. This normal progression
-policy is distinct from #10 maximum-static-dwell/panel protection. #87 freezes
+policy is distinct from #115 maximum static duration. #87 freezes
 configuration semantics only; later #8 children execute timers and completion.
 
 `playback_configuration.resolve_active_sequence(database, membership_id=...)`
@@ -219,7 +219,7 @@ static owner retires before bounded fallback, even while paused. Global Pause
 freezes the remaining budget and automatic progression, pauses actual video, and leaves image
 or web content displayed (web scripts continue). Previous/Next use planner history
 while retaining Pause; new video receives `start_paused=True`. Pause is transient
-and is not a panel-safety override.
+and does not exempt visible content from the planned #115 static precaution.
 
 Navigation/state commands cancel the private in-flight operation token. An
 interrupted read-only video poll keeps the current browser, endpoint, video
@@ -407,7 +407,8 @@ separate POST/CSRF actions. No request starts runtime work or sends commands.
 
 ### Live operating target (#104)
 
-This is the independently accepted contract merged in PR #206.
+The live schedule join was independently accepted and merged in PR #206.
+The planned #115 simplification is called out below.
 
 With both owners configured, RuntimeHost starts exactly one schedule worker
 after playback, controls and panel ownership exist. Playback starts held and
@@ -422,23 +423,22 @@ commits changed reasons after authoritative completion. Queued work has not
 acquired renderer authority and can be cancelled. An executing retirement gets
 its own bounded acknowledgment window. The gate reserves that window within the
 remaining schedule pass before submitting the command, and treats missing or
-failed retirement acknowledgment as fatal. #104 uses
-the schedule reason. #115 will own the protection reason and must establish it
-before requesting protection sleep.
+failed retirement acknowledgment as fatal. The protection slot shipped as
+infrastructure, not as an active product behavior. #115 supersedes that slot
+and the associated panel intent. The change retains a schedule-only suppression
+path, the bounded queue/retirement acknowledgment and fail-stop ordering.
 
 Sleep establishes suppression and retires playback/audio before submitting
 panel operating sleep. Panel failure keeps playback suppressed. Wake submits
 panel operating active first and waits for current readiness including #112's
 handshake. Panel waits use only the remaining pass budget. A pending generation
-survives across polls for long handshakes and a newer intent supersedes it. If
-protection owns sleep, the target can accept operating active without claiming
-physical wake or clearing the protection reason. An ordinary wake releases
-playback only when the existing intent identity still belongs to the current
-panel generation and effective Active is ready at the suppression-state change.
+survives across polls for long handshakes and a newer intent supersedes it.
+Wake releases playback only when the existing intent identity still belongs to
+the current panel generation and Active is ready at the suppression-state change.
 The playback worker makes that change under the panel intent lock, ordered
 against invalidation. The lock does not span rendering, backend I/O or waits.
 If readiness is lost before execution, playback stays suppressed and scheduling
-retries. Wake clears only the schedule reason and retains Pause and logical step. See
+retries. Wake clears schedule suppression and retains Pause and logical step. See
 [panel power ownership](graphics-and-panel.md#live-panel-ownership-113).
 
 The worker consumes saves, timezone changes, clock corrections and override
@@ -446,11 +446,96 @@ expiry within the existing 15-second reevaluation cadence. Owner convergence
 can take longer when a wake delay or recoverable failure is involved. In-process
 `host.schedule_status` uses only #102's fixed vocabulary. Shutdown closes both
 command seams via the shared stop event, joins scheduling first, then retires
-playback and the remaining owners without clearing reasons or requesting power.
-Cleanup uncertainty is fatal.
+playback and the remaining owners without releasing suppression or requesting
+power. Cleanup uncertainty is fatal.
 
 ### Content scheduling
 
 Later content rules may control which sequence/scenes are appropriate at a given time. Rich conditional scenes are primarily V2 work.
 
 Scheduling logic belongs to the long-running application runtime, not Flask request handlers.
+
+## Static-content protection and utility screensaver (#115)
+
+This is the planned [#115 contract](https://github.com/stef-k/PostcardScene/issues/115),
+not implemented behavior. Playback owns static exposure and all presentation
+transitions. The saver is an alternative presentation, not output suppression
+or a Sequence step. It does not own power and does not require the optional
+panel runtime. Preserve normal duration precedence, history, logical Pause and
+held playback identity. Explicit No Sequence / Idle (including a deliberately
+disabled selection) stays black. A selected playback configuration that cannot
+present eligible content uses the saver at the existing bounded idle/retry
+point. Confirmed renderer unavailability still falls back to safe black.
+
+### Static age and bounded progression
+
+Keep one worker-private monotonic age and equality key for the presented
+static content, not for the membership, Widget or renderer generation.
+Images use the ordered Source-relative media identities of the successful
+frame and web uses the validated configured request URL from the presentation
+authority snapshot. Paused video uses the pinned catalog identity, with a
+confirmed changed paused seek starting a fresh age. No raw target becomes
+public. No image hashing, DOM observation or claim of visual equivalence
+across distinct configured targets. Preserve age through same-content repeats,
+renderer reloads, overlay activity and brief transition/retry blanking. A
+different ready presentation, confirmed video resume, or completed scheduled
+suppression ends that exposure. Restart creates a new transient epoch.
+
+At expiry, running playback tries different eligible content in normal
+forward planner order, using current bounded attempts and backoff. Reject
+known-same candidates without treating them as successful presentations or
+adding phantom history. If the bounded attempt cannot present a different
+candidate, retire content/audio and show the saver. A paused presentation goes
+straight to the saver without changing Pause. Keep the last ready logical
+identity while probing if it still belongs to the current planner epoch.
+Running video remains under existing playback supervision rather than starting
+a protection watchdog.
+At a shared normal dwell and static deadline, use one forward transition
+subject to the static exclusion. A failed saver or probe uses safe black
+and the existing bounded retry, never a tight loop or a repeated bright frame.
+
+Use the current playback mailbox, monotonic wait and retry deadline. The
+worker bounds policy rereads to 15 seconds while static content or the saver
+is in use, also reading at presentation/retry boundaries. Lowering the maximum
+below current age is effective at the next successful read. Raising it does
+not exit the saver. A transient read failure retains last valid policy; without
+one, do not invent threshold/timezone values. Existing retry/degraded handling
+applies until a valid read. This cadence is independent of panel configuration,
+not an additional scheduler.
+
+### Exit, recovery and scheduled sleep
+
+While the saver is visible, the existing controls and its transient overlay
+remain available, without video-only transport. Activity revalidates/reveals
+the held step without changing Pause or advancing a planner cursor. Previous
+and Next execute the requested direction once within normal bounded limits,
+preserving Pause. While escaping the static-time saver, navigation must show
+a different eligible presentation. Toggle Pause changes the logical flag once
+and tries to reveal the held step in the resulting state. If there is no
+eligible result, keep or restore the saver and do not queue the command for
+later. Activity/Toggle Pause can deliberately reveal the same held content
+for one fresh interval after the saver actually replaced it. A new accepted
+action is needed to do that again. Ordinary repeats outside the saver are
+not a reset. Use worker serialization and existing stale-action protections
+so a racing action cannot operate on recovered content or bypass suppression.
+
+Running recovery uses the same planner/revalidation and bounded retry: any
+eligible result for unavailability; only a different eligible result after
+static expiry. Retain the expired key across retry/failed loads until a
+different presentation succeeds or the user deliberately exits. While paused,
+recover the missing held step if it becomes available, but never auto-advance
+to another step or automatically exit a static-time saver. If there is no
+held step, explicit controls are needed to navigate or resume. An active
+selection change drops stale held identity using the existing planner epoch.
+Existing indexed media can recover when storage returns. Newly discovered
+media still require the existing catalog refresh path, not a saver-initiated
+scan. A probe that needs the shared surface may briefly use black; restore
+the saver on failure, and do not clear it just for an empty planning check.
+
+Scheduled Sleep takes precedence. Retire the saver and any media/audio before
+panel sleep and disable controls. Drop rather than defer local commands while
+suppressed. On scheduled wake, still-current Active readiness releases
+suppression and triggers ordinary revalidation or unavailable fallback. Pause
+is unchanged, and the completed scheduled interruption permits a new static
+interval. There is no persisted latch. Uncertain retirement fails stopped
+and never starts a replacement renderer or issues a new panel command.

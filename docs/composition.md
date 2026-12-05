@@ -166,7 +166,8 @@ until re-enabled; disabling does not erase selection or its occurrences.
 Set **Fallback Scene dwell in seconds** with **Save fallback dwell**. Its default
 is **30 seconds**, and accepted values are integers **1–86400**. It applies only
 to otherwise untimed image, portrait-pair and web Scenes, not untimed video. This
-normal progression setting is separate from panel-protection/static-dwell safety.
+normal progression setting is separate from the planned
+[maximum static duration](operations/display.md#utility-screensaver-planned-115).
 Each Settings button saves only its own setting.
 
 The playback worker consumes active/composition changes at its next display-step
@@ -233,3 +234,11 @@ The compositor reserves these keys for playback regardless of content focus;
 general web-page keyboard interaction is outside V0. There is no remote web
 playback API. See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md)
 for the native compositor input evidence and its physical-peripheral limits.
+
+The planned #115 clock/date screensaver will use these same local controls.
+Bottom-edge Activity will try to reveal the retained presentation without
+changing Pause. Previous/Next will navigate once and preserve Pause. Play/Pause
+will toggle once and try to reveal the held presentation in the resulting
+state. If content cannot be shown, the saver remains available and commands
+do not replay when storage comes back. Seek/audio controls are unavailable on
+the saver. Scheduled Sleep still disables all local playback controls.

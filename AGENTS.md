@@ -206,7 +206,7 @@ Expected backend families are HDMI-CEC, DDC/CI, and DRM/KMS or HDMI signal contr
 
 - A failed power command must surface degraded/unknown state rather than claim success without evidence.
 - Scheduled display sleep must also stop/silence media playback.
-- Burn-in/static-content protection and renderer-stall handling belong to this subsystem/runtime cooperation, not incidental UI behavior.
+- Keep static-content precautions in the playback/presentation owner. They do not request standby or replace renderer supervision. The owning architecture defines the planned utility screensaver.
 - Do not grant the Flask process broad root privileges for display control.
 
 ## Scheduling and time

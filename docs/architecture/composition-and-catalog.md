@@ -511,6 +511,13 @@ The native integration is expected to provide context such as live position, sha
 ### Weather, news, and generic HTTP/JSON
 
 These are V1 integrations. Rendering should normally consume locally cached provider state rather than block on external requests.
+When Weather lands, its ordinary provider/cache and presentation components
+must be reusable by the utility screensaver for conditions, temperature and
+relevant daily forecast. When Calendar reaches its owning later milestone,
+use the same boundary for appropriate, authorized information. No second
+refresh path, credential store or cache belongs to the saver. Omit unavailable
+or unusably stale optional data; the clock and date are always independent.
+See the [roadmap](../roadmap.md#weather) for milestone scope.
 
 The V0 security model for outbound URLs, credentials, logging, privacy, and retention must be extended rather than bypassed when these providers are implemented.
 

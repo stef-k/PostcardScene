@@ -310,8 +310,9 @@ video. Video status reads cannot delay a timed Scene past its dwell budget.
 Manual navigation retains Pause, including video paused from its first authoritative
 state. Web pages remain live while logically paused. Suppression retires output/audio
 and holds progression without changing user Pause or claiming panel standby. Release revalidates the
-current step; a video may restart from its beginning. Scheduling and panel protection
-remain later owners of this mechanism.
+current step; a video may restart from its beginning. Live scheduling uses
+this mechanism. The planned #115 saver is a playback presentation and does not
+use suppression except when scheduling retires all output.
 
 To apply a changed selection while paused, use local Next or resume playback.
 Selecting **None / Idle** leaves a black HDMI output once the worker rereads
@@ -386,7 +387,7 @@ unchanged. Expiry is stored as an absolute UTC instant and displayed in the
 application timezone, including its UTC offset. Expired overrides no longer affect
 the decision. **Resume schedule now** clears the override and returns to the saved
 baseline. These actions do not save an unsaved weekly draft. There is no indefinite
-override; Keep active never disables panel/static-content protection.
+override. Keep active changes the operating decision, not presentation policy.
 
 Flask only saves durable configuration. With playback and panel power enabled,
 the runtime evaluates current intent at startup and reevaluates within 15 seconds
@@ -403,8 +404,8 @@ playback and audio before requesting panel standby. It holds
 playback even when panel standby cannot be confirmed. Wake waits for panel
 readiness and any configured wake delay, then checks current Active readiness
 at the playback release boundary. A user Pause
-survives sleep and wake. Exact video position is not guaranteed. Keep active
-cannot bypass panel protection. Unavailable operations retry on the bounded cadence.
+survives sleep and wake. Exact video position is not guaranteed. Unavailable
+operations retry on the bounded cadence.
 The [Display page](display.md#display-settings-and-status) distinguishes
 signal-only evidence from physical state. A schedule decision or blank screen
 does not prove physical standby. Physical standby/wake qualification remains #116.

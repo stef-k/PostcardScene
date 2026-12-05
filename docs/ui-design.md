@@ -68,7 +68,9 @@ Controls start hidden. Local actions reveal/reset a fixed five-second timer;
 pause and status refresh do not prevent auto-hide. A separate transparent
 8-logical-pixel bottom-edge hotspot accepts pointer enter/click/touch only while
 the main panel is hidden. Suppression disables both surfaces. Arbitrary pointer
-motion over content does not reveal controls. The installed #93 path was
+motion over content does not reveal controls. The planned #115 utility saver
+is not suppression. It reuses the same transient overlay/hotspot with no
+video-only controls. Scheduled Sleep still disables both surfaces. The installed #93 path was
 exercised with compositor-level keyboard and pointer input on native Pi HDMI.
 Physical keyboard, mouse and touchscreen compatibility was not tested. See the
 [mixed-Sequence evidence](evidence/94-pi-mixed-sequence.md#pause-native-controls-and-ownership).
