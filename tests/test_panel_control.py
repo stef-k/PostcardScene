@@ -59,28 +59,20 @@ def exchange(server, request):
         return json.loads(response)
 
 
-def test_status_tests_and_protection_use_coordinator_only(control):
+def test_reading_protected_status_cannot_change_intent(control):
     server, owner = control
-    response = exchange(server, b'{"version":1,"action":"status"}')
-    assert response["status"]["physical"] == "unknown"
-    assert response["status"]["configured"] is True
-    assert (
-        exchange(server, b'{"version":1,"action":"test_off"}')["outcome"] == "accepted"
-    )
-    assert owner.status.diagnostic_active is False
     owner.set_protection(True)
-    assert (
-        exchange(server, b'{"version":1,"action":"test_on"}')["outcome"] == "rejected"
-    )
-    assert owner.status.protection_sleep
-    assert owner.status.diagnostic_active is False
-    owner._clock = lambda: float("inf")
-    owner._expire_test()
-    assert owner.status.diagnostic_active is None
-    assert owner.status.protection_sleep
+    before = owner.status
+    response = exchange(server, b'{"version":2,"action":"status"}')
+    assert response["version"] == 2 and response["outcome"] == "accepted"
+    status = response["status"]
+    assert status["configured"] is True and status["physical"] == "unknown"
+    assert status["operating_active"] is True and status["desired_active"] is False
+    assert status["protection_sleep"] is True and "diagnostic_active" not in status
+    assert owner.status is before
 
 
-def test_v1_status_round_trips_signal_handoff_states(rig, tmp_path, monkeypatch):
+def test_v2_status_round_trips_signal_handoff_states(rig, tmp_path, monkeypatch):
     _, (cec, ddc, signal), db = rig
     set_display_power_settings(db, "signal", 30, 1800)
     now = [0.0]
@@ -281,14 +273,14 @@ def test_live_status_drops_invalidated_cec_evidence(
         owner.join()
 
 
-def test_diagnostic_expiry_publishes_pending_sleep_in_socket_and_display(
+def test_protection_publishes_pending_sleep_in_socket_and_display(
     sources_ui, tmp_path, monkeypatch
 ):
     _, client, db, _, _ = sources_ui
     set_display_power_settings(db, "cec", 0, 1800)
     cec = CecBackend("/dev/cec0")
-    now, physical = [0.0], [1]  # Standby.
-    observing, finish = Event(), Event()
+    physical = [0]  # On.
+    observing, finish, protection_requested = Event(), Event(), Event()
 
     def cec_tool(args, env, cancelled):
         match args[-1]:
@@ -297,42 +289,27 @@ def test_diagnostic_expiry_publishes_pending_sleep_in_socket_and_display(
             case "--standby":
                 physical[0] = 1
             case "--give-device-power-status":
-                if now[0] == 5 and not observing.is_set():
+                if protection_requested.is_set() and not observing.is_set():
                     observing.set()
                     assert finish.wait(4)
                 return cec_reply(physical[0])
         return CEC_INFO
 
     monkeypatch.setattr(cec._command, "run", cec_tool)
-    owner = PanelCoordinator(
-        db, Event(), cec=cec, ddc=None, signal=None, clock=lambda: now[0]
-    )
+    owner = PanelCoordinator(db, Event(), cec=cec, ddc=None, signal=None)
     server = PanelControl(owner, owner.stop_event, tmp_path / "panel.sock")
     monkeypatch.setattr(panel_client, "SOCKET_PATH", str(server.path))
-    initial_sleep = owner.apply_operating(False)
+    initial_active = owner.apply_operating(True)
     server.start()
     owner.start()
     try:
-        assert initial_sleep.result(4) == Outcome.READY
-        token = re.search(
-            r'name="csrf_token"[^>]*value="([^"]+)"', client.get("/display").text
-        )[1]
-        assert (
-            client.post("/display/test-wake", data={"csrf_token": token}).status_code
-            == 302
-        )
-        wait_for(
-            lambda: owner.status.state == "ready" and owner.status.physical == State.ON
-        )
-
-        now[0] = 5
-        owner._changed.set()
+        assert initial_active.result(4) == Outcome.READY
+        protection_requested.set()
+        owner.set_protection(True)
         assert observing.wait(4)
         pending = panel_client.read_status().status
         page = client.get("/display").text
-        assert (
-            pending["diagnostic_active"] is None and pending["desired_active"] is False
-        )
+        assert pending["protection_sleep"] and not pending["desired_active"]
         assert re.search(r"Effective intent</dt>\s*<dd[^>]*>\s*Sleep\s*</dd>", page)
         assert (pending["state"], pending["physical"], pending["evidence"]) == (
             "starting",
@@ -359,19 +336,21 @@ def test_diagnostic_expiry_publishes_pending_sleep_in_socket_and_display(
         b"x" * 1025,
         b"{",
         b"[]",
-        b'{"version":true,"action":"test_on"}',
+        b'{"version":true,"action":"status"}',
+        b'{"version":1,"action":"status"}',
         b'{"version":2,"action":"test_on"}',
-        b'{"version":1,"action":"test_on","path":"secret"}',
-        b'{"version":1,"action":"power_on"}',
-        b'{"version":1,"action":{}}',
+        b'{"version":2,"action":"test_off"}',
+        b'{"version":2,"action":"status","path":"secret"}',
+        b'{"version":2,"action":{}}',
         b"\xff",
     ],
 )
 def test_rejected_packets_never_submit_intent(control, raw):
     server, owner = control
+    before = owner.status
     response = exchange(server, raw)
     assert response["outcome"] == "rejected"
-    assert owner.status.diagnostic_active is None
+    assert owner.status is before
     assert "secret" not in json.dumps(response)
 
 
@@ -379,11 +358,10 @@ def test_unauthorized_peer_and_private_endpoint(control, monkeypatch):
     server, owner = control
     assert server.path.stat().st_mode & 0o777 == 0o600
     assert server.path.stat().st_uid == os.geteuid()
+    before = owner.status
     monkeypatch.setattr(server, "_authorized", lambda client: False)
-    assert (
-        exchange(server, b'{"version":1,"action":"test_on"}')["outcome"] == "rejected"
-    )
-    assert owner.status.diagnostic_active is None
+    assert exchange(server, b'{"version":2,"action":"status"}')["outcome"] == "rejected"
+    assert owner.status is before
 
 
 def test_silent_client_shutdown_is_bounded_and_removes_only_owned_socket(control):
@@ -416,7 +394,7 @@ def test_unavailable_status(tmp_path):
     server = PanelControl(None, Event(), tmp_path / "panel.sock")
     server.start()
     try:
-        response = exchange(server, b'{"version":1,"action":"test_on"}')
+        response = exchange(server, b'{"version":2,"action":"status"}')
         assert response["outcome"] == "unavailable"
         assert response["status"]["configured"] is False
     finally:

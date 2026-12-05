@@ -148,10 +148,10 @@ def test_pending_wake_is_reused_or_superseded_without_playback_release(
     ]
 
 
-def test_diagnostic_sleep_readiness_does_not_authorize_schedule_wake(owners):
+def test_protected_panel_readiness_without_a_protection_reason_cannot_release(owners):
     calls, stop, _, panel, _, target = owners
     assert target(False, stop.is_set) == OperatingResult.APPLIED
-    panel.status = replace(panel.status, diagnostic_active=False)
+    panel.status = replace(panel.status, protection_sleep=True)
     assert target(True, stop.is_set) == OperatingResult.UNAVAILABLE
     assert calls == [("playback", True), ("panel", False), ("panel", True)]
 

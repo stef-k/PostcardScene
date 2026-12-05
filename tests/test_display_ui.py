@@ -20,7 +20,7 @@ def panel_peer(tmp_path, monkeypatch):
     monkeypatch.setattr(panel_client, "SOCKET_PATH", path)
     requests = []
     response = {
-        "version": 1,
+        "version": 2,
         "outcome": "accepted",
         "status": {
             "configured": True,
@@ -126,44 +126,23 @@ def test_policy_roundtrip_unavailable_and_atomic_validation(display_ui, monkeypa
         assert explanation in page
 
 
-def test_auth_csrf_and_fixed_actions(display_ui, panel_peer):
+def test_display_requires_auth_csrf_and_has_no_power_actions(display_ui):
     app, client, db, post = display_ui
-    response, requests, exchange = panel_peer
     anonymous = app.test_client()
     token = re.search(
         r'name="csrf_token"[^>]*value="([^"]+)"', anonymous.get("/login").text
     )[1]
     assert anonymous.get("/display").location.startswith("/login")
+    assert anonymous.post("/display", data={"csrf_token": token}).location.startswith(
+        "/login"
+    )
     before = (get_display_power_settings(db), get_operating_schedule(db))
-    for path in ("/display", "/display/test-wake", "/display/test-sleep"):
-        assert anonymous.post(path, data={"csrf_token": token}).location.startswith(
-            "/login"
-        )
-        for csrf in (None, "bad"):
-            assert client.post(path, data={"csrf_token": csrf}).status_code == 400
-    for path, action in (
-        ("/display/test-wake", "test_on"),
-        ("/display/test-sleep", "test_off"),
-    ):
-        assert client.get(path).status_code == 405
-        assert (
-            exchange(
-                lambda: post(path, action="arbitrary", duration=999, backend="ddc")
-            ).status_code
-            == 302
-        )
-        assert requests[-1] == {"version": 1, "action": action}
-    assert len(requests) == 2
+    for csrf in (None, "bad"):
+        assert client.post("/display", data={"csrf_token": csrf}).status_code == 400
+    for path in ("/display/test-wake", "/display/test-sleep"):
+        assert post(path).status_code == client.get(path).status_code == 404
+    assert "Diagnostic test" not in client.get("/display").text
     assert (get_display_power_settings(db), get_operating_schedule(db)) == before
-    assert "does not confirm a power transition" in client.get("/display").text
-    for outcome, message in (
-        ("rejected", "cannot override panel protection"),
-        ("cleanup_failed", "runtime recovery is required"),
-        ("unavailable", "could not be confirmed"),
-    ):
-        response["outcome"] = outcome
-        exchange(lambda: post("/display/test-wake"))
-        assert message in client.get("/display").text
 
 
 def test_physical_signal_and_degraded_status(display_ui, panel_peer):
@@ -200,7 +179,7 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         state="degraded", evidence="none", signal="unknown", reason="tool_missing"
     )
     assert "Unknown/degraded" in exchange(lambda: client.get("/display")).text
-    assert requests == [{"version": 1, "action": "status"}] * 4
+    assert requests == [{"version": 2, "action": "status"}] * 4
 
 
 @pytest.mark.parametrize(
@@ -210,6 +189,7 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         b"x" * 1025,
         b"[]",
         b'{"version":true,"outcome":"accepted","status":{}}',
+        b'{"version":1,"outcome":"unavailable","status":{"configured":false,"state":"unavailable","reason":"not_configured"}}',
     ],
 )
 def test_bad_protocol_is_unavailable(panel_peer, payload):

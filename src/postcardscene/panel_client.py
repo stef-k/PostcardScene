@@ -5,6 +5,7 @@ import socket
 from dataclasses import dataclass
 
 SOCKET_PATH = "/run/postcardscene/panel-control.sock"
+VERSION = 2
 LIMIT = 1024
 TIMEOUT = 0.1
 
@@ -40,7 +41,7 @@ BOOL_FIELDS = (
     "signal_sleep_owned",
     "intentional_signal_sleep",
 )
-INTENT_FIELDS = ("desired_active", "operating_active", "diagnostic_active")
+INTENT_FIELDS = ("desired_active", "operating_active")
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ def _decode(raw):
         type(response) is not dict
         or set(response) != {"version", "outcome", "status"}
         or type(response["version"]) is not int
-        or response["version"] != 1
+        or response["version"] != VERSION
         or response["outcome"]
         not in ("accepted", "unavailable", "rejected", "cleanup_failed")
     ):
@@ -90,27 +91,17 @@ def _decode(raw):
     return PanelResponse(response["outcome"], status)
 
 
-def _exchange(action):
+def read_status():
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
             client.settimeout(TIMEOUT)
             client.connect(SOCKET_PATH)
-            client.sendall(json.dumps({"version": 1, "action": action}).encode("ascii"))
+            client.sendall(
+                json.dumps({"version": VERSION, "action": "status"}).encode("ascii")
+            )
             raw, _, flags, _ = client.recvmsg(LIMIT)
             if not raw or flags & socket.MSG_TRUNC:
                 return PanelResponse()
         return _decode(raw)
     except (OSError, ValueError, TypeError, RecursionError):
         return PanelResponse()
-
-
-def read_status():
-    return _exchange("status")
-
-
-def test_wake():
-    return _exchange("test_on")
-
-
-def test_sleep():
-    return _exchange("test_off")

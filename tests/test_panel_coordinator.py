@@ -87,59 +87,23 @@ def test_startup_idempotence_and_real_event_wakeup(rig):
     assert worker.status.state == "stopped"
 
 
-def test_closed_hierarchy_and_fixed_diagnostic_expiry(rig):
+def test_protection_overrides_operating_and_release_reuses_current_intent(rig):
     worker, (cec, _, _), _ = rig
-    now = [0.0]
-    worker._clock = lambda: now[0]
     worker._tick()
-    worker.apply_operating(False)
-    worker._tick()
-    worker.request_test(True)
-    worker._tick()
-    assert worker.status.physical == State.ON
     worker.set_protection(True)
     worker._tick()
-    assert worker.request_test(True).result() == Outcome.REJECTED
-    worker.apply_operating(True)
+    active = worker.apply_operating(True)
     worker._tick()
+    assert active.result() == Outcome.READY
+    assert worker.status.operating_active and not worker.status.desired_active
     assert worker.status.physical == State.OFF
-    worker.request_test(False)
-    worker.set_protection(False)
+
+    cleared = worker.set_protection(False)
+    assert worker.status_for_intent(active) is None
     worker._tick()
-    assert worker.status.physical == State.OFF
-    now[0] = 4.99
-    worker._tick()
-    assert worker.status.physical == State.OFF
-    now[0] = 5.0
-    worker._tick()
+    assert cleared.result() == Outcome.READY
     assert worker.status.physical == State.ON
-    assert worker.status.diagnostic_active is None
-    assert [c for c in cec.calls if c in {"on", "off"}] == ["off", "on", "off", "on"]
-
-
-def test_unchanged_expiry_preserves_observation_not_future_authority(rig, monkeypatch):
-    worker, (cec, _, _), _ = rig
-    now = [0.0]
-    worker._clock = lambda: now[0]
-    test = worker.request_test(True)
-    worker._tick()
-    assert test.result() == Outcome.READY
-    initial = worker.status_for_intent(test)
-    settings = panel.get_display_power_settings
-
-    def read(database):
-        status = worker.status
-        assert status.diagnostic_active is None and status.desired_active is True
-        assert status.state == "ready" and status.physical == State.ON
-        assert worker.status_for_intent(test) is None
-        return settings(database)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(panel, "get_display_power_settings", read)
-        now[0] = 5
-        worker._tick()
-    assert initial.state == worker.status.state == "ready"
-    assert cec.calls == ["probe", "observe"]
+    assert [c for c in cec.calls if c in {"on", "off"}] == ["off", "on"]
 
 
 @pytest.mark.parametrize("choice,selected", [("cec", Kind.CEC), ("auto", Kind.DDC)])
@@ -203,7 +167,7 @@ def test_unknown_owner_retries_without_fallback_and_fatal_cleanup(rig):
     assert ddc.calls == ["probe"] and not signal.calls
 
 
-def test_wake_handshake_and_diagnostic_expiry_during_delay(rig):
+def test_wake_handshake_restarts_after_operating_sleep_during_delay(rig):
     worker, (cec, _, _), db = rig
     now = [0.0]
     worker._clock = lambda: now[0]
@@ -212,10 +176,11 @@ def test_wake_handshake_and_diagnostic_expiry_during_delay(rig):
     assert worker.status.state == "ready"
     worker.apply_operating(False)
     worker._tick()
-    result = worker.request_test(True)
+    result = worker.apply_operating(True)
     worker._tick()
     assert not result.done() and worker.status.reason == "wake_delay"
     now[0] = 5
+    worker.apply_operating(False)
     worker._tick()
     assert result.result() == Outcome.SUPERSEDED
     assert worker.status.physical == State.OFF
@@ -451,35 +416,6 @@ def test_precancelled_start_has_no_backend_calls(rig):
     worker.join()
     assert all(not backend.calls for backend in backends)
     assert worker.apply_operating(True).result() == Outcome.STOPPED
-
-
-def test_diagnostic_expiry_during_io_reconverges_immediately(rig):
-    worker, (cec, _, _), _ = rig
-    now = [0.0]
-    worker._clock = lambda: now[0]
-    worker.apply_operating(False)
-    diagnostic = worker.request_test(True)
-
-    def expire(method, cancelled):
-        now[0] = 5.0
-        cec.hook = None
-        assert cancelled()
-
-    cec.hook = expire
-    deadlines = []
-
-    def wait(deadline):
-        deadlines.append(deadline)
-        if len(deadlines) == 2:
-            worker.stop_event.set()
-
-    worker._wait = wait
-    worker.start()
-    worker.thread.join(2)
-    worker.join()
-    assert deadlines == [5.0, 20.0]
-    assert diagnostic.result(0) == Outcome.SUPERSEDED
-    assert cec.state == State.OFF
 
 
 def test_auto_can_skip_newly_definitive_unavailability_before_any_command(rig):

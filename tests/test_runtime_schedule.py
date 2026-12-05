@@ -24,7 +24,6 @@ from postcardscene.operating_schedule import (
 )
 from postcardscene.power import Kind, State
 from postcardscene.runtime import Lifecycle, RuntimeHost, operating_target
-from postcardscene.runtime.panel import Outcome as PanelOutcome
 from postcardscene.runtime.panel_control import PanelControl
 from postcardscene.runtime.presentation import Outcome
 from postcardscene.settings import set_display_power_settings, set_timezone
@@ -135,7 +134,7 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 
-def test_diagnostic_sleep_expiry_cannot_release_joined_schedule_before_wake(
+def test_joined_schedule_waits_through_signal_wake_delay(
     catalog, managed_configuration, endpoints, signal_output, tmp_path, monkeypatch
 ):
     db, _, _, policy = catalog
@@ -157,24 +156,14 @@ def test_diagnostic_sleep_expiry_cannot_release_joined_schedule_before_wake(
     wlopm, enabled, _, commands = signal_output
     now, wall = [0.0], datetime(2026, 9, 7, tzinfo=UTC)
     panel._clock, worker._clock = lambda: now[0], lambda: wall
-    reevaluate, pass_done, gate, read_status, observing, finish = (
-        Event() for _ in range(6)
-    )
+    reevaluate, pass_done, observing, finish = (Event() for _ in range(4))
     delay_started, delay_checked = Event(), Event()
     panel_wait = panel._wait
-    wait_for_future = operating_target._wait_for
 
     def schedule_wait(seconds):
         pass_done.set()
         wait_for(lambda: reevaluate.is_set() or host.stop_event.is_set())
         reevaluate.clear()
-
-    def before_release(future, cancelled, seconds):
-        outcome = wait_for_future(future, cancelled, seconds)
-        if outcome == PanelOutcome.READY and panel.status.diagnostic_active is False:
-            gate.set()
-            assert read_status.wait(4)
-        return outcome
 
     def wait_after_panel_pass(deadline):
         if now[0] == 5 and panel.status.reason == "wake_delay":
@@ -191,39 +180,21 @@ def test_diagnostic_sleep_expiry_cannot_release_joined_schedule_before_wake(
 
     monkeypatch.setattr(worker, "_wait", schedule_wait)
     monkeypatch.setattr(panel, "_wait", wait_after_panel_pass)
-    monkeypatch.setattr(operating_target, "_wait_for", before_release)
     monkeypatch.setattr(panel._backends[2]._command, "run", blocked_observation)
     owner = Thread(target=host.run)
     owner.start()
     try:
         assert pass_done.wait(4) and worker.status.applied_active is False
         pass_done.clear()
-        assert panel_client.test_sleep().outcome == "accepted"
-        wait_for(
-            lambda: (
-                panel.status.diagnostic_active is False
-                and panel.status.state == "ready"
-            )
-        )
+        now[0] = 5
         set_temporary_override(db, True, 2, now=wall)
         reevaluate.set()
-        assert gate.wait(4)
-
-        now[0] = 5
-        panel._changed.set()
         assert observing.wait(4)
         pending = panel_client.read_status().status
         assert pending["desired_active"] is True and pending["signal"] == "off"
         assert pending["intentional_signal_sleep"] and not enabled[0] and not commands
-        read_status.set()
-        assert pass_done.wait(4)
-        if worker.status.applied_active is True:
-            wait_for(lambda: playback.status.state == "playing")
-        assert (
-            worker.status.applied_active,
-            playback.status.output_suppressed,
-            pending["state"],
-        ) == (False, True, "starting")
+        assert worker.status.applied_active is False
+        assert playback.status.output_suppressed and pending["state"] == "starting"
         wait_for(lambda: monitor.status.state == "suspended")
 
         finish.set()
@@ -245,7 +216,6 @@ def test_diagnostic_sleep_expiry_cannot_release_joined_schedule_before_wake(
         assert not panel.intentional_signal_sleep
         assert commands == [("wlopm", "--on")]
     finally:
-        read_status.set()
         finish.set()
         host.request_shutdown()
         owner.join(8)
@@ -293,7 +263,7 @@ def test_shutdown_joins_schedule_before_playback_without_releasing_pending_wake(
     try:
         assert panel_pass.wait(2)
         assert not signal.calls
-        assert panel.request_test(True).result(2) == PanelOutcome.REJECTED
+        assert panel.status.operating_active is None
         wait_for(lambda: playback.status.output_suppressed)
         allow_first_read.set()
         wait_for(lambda: panel.status.reason == "wake_delay")

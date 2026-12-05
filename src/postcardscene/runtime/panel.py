@@ -11,7 +11,6 @@ from postcardscene.power import Kind, PowerResult, Reason, State, Status
 from postcardscene.settings import get_display_power_settings
 
 POLL_SECONDS = 15.0
-TEST_SECONDS = 5.0
 JOIN_SECONDS = 5.0
 
 
@@ -19,7 +18,6 @@ class Outcome(StrEnum):
     READY = "ready"
     DEGRADED = "degraded"
     SUPERSEDED = "superseded"
-    REJECTED = "rejected"
     STOPPED = "stopped"
     CLEANUP_FAILED = "cleanup_failed"
 
@@ -33,7 +31,6 @@ class PanelStatus:
     active_backend: Kind | None = None
     operating_active: bool | None = True
     protection_sleep: bool = False
-    diagnostic_active: bool | None = None
     signal_sleep_owned: bool = False
     physical: State = State.UNKNOWN
     signal: State = State.UNKNOWN
@@ -44,8 +41,6 @@ class PanelStatus:
     def desired_active(self) -> bool | None:
         if self.protection_sleep:
             return False
-        if self.diagnostic_active is not None:
-            return self.diagnostic_active
         return self.operating_active
 
 
@@ -86,7 +81,6 @@ class PanelCoordinator:
         self._generation = 0
         self._pending = None
         self._settled = None
-        self._expires = None
         self._selected = None
         self._usable = False
         self._command_issued = False
@@ -117,8 +111,8 @@ class PanelCoordinator:
             return s.signal_sleep_owned or self._signal_handoff is not None
 
     def _hold_signal_for_sleep(self):
-        # Called under the intent lock, including diagnostic expiry. A reversal
-        # cannot open a gap between a sleep intent and the panel's next readback.
+        # Called under the intent lock, so a reversal cannot open a gap
+        # between a sleep intent and the panel's next readback.
         s = self._status
         if s.desired_active is False:
             self._wake_verified_at = None
@@ -137,15 +131,13 @@ class PanelCoordinator:
             ):
                 self._status = replace(self._status, **changes)
 
-    def _transition_intent(self, *, pending=None, **changes):
+    def _transition_intent(self, *, pending, **changes):
         # Under the intent lock: publish the new target and withdraw readiness
         # together. The last observation still describes the selected backend,
         # not convergence for a different target.
-        status = replace(self._status, **changes)
+        status = replace(self._status, state="starting", **changes)
         if status.desired_active != self._status.desired_active:
-            status = replace(status, state="starting", reason=Reason.UNAVAILABLE)
-        elif pending is not None:
-            status = replace(status, state="starting")
+            status = replace(status, reason=Reason.UNAVAILABLE)
         self._status = status
         self._hold_signal_for_sleep()
         self._generation += 1
@@ -161,15 +153,7 @@ class PanelCoordinator:
         with self._lock:
             if self.stop_event.is_set():
                 outcome = Outcome.STOPPED
-            elif field == "diagnostic_active" and (
-                self._status.operating_active is None
-                or (value and self._status.protection_sleep)
-            ):
-                # Until the first operating intent there is no policy to restore.
-                outcome = Outcome.REJECTED
             else:
-                if field == "diagnostic_active":
-                    self._expires = self._clock() + TEST_SECONDS
                 previous = self._transition_intent(pending=result, **{field: value})
                 outcome = None
         # Future callbacks may reenter the coordinator; never run them under lock.
@@ -186,9 +170,6 @@ class PanelCoordinator:
 
     def set_protection(self, sleep: bool) -> Future[Outcome]:
         return self._intent("protection_sleep", sleep)
-
-    def request_test(self, active: bool) -> Future[Outcome]:
-        return self._intent("diagnostic_active", active)
 
     def start(self):
         self.thread.start()
@@ -229,19 +210,6 @@ class PanelCoordinator:
         if pending is not None:
             pending.set_result(outcome)
 
-    def _expire_test(self):
-        expired = None
-        with self._lock:
-            if (
-                not self.stop_event.is_set()
-                and self._expires is not None
-                and self._clock() >= self._expires
-            ):
-                self._expires = None
-                expired = self._transition_intent(diagnostic_active=None)
-        if expired is not None:
-            expired.set_result(Outcome.SUPERSEDED)
-
     def _cancelled(self):
         with self._lock:
             return self._pass_cancelled(self._clock())
@@ -252,7 +220,6 @@ class PanelCoordinator:
             or self.stop_event.is_set()
             or self._generation != self._pass_generation
             or now >= self._deadline
-            or (self._expires is not None and now >= self._expires)
         )
 
     def _call(self, backend, method):
@@ -455,7 +422,6 @@ class PanelCoordinator:
 
     def _tick(self):
         self._deadline = self._clock() + POLL_SECONDS
-        self._expire_test()
         with self._lock:
             generation = self._generation
         try:
@@ -508,17 +474,16 @@ class PanelCoordinator:
                 self._changed.clear()
                 started = self._clock()
                 wake_deadline = self._tick()
-                with self._lock:
-                    deadlines = [started + POLL_SECONDS]
-                    if self._expires is not None:
-                        deadlines.append(self._expires)
-                    if wake_deadline is not None:
-                        deadlines.append(wake_deadline)
-                self._wait(min(deadlines))
+                poll_deadline = started + POLL_SECONDS
+                self._wait(
+                    poll_deadline
+                    if wake_deadline is None
+                    else min(poll_deadline, wake_deadline)
+                )
         except BaseException:
             self._fatal("worker_failed")
         finally:
-            self._publish(state="stopped", diagnostic_active=None)
+            self._publish(state="stopped")
             self._settle(
                 self._generation,
                 Outcome.CLEANUP_FAILED if self.failure else Outcome.STOPPED,

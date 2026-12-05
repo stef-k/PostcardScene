@@ -9,10 +9,9 @@ from dataclasses import asdict
 from pathlib import Path
 from threading import Event, Thread
 
-from postcardscene.runtime.panel import Outcome
+from postcardscene.panel_client import LIMIT, VERSION
 
 SOCKET_PATH = Path("/run/postcardscene/panel-control.sock")
-LIMIT = 1024
 
 
 def panel_status(coordinator):
@@ -97,7 +96,7 @@ class PanelControl:
 
     def _response(self, outcome):
         return {
-            "version": 1,
+            "version": VERSION,
             "outcome": outcome,
             "status": panel_status(self.coordinator),
         }
@@ -109,8 +108,8 @@ class PanelControl:
                 type(request) is not dict
                 or set(request) != {"version", "action"}
                 or type(request["version"]) is not int
-                or request["version"] != 1
-                or request["action"] not in ("status", "test_on", "test_off")
+                or request["version"] != VERSION
+                or request["action"] != "status"
             ):
                 raise ValueError
         except (ValueError, TypeError, RecursionError):
@@ -120,16 +119,6 @@ class PanelControl:
             return self._response("cleanup_failed")
         if owner is None or self.stop_event.is_set() or self._closed.is_set():
             return self._response("unavailable")
-        if request["action"] != "status":
-            result = owner.request_test(request["action"] == "test_on")
-            if result.done():
-                outcome = result.result()
-                if outcome == Outcome.REJECTED:
-                    return self._response("rejected")
-                if outcome == Outcome.CLEANUP_FAILED:
-                    return self._response("cleanup_failed")
-                if outcome == Outcome.STOPPED:
-                    return self._response("unavailable")
         return self._response("accepted")
 
     def _serve(self, client):

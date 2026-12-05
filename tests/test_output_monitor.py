@@ -230,7 +230,7 @@ def test_joined_signal_wake_retains_handoff_after_failed_sleep_and_wake_reads(
         assert monitor.reconcile().state == "ready"
 
 
-def test_diagnostic_supersession_does_not_inherit_lost_wake_interval(
+def test_operating_supersession_does_not_inherit_lost_wake_interval(
     joined_signal, monkeypatch
 ):
     host, db, now, wall, (wlopm, _, _, commands) = joined_signal
@@ -240,11 +240,12 @@ def test_diagnostic_supersession_does_not_inherit_lost_wake_interval(
     set_temporary_override(db, True, 2, now=wall)
     worker._tick(lambda: 15)
     assert panel.status.reason == "wake_delay"
-    diagnostic = []
+    superseding = []
+    apply = type(panel).apply_operating
 
     def interrupt(args, env, cancelled):
-        if not args and not diagnostic:
-            diagnostic.append(panel.request_test(True))
+        if not args and not superseding:
+            superseding.append(apply(panel, True))
             assert cancelled()
             raise PowerError(Reason.TIMEOUT)
         return wlopm(args, env, cancelled)
@@ -252,15 +253,13 @@ def test_diagnostic_supersession_does_not_inherit_lost_wake_interval(
     monkeypatch.setattr(panel._backends[2]._command, "run", interrupt)
     now[0] = 14
     panel._tick()
-    assert not diagnostic[0].done()
+    assert not superseding[0].done()
     assert playback.status.output_suppressed and monitor.reconcile() is None
     now[0] = 15
     panel._tick()
     worker._tick(lambda: 15)  # Consume the superseded operating generation.
-    now[0] = 19
-    panel._tick()
-    assert diagnostic[0].result(0) == PanelOutcome.SUPERSEDED
-    worker._tick(lambda: 15)
+    worker._tick(lambda: 15)  # Submit operating Active again for this pass.
+    assert superseding[0].result(0) == PanelOutcome.SUPERSEDED
     for now[0] in (30, 44.99):
         panel._tick()
         worker._tick(lambda: 15)
