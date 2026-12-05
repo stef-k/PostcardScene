@@ -437,9 +437,12 @@ if a newer intent superseded the observation. Verified ON starts a fresh delay.
 Diagnostic expiry does not shorten it, and a new effective sleep interrupts it.
 Only a current generation can publish readiness. Frozen lock-protected status reports
 only lifecycle, backend choices, three intent fields, effective target, physical
-and signal observations, evidence class and fixed reasons. Signal-only readiness
-always retains unknown physical state. No selector, tool output or exception text
-is exposed and no physical hardware support is claimed.
+and signal observations, evidence class and fixed reasons. If the current owner's
+observation invalidates readiness or prior evidence, status becomes pending with
+unknown evidence before any further probe or command, even when the owner stays
+the same. A replacement must establish readiness from its own evidence.
+Signal-only readiness always retains unknown physical state. No selector, tool
+output or exception text is exposed and no physical hardware support is claimed.
 
 ### Live panel ownership (#113)
 

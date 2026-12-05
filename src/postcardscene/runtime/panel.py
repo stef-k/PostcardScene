@@ -249,7 +249,39 @@ class PanelCoordinator:
         result = getattr(backend, method)(self._cancelled)
         if result.cleanup_failed or result.status == Status.CLEANUP_FAILED:
             self._fatal("cleanup_failed")
+        elif backend is self._selected and method in {"probe", "observe"}:
+            self._invalidate_observation(result)
         return result
+
+    def _invalidate_observation(self, result):
+        # A current owner's readback can withdraw evidence even if the intent
+        # was superseded. Only _readiness can publish fresh evidence for a pass.
+        with self._lock:
+            s = self._status
+            if (
+                self._failure is not None
+                or self.stop_event.is_set()
+                or s.state == "stopping"
+                or result.status == Status.CANCELLED
+            ):
+                return
+            if (s.state == "ready" or s.evidence != "none") and (
+                not self._matches(result, s.effective_intent)
+                or (result.physical, result.signal) != (s.physical, s.signal)
+            ):
+                self._mark_pending(s.active_backend)
+
+    def _mark_pending(self, kind):
+        # Called with the status lock before another probe or command can run.
+        self._status = replace(
+            self._status,
+            active_backend=kind,
+            state="starting",
+            reason=Reason.UNAVAILABLE,
+            physical=State.UNKNOWN,
+            signal=State.UNKNOWN,
+            evidence="none",
+        )
 
     @staticmethod
     def _matches(result, active):
@@ -286,6 +318,7 @@ class PanelCoordinator:
     def _set_backend(self, backend, choice, result):
         # Called under the intent lock. Only a provisional hold can reach a
         # physical selection: _can_replace excludes a selected Signal handoff.
+        replacing = backend is not self._selected
         self._selected = backend
         self._command_issued = False
         self._usable = result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}
@@ -293,18 +326,8 @@ class PanelCoordinator:
         kind = backend.kind if backend is not None else None
         if kind in {Kind.CEC, Kind.DDC}:
             self._signal_handoff = None
-        if kind != self._status.active_backend:
-            # The replacement hasn't established readiness, even if its probe
-            # succeeded. Its command and readback may still be in flight.
-            self._status = replace(
-                self._status,
-                active_backend=kind,
-                state="starting",
-                reason=Reason.UNAVAILABLE,
-                physical=State.UNKNOWN,
-                signal=State.UNKNOWN,
-                evidence="none",
-            )
+        if replacing:
+            self._mark_pending(kind)
         self._hold_signal_for_sleep()
 
     def _can_replace(self, choice, result, active):

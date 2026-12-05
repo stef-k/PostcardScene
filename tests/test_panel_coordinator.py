@@ -460,9 +460,9 @@ def test_signal_sleep_gate_survives_interrupted_off_and_uncertain_wake(rig):
 
     signal.hook = interrupt
     worker._tick()
-    # The off call changed intent before readback publication. The old ON
-    # observation cannot permit output reconciliation during uncertain ownership.
-    assert worker.status.signal == State.ON
+    # The off call superseded its own readback. Neither the old ON nor the
+    # superseded OFF can be published, and uncertain ownership still holds.
+    assert worker.status.signal == State.UNKNOWN and worker.status.evidence == "none"
     assert worker.intentional_signal_sleep
     signal.failure = Status.DEGRADED
     worker._tick()

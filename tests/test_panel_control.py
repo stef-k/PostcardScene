@@ -8,12 +8,21 @@ import pytest
 from test_graphics_output import display as display
 from test_output_monitor import signal_output as signal_output
 from test_panel_coordinator import rig as rig
+from test_power_backends import CEC_INFO, cec_reply
 from test_runtime_playback import configured as configured
 from test_runtime_playback import managed_configuration as managed_configuration
 from test_runtime_playback import wait_for
 
 from postcardscene import panel_client
-from postcardscene.power import Kind, PowerResult, Reason, State, Status
+from postcardscene.power import (
+    CecBackend,
+    DdcBackend,
+    Kind,
+    PowerResult,
+    Reason,
+    State,
+    Status,
+)
 from postcardscene.power._types import PowerError
 from postcardscene.runtime import RuntimeHost
 from postcardscene.runtime.panel import Outcome, PanelCoordinator
@@ -187,6 +196,84 @@ def test_live_status_drops_cec_evidence_before_signal_wake(
         finish.set()
         wait_for(lambda: owner.status.state == "degraded")
         assert read_panel() == pending | {"state": "degraded", "reason": "tool_timeout"}
+    finally:
+        finish.set()
+        server.stop()
+        owner.join()
+
+
+@pytest.mark.parametrize("fallback", [True, False], ids=["auto-fallback", "same-kind"])
+def test_live_status_drops_invalidated_cec_evidence(
+    sources_ui, tmp_path, monkeypatch, fallback
+):
+    _, client, db, _, _ = sources_ui
+    initial_choice = "auto" if fallback else "cec"
+    set_display_power_settings(db, initial_choice, 30, 1800)
+    cec, ddc = CecBackend("/dev/cec0"), DdcBackend()
+    entered, finish = Event(), Event()
+    now = [0.0]
+    calls = []
+
+    def cec_tool(args, env, cancelled):
+        calls.append(args[-1])
+        if args[-1] == "--image-view-on":
+            entered.set()
+            assert finish.wait(4)
+            raise PowerError(Reason.TIMEOUT)
+        if args[-1] == "--give-device-power-status":
+            return cec_reply(int(now[0] != 0))
+        if now[0] and fallback:
+            raise PowerError(Reason.TOOL_MISSING)
+        return CEC_INFO
+
+    def ddc_tool(args, env, cancelled):
+        calls.append(args[-1])
+        entered.set()
+        assert finish.wait(4)
+        return b"No displays found"
+
+    monkeypatch.setattr(cec._command, "run", cec_tool)
+    monkeypatch.setattr(ddc._command, "run", ddc_tool)
+    owner = PanelCoordinator(
+        db, Event(), cec=cec, ddc=ddc, signal=UnavailableBackend(), clock=lambda: now[0]
+    )
+    tmp_path.chmod(0o700)
+    server = PanelControl(owner, owner.stop_event, tmp_path / "panel.sock")
+    monkeypatch.setattr(panel_client, "SOCKET_PATH", str(server.path))
+
+    initial_wake = owner.apply_operating(True)
+    server.start()
+    owner.start()
+    try:
+        assert initial_wake.result(4) == Outcome.READY
+        initial = panel_client.read_status().status
+        assert initial["state"] == "ready"
+        assert "Physical state confirmed: on" in client.get("/display").text
+
+        set_display_power_settings(db, "auto", 30, 1800)
+        now[0] = 15
+        assert entered.wait(4)
+        assert calls[-1] == ("detect" if fallback else "--image-view-on")
+        # Probe, observe, re-probe, then an extra adapter check for the command.
+        assert calls.count("/dev/cec0") == (3 if fallback else 4)
+        pending = panel_client.read_status().status
+        page = client.get("/display").text
+        assert pending == initial | {
+            "configured_backend": "auto",
+            "state": "starting",
+            "reason": "unavailable",
+            "physical": "unknown",
+            "evidence": "none",
+        }
+        assert "Unknown/degraded" in page and "Physical state confirmed" not in page
+
+        finish.set()
+        wait_for(lambda: owner.status.state == "degraded")
+        assert panel_client.read_status().status == pending | {
+            "active_backend": None if fallback else "cec",
+            "state": "degraded",
+            "reason": "unavailable" if fallback else "tool_timeout",
+        }
     finally:
         finish.set()
         server.stop()
