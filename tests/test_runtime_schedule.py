@@ -6,6 +6,7 @@ from threading import Event, Thread
 
 import pytest
 from test_graphics_output import display as display
+from test_output_monitor import joined_signal as joined_signal
 from test_output_monitor import signal_output as signal_output
 from test_panel_coordinator import Backend
 from test_runtime_playback import _web_scenes, wait_for
@@ -22,7 +23,8 @@ from postcardscene.operating_schedule import (
     replace_operating_schedule,
     set_temporary_override,
 )
-from postcardscene.power import Kind, State
+from postcardscene.power import Kind, PowerResult, Reason, State, Status
+from postcardscene.power._types import PowerError
 from postcardscene.runtime import Lifecycle, RuntimeHost, operating_target
 from postcardscene.runtime.panel_control import PanelControl
 from postcardscene.runtime.presentation import Outcome
@@ -132,6 +134,64 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         host.request_shutdown()
         owner.join(8)
     assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
+
+
+@pytest.mark.parametrize("ddc_ready", [True, False])
+def test_joined_active_startup_replaces_missing_signal(
+    joined_signal, monkeypatch, ddc_ready
+):
+    host, db, now, _, (_, enabled, _, commands) = joined_signal
+    panel, monitor = host.panel_coordinator, host.output_monitor
+    worker, playback = host.schedule_worker, host.playback_worker
+    enabled[0] = True
+    replace_operating_schedule(db, False, ())
+    signal_queries, ddc_calls = [], []
+
+    def missing_tool(args, environment, cancelled):
+        assert not args  # Signal never attempts a power command.
+        signal_queries.append(args)
+        raise PowerError(Reason.TOOL_MISSING)
+
+    def probe_ddc(cancelled):
+        ddc_calls.append("probe")
+        assert playback.status.output_suppressed
+        return (
+            physical_on
+            if ddc_ready
+            else PowerResult(Kind.DDC, Status.DEGRADED, Reason.TIMEOUT)
+        )
+
+    physical_on = PowerResult(
+        Kind.DDC, Status.PHYSICAL, Reason.CONFIRMED, physical=State.ON
+    )
+    monkeypatch.setattr(panel._backends[2]._command, "run", missing_tool)
+    monkeypatch.setattr(panel._backends[1], "probe", probe_ddc)
+    monkeypatch.setattr(panel._backends[1], "observe", lambda _: physical_on)
+    worker._tick(lambda: 15)
+    assert panel.status.active_backend == Kind.SIGNAL
+    assert panel.status.reason == Reason.TOOL_MISSING and len(signal_queries) == 1
+    assert panel.status.operating_active and panel.status.desired_active
+    assert panel.status.signal == State.UNKNOWN and not panel.status.signal_sleep_owned
+    assert monitor.reconcile() is None and playback.status.output_suppressed
+
+    set_display_power_settings(db, "ddc", 30, 1800)
+    now[0] = 15
+    worker._tick(lambda: 15)
+    assert panel.status.configured_backend == "ddc" and ddc_calls == ["probe"]
+    assert panel.status.active_backend == Kind.DDC
+    if not ddc_ready:
+        assert panel.status.state == "degraded" and panel.status.evidence == "none"
+        assert (
+            worker.status.applied_active is None and playback.status.output_suppressed
+        )
+        now[0] = 30
+        worker._tick(lambda: 15)
+    assert panel.status.state == "ready" and panel.status.physical == State.ON
+    assert (
+        worker.status.applied_active is True and not playback.status.output_suppressed
+    )
+    wait_for(lambda: playback.status.state == "playing")
+    assert not panel.intentional_signal_sleep and not commands
 
 
 def test_joined_schedule_waits_through_signal_wake_delay(

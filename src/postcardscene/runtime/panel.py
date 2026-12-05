@@ -311,8 +311,8 @@ class PanelCoordinator:
         return result
 
     def _set_backend(self, backend, choice, result):
-        # Called under the intent lock. Only a provisional hold can reach a
-        # physical selection: _can_replace excludes a selected Signal handoff.
+        # Called under the intent lock. A physical selection can clear the
+        # provisional startup hold, but cannot take over an owned Signal wake.
         replacing = backend is not self._selected
         self._selected = backend
         self._command_issued = False
@@ -327,23 +327,30 @@ class PanelCoordinator:
 
     def _can_replace(self, choice, result, active):
         with self._lock:
-            return (
-                not self._pass_cancelled(self._clock())
-                and not self._wake_pending
-                and not self._status.signal_sleep_owned
-                and not (
-                    result.backend == Kind.SIGNAL and self._signal_handoff is not None
-                )
-                and (
-                    not self._command_issued or (active and self._matches(result, True))
-                )
-                and (
-                    choice != self._selection_choice
-                    or (
-                        choice == "auto"
+            if (
+                self._pass_cancelled(self._clock())
+                or self._wake_pending
+                or self._status.signal_sleep_owned
+            ):
+                return False
+            if result.backend == Kind.SIGNAL:
+                if self._signal_handoff == "wake" or self._matches(result, False):
+                    return False
+                if self._signal_handoff == "startup":
+                    return (
+                        active
                         and not self._command_issued
                         and result.status == Status.UNAVAILABLE
+                        and choice not in {"auto", self._selection_choice}
                     )
+            return (
+                not self._command_issued or (active and self._matches(result, True))
+            ) and (
+                choice != self._selection_choice
+                or (
+                    choice == "auto"
+                    and not self._command_issued
+                    and result.status == Status.UNAVAILABLE
                 )
             )
 
@@ -354,7 +361,11 @@ class PanelCoordinator:
         if not active or cancelled or not self._matches(result, True):
             self._wake_verified_at = None
             if active and result.backend == Kind.SIGNAL:
-                if self._signal_handoff == "startup" or self._matches(result, False):
+                # Definitive unavailability alone does not acquire wake authority.
+                if self._matches(result, False) or (
+                    self._signal_handoff == "startup"
+                    and result.status != Status.UNAVAILABLE
+                ):
                     self._signal_handoff = "wake"
         return cancelled
 

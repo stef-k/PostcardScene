@@ -661,6 +661,10 @@ before signal off; a waiting pass skips until retained sleep/wake authority clea
 This also applies when the panel finds signal already off. A backend setting
 change does not relinquish an unresolved Signal handoff. Ordinary output
 reconciliation resumes after verified Signal ON and the configured readiness delay.
+If startup is Active and Signal is definitively unavailable, saving another
+explicit backend can recover without a restart, provided Signal has not observed
+OFF, attempted a command, or acquired sleep/wake or uncertain authority.
+Playback remains held until the replacement verifies Active.
 Failed or cancelled wake readback restarts the delay at the next verified ON.
 Neither poll waits, DB work nor wake delays hold the guard.
 

@@ -471,7 +471,11 @@ this handoff is unresolved. CEC/DDC physical ON is not evidence that the Wayland
 output is awake. After verified Signal ON and the full readiness delay, the new
 backend can be selected normally. With the
 #104 join the gate also holds before the first schedule decision and through its
-initial reconciliation while signal is a possible backend.
+initial reconciliation while signal is a possible backend. Definitive Signal
+unavailability alone leaves this startup hold provisional. Under effective
+Active intent, an explicit replacement is allowed before any command attempt if
+no OFF, sleep, wake or uncertain authority was acquired. The replacement must
+establish Active readiness from its own observations before playback can resume.
 The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
 socket exposes this gate as a strict JSON boolean, never an internal phase, with

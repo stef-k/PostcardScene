@@ -55,13 +55,18 @@ class Backend:
 
 
 @pytest.fixture
-def rig(tmp_path):
+def rig(tmp_path, request):
     db = Database(tmp_path / "panel.sqlite3")
     upgrade_database(db.path)
     set_display_power_settings(db, "auto", 0, 1800)
     backends = [Backend(kind) for kind in Kind]
     worker = PanelCoordinator(
-        db, Event(), cec=backends[0], ddc=backends[1], signal=backends[2]
+        db,
+        Event(),
+        cec=backends[0],
+        ddc=backends[1],
+        signal=backends[2],
+        wait_for_operating=getattr(request, "param", False),
     )
     yield worker, backends, db
     if worker.thread.ident is not None:
@@ -449,8 +454,9 @@ def test_signal_sleep_gate_survives_interrupted_off_and_uncertain_wake(rig):
     assert worker.status.signal == State.UNKNOWN and worker.status.evidence == "none"
     assert worker.intentional_signal_sleep
     signal.failure = Status.DEGRADED
+    set_display_power_settings(db, "ddc", 0, 1800)
     worker._tick()
-    assert worker.intentional_signal_sleep
+    assert worker.intentional_signal_sleep and not ddc.calls
     signal.failure = None
     signal.hook = None
     worker._tick()
@@ -490,6 +496,61 @@ def test_cancelled_first_signal_probe_keeps_sleep_handoff(rig):
     assert wake[0].result(0) == Outcome.READY
     worker._tick()
     assert worker.status.active_backend == Kind.DDC
+
+
+def test_signal_off_observed_during_backend_change_requires_wake(rig):
+    worker, (_, ddc, signal), db = rig
+    now = [0.0]
+    worker._clock = lambda: now[0]
+    set_display_power_settings(db, "signal", 30, 1800)
+    worker._tick()
+    assert worker.status.state == "ready" and signal.calls == ["probe"]
+
+    signal.state = State.OFF
+    set_display_power_settings(db, "ddc", 30, 1800)
+    worker._tick()
+    assert worker.status.active_backend == Kind.SIGNAL
+    assert worker.intentional_signal_sleep and worker.status.reason == "wake_delay"
+    assert signal.calls == ["probe", "observe", "on"] and not ddc.calls
+
+    now[0] = 30
+    worker._tick()
+    assert worker.status.state == "ready" and not ddc.calls
+    worker._tick()
+    assert worker.status.active_backend == Kind.DDC and ddc.calls == ["probe"]
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True, ids=["joined"])
+@pytest.mark.parametrize(
+    "blocker", ["sleep", "protection", "superseded", "stop", "cleanup"]
+)
+def test_missing_startup_signal_does_not_replace_over_intent_or_cleanup(rig, blocker):
+    worker, (_, ddc, signal), db = rig
+    set_display_power_settings(db, "signal", 30, 1800)
+    signal.failure = Status.UNAVAILABLE
+    worker.apply_operating(True)
+    worker._tick()
+    assert worker.intentional_signal_sleep and signal.calls == ["probe"]
+    set_display_power_settings(db, "ddc", 30, 1800)
+
+    if blocker == "sleep":
+        worker.apply_operating(False)
+    elif blocker == "protection":
+        worker.set_protection(True)
+    elif blocker == "superseded":
+        signal.hook = lambda *_: worker.apply_operating(True)
+    elif blocker == "stop":
+        signal.hook = lambda *_: worker.stop_event.set()
+    elif blocker == "cleanup":
+        signal.failure = Status.CLEANUP_FAILED
+
+    worker._tick()
+    assert signal.calls == ["probe", "observe"] and not ddc.calls
+    assert (
+        worker.status.active_backend == Kind.SIGNAL and worker.intentional_signal_sleep
+    )
+    assert worker.stop_event.is_set() == (blocker in {"stop", "cleanup"})
+    assert (worker.failure == "cleanup_failed") == (blocker == "cleanup")
 
 
 def test_superseded_signal_to_ddc_replacement_has_no_stale_evidence(rig):

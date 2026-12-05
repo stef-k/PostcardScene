@@ -209,6 +209,8 @@ def test_observed_expiry_survives_rollback_while_writer_blocks_cleanup(database)
                 writer.rollback()
             if index == 5:
                 persisted.append(get_operating_schedule(database))
+                restarted, _ = run_passes(database, [start + timedelta(seconds=59)])
+                assert restarted == [False]
                 set_temporary_override(database, True, 2, now=start)
 
         calls, statuses = run_passes(
@@ -241,10 +243,11 @@ def test_identical_replacement_wins_after_failed_expiry_cleanup(database):
 
         def between_passes(index):
             if index == 2:
-                # Restart has no transient marker and re-evaluates the uncleared save.
+                writer.rollback()
+                # A fresh worker has no marker and sees the same uncleared save.
+                assert get_operating_schedule(database) == original
                 calls, _ = run_passes(database, [rolled_back])
                 assert calls == [True]
-                writer.rollback()
                 set_temporary_override(database, True, 1, now=start)
 
         calls, statuses = run_passes(
