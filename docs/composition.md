@@ -237,8 +237,11 @@ for the native compositor input evidence and its physical-peripheral limits.
 
 The planned #115 clock/date screensaver will use these same local controls.
 Bottom-edge Activity will try to reveal the retained presentation without
-changing Pause. Previous/Next will navigate once and preserve Pause. Play/Pause
-will toggle once and try to reveal the held presentation in the resulting
-state. If content cannot be shown, the saver remains available and commands
-do not replay when storage comes back. Seek/audio controls are unavailable on
-the saver. Scheduled Sleep still disables all local playback controls.
+changing Pause. Previous/Next will navigate once and preserve Pause, without
+choosing the expired content. Play/Pause will toggle once and try to reveal the
+held presentation in the resulting state. A successful Activity or Play/Pause
+reveal can restart the static interval. An outage does not reset it. While
+paused, only the unexpired held presentation returns automatically. If
+content cannot be shown, the saver remains available. Actions for a retired
+saver do not carry over to recovered or woken media. Seek/audio controls are
+unavailable on the saver. Scheduled Sleep still disables all local controls.

@@ -717,11 +717,12 @@ remains #116.
 
 ## Utility screensaver (planned #115)
 
-The proposed feature is a precaution against prolonged static exposure, not a
+The planned feature is a precaution against prolonged static exposure, not a
 guarantee against burn-in or a manufacturer-rated limit. [Issue #115](https://github.com/stef-k/PostcardScene/issues/115)
-proposes a 30-minute default, the existing **5 minutes to 4 hours** range and no
-Off setting in V0, pending product-owner approval. Existing saved values would
-be retained. A value of four hours is still a limit, not a disable switch.
+retains the **1800-second (30-minute)** default and inclusive integer range
+of **300–14400 seconds (5 minutes to 4 hours)**. There is no Off setting in V0.
+Existing saved values stay unchanged without a migration. Four hours is still
+a limit, not a disable switch.
 
 When eligible static content has stayed unchanged for the configured duration,
 running playback will try to show different content first. If it cannot, or if
@@ -730,10 +731,13 @@ moving local clock, date and weekday on black. Repeating the same content does
 not restart its age. Healthy running video keeps its normal playback behavior.
 
 The same screen will cover an unavailable selected presentation, including a
-mounted media outage. Running playback will recover when eligible content is
-available to the existing planner. Indexed files can recover when their mount
-returns. If new files are not indexed, request [catalog refresh](../sources.md)
-as usual. **None / Idle** stays black by choice. See the [local control behavior](../composition.md#local-playback-controls).
+mounted media outage. Time spent waiting still counts toward the old content's
+static limit. When storage or a web scene recovers, the player does not
+automatically show that content again if it has expired. Running playback can
+choose different eligible content. While paused, only the unexpired retained
+presentation can return automatically. If new files are not indexed, request
+[catalog refresh](../sources.md) as usual. **None / Idle** stays black by
+choice. See the [local control behavior](../composition.md#local-playback-controls).
 Scheduled Sleep will still turn off output and silence media before requesting
 panel sleep. The saver never requests power; working power status is not a
 prerequisite for the saver while standalone playback is active.

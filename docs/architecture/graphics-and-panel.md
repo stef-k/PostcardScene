@@ -315,10 +315,11 @@ persisted values as `DatabaseError` rather than substituting defaults.
   actual wake transition. Already-authoritatively-on state may return immediately;
   there is no sleep delay or per-backend delay matrix.
 - `maximum_static_dwell_seconds`: integer 300–14400, default 1800; booleans
-  rejected. The field is persisted but currently unenforced. #115 proposes
-  retaining the default and range, with no Off value in V0, subject to owner
-  approval. It is independent of Scene duration, membership overrides and
-  default playback dwell and is not a hardware safety rating.
+  rejected. The field is persisted but currently unenforced. #115 retains
+  the default and inclusive range with no Off value in V0. Existing saved
+  values remain valid and unchanged without a migration. The limit is
+  independent of Scene duration, membership overrides and default playback
+  dwell and is not a hardware safety rating.
 
 SQLite enforces non-null values, backend vocabulary, integer storage and ranges.
 These settings are durable appliance state for backup/restore. CEC/DDC selectors

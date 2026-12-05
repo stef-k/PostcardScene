@@ -142,8 +142,10 @@ is persisted. #91 exposes active selection and dwell in authenticated Settings.
 `PlanResult` distinguishes ready, temporarily ineligible, history boundary,
 configuration change and planning failure without exposing raw exception values.
 Each new forward call attempts one configured occurrence; #89 owns retries and backoff.
-A successful new plan enters history when returned. The execution owner decides
-when to request progression and how to handle a subsequent display failure.
+In ordinary playback a successful new plan enters history when returned. The
+execution owner decides when to request progression and how to handle a subsequent
+display failure. The [#115 expiry guard](#expiry-aware-planning-and-history)
+is the exception to committing a plan or replay cursor before presentation.
 
 Frozen `DisplayStep` records Sequence/membership/Scene/Widget identities, content
 kind and exact canonical `(source_id, relative_path)` media identities only.
@@ -253,7 +255,9 @@ Media paths and web targets never enter it. No playback state is persisted.
 The controls owner gets that snapshot and its opaque video generation together.
 Capability-dependent commands carry the same generation through mailbox admission
 and execution. Replacing the video invalidates the ticket even when replaying
-the same catalog identity. General transport commands remain generation-independent.
+the same catalog identity. Ordinary transport stays independent of media
+generations, subject to the [#115 local admission boundary](#local-action-admission)
+across saver, suppression and stop transitions.
 Unexpected thread failure or uncertain cleanup sets a fixed `failure` and the shared
 host stop event; no replacement content starts after authority loss. The owner must
 call `join()` when that event wakes: join cancels/wakes the operation or dwell wait,
@@ -469,68 +473,107 @@ point. Confirmed renderer unavailability still falls back to safe black.
 
 ### Static age and bounded progression
 
-Keep one worker-private monotonic age and equality key for the presented
-static content, not for the membership, Widget or renderer generation.
+Start one worker-private monotonic age at authoritative static readiness.
+Compare content equality, not membership, Widget or renderer generation.
 Images use the ordered Source-relative media identities of the successful
 frame and web uses the validated configured request URL from the presentation
 authority snapshot. Paused video uses the pinned catalog identity, with a
-confirmed changed paused seek starting a fresh age. No raw target becomes
-public. No image hashing, DOM observation or claim of visual equivalence
-across distinct configured targets. Preserve age through same-content repeats,
-renderer reloads, overlay activity and brief transition/retry blanking. A
-different ready presentation, confirmed video resume, or completed scheduled
-suppression ends that exposure. Restart creates a new transient epoch.
+confirmed changed paused seek starting a fresh age. No raw target becomes public.
+There is no image hashing, DOM observation or claim of visual equivalence
+across distinct configured targets.
 
-At expiry, running playback tries different eligible content in normal
-forward planner order, using current bounded attempts and backoff. Reject
-known-same candidates without treating them as successful presentations or
-adding phantom history. If the bounded attempt cannot present a different
-candidate, retire content/audio and show the saver. A paused presentation goes
-straight to the saver without changing Pause. Keep the last ready logical
-identity while probing if it still belongs to the current planner epoch.
-Running video remains under existing playback supervision rather than starting
-a protection watchdog.
-At a shared normal dwell and static deadline, use one forward transition
-subject to the static exclusion. A failed saver or probe uses safe black
-and the existing bounded retry, never a tight loop or a repeated bright frame.
+Same-content repeats, reloads, overlay activity, Pause and temporary
+unavailability do not stop or reset age. Black retry intervals and time on the
+unavailable-content saver count toward the same interval. Evaluate expiry
+(`age >= maximum`) before any automatic re-presentation, including normal dwell
+rollover and unavailable-content recovery. If a repeat starts loading before
+its deadline, do not accept it as ready at or after the deadline. The existing
+bounded load/cancellation path must not use a pending repeat to extend exposure.
+At a shared dwell and static deadline, use one expiry-aware forward transition.
+
+Different ready static content starts a fresh interval. Confirmed video resume,
+observed No Sequence/disabled selection, and completed scheduled suppression end
+the old exposure. Restart starts a fresh transient epoch. A successful deliberate
+reveal from the saver may also start a fresh interval for the same key.
+Running video keeps existing supervision. There is no new video watchdog.
+
+On expiry, running playback tries a different eligible presentation in normal
+forward order. If its bounded attempt fails, show or keep the saver. At paused
+expiry, go directly to the saver without advancing. Keep the last ready logical
+step through failed probes while its planner epoch is valid. Once expiry is
+observed, keep the excluded key through temporary losses, safe black, failed
+probes and a threshold increase, until a different presentation is ready,
+a deliberate reveal succeeds or the exposure ends as above.
 
 Use the current playback mailbox, monotonic wait and retry deadline. The
 worker bounds policy rereads to 15 seconds while static content or the saver
 is in use, also reading at presentation/retry boundaries. Lowering the maximum
-below current age is effective at the next successful read. Raising it does
-not exit the saver. A transient read failure retains last valid policy; without
-one, do not invent threshold/timezone values. Existing retry/degraded handling
-applies until a valid read. This cadence is independent of panel configuration,
-not an additional scheduler.
+to or below current age takes effect at the next successful read. A transient
+read failure retains the last valid policy. Without one, do not invent
+threshold/timezone values. Use existing retry/degraded handling until a valid
+read. This cadence is independent of panel configuration, not another scheduler.
+
+### Expiry-aware planning and history
+
+Use the existing planner and its one history of at most 32 entries. When
+expiry guards a transition, inspect candidates before committing a new
+entry or moving the committed history cursor. Revalidate exact presentation
+authority before showing a candidate. For web, compare the fresh validated
+configured request URL privately, including during replay and at the final
+authority read before presentation. Do not retain it in history or substitute
+membership or Widget identity. If the final read or deadline rules out a
+candidate, it is not shown as the replacement.
+
+Next, whether automatic or explicit, checks forward history before new
+planning. Previous scans backward through existing history only. Skip
+expired matches, invalid entries and recoverable failures in the requested
+direction. Replays neither append nor consume media streams. New forward
+planning still visits occurrences and consumes attempted stream positions
+under the ordinary ordered/shuffled and portrait grouping rules. Skipping
+one candidate cannot restart the search repeatedly at that candidate.
+
+Only a ready result in the current epoch commits the guarded attempt:
+append a ready new step, or move the cursor to a ready replay. An excluded,
+ineligible, failed or cancelled probe does not add or evict an entry or
+commit a replay cursor. It cannot replace the last ready held step. Charge
+inspected skips and ordinary failures to the existing attempt budget, with
+the existing backoff. Cancellation is not a content failure. Automatic
+forward recovery continues past candidates already inspected in the same
+bounded search, including forward history across backoff. Any inspection
+position belongs to the existing planner and epoch, not another history.
+An explicit Previous/Next ends with that action and leaves no deferred
+direction or probe for a later retry. An epoch change discards stale
+inspection and held state. Ordinary planning and replay outside this guard
+keep their existing semantics.
 
 ### Exit, recovery and scheduled sleep
 
 While the saver is visible, the existing controls and its transient overlay
 remain available, without video-only transport. Activity revalidates/reveals
-the held step without changing Pause or advancing a planner cursor. Previous
-and Next execute the requested direction once within normal bounded limits,
-preserving Pause. While escaping the static-time saver, navigation must show
-a different eligible presentation. Toggle Pause changes the logical flag once
-and tries to reveal the held step in the resulting state. If there is no
-eligible result, keep or restore the saver and do not queue the command for
-later. Activity/Toggle Pause can deliberately reveal the same held content
-for one fresh interval after the saver actually replaced it. A new accepted
-action is needed to do that again. Ordinary repeats outside the saver are
-not a reset. Use worker serialization and existing stale-action protections
-so a racing action cannot operate on recovered content or bypass suppression.
+the held step without changing Pause or advancing a planner cursor.
+Previous/Next make one bounded navigation in that direction, preserving
+Pause and honoring any expired key. Toggle Pause changes the flag once and
+tries to reveal the held step in the resulting state. If no eligible result
+is ready, keep or restore the saver and do not queue the command for later.
+Only a successful Activity or Toggle Pause reveal after confirmed saver entry
+can deliberately restart exposure for the same held key. Normal dwell
+precedence and the existing Pause freeze still apply.
 
-Running recovery uses the same planner/revalidation and bounded retry: any
-eligible result for unavailability; only a different eligible result after
-static expiry. Retain the expired key across retry/failed loads until a
-different presentation succeeds or the user deliberately exits. While paused,
-recover the missing held step if it becomes available, but never auto-advance
-to another step or automatically exit a static-time saver. If there is no
-held step, explicit controls are needed to navigate or resume. An active
-selection change drops stale held identity using the existing planner epoch.
-Existing indexed media can recover when storage returns. Newly discovered
-media still require the existing catalog refresh path, not a saver-initiated
-scan. A probe that needs the shared surface may briefly use black; restore
-the saver on failure, and do not clear it just for an empty planning check.
+On automatic recovery, an available held key can return only if unexpired.
+Running playback may use another eligible presentation; paused playback
+revalidates only the held step and never automatically advances. At or after
+expiry, the unavailable saver becomes an expiry saver before recovery. A
+single photo or repeated web URL cannot reappear merely through a remount,
+reload or retry. While paused with no valid held step, wait for explicit
+navigation or resume. Observe selection at existing saver retry/policy
+wakes even while paused. A selection epoch change invalidates stale held
+state, and No Sequence or disabled selection retires the saver to black.
+
+Indexed media can recover when storage returns; newly available unindexed
+items still need the existing catalog refresh. A probe needing the shared
+surface can briefly use black and restore the saver on safe failure. Do not
+retire a visible saver for an empty planning check. Failed saver or renderer
+unavailability stays safely black and retries on the existing cadence.
 
 Scheduled Sleep takes precedence. Retire the saver and any media/audio before
 panel sleep and disable controls. Drop rather than defer local commands while
@@ -539,3 +582,27 @@ suppression and triggers ordinary revalidation or unavailable fallback. Pause
 is unchanged, and the completed scheduled interruption permits a new static
 interval. There is no persisted latch. Uncertain retirement fails stopped
 and never starts a replacement renderer or issues a new panel command.
+
+### Local action admission
+
+Playback owns one private local admission scope. An ordinary scope spans
+ordinary media replacements; a saver scope belongs to one ready saver
+generation. The existing Controls owner and both input sources carry this
+scope, not a new input owner or queue. Bind each compositor action at the
+trusted emitter before sending it to the existing channel. Bind each
+overlay action to the acknowledged paint that produced it, before it can
+queue on the helper pipe. Do not infer either binding from a newer Controls
+snapshot when a buffered action is read. Drop actions without proven
+current scope.
+
+The worker checks the scope at mailbox admission, before letting an action
+cancel work, and again at execution before changing state. Invalidate the
+scope before entering, replacing or leaving a saver or suppressing output,
+including an automatic handover. During these transitions and while
+suppressed, admit no new local actions.
+Reopen with a fresh scope only when the replacement input authority is
+established. Wake still requires current Active readiness at the actual
+suppression release; wake does not reauthorize buffered input. Stop closes
+admission permanently for that runtime. An action that already won worker
+serialization may finish once within existing bounds, but neither an old
+producer frame nor a queued mailbox command can act on the replacement.

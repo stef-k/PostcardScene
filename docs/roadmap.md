@@ -193,8 +193,9 @@ paused at expiry, the built-in clock/date saver takes over. It also covers
 unavailable selected playback, reusing bounded recovery. Deliberate Idle is
 black. No protection standby, power-on arbitration, duplicate video watchdog
 or burn-in guarantee. Existing retirement, safe blanking and fatal recovery
-remain. #115 proposes retaining the existing default/range without an Off
-value, pending owner approval.
+remain. #115 retains the default of 1800 seconds and inclusive 300–14400 range
+with no Off in V0. Saved values stay unchanged without a migration. An outage
+does not renew static age or make an expired presentation eligible again.
 
 [#116](https://github.com/stef-k/PostcardScene/issues/116) still qualifies
 scheduled sleep/wake, backend/device truthfulness and the visible utility

@@ -157,9 +157,10 @@ no socket command; unavailable runtime status leaves durable management usable.
 On joined startup the operating and effective intent fields may be null until
 a decision is adopted. Neither intent field supplies physical evidence.
 Flask never imports/constructs panel hardware owners or invokes their tools.
-For #115, retain the established integer maximum-static setting and atomic
-save, subject to default/disablement approval. Update the copy to describe the
-presentation precaution and remove protection-sleep status, without adding a
+For #115, retain the atomic save and existing maximum-static setting
+(default 1800 seconds, inclusive integer range 300–14400, no Off in V0).
+Preserve stored values without a migration. Update the copy to describe the
+presentation precaution and remove protection-sleep status without adding a
 control or hardware mutation.
 Cleanup failure requires runtime recovery and is never retried from Flask. General runtime/playback
 IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).

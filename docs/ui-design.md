@@ -70,8 +70,11 @@ pause and status refresh do not prevent auto-hide. A separate transparent
 the main panel is hidden. Suppression disables both surfaces. Arbitrary pointer
 motion over content does not reveal controls. The planned #115 utility saver
 is not suppression. It reuses the same transient overlay/hotspot with no
-video-only controls. Scheduled Sleep still disables both surfaces. The installed #93 path was
-exercised with compositor-level keyboard and pointer input on native Pi HDMI.
+video-only controls. Both input sources follow the
+[local admission boundary](architecture/runtime-and-scheduling.md#local-action-admission)
+so an action for a retired saver cannot affect recovered media. Scheduled
+Sleep still disables both surfaces. The installed #93 path was exercised
+with compositor-level keyboard and pointer input on native Pi HDMI.
 Physical keyboard, mouse and touchscreen compatibility was not tested. See the
 [mixed-Sequence evidence](evidence/94-pi-mixed-sequence.md#pause-native-controls-and-ownership).
 
