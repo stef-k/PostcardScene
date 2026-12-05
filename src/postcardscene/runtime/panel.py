@@ -190,7 +190,14 @@ class PanelCoordinator:
     def _fatal(self, reason):
         with self._lock:
             self._failure = self._failure or reason
-            self._status = replace(self._status, state="error", reason="cleanup_failed")
+            self._status = replace(
+                self._status,
+                state="error",
+                reason=Reason.CLEANUP_FAILED,
+                physical=State.UNKNOWN,
+                signal=State.UNKNOWN,
+                evidence="none",
+            )
         self.stop_event.set()
         self._changed.set()
 
@@ -286,7 +293,18 @@ class PanelCoordinator:
         kind = backend.kind if backend is not None else None
         if kind in {Kind.CEC, Kind.DDC}:
             self._signal_handoff = None
-        self._status = replace(self._status, active_backend=kind)
+        if kind != self._status.active_backend:
+            # The replacement hasn't established readiness, even if its probe
+            # succeeded. Its command and readback may still be in flight.
+            self._status = replace(
+                self._status,
+                active_backend=kind,
+                state="starting",
+                reason=Reason.UNAVAILABLE,
+                physical=State.UNKNOWN,
+                signal=State.UNKNOWN,
+                evidence="none",
+            )
         self._hold_signal_for_sleep()
 
     def _can_replace(self, choice, result, active):

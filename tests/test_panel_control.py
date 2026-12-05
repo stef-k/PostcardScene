@@ -5,10 +5,17 @@ from threading import Event
 from time import monotonic
 
 import pytest
+from test_graphics_output import display as display
+from test_output_monitor import signal_output as signal_output
 from test_panel_coordinator import rig as rig
+from test_runtime_playback import configured as configured
+from test_runtime_playback import managed_configuration as managed_configuration
+from test_runtime_playback import wait_for
 
 from postcardscene import panel_client
-from postcardscene.power import Kind, PowerResult, Reason, Status
+from postcardscene.power import Kind, PowerResult, Reason, State, Status
+from postcardscene.power._types import PowerError
+from postcardscene.runtime import RuntimeHost
 from postcardscene.runtime.panel import Outcome, PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl
 from postcardscene.settings import set_display_power_settings
@@ -106,6 +113,84 @@ def test_v1_status_round_trips_signal_handoff_states(rig, tmp_path, monkeypatch)
         check("ready", True, False)
     finally:
         server.stop()
+
+
+def test_live_status_drops_cec_evidence_before_signal_wake(
+    catalog, managed_configuration, signal_output, tmp_path, monkeypatch
+):
+    db, _, _, policy = catalog
+    _, session_ready = managed_configuration
+    session_ready.set()
+    set_display_power_settings(db, "cec", 30, 1800)
+    host = RuntimeHost(
+        db, policy, {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True}
+    )
+    owner, server = host.panel_coordinator, host.panel_control
+    assert host.schedule_worker is not None
+    cec, _, signal = owner._backends
+    physical_on = PowerResult(
+        Kind.CEC, Status.PHYSICAL, Reason.CONFIRMED, physical=State.ON
+    )
+    monkeypatch.setattr(cec, "probe", lambda _: physical_on)
+    monkeypatch.setattr(cec, "observe", lambda _: physical_on)
+    wlopm, enabled, _, _ = signal_output
+    entered, finish = Event(), Event()
+    now = [0.0]
+    owner._clock = lambda: now[0]
+
+    def time_out_first_wake(args, env, cancelled):
+        if args and not entered.is_set():
+            assert args == ["--on", "HDMI-A-1"] and not enabled[0]
+            entered.set()
+            assert finish.wait(4)
+            raise PowerError(Reason.TIMEOUT)
+        return wlopm(args, env, cancelled)
+
+    monkeypatch.setattr(signal._command, "run", time_out_first_wake)
+    tmp_path.chmod(0o700)
+    server.path = tmp_path / "panel.sock"
+    monkeypatch.setattr(panel_client, "SOCKET_PATH", str(server.path))
+
+    def read_panel():
+        response = panel_client.read_status()
+        assert response.outcome == "accepted" and response.status is not None
+        return response.status
+
+    initial_wake = owner.apply_operating(True)
+    server.start()
+    owner.start()
+    try:
+        assert initial_wake.result(4) == Outcome.READY
+        initial = read_panel()
+        assert (
+            initial["active_backend"],
+            initial["physical"],
+            initial["evidence"],
+        ) == (
+            "cec",
+            "on",
+            "physical",
+        )
+        set_display_power_settings(db, "signal", 30, 1800)
+        now[0] = 15
+        assert entered.wait(4)
+        pending = read_panel()
+        assert pending == initial | {
+            "configured_backend": "signal",
+            "active_backend": "signal",
+            "state": "starting",
+            "reason": "unavailable",
+            "physical": "unknown",
+            "evidence": "none",
+            "intentional_signal_sleep": True,
+        }
+        finish.set()
+        wait_for(lambda: owner.status.state == "degraded")
+        assert read_panel() == pending | {"state": "degraded", "reason": "tool_timeout"}
+    finally:
+        finish.set()
+        server.stop()
+        owner.join()
 
 
 @pytest.mark.parametrize(

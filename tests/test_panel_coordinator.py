@@ -148,7 +148,7 @@ def test_signal_truth_and_sleeping_backend_change(rig):
 
 
 def test_unknown_owner_retries_without_fallback_and_fatal_cleanup(rig):
-    worker, (cec, ddc, signal), _ = rig
+    worker, (cec, ddc, signal), db = rig
     cec.failure = Status.DEGRADED
     worker._tick()
     worker._tick()
@@ -157,11 +157,25 @@ def test_unknown_owner_retries_without_fallback_and_fatal_cleanup(rig):
     cec.failure = None
     worker._tick()
     assert worker.status.state == "ready"
-    cec.failure = Status.CLEANUP_FAILED
+    assert worker.status.physical == State.ON
+    set_display_power_settings(db, "cec", 0, 1800)
+    cec.failure = Status.UNAVAILABLE
+    worker._tick()
+    assert worker.status.active_backend == Kind.CEC
+    assert worker.status.state == "degraded"
+    assert worker.status.physical == State.UNKNOWN and worker.status.evidence == "none"
+    cec.failure = None
+    worker._tick()
+    assert worker.status.state == "ready" and worker.status.physical == State.ON
+    set_display_power_settings(db, "ddc", 0, 1800)
+    ddc.failure = Status.CLEANUP_FAILED
     worker._tick()
     assert worker.stop_event.is_set()
+    assert worker.status.active_backend == Kind.CEC
     assert worker.status.state == "error"
-    assert not ddc.calls and not signal.calls
+    assert worker.status.reason == Reason.CLEANUP_FAILED
+    assert worker.status.physical == State.UNKNOWN and worker.status.evidence == "none"
+    assert ddc.calls == ["probe"] and not signal.calls
 
 
 def test_wake_handshake_and_diagnostic_expiry_during_delay(rig):
@@ -492,3 +506,30 @@ def test_cancelled_first_signal_probe_keeps_sleep_handoff(rig):
     assert wake[0].result(0) == Outcome.READY
     worker._tick()
     assert worker.status.active_backend == Kind.DDC
+
+
+def test_superseded_signal_to_ddc_replacement_has_no_stale_evidence(rig):
+    worker, (_, ddc, _), db = rig
+    set_display_power_settings(db, "signal", 0, 1800)
+    worker._tick()
+    assert worker.status.state == "ready" and worker.status.signal == State.ON
+    set_display_power_settings(db, "ddc", 0, 1800)
+    ddc.state = State.OFF
+
+    def interrupt(method, cancelled):
+        if method == "on":
+            pending = worker.status
+            assert pending.active_backend == Kind.DDC and pending.state == "starting"
+            assert pending.signal == pending.physical == State.UNKNOWN
+            assert pending.evidence == "none"
+            worker.set_protection(True)
+            assert cancelled()
+
+    ddc.hook = interrupt
+    worker._tick()
+    assert worker.status.state == "starting"
+    assert worker.status.evidence == "none"  # The cancelled ON result cannot publish.
+    worker._tick()
+    assert worker.status.active_backend == Kind.DDC and worker.status.state == "ready"
+    assert worker.status.operating_active and worker.status.protection_sleep
+    assert worker.status.physical == State.OFF and worker.status.signal == State.UNKNOWN
