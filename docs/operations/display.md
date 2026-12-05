@@ -627,7 +627,7 @@ packet, maximum 1024 bytes, with exactly these keys:
 {"version":2,"action":"status"}
 ```
 
-This is the revised #104 / PR #206 contract, pending acceptance and merge.
+This is the revised #104 contract accepted and merged in PR #206.
 Version 2 accepts only `status`, with no additional arguments, v1 compatibility
 or negotiation. Update web and runtime together. A mixed-version pair cannot
 read live panel status; durable settings remain usable. The listener handles one client at a time with

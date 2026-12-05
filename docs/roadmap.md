@@ -169,7 +169,7 @@ and one bounded injected operating target. Ordinary failures degrade/retry; targ
 cleanup uncertainty stops the runtime. No transition replay or queue is added.
 #103 adds authenticated server-rendered weekly configuration and bounded
 temporary overrides, with a request-time configured decision and DB-only saves.
-#104 / PR #206 is pending acceptance and merge. It connects playback suppression
+#104 was accepted and merged in PR #206. It connects playback suppression
 and panel operating intent in RuntimeHost. Sleep retires playback/audio before
 panel-off. Wake checks current Active readiness at the release boundary without
 clearing Pause or bypassing protection. Existing Schedule overrides are the

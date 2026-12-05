@@ -398,7 +398,7 @@ even if the state and expiry are identical. If the runtime restarts before
 cleanup commits, it evaluates the saved override against the current clock.
 Panel readiness can take longer than one reevaluation interval.
 
-Under the revised #104 contract, pending acceptance and merge, Sleep retires
+Under the #104 contract accepted and merged in PR #206, Sleep retires
 playback and audio before requesting panel standby. It holds
 playback even when panel standby cannot be confirmed. Wake waits for panel
 readiness and any configured wake delay, then checks current Active readiness

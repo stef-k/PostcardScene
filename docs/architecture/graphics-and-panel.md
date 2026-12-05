@@ -399,7 +399,7 @@ owns every backend call. #113 supplies live RuntimeHost construction and local
 transport below; #114 supplies Display UI. Suppression is owned outside the
 panel coordinator. #115 retains static-dwell enforcement.
 
-**Scope correction in #104 / PR #206, pending acceptance and merge.** The
+**#104 scope correction accepted and merged in PR #206.** The
 original #112–#114 transient diagnostics are historical contracts, not part of
 the revised V0 scope. Prior acceptance evidence still applies to surviving
 requirements. The closed hierarchy is protection sleep over operating intent.
