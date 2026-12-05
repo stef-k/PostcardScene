@@ -1,6 +1,6 @@
 # Graphics and panel
 
-Wayland/labwc, output policy, Chromium/shared surfaces, overlay/input and physical panel protection.
+Wayland/labwc, output policy, Chromium/shared surfaces, overlay/input and physical panel power.
 
 Read the [architecture entry point and map](../architecture.md) first. Together,
 the overview and linked subsystem documents form the architecture authority.
@@ -315,8 +315,10 @@ persisted values as `DatabaseError` rather than substituting defaults.
   actual wake transition. Already-authoritatively-on state may return immediately;
   there is no sleep delay or per-backend delay matrix.
 - `maximum_static_dwell_seconds`: integer 300–14400, default 1800; booleans
-  rejected. This non-disableable safety ceiling is independent of Scene duration,
-  membership overrides and the application default playback dwell.
+  rejected. The field is persisted but currently unenforced. #115 proposes
+  retaining the default and range, with no Off value in V0, subject to owner
+  approval. It is independent of Scene duration, membership overrides and
+  default playback dwell and is not a hardware safety rating.
 
 SQLite enforces non-null values, backend vocabulary, integer storage and ranges.
 These settings are durable appliance state for backup/restore. CEC/DDC selectors
@@ -397,17 +399,17 @@ Pi/display compatibility, actual standby or non-root permission claims.
 shared stop Event and exclusive CEC/DDC/signal backend instances. Its one thread
 owns every backend call. #113 supplies live RuntimeHost construction and local
 transport below; #114 supplies Display UI. Suppression is owned outside the
-panel coordinator. #115 retains static-dwell enforcement.
+panel coordinator. #115 owns the planned presentation precaution.
 
 **#104 scope correction accepted and merged in PR #206.** The
 original #112–#114 transient diagnostics are historical contracts, not part of
 the revised V0 scope. Prior acceptance evidence still applies to surviving
-requirements. The closed hierarchy is protection sleep over operating intent.
-Operating defaults active, protection clear. `apply_operating(bool)` and
-`set_protection(bool)` return generation-specific Futures. A new submission
-supersedes the pending generation without replay. READY means the effective
-target converged, which can be Sleep under protection. Timeout does not retract
-an intent, and cancelling its Future is not supported.
+requirements. The shipped coordinator has a dormant protection-sleep intent
+above operating intent. #115 removes that intent and priority; the operating
+intent alone drives application-requested power. `apply_operating(bool)`
+retains its generation-specific Future. A newer intent supersedes the pending
+generation without replay. READY requires the current target to converge.
+Timeout does not retract an intent, and cancelling its Future is not supported.
 
 Startup probes immediately. Intent changes wake the thread; health reconciliation
 has a fixed 15-second budget including hardware operations. Backend cancellation
@@ -438,8 +440,9 @@ owner's existing lock. An effective target change immediately withdraws readines
 settings or hardware I/O. The last observation may remain visible while the new
 target is pending. A superseded Future cannot authorize playback. Only the
 current generation can establish fresh readiness. Frozen status reports lifecycle,
-backend choices, operating and protection intent, their effective target, physical and
-signal observations, evidence class and fixed reasons. If the current owner's
+backend choices, operating/effective intent, physical and signal observations,
+evidence class and fixed reasons. #115 removes the old protection intent field.
+If the current owner's
 observation invalidates readiness or prior evidence, status becomes pending with
 unknown evidence before any further probe or command, even when the owner stays
 the same. A replacement must establish readiness from its own evidence.
@@ -453,7 +456,7 @@ one #62 WaylandSession. Trusted `POSTCARDSCENE_CONFIG` alone enables the group a
 supplies optional CEC/DDC/HDMI selectors; missing tools/session/panel degrade
 without replacing the coordinator or stopping catalog work. Managed installation
 must enable it on supported appliance hosts; the default false is development
-capability state, never a web protection-disable setting.
+capability state, not a playback or screensaver setting.
 
 The signal backend lazily calls #63 `select_connector(read_connectors(), override)`
 inside the coordinator's existing pass. Its fresh named wlopm protocol observation
@@ -479,12 +482,13 @@ establish Active readiness from its own observations before playback can resume.
 The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
 socket exposes this gate as a strict JSON boolean, never an internal phase, with
-the fixed #112 status in strict status-only v2. See
+the fixed #112 status in strict status-only v2. Planned #115 v3 keeps the
+same socket and signal ownership, removing only the protection field. See
 [operations](../operations/display.md#live-panel-runtime-and-local-control-113).
 [The #104 target](runtime-and-scheduling.md#live-operating-target-104) waits for
 playback retirement before requesting operating sleep and uses this owner's
-effective readiness at the actual playback suppression change on wake. Protection
-retains priority over operating intent.
+effective readiness at the actual playback suppression change on wake. #115
+retains this handoff without a protection priority branch.
 
 ### Shared display mutation (#124)
 
@@ -528,27 +532,20 @@ confirmation requires physical evidence; signal-only status leaves physical
 state unknown, and unknown/degraded results make no standby claim. A joined
 runtime that has not adopted its first scheduling intent reports waiting, not
 Active. The Display page has no transient power actions. Existing Schedule
-overrides are the manual operating controls and do not bypass protection.
+overrides are the manual operating controls. Keep active changes only the
+schedule decision, not presentation policy.
 Flask never executes hardware commands or exposes trusted host selectors.
 The page distinguishes live scheduling from pending static-protection enforcement.
 
-## Burn-in and static-content protection
+## Static exposure and scheduled power
 
-Panel protection is separate from scheduled sleep.
-
-The #110 ceiling freezes these rules for later runtime enforcement:
-
-- Newly presented content resets safety age, including successful Previous/Next
-  while paused. Ordinary Pause does not stop safety accounting.
-- Revealing/updating the control overlay does not reset safety age, and temporary
-  schedule Keep active never bypasses protection.
-- Images, portrait pairs and web steps are conservatively potentially static;
-  V0 does not inspect pixels or DOM animation.
-- Actively progressing unpaused video is not static merely because its Scene
-  identity is unchanged. Paused/stalled-video handling belongs to later protection
-  work, alongside suppression of content/audio before panel sleep.
-
-V0 adds no pixel shifting, per-Widget thresholds, protection-disable switches or
-multiple safety profiles. Ordinary changing photography should not be subjected
-to distracting movement solely for burn-in prevention. No live protection or
-renderer watchdog is implemented by the persisted settings boundary.
+[#115](https://github.com/stef-k/PostcardScene/issues/115) supersedes protection
+standby. Static exposure is a hardware-agnostic precaution, never a burn-in
+guarantee. The [playback contract](runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
+owns progression and the utility screensaver. Neither it nor a renderer stall
+or fatal cleanup can issue panel standby. Scheduled Sleep retires all
+playback/saver output before issuing panel sleep and still requires authoritative
+Active readiness at wake release. Keep signal handoff, device ownership,
+readback truthfulness and fail-stop behavior unchanged. #116 qualifies this
+operating path and the visible screensaver on representative real Pi/HDMI;
+software evidence cannot qualify a display or prove burn-in prevention.

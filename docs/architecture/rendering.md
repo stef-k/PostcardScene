@@ -35,6 +35,31 @@ nor alternate engines justify replacing that foundation. The installed Ubuntu/Pi
 physical 1080p graphics evidence. #76 qualifies video after #93, independently
 of native 4K HDMI, whose physical qualification is deferred to #194.
 
+## System utility presentation (planned #115)
+
+Serve the bundled clock/date document through the existing trusted SceneCanvas
+controller and single shared surface owner. It is neither a stored Scene/Widget
+nor a third-party Web Scene. Reuse trusted navigation/readiness, cancellation,
+blanking and verified retirement. Never leave video/audio or an isolated web
+owner running behind the saver. A failing Canvas degrades to safe black and
+ordinary recovery, not another browser owner or a power command.
+
+Show local hour/minute, date and weekday in the configured application IANA
+timezone, including date rollover and DST. Use the local system clock, packaged
+assets and fonts, no network or data provider. Use a black background and a
+small, comfortably readable, muted information group. Keep the whole group
+within safe insets of the active logical viewport, including after reflow.
+Move smoothly around the safe regions on a continuous loop, taking at least
+one minute between regions. No jumps in steady state, rapid bounce, blinking,
+fixed bright marks, seconds display or ornamental animation. Icons, if used,
+follow the same dim treatment and move with the group. Motion and clock updates
+belong to the document, not a runtime render loop.
+
+Future Weather and Calendar support should reuse their ordinary presentation
+components and cached data providers inside this system-owned presentation.
+Missing or unusably stale optional data must not replace or obscure the clock
+and date. V0 adds no registry, widget schema, provider, credentials, or cache.
+
 ## Image behavior
 
 ### Image Widget semantics and selection (#56)
@@ -97,7 +122,7 @@ by the consumption count. It owns display-step history, dwell execution,
 Previous/Next, Play/Pause and common auto-hiding controls. Scene duration and
 Sequence overrides remain #19/#20 configuration. Shared transitions remain #8;
 #57 may use a simple fixed image-local fade without another Widget option.
-#10 owns static-dwell/panel protection, including while paused.
+#115 owns the planned static presentation precaution, including while paused.
 
 ### Trusted image frame delivery (#57)
 

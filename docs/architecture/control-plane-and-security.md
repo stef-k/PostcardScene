@@ -134,7 +134,11 @@ SOCK_SEQPACKET, one JSON packet per connection, request/response maximum 1024
 bytes. The revised #104 / PR #206 contract is strict version 2, exact `status`
 action only, with no v1 support or negotiation. Only fixed panel status and
 outcome fields leave the process. No mutation actions, backend arguments,
-paths, schedule fields or raw tool output are accepted.
+paths, schedule fields or raw tool output are accepted. #115 plans a coordinated
+strict v3 server/client change on the same socket solely to remove
+`protection_sleep` from configured status. There is no compatibility mode,
+new action or screensaver status interface. An unmatched version remains
+unavailable, leaving durable Display settings usable.
 
 The pre-existing directory must belong to the non-root runtime UID with mode
 0700 (socket 0600), or 0750 (socket 0660, directory GID). Only the runtime owner
@@ -153,6 +157,10 @@ no socket command; unavailable runtime status leaves durable management usable.
 On joined startup the operating and effective intent fields may be null until
 a decision is adopted. Neither intent field supplies physical evidence.
 Flask never imports/constructs panel hardware owners or invokes their tools.
+For #115, retain the established integer maximum-static setting and atomic
+save, subject to default/disablement approval. Update the copy to describe the
+presentation precaution and remove protection-sleep status, without adding a
+control or hardware mutation.
 Cleanup failure requires runtime recovery and is never retried from Flask. General runtime/playback
 IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).
 See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
