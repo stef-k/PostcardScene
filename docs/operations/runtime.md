@@ -106,8 +106,8 @@ a durable cache or an application log tree.
 both configured IP transport modes; no private network namespace is introduced.
 The runtime-owned 0750 `/run/postcardscene` remains visible and read-only: connecting
 to its 0660 socket does not require directory writes. The shared primary GID
-satisfies the existing SO_PEERCRED check for the fixed `status|test_on|test_off`
-protocol. Web gets no device supplementary groups or hardware command authority.
+satisfies the existing SO_PEERCRED check for the status-only panel socket.
+Web gets no device supplementary groups or hardware command authority.
 
 #26 provisions both identities, trusted config, shared DB/WAL/SHM permissions,
 private web key, package/static assets and any proxy, then copies/enables this

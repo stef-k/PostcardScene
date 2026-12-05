@@ -352,16 +352,27 @@ class PlaybackState:
             if content is not None:
                 self.accept_content(content)
 
-    def command(self, name, value, cancelled):
+    def _release_output(self):
+        self.suppressed = False
+
+    def _set_output_suppressed(self, value, release_if_ready):
+        if value == self.suppressed:
+            return Outcome.OK
+        if value:
+            self.clear(retire_owner=True)
+            self.suppressed = True
+        elif release_if_ready is None:
+            self._release_output()
+        elif not release_if_ready(self._release_output):
+            return Outcome.UNAVAILABLE
+        # Only the suppression bit changes under the panel owner's lock.
+        self.report("idle", "suppressed" if value else "idle")
+        return Outcome.OK
+
+    def command(self, name, value, cancelled, *, release_if_ready=None):
         self.account_time()
         if name == "set_output_suppressed":
-            if value == self.suppressed:
-                return Outcome.OK
-            if value:
-                self.clear(retire_owner=True)
-            self.suppressed = value
-            self.report("idle", "suppressed" if value else "idle")
-            return Outcome.OK
+            return self._set_output_suppressed(value, release_if_ready)
         if self.suppressed:
             return Outcome.UNAVAILABLE
         if name in {"next", "previous"}:

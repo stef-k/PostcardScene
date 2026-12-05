@@ -1,5 +1,6 @@
 """Single panel owner; no playback or scheduling policy."""
 
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -50,8 +51,8 @@ class PanelCoordinator:
     Intent methods return one generation's Future. Callers use result(timeout=...)
     to wait boundedly; timeout does not retract policy. A newer intent supersedes
     the prior pending generation, without a replay queue. Only READY establishes
-    effective target convergence for that generation. Use status_for_intent
-    before acting on a settled result.
+    effective target convergence for that generation. A status lookup is only
+    a snapshot. Use release_if_ready to change presentation suppression.
     """
 
     def __init__(
@@ -102,6 +103,21 @@ class PanelCoordinator:
             if self._settled is result and not self.stop_event.is_set():
                 return self._status
             return None
+
+    def release_if_ready(
+        self, result: Future[Outcome], release: Callable[[], None]
+    ) -> bool:
+        """Order one in-memory suppression change against intent/readiness loss."""
+        with self._lock:
+            if (
+                self._settled is not result
+                or self.stop_event.is_set()
+                or self._status.state != "ready"
+                or self._status.desired_active is not True
+            ):
+                return False
+            release()
+            return True
 
     @property
     def intentional_signal_sleep(self) -> bool:

@@ -17,6 +17,7 @@ from test_runtime_playback import managed_configuration as managed_configuration
 
 from postcardscene.graphics import WaylandSession, output_probe
 from postcardscene.graphics import output as output_policy
+from postcardscene.graphics.chromium import BrowserContext
 from postcardscene.graphics.mutation import DisplayMutationGuard
 from postcardscene.graphics.output import DisplayStatus
 from postcardscene.operating_schedule import (
@@ -271,6 +272,82 @@ def test_operating_supersession_does_not_inherit_lost_wake_interval(
     wait_for(lambda: playback.status.state == "playing")
     assert monitor.reconcile().state == "ready"
     assert commands == [("wlopm", "--on")]
+
+
+@pytest.mark.parametrize("invalidation", ["new-active", "sleep", "readback"])
+def test_joined_wake_checks_panel_authority_in_playback_mailbox(
+    joined_signal, endpoints, monkeypatch, invalidation
+):
+    host, db, now, wall, (_, enabled, failed_reads, commands) = joined_signal
+    panel, monitor = host.panel_coordinator, host.output_monitor
+    schedule, playback = host.schedule_worker, host.playback_worker
+    in_mailbox, execute = Event(), Event()
+    command = playback._machine.command
+
+    def blocking_release(name, value, cancelled, **kwargs):
+        if name == "set_output_suppressed" and value is False:
+            in_mailbox.set()
+            assert execute.wait(3)
+        return command(name, value, cancelled, **kwargs)
+
+    def evaluate():
+        schedule._tick(lambda: 15)
+
+    monkeypatch.setattr(playback._machine, "command", blocking_release)
+    evaluate()
+    assert schedule.status.applied_active is False and not enabled[0]
+    set_temporary_override(db, True, 2, now=wall)
+    evaluate()
+    assert playback.status.output_suppressed and monitor.reconcile() is None
+    now[0] = 30
+    panel._tick()
+    assert panel.status.state == "ready" and enabled[0]
+
+    wake_pass = Thread(target=evaluate)
+    wake_pass.start()
+    try:
+        assert in_mailbox.wait(3)
+        if invalidation == "readback":
+            failed_reads[0] = 1
+            panel._tick()
+            assert panel.status.reason == "wake_delay"
+            assert monitor.reconcile() is None
+        else:
+            active = invalidation == "new-active"
+            assert panel.apply_operating(active).result(0) == PanelOutcome.READY
+            assert enabled[0] is active
+            if not active:
+                assert monitor.reconcile() is None
+                assert commands == [("wlopm", "--on"), ("wlopm", "--off")]
+    finally:
+        execute.set()
+        wake_pass.join(4)
+    assert not wake_pass.is_alive()
+    if schedule.status.applied_active is True:
+        wait_for(lambda: playback.status.state == "playing")
+    assert not any(
+        context == BrowserContext.UNTRUSTED_WEB and str(value).startswith("https://")
+        for context, value in endpoints.calls
+    )
+    assert schedule.status.applied_active is False
+    assert playback.status.output_suppressed
+    assert not host.stop_event.is_set()
+
+    evaluate()
+    if invalidation != "new-active":
+        now[0] = 59.99
+        panel._tick()
+        evaluate()
+        assert playback.status.output_suppressed and monitor.reconcile() is None
+        now[0] = 60
+        panel._tick()
+        evaluate()
+    assert schedule.status.applied_active is True
+    wait_for(lambda: playback.status.state == "playing")
+    assert (
+        endpoints.browsers[BrowserContext.UNTRUSTED_WEB].url == "https://example.test/0"
+    )
+    assert monitor.reconcile().state == "ready"
 
 
 def test_monitor_lifecycle_degradation_and_retained_snapshot(monkeypatch):

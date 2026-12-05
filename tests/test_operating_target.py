@@ -31,7 +31,7 @@ class Playback:
     def __init__(self, calls):
         self.calls = calls
 
-    def set_output_suppressed(self, value):
+    def set_output_suppressed(self, value, *, release_if_ready=None):
         self.calls.append(("playback", value))
         future = Future()
         future.set_result(self.outcome)
@@ -56,6 +56,10 @@ class Panel:
 
     def status_for_intent(self, future):
         return self.status if future is self.pending else None
+
+    def release_if_ready(self, future, release):
+        release()
+        return True
 
 
 @pytest.fixture
@@ -164,7 +168,7 @@ def test_late_playback_command_is_cancelled_or_fatal(owners, running, monkeypatc
     pending = Future()
     if running:
         pending.set_running_or_notify_cancel()
-    monkeypatch.setattr(playback, "set_output_suppressed", lambda _: pending)
+    monkeypatch.setattr(playback, "set_output_suppressed", lambda *a, **k: pending)
     assert target(False, stop.is_set) == (
         OperatingResult.CLEANUP_FAILED if running else OperatingResult.UNAVAILABLE
     )
@@ -208,12 +212,12 @@ def test_contended_override_cleanup_and_owner_waits_allow_current_reevaluation(
 
     submit = playback.set_output_suppressed
 
-    def retire(value):
+    def retire(value, **kwargs):
         if value:
             # A late mailbox start and valid retirement leave less than a full
             # panel wait in this pass, even with no SQLite busy wait.
             elapsed[0] += 7.65
-        return submit(value)
+        return submit(value, **kwargs)
 
     apply = panel.apply_operating
 

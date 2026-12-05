@@ -1,5 +1,6 @@
 """Join the one playback and panel owner without taking over their policies."""
 
+from functools import partial
 from threading import Lock
 from time import monotonic
 
@@ -37,16 +38,32 @@ class PlaybackSuppression:
         self._protection = False
         self._failed = False
 
-    def set_schedule(self, suppressed: bool, remaining, *, require_protection=False):
+    def set_schedule(
+        self,
+        suppressed: bool,
+        remaining,
+        *,
+        require_protection=False,
+        release_if_ready=None,
+    ):
         return self._set(
-            remaining, schedule=suppressed, require_protection=require_protection
+            remaining,
+            schedule=suppressed,
+            require_protection=require_protection,
+            release_if_ready=release_if_ready,
         )
 
     def set_protection(self, suppressed: bool):
         return self._set(lambda: float("inf"), protection=suppressed)
 
     def _set(
-        self, remaining, *, schedule=None, protection=None, require_protection=False
+        self,
+        remaining,
+        *,
+        schedule=None,
+        protection=None,
+        require_protection=False,
+        release_if_ready=None,
     ):
         # A competing owner can retry; waiting for its lock must not consume
         # this schedule pass's deadline or admit an obsolete command later.
@@ -65,7 +82,7 @@ class PlaybackSuppression:
             protection = self._protection if protection is None else protection
             effective = schedule or protection
             if effective != (self._schedule or self._protection):
-                outcome = self._apply(effective, remaining)
+                outcome = self._apply(effective, remaining, release_if_ready)
                 if outcome != OperatingResult.APPLIED:
                     return outcome
             self._schedule, self._protection = schedule, protection
@@ -73,7 +90,7 @@ class PlaybackSuppression:
         finally:
             self._lock.release()
 
-    def _apply(self, suppressed, remaining):
+    def _apply(self, suppressed, remaining, release_if_ready):
         # Admit a command only if the pass can let an executing retirement
         # finish. Queued work has not acquired renderer authority and can be
         # cancelled. A Future already running must be settled by its owner.
@@ -81,7 +98,9 @@ class PlaybackSuppression:
         if remaining() <= reserve:
             return OperatingResult.UNAVAILABLE
         try:
-            future = self._playback.set_output_suppressed(suppressed)
+            future = self._playback.set_output_suppressed(
+                suppressed, release_if_ready=release_if_ready
+            )
             outcome = _wait_for(
                 future,
                 lambda: self._stop.is_set() or future.running(),
@@ -160,7 +179,11 @@ class ScheduleOperatingTarget:
         ):
             return OperatingResult.UNAVAILABLE
         if active:
-            return self._suppression.set_schedule(False, remaining)
+            return self._suppression.set_schedule(
+                False,
+                remaining,
+                release_if_ready=partial(self._panel.release_if_ready, future),
+            )
         return OperatingResult.APPLIED
 
     def _panel_outcome(self, active, cancelled, remaining):

@@ -340,8 +340,8 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
 
     submit = playback.set_output_suppressed
 
-    def suppression(value):
-        future = submit(value)
+    def suppression(value, **kwargs):
+        future = submit(value, **kwargs)
         result = future.result
 
         def wait(timeout=None):
