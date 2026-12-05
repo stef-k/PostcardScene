@@ -398,12 +398,14 @@ even if the state and expiry are identical. If the runtime restarts before
 cleanup commits, it evaluates the saved override against the current clock.
 Panel readiness can take longer than one reevaluation interval.
 
-Sleep retires playback and audio before requesting panel standby. It holds
+Under the revised #104 contract, pending acceptance and merge, Sleep retires
+playback and audio before requesting panel standby. It holds
 playback even when panel standby cannot be confirmed. Wake waits for panel
-readiness and any configured wake delay before releasing playback. A user Pause
+readiness and any configured wake delay, then checks current Active readiness
+at the playback release boundary. A user Pause
 survives sleep and wake. Exact video position is not guaranteed. Keep active
 cannot bypass panel protection. Unavailable operations retry on the bounded cadence.
-The [Display page](display.md#display-settings-status-and-tests) distinguishes
+The [Display page](display.md#display-settings-and-status) distinguishes
 signal-only evidence from physical state. A schedule decision or blank screen
 does not prove physical standby. Physical standby/wake qualification remains #116.
 

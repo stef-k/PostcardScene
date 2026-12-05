@@ -624,30 +624,28 @@ Clients connect with Linux AF_UNIX `SOCK_SEQPACKET` and send exactly one UTF-8 J
 packet, maximum 1024 bytes, with exactly these keys:
 
 ```json
-{"version":1,"action":"status"}
+{"version":2,"action":"status"}
 ```
 
-The other two actions are `test_on` and `test_off`; no additional arguments or
-configurable test duration exist. The listener handles one client at a time with
+This is the revised #104 / PR #206 contract, pending acceptance and merge.
+Version 2 accepts only `status`, with no additional arguments, v1 compatibility
+or negotiation. Update web and runtime together. A mixed-version pair cannot
+read live panel status; durable settings remain usable. The listener handles one client at a time with
 100 ms receive/send bounds. Oversized/malformed/unauthorized packets are rejected;
 clients should use a bounded timeout and treat absent socket, timeout or disconnect
 as unavailable. Responses fit one packet of at most 1024 bytes:
 `version`, `outcome` (`accepted|unavailable|rejected|cleanup_failed`) and `status`.
-Status contains configured/lifecycle/backend, operating/protection/test and effective
+Status contains configured/lifecycle/backend, operating/protection and effective
 intent, physical/signal observation, evidence, fixed reason and signal-sleep
-ownership. In v1 `intentional_signal_sleep` is always JSON `true` or `false` when
+ownership. `intentional_signal_sleep` is always JSON `true` or `false` when
 configured, including startup, wake delay and degraded status.
 No selectors, serials, tool output, environment or schedule data leave
-the runtime. Accepted means submitted/read, not confirmed physical transition;
+the runtime. Accepted means status read, not confirmed physical transition;
 read status to observe convergence. Signal-only evidence always leaves physical
 state unknown. On joined startup the operating and effective intent fields can be
 null while the runtime waits for or adopts its first schedule decision.
 
-Tests use #112's fixed five-second transient intent. Test wake can override ordinary
-operating sleep but is rejected during protection; Test sleep temporarily overrides
-active intent. On a scheduled host, diagnostics wait for the first operating
-decision so there is a policy to restore. Expiry restores current policy without
-changing settings, schedules or protection. Normal service shutdown stops
+Normal service shutdown stops
 requests, joins the panel owner, then continues catalog cleanup without requesting
 on/off. Panel unavailability degrades locally. Cleanup uncertainty stops the host
 and returns nonzero for supervisor recovery. The control plane is independently
@@ -680,7 +678,7 @@ existing playback and panel owners. #115 retains static protection, and #116
 owns physical support evidence. Software checks make no physical standby/wake
 or Raspberry Pi support claim.
 
-## Display settings, status and tests
+## Display settings and status
 
 Open authenticated **Display** to save the backend, wake delay (0–30 seconds), and
 maximum static dwell (300–14400 seconds) together. Invalid input preserves the
@@ -707,12 +705,8 @@ blank playback is not power evidence. Unavailable/not-configured runtime, malfor
 responses and socket failures show **Runtime panel status unavailable**, without
 local paths or raw errors.
 
-**Test wake** and **Test sleep** submit fixed five-second diagnostic intents through
-the local socket. Submission does not prove a transition succeeded; refresh status
-to observe convergence or backend degradation. Wake may override ordinary operating
-sleep but never protection sleep. After five seconds current policy resumes. Tests
-change no durable settings or schedule and are not manual scheduling overrides.
-Rejection cannot bypass protection; cleanup-authority failure requires runtime
-recovery and is not retried by the web process. Flask invokes no hardware tools.
-These controls make no physical-support claim; #116 retains hardware evidence.
+Use the existing [Schedule overrides](runtime.md#weekly-schedule-and-temporary-overrides) for manual
+**Sleep** or **Keep active**. They obey the same playback and power ordering as
+the weekly schedule, and **Keep active** cannot bypass protection. Display has
+no transient test actions. Physical standby/wake qualification remains #116.
 

@@ -407,6 +407,8 @@ separate POST/CSRF actions. No request starts runtime work or sends commands.
 
 ### Live operating target (#104)
 
+This is the revised PR #206 contract, pending independent acceptance and merge.
+
 With both owners configured, RuntimeHost starts exactly one schedule worker
 after playback, controls and panel ownership exist. Playback starts held and
 panel power defers default operating reconciliation until the first current
@@ -431,10 +433,12 @@ handshake. Panel waits use only the remaining pass budget. A pending generation
 survives across polls for long handshakes and a newer intent supersedes it. If
 protection owns sleep, the target can accept operating active without claiming
 physical wake or clearing the protection reason. An ordinary wake releases
-playback only when the settled result still belongs to the current panel
-generation and the same snapshot confirms readiness for Active. Opposite
-diagnostic readiness cannot be reused when the diagnostic expires. Wake clears
-only the schedule reason and retains user Pause. See
+playback only when the existing intent identity still belongs to the current
+panel generation and effective Active is ready at the suppression-state change.
+The playback worker makes that change under the panel intent lock, ordered
+against invalidation. The lock does not span rendering, backend I/O or waits.
+If readiness is lost before execution, playback stays suppressed and scheduling
+retries. Wake clears only the schedule reason and retains Pause and logical step. See
 [panel power ownership](graphics-and-panel.md#live-panel-ownership-113).
 
 The worker consumes saves, timezone changes, clock corrections and override

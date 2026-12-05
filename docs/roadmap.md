@@ -169,9 +169,11 @@ and one bounded injected operating target. Ordinary failures degrade/retry; targ
 cleanup uncertainty stops the runtime. No transition replay or queue is added.
 #103 adds authenticated server-rendered weekly configuration and bounded
 temporary overrides, with a request-time configured decision and DB-only saves.
-#104 connects live playback suppression and panel operating intent in RuntimeHost.
-Sleep retires playback/audio before panel-off, and wake waits for panel readiness
-without clearing Pause or bypassing protection. Physical standby/wake remains #116.
+#104 / PR #206 is pending acceptance and merge. It connects playback suppression
+and panel operating intent in RuntimeHost. Sleep retires playback/audio before
+panel-off. Wake checks current Active readiness at the release boundary without
+clearing Pause or bypassing protection. Existing Schedule overrides are the
+manual operating controls. Physical standby/wake remains #116.
 
 ### Display power and panel protection
 
@@ -186,9 +188,11 @@ reveal and schedule Keep active do not bypass it. Images/web are potentially sta
 progressing unpaused video is not static solely due to unchanged Scene identity.
 #111 adds bounded CEC/DDC/signal capabilities with verified physical or signal-only
 observations and explicit cleanup uncertainty. #112 adds the independently
-constructible single panel coordinator, closed protection/diagnostic/operating
-precedence, bounded convergence and wake readiness. #113 wires the live panel
-owner and #114 provides the Display UI. Static-protection enforcement and
+constructible single panel coordinator, bounded convergence and wake readiness.
+#113 wires the live panel owner and #114 provides the Display UI. The revised
+#104 contract keeps protection above operating intent, removes transient
+diagnostic Wake/Sleep without replacement, and makes the local socket strict
+status-only v2. Earlier transient-action acceptance is historical. Static-protection enforcement and
 physical evidence remain #115/#116, as defined in the
 [Graphics and panel contract](architecture/graphics-and-panel.md).
 
@@ -199,7 +203,6 @@ physical evidence remain #115/#116, as defined in the
 - DDC/CI backend
 - DRM/KMS or HDMI-signal fallback where supported
 - configurable wake/handshake delay
-- test on/off controls from authenticated settings
 - safe/degraded behavior when a preferred backend is unavailable
 - maximum static-content dwell safeguards where relevant
 - renderer/player watchdog

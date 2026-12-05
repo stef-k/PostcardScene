@@ -130,11 +130,11 @@ See [operations](../operations/runtime.md#weekly-schedule-and-temporary-override
 ## Local panel control (#113)
 
 The runtime owns `/run/postcardscene/panel-control.sock`: Linux AF_UNIX
-SOCK_SEQPACKET, one JSON packet per connection, version 1, exact
-`status|test_on|test_off`, request/response maximum 1024 bytes. Only fixed panel
-status and outcome fields leave the process. Diagnostic actions submit #112's
-five-second intent and cannot override protection. No backend arguments, paths,
-schedule fields, raw tool output or arbitrary method names are accepted.
+SOCK_SEQPACKET, one JSON packet per connection, request/response maximum 1024
+bytes. The revised #104 / PR #206 contract is strict version 2, exact `status`
+action only, with no v1 support or negotiation. Only fixed panel status and
+outcome fields leave the process. No mutation actions, backend arguments,
+paths, schedule fields or raw tool output are accepted.
 
 The pre-existing directory must belong to the non-root runtime UID with mode
 0700 (socket 0600), or 0750 (socket 0660, directory GID). Only the runtime owner
@@ -144,9 +144,8 @@ provisioning. Invalid authority and existing endpoints fail startup; application
 code never creates/chowns the parent or deletes a foreign/stale socket. Clients
 have 100 ms I/O bounds and the single listener joins within five seconds.
 
-#114 adds authenticated **Display** with atomic #110 policy replacement and
-separate POST/CSRF Test wake/Test sleep actions. The ordinary-Python `panel_client`
-uses the fixed path/version and three closed actions, one connection/packet per
+#114 provides authenticated **Display** with atomic #110 policy replacement.
+The ordinary-Python `panel_client` uses the fixed path/version and status action, one connection/packet per
 request, 1024-byte receive bound and 100 ms connect/read/write timeouts without
 retries. Invalid responses and socket failures become sanitized unavailable
 feedback. Only validated fixed vocabulary reaches templates. Settings saves send
@@ -154,8 +153,7 @@ no socket command; unavailable runtime status leaves durable management usable.
 On joined startup the operating and effective intent fields may be null until
 a decision is adopted. Neither intent field supplies physical evidence.
 Flask never imports/constructs panel hardware owners or invokes their tools.
-Accepted tests mean submitted, not completed physical transitions; cleanup failure
-requires runtime recovery and is never retried from Flask. General runtime/playback
+Cleanup failure requires runtime recovery and is never retried from Flask. General runtime/playback
 IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-status-and-tests).
 See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
 
@@ -334,7 +332,7 @@ not physical device proof.
 | Browser startup/profile/CDP | `ChromiumLaunchSpec`, context-marked `Profile`, `_cdp.PageControl` | One private profile/process/control session; deny downloads before content; reject caller file/script/data/extension/internal schemes; no broad file-access flags | Distinct trusted-image/untrusted-web roots and groups; runtime UID, separate from web signing authority; minimal child environment | No URL/profile/token/CDP port or raw browser output; private CDP logger does not propagate | `test_chromium.py` profile, launch isolation, malformed metadata/protocol and cleanup cases; download-order/environment assertions strengthened here | `clear` |
 | Filesystem Source form/catalog identity | `PathPolicy`, `validate_source`, descriptor-relative traversal; `mounted_source` deepest NFS/NFS4/CIFS coverage | Read only beneath trusted roots; no descendant symlinks/special files; no mount command or root-policy edit in Flask | DB-only control health; runtime catalog and spawned mounted operations | Authenticated Source forms show configured paths; anonymous requests and health/error rows do not disclose them | `test_filesystem_source.py`, `test_local_directory.py`, `test_mounted_source.py`, `test_sources.py` | `clear` |
 | Image/video bytes and catalog metadata | Shared no-follow `open_image_item` / `_open_media_item`; fresh Source snapshots; pinned-file mount check | Selected regular file only; image token routes or inherited video FD, never arbitrary media path API | Runtime-owned helpers; private image loopback server and mpv socketpair; no Flask media serving | Fixed failures, no original path/token in HTTP errors or access logs | `test_image_safe_open.py`, `test_image_delivery.py`, `test_video_file.py`; `test_catalog_metadata.py` decoder-open race and mounted-local rejection | `hardened here`: metadata now uses the existing pinned opener instead of reopening a checked pathname |
-| Installed identities, DB and panel socket | Versioned units; `install_host.preserved_identities`; doctor identity checks; `PanelControl` / `panel_client` | Shared SQLite/WAL/SHM and fixed `status`, `test_on`, `test_off` protocol; no endpoint replacement | `postcardscene-web:postcardscene` versus runtime `postcardscene`; web has no supplementary device groups, capabilities or Wayland access; parent 0750, socket 0660 | Closed panel vocabulary only; no device selector/backend argument crosses the socket | `test_web_service.py`, `test_panel_control.py`, `test_display_ui.py`, `test_doctor.py`; existing `scripts/smoke_native_install.py` two-UID Linux lane | `clear` for software; device behavior is `physical evidence` |
+| Installed identities, DB and panel socket | Versioned units; `install_host.preserved_identities`; doctor identity checks; `PanelControl` / `panel_client` | Shared SQLite/WAL/SHM and strict status-only v2 protocol; no endpoint replacement | `postcardscene-web:postcardscene` versus runtime `postcardscene`; web has no supplementary device groups, capabilities or Wayland access; parent 0750, socket 0660 | Closed panel vocabulary only; no device selector/backend argument crosses the socket | `test_web_service.py`, `test_panel_control.py`, `test_display_ui.py`, `test_doctor.py`; existing `scripts/smoke_native_install.py` two-UID Linux lane | `clear` for software; device behavior is `physical evidence` |
 | Config, status, errors and logs | Trusted config loader; typed runtime/status results; production `safe_diagnostics`; auth/recovery and doctor owners | Host configuration is executable host authority, never web-editable; public results grant no new authority | Signing key private to web; runtime configuration contains only its selected fields; no full parent environment to graphics children | No signing/password/hash/session/cookie/CSRF authority, raw CEC/DDC selectors, arbitrary environment, subprocess output or secret command lines in application diagnostics | `test_auth.py::test_known_diagnostics_and_errors_do_not_disclose_auth_values`, `test_web_server.py`, `test_runtime_service.py`, `test_configuration.py`, `test_resource_health.py`, `test_power_command.py`, `test_doctor.py` | `clear` |
 
 ### Complete application-owned subprocess inventory

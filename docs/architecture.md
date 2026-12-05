@@ -182,7 +182,7 @@ multi-Widget composition belongs to V1.
 See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md).
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
-adds only the narrow local [panel status/test socket](architecture/control-plane-and-security.md#local-panel-control-113).
+adds only the narrow local [panel status socket](architecture/control-plane-and-security.md#local-panel-control-113).
 
 ## Architecture map
 
@@ -229,7 +229,7 @@ using an unpublished synthetic predecessor without physical support claims.
 
 The following are intentionally unresolved until the owning issue has enough evidence:
 
-1. **General control-plane/runtime IPC** — Unix socket, localhost HTTP, another narrow local protocol, or a combination. #52 freezes only catalog refresh requests as coalescing SQLite tokens; general live status/playback transport remains open. #113 freezes only the panel-specific AF_UNIX status/test seam.
+1. **General control-plane/runtime IPC** — Unix socket, localhost HTTP, another narrow local protocol, or a combination. #52 freezes only catalog refresh requests as coalescing SQLite tokens; general live status/playback transport remains open. #113 freezes only the panel-specific AF_UNIX status seam.
 3. **General cached-provider storage** — exact V1 cache implementation/invalidation strategy.
 4. **Credential-at-rest mechanism** — exact protection/master-key approach and recovery behavior.
 5. **Wayfarer native integration** — API endpoints/authentication and whether Wayfarer provides a dedicated display-oriented page.
