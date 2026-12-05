@@ -407,7 +407,7 @@ separate POST/CSRF actions. No request starts runtime work or sends commands.
 
 ### Live operating target (#104)
 
-This is the revised PR #206 contract, pending independent acceptance and merge.
+This is the independently accepted contract merged in PR #206.
 
 With both owners configured, RuntimeHost starts exactly one schedule worker
 after playback, controls and panel ownership exist. Playback starts held and
