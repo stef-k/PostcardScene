@@ -15,6 +15,7 @@ from test_scene_presenter import configure_composition
 
 from postcardscene.catalog import MediaItem
 from postcardscene.domain import create_sequence, list_sequence_memberships
+from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.presentation import Outcome
 from postcardscene.settings import set_active_sequence, set_display_power_settings
@@ -389,6 +390,30 @@ def test_paused_video_repeat_withholds_the_decoded_frame(
             )
             == "1"
         )
+
+
+def test_video_pause_without_a_first_valid_policy_retires_output(catalog, browser):
+    _, surfaces, _ = browser
+    db, policy, _ = video_composition(catalog, media="video")
+    now = [0.0]
+    state = machine_at(db, policy, surfaces, now)
+    exposure = state.static.exposure
+    read_policy = exposure.read
+
+    def unavailable():
+        raise DatabaseError("settings unavailable")
+
+    exposure.read = unavailable
+    assert action(state, "next") == Outcome.OK
+    held = state.current
+    assert exposure.policy is None and state.state == "playing"
+    assert action(state, "pause") == Outcome.OK
+    assert state.paused and state.state == "degraded" and surfaces.active == "none"
+    exposure.read = read_policy
+    now[0] += 5
+    state.execute(state.tick, lambda: False)
+    assert state.state == "paused" and state.current is held
+    assert state.planner.history == (held,) and exposure.since == 0
 
 
 def test_clock_uses_offline_local_date_and_stays_inside_responsive_safe_regions(

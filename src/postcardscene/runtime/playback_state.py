@@ -470,10 +470,14 @@ class PlaybackState:
                 operation = self.presenter.pause if paused else self.presenter.resume
                 self.accept_content(operation(cancelled=cancelled))
                 if self.static and self.content.active:
-                    self.static.exposure.refresh(boundary=True)
-                    self.static.exposure.ready(
-                        ("video", self.current.media) if paused else None
-                    )
+                    exposure = self.static.exposure
+                    exposure.refresh(boundary=True)
+                    exposure.ready(("video", self.current.media) if paused else None)
+                    if paused and exposure.policy is None:
+                        self.clear()
+                        self.backoff()
+                        self.report("degraded", "unavailable")
+                        return Outcome.OK
             self.updated = self.clock()
         if self.static and self.static.saver and name == "toggle_pause":
             self.report()
