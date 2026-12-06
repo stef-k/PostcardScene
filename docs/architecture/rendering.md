@@ -572,40 +572,47 @@ required image decodes or confirmation of the decoded frame in the required
 paused state. The final operation makes the complete image or pair, or the
 paused frame, paintable. Neither portrait member can paint independently.
 
-Enforce readiness, the still-current presentation authority and the original
-deadline in the same trusted Canvas operation that enables paint, without
-deferring the change to a later callback. Bind publication to the exact
-prepared document/candidate and the serialized presentation that owns it.
-Order it against invalidation under the existing ownership and cancellation
-rules. Refuse publication if the owner cannot establish current authority
-for that document. Compare to the worker's monotonic cutoff in the same timebase or
-using a conservative monotonic translation that cannot extend it. Do not start
-a fresh timer when the document, readiness result or reveal command arrives.
-At or after the cutoff, reject without making the content paintable. The
-controller samples the prepared document’s monotonic clock before reading
-the worker clock, so transport time and a timer-resolution margin can only
-shorten the allowance. The controller acquires the WebSocket protocol mutex
-within the CDP deadline and prepares and removes the frame from the protocol's
-outgoing queue before taking the playback mailbox. Only the final cancellation
-and deadline check and a nonblocking socket write are ordered against mailbox
-intent and shared shutdown. If shutdown wins, no reveal bytes are written.
-If dispatch wins, the same owner retains the document through
-acknowledgment or verified browser retirement. Uncertain retirement is fatal.
-In the exact document, one synchronous operation checks
-readiness and cutoff, then removes the hiding attribute for the whole layer.
+The accepted Alternative B lifecycle below is a pending implementation
+correction. The draft's write-side mailbox fence does not satisfy it.
 
-A controller-side check before sending a reveal, a browser load milestone,
-or a later worker readiness result is not the publication gate. A delayed
-acknowledgment cannot authorize a reveal or renew age. Commit a guarded history
-change only on confirmed, authorized publication in the current epoch. A
-successful same-key publication keeps its original age. A held restore does
-not commit history. Rejection, failure or cancellation does not append,
-evict or move committed history or change the last-ready held identity.
-Use the existing cancellation/retirement and retry accounting on rejection or
-failure. If an adapter cannot enforce this boundary, skip the guarded candidate
-without exposing it. An unexpired, fully ready held single image or pair must
-still be able to publish. The gate is software paint eligibility, not a
-compositor fence or a claim about exact HDMI scan-out timing.
+After final validation, the worker may authorize one reveal under the existing
+mailbox, bound to the operation, observed planner epoch, revalidated
+presentation, exact browser, page session and prepared top-level document.
+Admission of shutdown or applicable cancellation or observed supersession
+under the same mailbox wins if it happens first. In that case do not enqueue
+or send a reveal. After authorization, the exact command may be dropped or
+attempted once even if invalidation wins before the actual write. It must not
+be transferred, renewed or replayed. Keep database, renderer and transport
+work outside the mailbox. Independent configuration writes are observed at
+the existing revalidation seams.
+
+The browser decides paint eligibility synchronously in the exact document.
+Check the document identity, hidden state and readiness for all required
+decodes or a decoded paused silent video frame. Use a finite cutoff equal to
+the earlier of the original exposure cutoff and a fixed reveal-operation
+deadline, translated conservatively using the prepared document's monotonic
+clock sample and a resolution margin. Neither preparation, delay nor
+invalidation restarts it. Reject if a required fact cannot be established
+or the browser samples at or after the cutoff. Success removes hiding for
+the whole layer in the same operation. No later callback grants paint
+authority. This is a software decision, not a physical frame or HDMI deadline.
+
+Transport acceptance is not acknowledgment. Only a positive reply matched to
+the command, session and still-current document can support commitment.
+Recheck invalidation, observed epoch and presentation, and expiry at the
+separate mailbox commitment point. Losing results do not alter committed
+history, cursor, held identity, Pause, retry accounting or exposure age.
+A successful held restore leaves history and original age unchanged.
+This does not roll back an earlier legitimate local action or prevent
+independent epoch invalidation.
+
+If a reveal may have executed but cannot commit, the same owner retains
+picture, audio, browser and delivery until verified retirement. A disconnect
+does not prove retirement. Uncertain retirement is fatal and preserves the
+primary failure without replacement or new panel intent. Do not retry the
+command. If an adapter cannot enforce the gate, skip the candidate without
+exposing it. An unexpired, fully ready held single image or pair must still
+be able to publish.
 
 For acceptance, with pair P1 authoritative at 60/1800 seconds, press Next to
 select P2 with the same ordered pair. Decode one member and delay or fail the

@@ -24,17 +24,22 @@ while remaining alive; fatal failures set error, request cancellation and propag
 The executable returns nonzero on fatal failure without publishing raw exceptions.
 Physical panel sleep/off remains separate: runtime stays running or degraded.
 
-One host-owned `threading.Event` is the process cancellation boundary. SIGTERM and
-SIGINT request the same shutdown path; the host waits interruptibly on that event.
-Setting the shared event is ordered with the trusted reveal's final dispatch
-check and nonblocking socket write under the playback mailbox lock, regardless
-of which runtime owner requests stop. Protocol-mutex acquisition, frame
-preparation, reply handling and browser retirement do not hold that lock.
-Future source reconciliation, scheduling, provider refresh and renderer supervision
-belong here, outside Flask requests, and must observe the shared event without
-clearing it and bound their work and cleanup. This freezes ownership/cancellation,
-not a general concurrency framework. #52 uses one dedicated catalog thread with
-a bounded join; no job framework or third service is added.
+One host-owned `threading.Event` is the process cancellation boundary. Under
+the accepted Alternative B contract, pending the implementation correction,
+SIGTERM and SIGINT only latch a shutdown request. The handler takes no lock,
+sets no Event, logs nothing and performs no cleanup. The normal host path
+checks the latch at startup boundaries and on idle waits sliced to at most
+50 ms or an equivalent bounded wake. Ordinary callers and component failures
+use the same shutdown admission path. Admission sets shared cancellation and
+permanently closes runtime admission under the existing mailbox. It competes
+with one-shot guarded reveal authorization, not the socket write, and does
+not wait for renderer or transport work. Shutdown admission and later
+renderer retirement are separate. See the [trusted publication contract](rendering.md#trusted-scenecanvas-publication).
+
+Source reconciliation, scheduling, provider refresh and renderer supervision
+remain outside Flask requests. They observe the shared event without clearing
+it and bound their work and cleanup. #52 uses one dedicated catalog thread
+with a bounded join. No job framework or third service is added.
 #122 packages `postcardscene-runtime.service` with non-root `Type=exec`,
 five-second failure restart, five starts per minute, and a 30-second cgroup stop
 bound. Weak After/Wants graphics ordering preserves independent runtime lifetime.
@@ -570,7 +575,12 @@ Only an authorized, ready presentation in the current epoch commits the
 guarded attempt: append a ready new step or move the cursor to a ready replay.
 A trusted same-key repeat also requires confirmation of gated publication and
 retains the original age. A pending result cannot commit after cancellation,
-an epoch change or another presentation becoming authoritative.
+expiry, an observed epoch change or another presentation becoming authoritative.
+Pending Sleep immediately invalidates unclaimed local input. A claimed local
+action retains its once-only allowance. If Sleep cancels an active operation,
+the same authorization ordering applies. Cancelled queued Sleep reopens only
+with fresh input scope. Verify retirement and silence before panel Sleep.
+Current Active readiness still gates the actual release on wake.
 A held-step restore uses revalidation, not a new plan or a replay. It leaves
 the committed history and cursor unchanged and does not draw from media streams.
 An excluded, ineligible, failed or cancelled probe does not add or evict an
