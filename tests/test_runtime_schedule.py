@@ -247,13 +247,22 @@ def test_joined_active_startup_replaces_missing_signal(
 
 
 def test_joined_schedule_waits_through_signal_wake_delay(
-    catalog, managed_configuration, endpoints, signal_output, tmp_path, monkeypatch
+    catalog,
+    managed_configuration,
+    endpoints,
+    signal_output,
+    tmp_path,
+    monkeypatch,
+    request,
 ):
     db, _, _, policy = catalog
     managed_configuration[1].set()
     _web_scenes(db, 1)
     set_display_power_settings(db, "signal", 30, 1800)
     replace_operating_schedule(db, True, ())
+    # Keep WAL open without a transaction so this wake test does not race
+    # the startup panel read to initialize WAL on the first nowait pass.
+    request.addfinalizer(db.engine.connect().close)
     host = RuntimeHost(
         db, policy, {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True}
     )
