@@ -375,13 +375,12 @@ uv run python -c "import postcardscene; import postcardscene.web; import postcar
 
 For #12 itself these commands define the bootstrap contract to make valid. After #12 lands, they are the canonical project-local commands unless a later issue deliberately changes the toolchain.
 
-Pull-request Quality runs the Python matrix and installed-Linux checks for source,
-tests, scripts, installer inputs, packaging/dependency configuration, and the
-Quality or native-release workflow. It includes packaged assets under `src/`
-regardless of extension. Use relevant documentation checks for standalone docs
-changes. Changes to `README.md` or `LICENSE` run a lightweight Package metadata
-wheel build, without triggering Quality by themselves. Native release validation
-and GitHub Pages publication are unchanged.
+Pull-request Quality runs the Python matrix and installed-Linux checks unless all
+changed paths are under `docs/` or are `AGENTS.md`, `README.md`, or `LICENSE`.
+Any other addition, modification, or deletion triggers Quality, even in a mixed
+PR. Use relevant documentation checks for standalone docs changes. Changes to
+`README.md` or `LICENSE` run the lightweight Package metadata wheel build. Native
+release validation and GitHub Pages publication are unchanged.
 
 #152 splits operations into a landing page and three domain guides, all subject
 to ordinary Markdown document and section thresholds. The obsolete monolith

@@ -2,16 +2,11 @@ name: Quality
 
 on:
   pull_request:
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'scripts/**'
-      - 'install*.py'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - 'runtime-requirements.txt'
-      - '.github/workflows/quality.yml'
-      - '.github/workflows/release.yml'
+    paths-ignore:
+      - 'docs/**'
+      - 'AGENTS.md'
+      - 'README.md'
+      - 'LICENSE'
 
 permissions:
   contents: read
