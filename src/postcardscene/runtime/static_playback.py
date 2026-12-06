@@ -1,5 +1,7 @@
 """Expiry and recovery decisions on the existing serialized playback owner."""
 
+from time import monotonic
+
 from postcardscene.display_planner import PlanStatus
 from postcardscene.playback_configuration import Eligibility
 from postcardscene.runtime.presentation import Outcome, PresentationError, StaticAttempt
@@ -7,9 +9,9 @@ from postcardscene.runtime.static_protection import StaticExposure
 
 
 class StaticPlayback:
-    def __init__(self, read, clock, admission, serialize):
+    def __init__(self, read, clock, admission, mailbox):
         self.exposure = StaticExposure(read, clock)
-        self.admission, self.serialize = admission, serialize
+        self.admission, self.mailbox = admission, mailbox
         self.saver = False
         self.timezone = None
         self.forward = None
@@ -74,12 +76,42 @@ class StaticPlayback:
         if changed or validated.status != PlanStatus.READY:
             return Outcome.UNAVAILABLE
         epoch = owner.epoch
+        held = owner.current
         exposure.refresh()
+        exposure_end = exposure.deadline
+        reveal_end = None
+
+        def unexpired(end):
+            return (
+                end is not None
+                and exposure_end is not None
+                and owner.clock() < exposure_end
+                and monotonic() < end
+            )
+
+        def require_current():
+            if cancelled():
+                raise PresentationError(Outcome.CANCELLED)
+            if (
+                owner.planner.epoch is not epoch
+                or owner.current is not held
+                or owner.content is not None
+            ):
+                raise PresentationError(Outcome.UNAVAILABLE)
+
+        def authorize(end):
+            nonlocal reveal_end
+            with self.mailbox:
+                require_current()
+                if reveal_end is not None or not unexpired(end):
+                    raise PresentationError(Outcome.UNAVAILABLE)
+                reveal_end = end
+
         attempt = StaticAttempt(
             None if renew else exposure.key,
-            exposure.deadline,
+            exposure_end,
             owner.clock,
-            self.serialize,
+            authorize,
             lambda: self.handover(owner),
             match,
         )
@@ -95,10 +127,14 @@ class StaticPlayback:
             # epoch changed during that load has no authority to commit.
             if not self.selection(owner):
                 return Outcome.UNAVAILABLE
-            if owner.epoch is not epoch:
-                owner.clear()
-                return Outcome.UNAVAILABLE
-            with self.serialize(cancelled):
+            with self.mailbox:
+                require_current()
+                if (
+                    attempt.key is not None
+                    and shown.static_key == attempt.key
+                    and not unexpired(reveal_end)
+                ):
+                    raise PresentationError(Outcome.UNAVAILABLE)
                 owner.ready(step, shown, renew=renew)
                 if result is not None:
                     owner.planner.commit(result, epoch)
@@ -108,7 +144,10 @@ class StaticPlayback:
             if error.outcome == Outcome.CLEANUP_FAILED:
                 raise
             if not error.retained:
-                owner.clear(primary_reason=error.primary_reason or error.outcome)
+                owner.clear(
+                    primary_reason=error.primary_reason or error.outcome,
+                    retire_owner=reveal_end is not None,
+                )
             owner.discard_stale_epoch()
             return Outcome.CANCELLED if cancelled() else error.outcome
         return Outcome.OK

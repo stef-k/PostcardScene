@@ -24,8 +24,7 @@ while remaining alive; fatal failures set error, request cancellation and propag
 The executable returns nonzero on fatal failure without publishing raw exceptions.
 Physical panel sleep/off remains separate: runtime stays running or degraded.
 
-One host-owned `threading.Event` is the process cancellation boundary. Under
-the accepted Alternative B contract, pending the implementation correction,
+One host-owned `threading.Event` is the process cancellation boundary.
 SIGTERM and SIGINT only latch a shutdown request. The handler takes no lock,
 sets no Event, logs nothing and performs no cleanup. The normal host path
 checks the latch at startup boundaries and on idle waits sliced to at most

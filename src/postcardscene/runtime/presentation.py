@@ -53,12 +53,11 @@ class PresentedStep:
 
 @dataclass(frozen=True)
 class CanvasPublication:
-    """Authority to publish one prepared trusted media document before its cutoff."""
+    """Exposure cutoff and one authorization request for the prepared document."""
 
     end: float
-    clock: Callable
-    authorize: Callable
-    serialize: Callable
+    clock: Callable[[], float]
+    authorize: Callable[[float], None]
 
 
 @dataclass(frozen=True, repr=False)
@@ -68,7 +67,7 @@ class StaticAttempt:
     key: tuple | None
     deadline: float | None
     clock: Callable
-    serialize: Callable
+    authorize: Callable[[float], None]
     before_handover: Callable
     match: str = "either"
 

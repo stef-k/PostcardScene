@@ -170,8 +170,8 @@ Canvas commands. CDP writes acquire the library's protocol mutex in bounded
 intervals, then send one prepared frame without blocking. A failed or short
 write closes the transport. Retirement disconnects locally without waiting for
 a WebSocket close handshake and verifies browser process-group exit separately.
-The Alternative B correction keeps transport work and reply failure handling
-deadline-bounded without holding the playback mailbox. No second write can
+Transport work and reply failure handling are deadline-bounded outside the
+playback mailbox. No second write can
 complete a partial frame or replay an ambiguous dispatch. See the
 [trusted publication contract](rendering.md#trusted-scenecanvas-publication)
 for one-shot authorization, which belongs to playback, not transport.

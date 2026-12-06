@@ -572,9 +572,6 @@ required image decodes or confirmation of the decoded frame in the required
 paused state. The final operation makes the complete image or pair, or the
 paused frame, paintable. Neither portrait member can paint independently.
 
-The accepted Alternative B lifecycle below is a pending implementation
-correction. The draft's write-side mailbox fence does not satisfy it.
-
 After final validation, the worker may authorize one reveal under the existing
 mailbox, bound to the operation, observed planner epoch, revalidated
 presentation, exact browser, page session and prepared top-level document.
@@ -589,10 +586,12 @@ the existing revalidation seams.
 The browser decides paint eligibility synchronously in the exact document.
 Check the document identity, hidden state and readiness for all required
 decodes or a decoded paused silent video frame. Use a finite cutoff equal to
-the earlier of the original exposure cutoff and a fixed reveal-operation
-deadline, translated conservatively using the prepared document's monotonic
-clock sample and a resolution margin. Neither preparation, delay nor
-invalidation restarts it. Reject if a required fact cannot be established
+the earlier of the original exposure cutoff and the one-second reveal
+operation deadline. That operation starts with the prepared document's clock
+exchange and includes final validation and acknowledgment. Translate the cutoff
+conservatively using the document's monotonic clock sample and a resolution
+margin. Preparation never renews the exposure cutoff. Delay and invalidation
+never restart either deadline. Reject if a required fact cannot be established
 or the browser samples at or after the cutoff. Success removes hiding for
 the whole layer in the same operation. No later callback grants paint
 authority. This is a software decision, not a physical frame or HDMI deadline.

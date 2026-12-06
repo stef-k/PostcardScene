@@ -162,10 +162,9 @@ class FakeCDP:
         self.load = load
         self.closed = False
 
-    def send_command(self, raw, deadline, failure, serialize_send):
-        with serialize_send():
-            deadline.check(failure)
-            self.send(raw)
+    def send_command(self, raw, deadline, failure):
+        deadline.check(failure)
+        self.send(raw)
 
     def send(self, raw):
         message = json.loads(raw)

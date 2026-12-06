@@ -6,6 +6,7 @@ existing shutdown Event; no controller thread, worker or retry loop is started.
 
 from collections.abc import Callable
 from math import isfinite
+from time import monotonic
 from urllib.parse import urlsplit
 
 from postcardscene.graphics import WaylandSession
@@ -190,13 +191,16 @@ class ChromiumController:
     def publish_frame(self, url, publication, *, cancelled):
         """Enable paint only in the prepared document, on its own monotonic clock."""
         self._validate_frame_url(url)
-        if self._control is None:
+        control = self._control
+        if control is None:
             raise ChromiumError(Failure.BROWSER_EXITED)
-        sample = self._control.evaluate_frame(
-            url,
-            publication_expression(url),
-            Deadline(1, cancelled),
-            Failure.CDP_FAILED,
+        # One budget covers the clock exchange, final validation, and reply.
+        # The serialized surface owner pins this control's process, session
+        # and loader. The nonce also checks the loader in the reveal itself.
+        deadline = Deadline(1, cancelled)
+        failure = Failure.CDP_FAILED
+        sample = control.evaluate_frame(
+            url, publication_expression(url), deadline, failure
         )
         if (
             not isinstance(sample, list)
@@ -205,26 +209,23 @@ class ChromiumController:
             or type(sample[1]) not in (int, float)
             or not isfinite(sample[1])
         ):
-            raise ChromiumError(Failure.CDP_FAILED)
+            raise ChromiumError(failure)
         nonce, browser_now = sample
         # Sample the worker clock after the browser round trip. Transport
         # delay only shortens the allowance. Leave room for JS timer rounding.
-        cutoff = browser_now + 1000 * (publication.end - publication.clock()) - 1
-        publication.authorize()
-        try:
-            ready = self._control.evaluate_frame(
-                url,
-                publication_expression(url, nonce, cutoff),
-                Deadline(1, cancelled),
-                Failure.CDP_FAILED,
-                serialize_send=publication.serialize,
-            )
-            if ready is not True:
-                raise ChromiumError(Failure.CDP_FAILED)
-        except ChromiumError as error:
-            # The playback owner cannot hand off this document while a
-            # dispatched reveal might still execute. Retire on uncertain reply.
-            self._retire(error)
+        remaining = min(
+            publication.end - publication.clock(),
+            deadline.end - monotonic(),
+        )
+        cutoff = browser_now + 1000 * remaining - 1
+        if not isfinite(cutoff):
+            raise ChromiumError(failure)
+        reveal = publication_expression(url, nonce, cutoff)
+        publication.authorize(deadline.end)
+        # No authorization or mailbox is involved in sending or receiving.
+        # On failure the enclosing surface operation retires the exact owner.
+        if control.evaluate_frame(url, reveal, deadline, failure) is not True:
+            raise ChromiumError(failure)
 
     def show_utility(self, timezone, *, cancelled):
         if self.context != BrowserContext.TRUSTED_IMAGE:

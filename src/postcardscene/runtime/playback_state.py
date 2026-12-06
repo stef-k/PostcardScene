@@ -64,7 +64,7 @@ class PlaybackState:
         *,
         read_policy=None,
         admission=None,
-        serialize=None,
+        mailbox=None,
     ):
         self.planner = planner
         self.configuration = configuration
@@ -86,7 +86,7 @@ class PlaybackState:
         self.reason = "idle"
         self.admission = admission or (lambda mode: None)
         self.static = (
-            StaticPlayback(read_policy, clock, self.admission, serialize)
+            StaticPlayback(read_policy, clock, self.admission, mailbox)
             if read_policy is not None
             else None
         )

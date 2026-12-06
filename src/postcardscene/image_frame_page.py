@@ -8,7 +8,9 @@ from postcardscene.graphics.chromium._publication import GATE
 _SCRIPT = """
 const images = [...document.images];
 let decoded = false;
-const readyToPublish = () => decoded;
+const readyToPublish = () => decoded && images.every(
+    image => image.isConnected && image.complete && image.naturalWidth > 0
+);
 async function present(image) {
     if (image.decode) {
         await image.decode();

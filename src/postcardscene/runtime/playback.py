@@ -2,7 +2,6 @@
 
 from collections import deque
 from concurrent.futures import Future
-from contextlib import contextmanager
 from functools import partial
 from threading import Condition, Event, Thread
 from time import monotonic
@@ -25,7 +24,7 @@ _INTERNAL = object()
 
 
 class RuntimeStop(Event):
-    """Order shared stop against reveal dispatch and wake the playback mailbox."""
+    """Close runtime admission and wake playback under the shared mailbox."""
 
     def __init__(self):
         super().__init__()
@@ -100,7 +99,7 @@ class PlaybackWorker:
             self._publish,
             read_policy=read_policy,
             admission=self._set_admission,
-            serialize=self._serialize,
+            mailbox=self._condition,
         )
         # An uncooperative backend must not prevent fatal process exit/reaping.
         self.thread = Thread(target=self._run, name="playback", daemon=True)
@@ -132,14 +131,6 @@ class PlaybackWorker:
             if self._input_mode != mode:
                 self._input_mode = mode
                 self._scope = object() if mode is not None else None
-
-    @contextmanager
-    def _serialize(self, cancelled=None):
-        """Order a reveal send or readiness commitment against mailbox intent."""
-        with self._condition:
-            if cancelled is not None and cancelled():
-                raise PresentationError(Outcome.CANCELLED)
-            yield
 
     @property
     def failure(self):

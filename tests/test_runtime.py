@@ -3,7 +3,8 @@ import selectors
 import signal
 import subprocess
 import sys
-from threading import Event, Thread
+from threading import Event, Thread, current_thread, main_thread
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,9 +25,9 @@ def test_lifecycle_and_prompt_cancellation(monkeypatch):
         original_set(state)
         states.append(host.status.state)
 
-    def wait():
+    def wait(timeout):
         waiting.set()
-        return original_wait()
+        return original_wait(timeout)
 
     monkeypatch.setattr(host, "_set_state", record)
     monkeypatch.setattr(host.stop_event, "wait", wait)
@@ -55,7 +56,7 @@ def test_lifecycle_and_prompt_cancellation(monkeypatch):
 def test_degraded_remains_operational(monkeypatch):
     host = RuntimeHost()
 
-    def optional_failure():
+    def optional_failure(timeout):
         host.mark_degraded()
         assert host.status.state == Lifecycle.DEGRADED
         assert not host.stop_event.is_set()
@@ -73,7 +74,7 @@ def test_fatal_failure_propagates_and_executable_returns_nonzero(
 ):
     host = RuntimeHost()
 
-    def fail():
+    def fail(timeout):
         raise RuntimeError("secret /private/path")
 
     monkeypatch.setattr(host.stop_event, "wait", fail)
@@ -112,6 +113,46 @@ def test_shutdown_before_run_and_no_restart():
     assert host.status.state == Lifecycle.STOPPED
     with pytest.raises(RuntimeError, match="only run once"):
         host.run()
+    assert host.status.state == Lifecycle.STOPPED
+
+
+@pytest.mark.parametrize("at_startup", [False, True])
+def test_cli_signal_latches_inside_host_synchronization(
+    catalog, monkeypatch, at_startup
+):
+    host = RuntimeHost()
+    monkeypatch.setattr(cli, "RuntimeHost", lambda *args: host)
+    monkeypatch.setattr(
+        cli,
+        "load_runtime_config",
+        lambda: {"DATABASE_PATH": catalog[0].path, "MEDIA_ALLOWED_ROOTS": []},
+    )
+    event = host.stop_event
+    triggered = []
+    set_stop = event.set
+
+    def admit():
+        # Fail without a deadlock if a regression calls Event.set in the handler.
+        assert not event._cond._lock.locked()
+        set_stop()
+
+    def signal_during_wait(timeout=0):
+        assert 0 <= timeout <= 0.05
+        with event._cond:
+            signal.raise_signal(signal.SIGTERM)
+            assert not event.is_set()
+            triggered.append(True)
+
+    monkeypatch.setattr(event, "set", admit)
+    if at_startup:
+        host.catalog_worker = SimpleNamespace(
+            start=signal_during_wait, join=lambda: None, failure=None
+        )
+        host.output_monitor = object()  # Must not start after the latch.
+    else:
+        monkeypatch.setattr(event, "wait", signal_during_wait)
+    assert cli.main() == 0
+    assert triggered == [True] and event.is_set()
     assert host.status.state == Lifecycle.STOPPED
 
 
@@ -229,11 +270,10 @@ def test_live_panel_owner_degradation_and_shutdown_order(
     monkeypatch.setattr(host.panel_control, "stop", stop_control)
     monkeypatch.setattr(owner, "join", join_panel)
     monkeypatch.setattr(host.catalog_worker, "join", join_catalog)
-
     original_wait = host.stop_event.wait
 
-    def wait(timeout=None):
-        if timeout is not None:
+    def wait(timeout):
+        if current_thread() is not main_thread():
             return original_wait(timeout)
         # Missing CEC/Wayland and controlled DDC unavailability are nonfatal.
         assert owner.apply_operating(True).result(2).value == "degraded"

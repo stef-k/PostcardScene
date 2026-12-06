@@ -54,6 +54,7 @@ class RuntimeHost:
 
     def __init__(self, database=None, policy=None, config=None):
         self.stop_event = RuntimeStop()
+        self._shutdown_requested = False
         self._status = RuntimeStatus(Lifecycle.STARTING, _SUMMARIES[Lifecycle.STARTING])
         self._has_run = False
         if (database is None) != (policy is None):
@@ -145,6 +146,15 @@ class RuntimeHost:
         """Idempotently wake the host and request cooperative cleanup."""
         self.stop_event.set()
 
+    def latch_shutdown(self) -> None:
+        """Record a signal request without entering host synchronization."""
+        self._shutdown_requested = True
+
+    def _shutdown_pending(self):
+        if self._shutdown_requested:
+            self.request_shutdown()
+        return self.stop_event.is_set()
+
     def mark_degraded(self) -> None:
         """Report optional impairment on the host thread without stopping it."""
         if self.status.state == Lifecycle.RUNNING:
@@ -161,32 +171,14 @@ class RuntimeHost:
         started = []
         try:
             try:
-                if self.catalog_worker is not None:
-                    self.catalog_worker.start()
-                    started.append(self.catalog_worker)
-                if self.panel_coordinator is not None:
-                    # Reserve local ownership before any hardware work can run.
-                    self.panel_control.start()
-                    self.panel_coordinator.start()
-                    started.append(self.panel_coordinator)
-                if self.output_monitor is not None:
-                    self.output_monitor.start()
-                    started.append(self.output_monitor)
-                if self.playback_worker is not None:
-                    if self.schedule_worker is None:
-                        self.playback_worker.start()
-                    else:
-                        self.playback_worker.start(initially_suppressed=True)
-                    started.append(self.playback_worker)
-                for component in (self.controls, self.schedule_worker):
-                    if component is not None:
-                        component.start()
-                        started.append(component)
-                self._set_state(Lifecycle.RUNNING)
-                logging.getLogger("postcardscene.runtime.lifecycle").info(
-                    "Runtime entering normal service operation."
-                )
-                self.stop_event.wait()
+                self._start_components(started)
+                if not self._shutdown_pending():
+                    self._set_state(Lifecycle.RUNNING)
+                    logging.getLogger("postcardscene.runtime.lifecycle").info(
+                        "Runtime entering normal service operation."
+                    )
+                    while not self._shutdown_pending():
+                        self.stop_event.wait(0.05)
             except BaseException as error:
                 try:
                     self._stop_components(started)
@@ -200,6 +192,28 @@ class RuntimeHost:
             self._set_state(Lifecycle.ERROR)
             self.request_shutdown()
             raise
+
+    def _start_components(self, started):
+        # Reserve the local panel endpoint before any hardware work can run.
+        for component in (
+            self.catalog_worker,
+            self.panel_control,
+            self.panel_coordinator,
+            self.output_monitor,
+            self.playback_worker,
+            self.controls,
+            self.schedule_worker,
+        ):
+            if self._shutdown_pending():
+                break
+            if component is None:
+                continue
+            if component is self.playback_worker and self.schedule_worker is not None:
+                component.start(initially_suppressed=True)
+            else:
+                component.start()
+            if component is not self.panel_control:
+                started.append(component)
 
     def _stop_components(self, started):
         self.request_shutdown()

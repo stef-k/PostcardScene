@@ -151,28 +151,35 @@ def test_early_pair_repeat_has_one_paint_boundary(
         if len(observed) == 2:
             assert state.planner.history == (initial,) and state.current is initial
         if ending == "exact_cutoff":
+            now[0] = 299.75  # The exposure, not the one-second reveal, expires first.
             evaluate(
                 controller,
-                "window.revealNow = 1000; performance.now = () => window.revealNow",
+                """(() => {
+                    performance.now = () => 1000;
+                    const publish = window.postcardPublish;
+                    window.postcardPublish = (nonce, cutoff) => {
+                        window.testCutoff = cutoff;
+                        performance.now = () => cutoff;
+                        return publish(nonce, cutoff);
+                    };
+                })()""",
             )
 
-        def authorize():
-            publication.authorize()
-            if ending == "exact_cutoff":
-                evaluate(controller, "window.revealNow = 241000")
-                assert pixel(controller, *sample) == (0, 0, 0)
+        def authorize(end):
             if ending == "cancel":
                 cancelled.set()
+            publication.authorize(end)
 
         evaluate_frame = controller._control.evaluate_frame
 
         def observe_reveal(target, expression, *args, **options):
+            if "postcardPublish?." not in expression:
+                return evaluate_frame(target, expression, *args, **options)
+            assert ending not in ("late_decode", "cancel")
             value = evaluate_frame(target, expression, *args, **options)
-            if (
-                ending in ("exact_cutoff", "late_decode")
-                and "postcardPublish?." in expression
-            ):
+            if ending == "exact_cutoff":
                 assert value is False
+                assert evaluate(controller, "window.testCutoff") == 1249
                 assert pixel(controller, *sample) == (0, 0, 0)
             return value
 
@@ -210,6 +217,79 @@ def test_early_pair_repeat_has_one_paint_boundary(
         assert observed and ("publication" in observed) == (ending != "decode_failure")
         assert state.static.saver or surfaces.active == "none"
     assert state.static.exposure.since == 0
+
+
+@pytest.mark.parametrize(
+    "invalidation", ["expiry", "cancel", "epoch_before", "epoch_after"]
+)
+def test_guarded_repeat_loses_commit_without_replacing_held_age(
+    catalog, browser, monkeypatch, invalidation
+):
+    controller, surfaces, _ = browser
+    db, policy = repeated_pair(catalog)
+    with db.transaction(write=True) as session:
+        pair = list_sequence_memberships(session, 1)[0].scene_id
+        replacement = create_sequence(
+            session, name="Replacement", mode="ordered", memberships=[(pair, None)]
+        ).id
+    now = [0.0]
+    state = machine_at(db, policy, surfaces, now)
+    state.paused = True
+    assert action(state, "next") == Outcome.OK
+    initial = state.current
+    now[0] = 60
+    inspection = state.planner.inspect(1)
+    cancelled = Event()
+    show, publish = state.presenter.show, controller.publish_frame
+    observed = []
+
+    def before_publication(url, publication, **options):
+        assert screenshot(controller).getbbox() is None
+        set_active_sequence(db, replacement)
+        observed.append("prepared")
+        # A stop before authorization must not even send the reveal expression.
+        evaluate_frame = controller._control.evaluate_frame
+
+        def guarded_evaluate(target, expression, *args, **kwargs):
+            assert "postcardPublish?." not in expression
+            return evaluate_frame(target, expression, *args, **kwargs)
+
+        monkeypatch.setattr(controller._control, "evaluate_frame", guarded_evaluate)
+        return publish(url, publication, **options)
+
+    def after_ack(*args, **kwargs):
+        shown = show(*args, **kwargs)
+        assert screenshot(controller).getbbox() is not None
+        assert state.planner.history == (initial,) and state.current is initial
+        observed.append("acknowledged")
+        if invalidation == "expiry":
+            now[0] = 300
+        elif invalidation == "cancel":
+            cancelled.set()
+        else:
+            set_active_sequence(db, replacement)
+        return shown
+
+    if invalidation == "epoch_before":
+        monkeypatch.setattr(controller, "publish_frame", before_publication)
+    else:
+        monkeypatch.setattr(state.presenter, "show", after_ack)
+    outcome = state.static.present(
+        state, inspection.step, cancelled.is_set, result=inspection
+    )
+    assert outcome == (
+        Outcome.CANCELLED if invalidation == "cancel" else Outcome.UNAVAILABLE
+    )
+    assert surfaces.active == "none" and controller._process is None
+    assert state.paused and state.static.exposure.since == 0 and state.failures == 0
+    if invalidation.startswith("epoch"):
+        assert state.planner.history == () and state.current is None
+    else:
+        assert state.planner.history == (initial,) and state.planner._cursor == 0
+        assert state.current is initial
+    assert observed == [
+        "prepared" if invalidation == "epoch_before" else "acknowledged"
+    ]
 
 
 @pytest.mark.parametrize("paused", [False, True])

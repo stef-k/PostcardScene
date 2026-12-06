@@ -213,14 +213,13 @@ class ScenePresenter:
         if attempt is None or key is None or key != attempt.key:
             return None
 
-        def authorize():
+        def authorize(reveal_end):
             _, target = _read_target(self._database, step, observe_configuration)
             if target != prepared:
                 raise PresentationError(Outcome.UNAVAILABLE)
+            attempt.authorize(reveal_end)
 
-        return CanvasPublication(
-            attempt.deadline, attempt.clock, authorize, attempt.serialize
-        )
+        return CanvasPublication(attempt.deadline, attempt.clock, authorize)
 
     def _present_media(self, target, start_paused, cancelled, publication):
         # The adapters blank same-owner content before navigating. Image delivery

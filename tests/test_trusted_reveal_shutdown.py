@@ -2,6 +2,7 @@
 
 import signal
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from threading import Event, get_ident, main_thread
 from time import monotonic
@@ -10,7 +11,14 @@ from types import SimpleNamespace
 import pytest
 from test_canvas_video_browser import browser as browser
 from test_canvas_video_browser import composition as video_composition
-from test_static_canvas import repeated_pair, screenshot, single_image
+from test_canvas_video_browser import wait_for
+from test_static_canvas import (
+    action,
+    machine_at,
+    repeated_pair,
+    screenshot,
+    single_image,
+)
 
 from postcardscene.graphics.chromium import ChromiumError, Failure, _cdp
 from postcardscene.graphics.chromium._errors import Deadline
@@ -19,63 +27,16 @@ from postcardscene.runtime.playback import JOIN_SECONDS, PlaybackWorker
 from postcardscene.runtime.presentation import Outcome
 from postcardscene.settings import set_display_power_settings
 
-CONTENDED = ("short_mutex", "long_mutex")
-UNSENT = ("before_fence", "before_send", *CONTENDED)
 
-
-class ProtocolContention:
-    """Observe the worker queuing on the very lock held by the signal driver."""
-
-    def __init__(self, mutex):
-        self.mutex = mutex
-        self.owner = get_ident()
-        self.attempted = Event()
-
-    def acquire(self, *args, **kwargs):
-        if get_ident() == self.owner and self.mutex.locked():
-            self.attempted.set()
-        return self.mutex.acquire(*args, **kwargs)
-
-    def __getattr__(self, name):
-        return getattr(self.mutex, name)
-
-    def __enter__(self):
-        self.acquire()
-
-    def __exit__(self, *exc):
-        self.mutex.release()
-
-
-class RevealWire:
-    """Record the real socket write of the framed reveal, not mere queuing."""
-
-    def __init__(self, socket):
-        self.socket = socket
-        self.frame = None
-        self.sent = []
-
-    def __getattr__(self, name):
-        return getattr(self.socket, name)
-
-    def send(self, data, *args):
-        count = self.socket.send(data, *args)
-        if count and data == self.frame:
-            self.sent.append(count)
-        return count
-
-    def sendall(self, data, *args):
-        self.socket.sendall(data, *args)
-        if data == self.frame:
-            self.sent.append(len(data))
-
-
-def _snapshot(controller, owner):
+@contextmanager
+def _observe_page(controller, owner):
     # The production CDP socket may be blocked or have a reply pending. Inspect
     # the same target and loader from a separate connection, with no navigation.
     deadline = Deadline(1, None)
     process, page = owner
     with _cdp.connect_browser(controller._profile, process, deadline) as connection:
         observer = _cdp.PageControl(connection, process)
+        observer._target = page._target
         result, _ = observer._call(
             "Target.attachToTarget",
             {"targetId": page._target, "flatten": True},
@@ -83,19 +44,33 @@ def _snapshot(controller, owner):
             Failure.CDP_FAILED,
         )
         observer._session = result["sessionId"]
+        yield observer
+
+
+def _snapshot(controller, owner):
+    with _observe_page(controller, owner) as observer:
+        _, page = owner
+        deadline = Deadline(1, None)
         frame = observer._main_frame(deadline, Failure.CDP_FAILED)
         assert (frame["id"], frame["loaderId"]) == page._frame_document
         return screenshot(SimpleNamespace(_control=observer))
+
+
+class SocketProbe:
+    def __init__(self, socket, send):
+        self.socket, self.send = socket, send
+
+    def __getattr__(self, name):
+        return getattr(self.socket, name)
 
 
 class RevealCut:
     def __init__(self, controller, patch, cut):
         self.controller, self.patch, self.cut = controller, patch, cut
         self.at_cut, self.release = Event(), Event()
+        self.contended = Event()
         self.prepared = None
-        self.contention = None
-        self.mutex_held = Event()
-        self.wire = None
+        self.sent = []
         self.frames = []
         self.publish = controller.publish_frame
         patch.setattr(controller, "publish_frame", self.observe)
@@ -117,81 +92,87 @@ class RevealCut:
     def observe(self, url, publication, **kwargs):
         self.prepared = self.controller._process, self.controller._control
         page = self.prepared[1]
-        evaluate, receive = page.evaluate, page._receive
         connection = page.connection
-        self.wire = RevealWire(connection.socket)
-        self.patch.setattr(connection, "socket", self.wire)
+        command, receive = connection.send_command, page._receive
+        socket = connection.socket
+        reveal = False
 
-        def evaluate_reveal(expression, *args, **options):
-            if "postcardPublish?." not in expression:
-                return evaluate(expression, *args, **options)
-            if self.cut != "before_fence":
-                self.sample()
-            self.arm_transport(connection)
-            if self.cut in ("delayed_ack", "uncertain_retirement"):
-                self.patch.setattr(page, "_receive", before_reply)
-            value = evaluate(expression, *args, **options)
-            if self.cut == "acknowledged":
-                assert value is True
-                self.checkpoint()
-            return value
+        def send(frame, flags):
+            if not reveal:
+                return socket.send(frame, flags)
+            if self.cut == "before_write":
+                self.checkpoint()  # After the transport deadline/cancellation check.
+            sent = socket.send(frame, flags)
+            self.sent.append((sent, len(frame)))
+            return sent
+
+        def send_command(wire, *args):
+            nonlocal reveal
+            reveal = "postcardPublish?." in wire
+            try:
+                if reveal and self.cut == "contended":
+                    self.checkpoint()
+                return command(wire, *args)
+            finally:
+                reveal = False
 
         def before_reply(*args):
-            assert len(self.wire.sent) == 1
-            self.patch.setattr(page, "_receive", receive)
-            self.checkpoint()
+            if self.sent:
+                self.checkpoint()
             return receive(*args)
 
-        def authorize():
-            publication.authorize()
-            self.sample()
-            self.checkpoint()
+        def authorize(end):
+            if self.cut == "before_authorization":
+                self.checkpoint()
+            publication.authorize(end)
 
-        self.patch.setattr(page, "evaluate", evaluate_reveal)
-        if self.cut == "before_fence":
-            return self.publish(
-                url, replace(publication, authorize=authorize), **kwargs
-            )
-        return self.publish(url, publication, **kwargs)
+        if self.cut == "contended":
+            worker = get_ident()
+            deadline_check = Deadline.check
 
-    def arm_transport(self, connection):
-        protocol, worker = connection.protocol, get_ident()
-        drain = protocol.data_to_send
+            def check(deadline, *args, **options):
+                if (
+                    get_ident() == worker
+                    and reveal
+                    and connection.protocol_mutex.locked()
+                ):
+                    self.contended.set()
+                return deadline_check(deadline, *args, **options)
 
-        def after_framing():
-            frames = drain()
-            if get_ident() == worker and self.wire.frame is None:
-                (self.wire.frame,) = frames
-                if self.cut == "before_send":
-                    self.checkpoint()
-            return frames
+            self.patch.setattr(Deadline, "check", check)
+        self.patch.setattr(connection, "send_command", send_command)
+        self.patch.setattr(connection, "socket", SocketProbe(socket, send))
+        if self.cut == "uncertain_retirement":
+            self.patch.setattr(page, "_receive", before_reply)
+        return self.publish(url, replace(publication, authorize=authorize), **kwargs)
 
-        self.patch.setattr(protocol, "data_to_send", after_framing)
-        if self.cut in CONTENDED:
-            self.contention = ProtocolContention(connection.protocol_mutex)
-            self.patch.setattr(connection, "protocol_mutex", self.contention)
-            self.at_cut.set()
-            assert self.mutex_held.wait(JOIN_SECONDS)
-
-    def signal_driver(self, host, finished):
+    def interrupt(self, host, finished, *, sleep):
         try:
-            assert self.at_cut.wait(JOIN_SECONDS)
-            if self.cut not in CONTENDED:
-                if self.cut not in UNSENT:
-                    self.sample()
+            # Setup includes two real launches. The join budget starts with
+            # the signal, not with media preparation for the experiment.
+            assert self.at_cut.wait(15), host.playback_worker.status
+            self.sample()
+            if sleep:
+                # Exercise the real schedule-to-playback admission seam while
+                # the guarded operation owns the browser. The existing joined
+                # schedule tests cover the later panel and wake decisions.
+                suppressed = host.playback_worker.set_output_suppressed(True)
+                assert not suppressed.done()
+                assert host.playback_worker.local_snapshot()[2] is None
+                self.release.set()
+                assert suppressed.result(timeout=JOIN_SECONDS) == Outcome.OK
+                assert self.prepared[0].exited()
                 return self.request_stop(host)
-            with self.contention.mutex:
-                self.mutex_held.set()
-                assert self.contention.attempted.wait(JOIN_SECONDS)
-                assert not self.wire.sent
-                requested_at = self.request_stop(host)
-                if self.cut == "long_mutex":
+            if self.cut == "contended":
+                with self.prepared[1].connection.protocol_mutex:
+                    self.release.set()
+                    assert self.contended.wait(JOIN_SECONDS)
+                    requested_at = self.request_stop(host)
                     assert finished.wait(JOIN_SECONDS), (
-                        "Host teardown waited on protocol mutex"
+                        "Host teardown waited on the protocol mutex"
                     )
-                    # Keep the actual lock contended beyond the one-second CDP budget.
-                    Event().wait(1.05)
-                return requested_at
+                    return requested_at
+            return self.request_stop(host)
         finally:
             self.release.set()
             if not host.stop_event.is_set():
@@ -203,6 +184,7 @@ class RevealCut:
         requested_at = monotonic()
         signal.pthread_kill(main_thread().ident, signal.SIGTERM)
         assert host.stop_event.wait(0.5), "Stop blocked on reveal I/O"
+        assert host.playback_worker.submit("next").result(timeout=0) == Outcome.REJECTED
         return requested_at
 
 
@@ -214,7 +196,7 @@ def _restore_held(state, controller, surfaces, first, now):
         if not held:
             assert first.result(timeout=0) == Outcome.OK
             held.append((state.planner.history, state.planner._cursor, state.current))
-            assert screenshot(controller).getbbox() is not None
+            wait_for(lambda: screenshot(controller).getbbox())
             initial_process = controller._process
             state.clear(retire_owner=True)
             assert initial_process.exited() and surfaces.active == "none"
@@ -224,12 +206,22 @@ def _restore_held(state, controller, surfaces, first, now):
     return restore, held
 
 
-@pytest.mark.parametrize("kind", ["single", "pair", "paused_video"])
 @pytest.mark.parametrize(
-    "cut", [*UNSENT, "acknowledged", "delayed_ack", "uncertain_retirement"]
+    ("kind", "cut", "sleep"),
+    [
+        (kind, cut, False)
+        for kind in ("single", "pair", "paused_video")
+        for cut in ("before_authorization", "before_write")
+    ]
+    + [
+        ("single", "contended", False),
+        ("paused_video", "uncertain_retirement", False),
+        ("pair", "before_authorization", True),
+        ("pair", "before_write", True),
+    ],
 )
-def test_sigterm_orders_held_restore_against_reveal_dispatch(
-    catalog, browser, monkeypatch, kind, cut
+def test_shutdown_and_sleep_order_held_restore_against_authorization(
+    catalog, browser, monkeypatch, kind, cut, sleep
 ):
     controller, surfaces, urls = browser
     if kind == "paused_video":
@@ -264,6 +256,7 @@ def test_sigterm_orders_held_restore_against_reveal_dispatch(
     def observe_stop():
         if seam.at_cut.is_set() and controller._control is not None:
             assert (controller._process, controller._control) == seam.prepared
+            assert state.static.exposure.since == 0
             if cut == "uncertain_retirement":
                 raise ChromiumError(Failure.CLEANUP_FAILED)
             seam.sample()
@@ -279,7 +272,7 @@ def test_sigterm_orders_held_restore_against_reveal_dispatch(
     monkeypatch.setattr(controller, "_start", observe_start)
     with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=1) as pool:
         patch.setattr(controller, "stop", observe_stop)
-        request = pool.submit(seam.signal_driver, host, finished)
+        request = pool.submit(seam.interrupt, host, finished, sleep=sleep)
         exit_code = cli.main()
         finished_at = monotonic()
         finished.set()
@@ -288,15 +281,18 @@ def test_sigterm_orders_held_restore_against_reveal_dispatch(
     assert not worker.thread.is_alive()
     assert (state.planner.history, state.planner._cursor) == held[0][:2]
     assert len(held[0][0]) == 1 and held[0][0][0] == held[0][2]
-    assert state.paused and state.static.exposure.since == 0
+    assert state.paused and state.suppressed is sleep
+    assert state.static.exposure.since == (None if sleep else 0)
     assert launches == [False, False] and len(urls) == 2
 
-    if cut in UNSENT:
-        assert not seam.wire.sent and seam.frames == ["black", "black"]
+    if cut in ("before_authorization", "contended"):
+        assert not seam.sent and seam.frames == ["black", "black"]
     else:
         painted = "pair" if kind == "pair" else "media"
-        assert seam.wire.sent == [len(seam.wire.frame)]
-        assert seam.frames[:2] == ["black", painted]
+        assert len(seam.sent) == 1 and seam.sent[0][0] == seam.sent[0][1] > 0
+        assert seam.frames == (
+            [painted] if cut == "uncertain_retirement" else ["black", painted]
+        )
     if cut == "uncertain_retirement":
         assert exit_code == 1 and host.status.state == Lifecycle.ERROR
         assert worker.failure == "cleanup_failed"
@@ -320,3 +316,110 @@ def test_cdp_deadline_alone_bounds_protocol_mutex_wait(browser):
         call = pool.submit(lambda: page.check(Deadline(0.1, None)))
         with pytest.raises(ChromiumError, match="cdp_failed"):
             call.result(timeout=1)
+
+
+@pytest.mark.parametrize("cut", ["deadline", "short_write", "replacement", "unready"])
+def test_real_reveal_fails_closed_after_final_transport_check(
+    catalog, browser, monkeypatch, cut
+):
+    controller, surfaces, _ = browser
+    db, policy, _ = video_composition(catalog, media="video", repeat=True)
+    set_display_power_settings(db, "auto", 5, 300)
+    now = [0.0]
+    state = machine_at(db, policy, surfaces, now)
+    state.paused = True
+    assert action(state, "next") == Outcome.OK
+    initial = state.current
+    now[0] = 60
+    candidate = state.planner.inspect(1)
+    publish, stop = controller.publish_frame, controller.stop
+    prepared = []
+    writes = []
+    retired = []
+
+    def observe_publish(url, publication, **options):
+        owner = controller._process, controller._control
+        prepared.append(owner)
+        connection = owner[1].connection
+        sock = connection.socket
+        send_command = connection.send_command
+
+        def intercept(wire, deadline, failure):
+            if "postcardPublish?." not in wire:
+                return send_command(wire, deadline, failure)
+            with monkeypatch.context() as patch:
+                patch.setattr(connection, "socket", SocketProbe(sock, send))
+                return send_command(wire, deadline, failure)
+
+        def send(frame, flags):
+            with _observe_page(controller, owner) as page:
+                _alter_prepared_document(page, cut, url)
+            written = sock.send(
+                frame[: len(frame) // 2] if cut == "short_write" else frame, flags
+            )
+            writes.append((written, len(frame)))
+            return written
+
+        monkeypatch.setattr(connection, "send_command", intercept)
+        return publish(url, publication, **options)
+
+    def observe_stop():
+        if prepared and controller._control is not None:
+            owner = prepared[0]
+            assert (controller._process, controller._control) == owner
+            assert not owner[0].exited()  # A disconnected transport is not retirement.
+            with _observe_page(controller, owner) as page:
+                if cut == "deadline":
+                    reply = wait_for(lambda: _eval(page, "window.testReveal"))
+                    assert reply == [False]
+                assert screenshot(SimpleNamespace(_control=page)).getbbox() is None
+            retired.append(owner[0])
+        stop()
+
+    monkeypatch.setattr(controller, "publish_frame", observe_publish)
+    monkeypatch.setattr(controller, "stop", observe_stop)
+    assert (
+        state.static.present(state, candidate.step, lambda: False, result=candidate)
+        == Outcome.UNAVAILABLE
+    )
+    assert len(writes) == 1
+    written, length = writes[0]
+    assert written == (length // 2 if cut == "short_write" else length)
+    assert len(retired) == 1 and retired[0].exited() and surfaces.active == "none"
+    assert state.current is initial and state.planner.history == (initial,)
+    assert state.paused and state.static.exposure.since == 0
+
+
+def _eval(page, expr):
+    return page.evaluate(expr, Deadline(1, None), Failure.CDP_FAILED)
+
+
+def _alter_prepared_document(page, cut, url):
+    if cut == "deadline":
+        _eval(
+            page,
+            """(() => {
+            const publish = window.postcardPublish;
+            window.postcardPublish = (...args) => {
+                window.testReveal = [publish(...args)];
+                return window.testReveal[0];
+            };
+        })()""",
+        )
+        # Entered socket.send after the last Python check. Only Chromium can
+        # decline the delayed decision against the original one-second budget.
+        Event().wait(1.05)
+    elif cut == "replacement":
+        deadline = Deadline(1, None)
+        page._call("Page.enable", {}, deadline, Failure.CDP_FAILED)
+        page._call(
+            "Page.setLifecycleEventsEnabled",
+            {"enabled": True},
+            deadline,
+            Failure.CDP_FAILED,
+        )
+        page.navigate(url, Deadline(1, None), milestone="DOMContentLoaded")
+        wait_for(lambda: _eval(page, "window.postcardVideo?.('status').frames > 0"))
+    elif cut == "unready":
+        # Invalidate the previously confirmed silence without a document change.
+        _eval(page, "document.querySelector('video').muted = false")

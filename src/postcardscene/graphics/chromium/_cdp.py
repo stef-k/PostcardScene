@@ -6,7 +6,7 @@ import re
 import socket
 import struct
 import time
-from contextlib import nullcontext, suppress
+from contextlib import suppress
 
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
@@ -23,10 +23,10 @@ _LOGGER.propagate = False
 class _CDPConnection(ClientConnection):
     """Use the sync reader, but own the deadline of each CDP frame write."""
 
-    def send_command(self, wire, deadline, failure, serialize_send):
+    def send_command(self, wire, deadline, failure):
         payload = wire.encode()
         # Connection.send() acquires this mutex without a timeout. Wait
-        # without the playback mailbox and recheck cancellation on acquisition.
+        # in deadline-bounded slices and recheck cancellation on acquisition.
         while not self.protocol_mutex.acquire(timeout=deadline.check(failure)):
             pass
         try:
@@ -35,13 +35,10 @@ class _CDPConnection(ClientConnection):
             frames = self.protocol.data_to_send()
             if len(frames) != 1 or not frames[0]:
                 raise OSError("expected a single CDP frame")
-            frame = frames[0]
-            # Nothing enqueued in the protocol can flush a cancelled command.
-            # Only the final decision and the ready, nonblocking socket write
-            # share the mailbox with stop/intent. No I/O retry holds that lock.
-            with serialize_send():
-                deadline.check(failure)
-                written = self.socket.send(frame, socket.MSG_DONTWAIT)
+            (frame,) = frames
+            # Nothing remains queued to flush if this call is cancelled here.
+            deadline.check(failure)
+            written = self.socket.send(frame, socket.MSG_DONTWAIT)
             if written != len(frame):
                 raise OSError("incomplete CDP frame")
         except OSError:
@@ -210,32 +207,13 @@ class PageControl:
             raise ChromiumError(Failure.CDP_FAILED)
         return status
 
-    def evaluate_frame(
-        self,
-        url,
-        expression,
-        deadline,
-        failure,
-        user_gesture=False,
-        *,
-        serialize_send=nullcontext,
-    ):
+    def evaluate_frame(self, url, expression, deadline, failure, user_gesture=False):
         self.check_frame(url, deadline, failure)
-        value = self.evaluate(
-            expression, deadline, failure, user_gesture, serialize_send=serialize_send
-        )
+        value = self.evaluate(expression, deadline, failure, user_gesture)
         self.check_frame(url, deadline, failure)
         return value
 
-    def evaluate(
-        self,
-        expression,
-        deadline,
-        failure,
-        user_gesture=False,
-        *,
-        serialize_send=nullcontext,
-    ):
+    def evaluate(self, expression, deadline, failure, user_gesture=False):
         result, _ = self._call(
             "Runtime.evaluate",
             {
@@ -245,7 +223,6 @@ class PageControl:
             },
             deadline,
             failure,
-            serialize_send=serialize_send,
         )
         remote = result.get("result")
         if "exceptionDetails" in result or not isinstance(remote, dict):
@@ -294,16 +271,7 @@ class PageControl:
                 continue
             return message
 
-    def _call(
-        self,
-        method,
-        params,
-        deadline,
-        failure,
-        *,
-        browser=False,
-        serialize_send=nullcontext,
-    ):
+    def _call(self, method, params, deadline, failure, *, browser=False):
         self._check(deadline, failure)
         self._sequence += 1
         message = {"id": self._sequence, "method": method, "params": params}
@@ -312,7 +280,7 @@ class PageControl:
             message["sessionId"] = session
         wire = json.dumps(message)
         try:
-            self.connection.send_command(wire, deadline, failure, serialize_send)
+            self.connection.send_command(wire, deadline, failure)
         except (OSError, WebSocketException):
             self._check(deadline, failure)
             raise ChromiumError(Failure.CDP_FAILED) from None

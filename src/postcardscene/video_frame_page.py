@@ -128,7 +128,8 @@ _SCRIPT = """
         video.load();
     }, {once: true});
     window.postcardVideo = command;
-    const readyToPublish = () => !retired && frames > 0 && video.paused
+    const readyToPublish = () => !retired && !wantsPlay && frames > 0
+        && video.isConnected && video.paused && video.muted
         && !video.ended && !video.seeking && !video.error && video.readyState >= 2;
     /* PUBLICATION */
     video.muted = true;

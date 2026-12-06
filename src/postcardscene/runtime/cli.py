@@ -52,12 +52,12 @@ def _serve() -> None:
         database.check()
         host = RuntimeHost(database, policy, config)
 
-        def request_shutdown(signum, frame):
-            host.request_shutdown()
+        def latch_shutdown(signum, frame):
+            host.latch_shutdown()
 
         try:
             for signum in (signal.SIGTERM, signal.SIGINT):
-                previous_handlers[signum] = signal.signal(signum, request_shutdown)
+                previous_handlers[signum] = signal.signal(signum, latch_shutdown)
             host.run()
         finally:
             for signum, handler in previous_handlers.items():
