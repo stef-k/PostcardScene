@@ -183,9 +183,11 @@ default 5), and currently unenforced maximum static duration (300–14400
 seconds, default 1800). #111–#114 supply bounded hardware owners, verified
 physical or signal-only status, readiness, local status and Display settings.
 #104 removed transient diagnostic Wake/Sleep and moved the local socket to
-strict status-only v2. Its accepted schedule/playback join remains intact.
+status-only access. #115 Unit A removes dormant protection-power infrastructure
+and bumps both ends of that socket to strict v3. The accepted schedule/playback
+join remains intact, with scheduled operation as the sole panel-power intent.
 
-[#115](https://github.com/stef-k/PostcardScene/issues/115) plans a
+[#115 Unit B](https://github.com/stef-k/PostcardScene/issues/115) plans a
 hardware-agnostic static-content precaution in the existing player and
 SceneCanvas. Normal dwell still applies. Running playback prefers a different
 eligible result at static expiry. If that is not available, or if playback is

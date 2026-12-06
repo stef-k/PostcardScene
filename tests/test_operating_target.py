@@ -14,10 +14,7 @@ from postcardscene.operating_schedule import (
     set_temporary_override,
 )
 from postcardscene.runtime import operating_target, schedule
-from postcardscene.runtime.operating_target import (
-    PlaybackSuppression,
-    ScheduleOperatingTarget,
-)
+from postcardscene.runtime.operating_target import ScheduleOperatingTarget
 from postcardscene.runtime.panel import Outcome as PanelOutcome
 from postcardscene.runtime.panel import PanelStatus
 from postcardscene.runtime.presentation import Outcome as PlaybackOutcome
@@ -67,17 +64,16 @@ def owners():
     calls = []
     stop = Event()
     playback, panel = Playback(calls), Panel(calls)
-    gate = PlaybackSuppression(playback, stop)
-    target = ScheduleOperatingTarget(gate, panel)
+    target = ScheduleOperatingTarget(playback, panel, stop, initially_suppressed=False)
 
     def apply(active, cancelled, remaining=lambda: 15):
         return target(active, cancelled, remaining)
 
-    return calls, stop, playback, panel, gate, apply
+    return calls, stop, playback, panel, apply
 
 
 def test_sleep_and_wake_failures_keep_suppression_until_panel_ready(owners):
-    calls, stop, playback, panel, _, target = owners
+    calls, stop, playback, panel, target = owners
     playback.outcome = PlaybackOutcome.BUSY
     assert target(False, stop.is_set) == OperatingResult.UNAVAILABLE
     assert calls == [("playback", True)]
@@ -101,31 +97,10 @@ def test_sleep_and_wake_failures_keep_suppression_until_panel_ready(owners):
     assert not stop.is_set()
 
 
-def test_protection_and_schedule_can_clear_only_their_own_reasons(owners):
-    calls, stop, _, panel, gate, target = owners
-    assert gate.set_protection(True) == OperatingResult.APPLIED
-    panel.status = replace(panel.status, protection_sleep=True)
-    assert target(False, stop.is_set) == OperatingResult.APPLIED
-    # Even degraded protected standby doesn't justify releasing playback.
-    panel.outcome = PanelOutcome.DEGRADED
-    assert target(True, stop.is_set) == OperatingResult.APPLIED
-    assert calls == [("playback", True), ("panel", False), ("panel", True)]
-
-    assert gate.set_schedule(True, lambda: 15) == OperatingResult.APPLIED
-    assert gate.set_protection(False) == OperatingResult.APPLIED
-    assert len(calls) == 3
-    assert target(True, stop.is_set) == OperatingResult.UNAVAILABLE
-    assert calls[-1] == ("panel", True) and len(calls) == 4
-    panel.status = replace(panel.status, protection_sleep=False)
-    panel.outcome = PanelOutcome.READY
-    assert target(True, stop.is_set) == OperatingResult.APPLIED
-    assert calls[-2:] == [("panel", True), ("playback", False)]
-
-
 def test_pending_wake_is_reused_or_superseded_without_playback_release(
     owners, monkeypatch
 ):
-    calls, stop, _, panel, _, target = owners
+    calls, stop, _, panel, target = owners
     assert target(False, stop.is_set) == OperatingResult.APPLIED
     monkeypatch.setattr(operating_target, "PANEL_WAIT_SECONDS", 0)
     panel.outcome = None
@@ -152,17 +127,9 @@ def test_pending_wake_is_reused_or_superseded_without_playback_release(
     ]
 
 
-def test_protected_panel_readiness_without_a_protection_reason_cannot_release(owners):
-    calls, stop, _, panel, _, target = owners
-    assert target(False, stop.is_set) == OperatingResult.APPLIED
-    panel.status = replace(panel.status, protection_sleep=True)
-    assert target(True, stop.is_set) == OperatingResult.UNAVAILABLE
-    assert calls == [("playback", True), ("panel", False), ("panel", True)]
-
-
 @pytest.mark.parametrize("running", [False, True])
 def test_late_playback_command_is_cancelled_or_fatal(owners, running, monkeypatch):
-    calls, stop, playback, _, gate, target = owners
+    calls, stop, playback, _, target = owners
     monkeypatch.setattr(operating_target, "PLAYBACK_QUEUE_SECONDS", 0)
     monkeypatch.setattr(operating_target, "PLAYBACK_RETIRE_SECONDS", 0)
     pending = Future()
@@ -176,11 +143,12 @@ def test_late_playback_command_is_cancelled_or_fatal(owners, running, monkeypatc
     assert stop.is_set() is running
     assert not calls
     if running:
-        assert gate.set_protection(False) == OperatingResult.CLEANUP_FAILED
+        assert target(True, stop.is_set) == OperatingResult.UNAVAILABLE
+        assert not calls
 
 
 def test_panel_cleanup_loss_is_never_playback_release(owners):
-    calls, stop, _, panel, _, target = owners
+    calls, stop, _, panel, target = owners
     assert target(False, stop.is_set) == OperatingResult.APPLIED
     panel.outcome = PanelOutcome.CLEANUP_FAILED
     assert target(True, stop.is_set) == OperatingResult.CLEANUP_FAILED
@@ -190,7 +158,7 @@ def test_panel_cleanup_loss_is_never_playback_release(owners):
 def test_contended_override_cleanup_and_owner_waits_allow_current_reevaluation(
     database, owners, monkeypatch
 ):
-    calls, stop, playback, panel, _, target = owners
+    calls, stop, playback, panel, target = owners
     now = datetime(2026, 9, 7, tzinfo=UTC)
     replace_operating_schedule(database, True, ())
     set_temporary_override(database, True, 1, now=now - timedelta(minutes=2))

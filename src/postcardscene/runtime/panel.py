@@ -31,24 +31,17 @@ class PanelStatus:
     configured_backend: Literal["auto", "cec", "ddc", "signal"] = "auto"
     active_backend: Kind | None = None
     operating_active: bool | None = True
-    protection_sleep: bool = False
     signal_sleep_owned: bool = False
     physical: State = State.UNKNOWN
     signal: State = State.UNKNOWN
     evidence: Literal["physical", "signal_only", "none"] = "none"
     reason: Reason | Literal["settings_unavailable", "wake_delay"] = Reason.UNAVAILABLE
 
-    @property
-    def desired_active(self) -> bool | None:
-        if self.protection_sleep:
-            return False
-        return self.operating_active
-
 
 class PanelCoordinator:
     """Own injected #111 capabilities exclusively. Settings reads must be bounded.
 
-    Intent methods return one generation's Future. Callers use result(timeout=...)
+    apply_operating returns one generation's Future. Callers use result(timeout=...)
     to wait boundedly; timeout does not retract policy. A newer intent supersedes
     the prior pending generation, without a replay queue. Only READY establishes
     effective target convergence for that generation. A status lookup is only
@@ -113,7 +106,7 @@ class PanelCoordinator:
                 self._settled is not result
                 or self.stop_event.is_set()
                 or self._status.state != "ready"
-                or self._status.desired_active is not True
+                or self._status.operating_active is not True
             ):
                 return False
             release()
@@ -130,7 +123,7 @@ class PanelCoordinator:
         # Called under the intent lock, so a reversal cannot open a gap
         # between a sleep intent and the panel's next readback.
         s = self._status
-        if s.desired_active is False:
+        if s.operating_active is False:
             self._wake_verified_at = None
             if s.active_backend in {None, Kind.SIGNAL}:
                 self._signal_handoff = "wake"
@@ -147,12 +140,12 @@ class PanelCoordinator:
             ):
                 self._status = replace(self._status, **changes)
 
-    def _transition_intent(self, *, pending, **changes):
+    def _transition_intent(self, active, pending):
         # Under the intent lock: publish the new target and withdraw readiness
         # together. The last observation still describes the selected backend,
         # not convergence for a different target.
-        status = replace(self._status, state="starting", **changes)
-        if status.desired_active != self._status.desired_active:
+        status = replace(self._status, state="starting", operating_active=active)
+        if active != self._status.operating_active:
             status = replace(status, reason=Reason.UNAVAILABLE)
         self._status = status
         self._hold_signal_for_sleep()
@@ -161,8 +154,8 @@ class PanelCoordinator:
         previous, self._pending = self._pending, pending
         return previous
 
-    def _intent(self, field, value):
-        if type(value) is not bool:
+    def apply_operating(self, active: bool) -> Future[Outcome]:
+        if type(active) is not bool:
             raise ValueError("Panel intent must be boolean")
         result = Future()
         result.set_running_or_notify_cancel()
@@ -170,7 +163,7 @@ class PanelCoordinator:
             if self.stop_event.is_set():
                 outcome = Outcome.STOPPED
             else:
-                previous = self._transition_intent(pending=result, **{field: value})
+                previous = self._transition_intent(active, result)
                 outcome = None
         # Future callbacks may reenter the coordinator; never run them under lock.
         if outcome is not None:
@@ -180,12 +173,6 @@ class PanelCoordinator:
                 previous.set_result(Outcome.SUPERSEDED)
             self._changed.set()
         return result
-
-    def apply_operating(self, active: bool) -> Future[Outcome]:
-        return self._intent("operating_active", active)
-
-    def set_protection(self, sleep: bool) -> Future[Outcome]:
-        return self._intent("protection_sleep", sleep)
 
     def start(self):
         self.thread.start()
@@ -261,7 +248,7 @@ class PanelCoordinator:
             ):
                 return
             if (s.state == "ready" or s.evidence != "none") and (
-                not self._matches(result, s.desired_active)
+                not self._matches(result, s.operating_active)
                 or (result.physical, result.signal) != (s.physical, s.signal)
             ):
                 self._mark_pending(s.active_backend)
@@ -463,7 +450,7 @@ class PanelCoordinator:
             return
         self._publish(configured_backend=settings.display_power_backend)
         with self._lock:
-            generation, active = self._generation, self._status.desired_active
+            generation, active = self._generation, self._status.operating_active
         if active is None:
             return
         self._pass_generation = generation

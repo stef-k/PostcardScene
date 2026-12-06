@@ -180,10 +180,11 @@ V0 executes only `single` Scenes through this worker. A portrait pair is one
 Widget, not two Scene regions. Persisted split layouts are non-executable. Rich
 multi-Widget composition belongs to V1.
 See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md).
-The [planned utility screensaver (#115)](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
+The [planned utility screensaver (#115 Unit B)](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
 is a system-owned presentation in the same trusted SceneCanvas, not another
-Scene, renderer or panel intent. The operating schedule owns scheduled standby
-and wake. Static protection reduces exposure but cannot guarantee panel safety.
+Scene, renderer or panel intent. #115 Unit A makes scheduled operation the sole
+intent for panel standby and wake. Physical qualification remains #116. Static
+protection reduces exposure but cannot guarantee panel safety.
 The [local input contract](architecture/runtime-and-scheduling.md#local-action-admission)
 separates chrome reveal from deliberate saver activation. The
 [presentation contract](architecture/rendering.md#guarded-static-re-presentation-115)

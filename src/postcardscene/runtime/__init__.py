@@ -11,10 +11,7 @@ from postcardscene.power import CecBackend, DdcBackend, SignalBackend
 from postcardscene.runtime.catalog_refresh import CatalogRefreshWorker
 from postcardscene.runtime.controls import ControlsCleanupError
 from postcardscene.runtime.launch import playback_components
-from postcardscene.runtime.operating_target import (
-    PlaybackSuppression,
-    ScheduleOperatingTarget,
-)
+from postcardscene.runtime.operating_target import ScheduleOperatingTarget
 from postcardscene.runtime.output import OutputMonitor
 from postcardscene.runtime.panel import PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl, panel_status
@@ -80,7 +77,6 @@ class RuntimeHost:
         )
         self.panel_coordinator = None
         self.panel_control = None
-        self.suppression = None
         self.schedule_worker = None
         if config is not None and config.get("PANEL_POWER_RUNTIME_ENABLED", False):
             if database is None:
@@ -100,12 +96,14 @@ class RuntimeHost:
             )
             self.panel_control = PanelControl(self.panel_coordinator, self.stop_event)
             if self.playback_worker is not None:
-                self.suppression = PlaybackSuppression(
-                    self.playback_worker, self.stop_event, schedule=True
-                )
                 self.schedule_worker = ScheduleWorker(
                     database,
-                    ScheduleOperatingTarget(self.suppression, self.panel_coordinator),
+                    ScheduleOperatingTarget(
+                        self.playback_worker,
+                        self.panel_coordinator,
+                        self.stop_event,
+                        initially_suppressed=True,
+                    ),
                     self.stop_event,
                 )
 
@@ -175,7 +173,7 @@ class RuntimeHost:
                     self.output_monitor.start()
                     started.append(self.output_monitor)
                 if self.playback_worker is not None:
-                    if self.suppression is None:
+                    if self.schedule_worker is None:
                         self.playback_worker.start()
                     else:
                         self.playback_worker.start(initially_suppressed=True)
