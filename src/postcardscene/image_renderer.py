@@ -63,6 +63,7 @@ class ImageRenderer:
         policy: PathPolicy,
         *,
         cancelled=None,
+        publication=None,
     ) -> ImagePresentation:
         """Replace the current Canvas content and wait for actual decode."""
         try:
@@ -70,21 +71,26 @@ class ImageRenderer:
                 _CANVAS, retire_delivery=self._close_helper
             ) as browser:
                 browser.blank(cancelled=cancelled)
-                self._present(browser, frame, source, policy, cancelled)
+                self._present(browser, frame, source, policy, cancelled, publication)
         except ImageRendererError:
             raise
         except (ChromiumError, CapabilityError) as error:
             raise _browser_failure(error) from None
         return ImagePresentation(len(frame.images))
 
-    def _present(self, browser, frame, source, policy, cancelled):
+    def _present(self, browser, frame, source, policy, cancelled, publication):
         try:
+            if publication is not None and not callable(
+                getattr(browser, "publish_frame", None)
+            ):
+                raise ImageRendererError(FrameFailure.PRESENTATION)
             self._helper = start_image_frame(
                 frame,
                 source,
                 policy,
                 cancelled=cancelled,
                 timeout_seconds=self._timeout,
+                **({"guarded": True} if publication is not None else {}),
             )
             url = self._helper.url
             self._navigate(browser, url, cancelled)
@@ -96,7 +102,10 @@ class ImageRenderer:
             )
             self._wait_for_decode(check)
             self._close_helper()
-            check()
+            if publication is not None:
+                browser.publish_frame(url, publication, cancelled=cancelled)
+            else:
+                check()
         except ImageDeliveryError as error:
             if error.pending_cleanup is not None:
                 self._helper = error.pending_cleanup

@@ -20,6 +20,7 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.playback_configuration import Eligibility, read_active_sequence
 from postcardscene.runtime.canvas_video import CanvasVideo
 from postcardscene.runtime.presentation import (
+    CanvasPublication,
     ContentSnapshot,
     Outcome,
     PresentationError,
@@ -103,6 +104,14 @@ def _check_cancelled(cancelled):
         raise PresentationError(Outcome.CANCELLED)
 
 
+def _static_key(step, target, paused):
+    if isinstance(target, WebTarget):
+        return "web_view", target.url
+    if step.kind == "video":
+        return ("video", step.media) if paused else None
+    return "image", step.media
+
+
 class ScenePresenter:
     """All calls are serialized by PlaybackWorker. No managed launch here."""
 
@@ -117,9 +126,11 @@ class ScenePresenter:
         self._ready = False
         self._cleanup_failed = False
 
-    def show(self, step, *, start_paused, cancelled, observe_configuration=None):
+    def show(
+        self, step, *, start_paused, cancelled, observe_configuration=None, attempt=None
+    ):
         self._require_usable()
-        self._ready = False
+        handed_over = False
         try:
             _check_cancelled(cancelled)
             content = (
@@ -127,34 +138,94 @@ class ScenePresenter:
                 if step.kind == "web_view"
                 else ContentClass.TRUSTED_IMAGE
             )
-            if (
+            retiring = (
                 step.kind == "video"
                 or self._video_active
                 or self._surfaces.active not in (ContentClass.NONE, content)
-            ):
+            )
+            if attempt is not None:
+                config, target = _read_target(
+                    self._database, step, observe_configuration
+                )
+                self._preflight(
+                    attempt, _static_key(step, target, start_paused), retained=True
+                )
+            _check_cancelled(cancelled)
+            if attempt is not None:
+                attempt.before_handover()
+            handed_over = True
+            self._ready = False
+            if retiring:
                 self._stop()
                 _check_cancelled(cancelled)
-            # Take fresh authority after cross-owner retirement, which can wait
-            # on a process group. Replacement I/O uses only detached inputs.
-            config, target = _read_target(self._database, step, observe_configuration)
+            if retiring or attempt is None:
+                config, target = _read_target(
+                    self._database, step, observe_configuration
+                )
+            key = _static_key(step, target, start_paused)
+            self._preflight(attempt, key, retained=False)
             _check_cancelled(cancelled)
-            snapshot = self._present(target, start_paused, cancelled)
+            if isinstance(target, WebTarget):
+
+                def authorize_web():
+                    nonlocal config, key
+                    config, latest = _read_target(
+                        self._database, step, observe_configuration
+                    )
+                    key = _static_key(step, latest, start_paused)
+                    self._preflight(attempt, key, retained=False)
+                    _check_cancelled(cancelled)
+                    return latest
+
+                self._web.show(
+                    target,
+                    cancelled=cancelled,
+                    **({"authorize": authorize_web} if attempt is not None else {}),
+                )
+                snapshot = ContentSnapshot()
+            else:
+                publication = self._publication(
+                    attempt, key, step, target, observe_configuration
+                )
+                snapshot = self._present_media(
+                    target, start_paused, cancelled, publication
+                )
             _check_cancelled(cancelled)
         except (ImageRendererError, WebRendererError, VideoError) as error:
             self._presentation_failed(error)
         except PresentationError as error:
-            if error.outcome != Outcome.CLEANUP_FAILED:
+            if error.outcome != Outcome.CLEANUP_FAILED and (
+                handed_over or (attempt is None and not error.retained)
+            ):
                 self._stop(primary_reason=error.primary_reason or error.outcome)
+            if not handed_over and attempt is not None:
+                error.retained = True
             raise
         self._ready = True
-        return PresentedStep(snapshot, config)
+        return PresentedStep(snapshot, config, key)
 
-    def _present(self, target, start_paused, cancelled):
+    @staticmethod
+    def _preflight(attempt, key, *, retained):
+        if attempt is not None and not attempt.permits(key):
+            raise PresentationError(Outcome.UNAVAILABLE, retained=retained)
+
+    def _publication(self, attempt, key, step, prepared, observe_configuration):
+        if attempt is None or key is None or key != attempt.key:
+            return None
+
+        def authorize():
+            _, target = _read_target(self._database, step, observe_configuration)
+            if target != prepared:
+                raise PresentationError(Outcome.UNAVAILABLE)
+
+        return CanvasPublication(
+            attempt.deadline, attempt.clock, authorize, attempt.serialize
+        )
+
+    def _present_media(self, target, start_paused, cancelled, publication):
         # The adapters blank same-owner content before navigating. Image delivery
         # is already retired on readiness, but the decoded document stays visible.
-        if isinstance(target, WebTarget):
-            self._web.show(target, cancelled=cancelled)
-        elif isinstance(target, _VideoTarget):
+        if isinstance(target, _VideoTarget):
             # C1's decoded image can be blanked in place. Transitioning into
             # or out of video retires the whole browser and delivery authority.
             self._video_active = True
@@ -165,11 +236,41 @@ class ScenePresenter:
                 audio_volume=target.audio_volume,
                 start_paused=start_paused,
                 cancelled=cancelled,
+                **({"publication": publication} if publication is not None else {}),
             )
         else:
             frame, source = target
-            self._image.show(frame, source, self._policy, cancelled=cancelled)
+            self._image.show(
+                frame,
+                source,
+                self._policy,
+                cancelled=cancelled,
+                **({"publication": publication} if publication is not None else {}),
+            )
         return ContentSnapshot()
+
+    def show_saver(self, timezone, *, cancelled):
+        self._require_usable()
+        _check_cancelled(cancelled)
+        self._stop()
+        try:
+            with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
+                browser.show_utility(timezone, cancelled=cancelled)
+            _check_cancelled(cancelled)
+        except (ChromiumError, CapabilityError) as error:
+            self._presentation_failed(error)
+        except PresentationError as error:
+            self._stop(primary_reason=error.outcome)
+            raise
+        self._ready = True
+
+    def update_saver(self, timezone, *, cancelled):
+        self._require_usable()
+        try:
+            with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
+                browser.update_utility(timezone, cancelled=cancelled)
+        except (ChromiumError, CapabilityError) as error:
+            self._presentation_failed(error)
 
     def _presentation_failed(self, error):
         reason = error.reason

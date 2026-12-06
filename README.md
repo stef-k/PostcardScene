@@ -112,7 +112,7 @@ if you had paused it. The panel coordinator can use:
 
 The host remains running while the panel sleeps so the web interface, scheduler, media catalog reconciliation, and later integrations can continue.
 
-The planned [static-content protection and utility screensaver](docs/operations/display.md#utility-screensaver-planned-115) will prefer different content when playback is running and show a subtle moving clock and date when needed. It will not request panel standby. Existing renderer supervision and safe blanking remain separate.
+The [static-content protection and utility screensaver](docs/operations/display.md#utility-screensaver-115) prefers different content when playback is running and shows a dim moving clock and date when needed. It does not request panel standby. Existing renderer supervision and safe blanking remain separate.
 
 The shared session foundation uses native Wayland/labwc on Raspberry Pi 4/5
 ARM64. **Ubuntu Server LTS** is qualified first. Raspberry Pi OS 64-bit stays

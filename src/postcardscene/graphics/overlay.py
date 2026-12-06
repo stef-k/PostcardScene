@@ -14,20 +14,27 @@ from ._capability import (
 )
 from .control_protocol import (
     MAX_MESSAGE_BYTES,
+    POINTER_ENTER,
+    POINTER_MOVE,
     REQUEST_NONCE_BYTES,
     REQUEST_SEQUENCE_WIDTH,
     VIDEO_ACTIONS,
     Action,
     ControlState,
+    valid_request_id,
 )
 
 _ACTIONS = frozenset(action.value.encode("ascii") for action in Action)
+_EVENTS = _ACTIONS | {POINTER_ENTER.encode(), POINTER_MOVE.encode()}
 
 
 def _decode_action(line):
-    if line not in _ACTIONS:
+    if line in _EVENTS:
+        return None  # An action without its producing paint has no authority.
+    tag, _, action = line.partition(b" ")
+    if not valid_request_id(tag) or action not in _EVENTS:
         raise CapabilityError("protocol_failed")
-    return line.decode("ascii")
+    return tag, action.decode("ascii")
 
 
 class Overlay:
@@ -39,6 +46,7 @@ class Overlay:
         self.visible = False
         self._events = deque(maxlen=16)
         self._reply = None
+        self._paint = None
         self._request_sequence = 0
         self._retirement_failure = None
 
@@ -96,7 +104,7 @@ class Overlay:
             # The helper applies state before its reply. Earlier validated
             # video actions belong to the old paint, not the new controls.
             self._events = deque(
-                (action for action in self._events if action not in VIDEO_ACTIONS),
+                (event for event in self._events if event[1] not in VIDEO_ACTIONS),
                 maxlen=self._events.maxlen,
             )
         self._drain(deadline, keep_actions=True)
@@ -130,6 +138,7 @@ class Overlay:
             self._process.send(f"{tag} {command}", deadline)
             self._reply = tag.encode("ascii") + b" " + reply
             self._expect_reply(deadline, discard_video_actions=discard_video_actions)
+            self._paint = tag.encode("ascii")
         except CapabilityError as error:
             self._finish(error)
 
@@ -161,7 +170,9 @@ class Overlay:
             # A complete frame can survive its producer in either queue. Decode
             # it, but never release an action from a peer already known lost.
             self._require_peer()
-            return action
+            return (
+                action[1] if action is not None and action[0] == self._paint else None
+            )
         except CapabilityError as error:
             if error.reason == "timeout":
                 return None
@@ -204,6 +215,7 @@ class Overlay:
             else:
                 self._process = None
                 self._reply = None
+                self._paint = None
                 self._retirement_failure = None
         if uncertain:
             if self._retirement_failure is None:

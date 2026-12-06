@@ -120,8 +120,8 @@ def test_policy_roundtrip_unavailable_and_atomic_validation(display_ui, monkeypa
         "HDMI-CEC → DDC/CI → signal",
         "actual wake transition",
         "cannot be disabled",
-        "not enforced yet",
-        "It will not request panel standby.",
+        "Playback uses it to limit unchanged",
+        "It does not request panel standby.",
     ):
         assert explanation in page
 

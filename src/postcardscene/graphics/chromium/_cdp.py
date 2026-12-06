@@ -6,9 +6,10 @@ import re
 import socket
 import struct
 import time
+from contextlib import nullcontext, suppress
 
 from websockets.exceptions import WebSocketException
-from websockets.sync.client import connect
+from websockets.sync.client import ClientConnection, connect
 
 from ._errors import ChromiumError, Deadline, Failure
 from ._launch import BLACK_PAGE, OwnedProcess, Profile, owned_file
@@ -17,6 +18,49 @@ MESSAGE_LIMIT = 256 * 1024
 _LOGGER = logging.Logger("postcardscene.private_cdp")
 _LOGGER.addHandler(logging.NullHandler())
 _LOGGER.propagate = False
+
+
+class _CDPConnection(ClientConnection):
+    """Use the sync reader, but own the deadline of each CDP frame write."""
+
+    def send_command(self, wire, deadline, failure, serialize_send):
+        payload = wire.encode()
+        # Connection.send() acquires this mutex without a timeout. Wait
+        # without the playback mailbox and recheck cancellation on acquisition.
+        while not self.protocol_mutex.acquire(timeout=deadline.check(failure)):
+            pass
+        try:
+            deadline.check(failure)
+            self.protocol.send_text(payload)
+            frames = self.protocol.data_to_send()
+            if len(frames) != 1 or not frames[0]:
+                raise OSError("expected a single CDP frame")
+            frame = frames[0]
+            # Nothing enqueued in the protocol can flush a cancelled command.
+            # Only the final decision and the ready, nonblocking socket write
+            # share the mailbox with stop/intent. No I/O retry holds that lock.
+            with serialize_send():
+                deadline.check(failure)
+                written = self.socket.send(frame, socket.MSG_DONTWAIT)
+            if written != len(frame):
+                raise OSError("incomplete CDP frame")
+        except OSError:
+            # A partial frame cannot be followed by another command.
+            with suppress(OSError):
+                self.disconnect()
+            raise
+        finally:
+            self.protocol_mutex.release()
+
+    def disconnect(self):
+        # Retirement kills and verifies the owned browser separately. A close
+        # handshake would queue on the same mutex we may just have timed out on.
+        with suppress(OSError):
+            self.socket.shutdown(socket.SHUT_RDWR)
+        try:
+            self.socket.close()
+        finally:
+            self.recv_messages.close()  # Wake a reader paused at the queue limit.
 
 
 def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline):
@@ -50,8 +94,8 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
             transport = socket.create_connection(
                 ("127.0.0.1", int(match[1])), timeout=pause
             )
-            # websockets bounds receives/messages/queues, but sendall uses a
-            # blocking socket. Bound kernel writes without disrupting its reader.
+            # The library still uses sendall for handshake and automatic
+            # control traffic. Bound those writes without disrupting its reader.
             transport.setsockopt(
                 socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("ll", 0, 50000)
             )
@@ -67,6 +111,7 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
                 max_size=MESSAGE_LIMIT,
                 max_queue=8,
                 logger=_LOGGER,
+                create_connection=_CDPConnection,
             )
             return connection
         except TimeoutError:
@@ -160,7 +205,37 @@ class PageControl:
 
     def video(self, url, expression, deadline, *, user_gesture):
         failure = Failure.VIDEO_TIMEOUT
+        status = self.evaluate_frame(url, expression, deadline, failure, user_gesture)
+        if not isinstance(status, dict):
+            raise ChromiumError(Failure.CDP_FAILED)
+        return status
+
+    def evaluate_frame(
+        self,
+        url,
+        expression,
+        deadline,
+        failure,
+        user_gesture=False,
+        *,
+        serialize_send=nullcontext,
+    ):
         self.check_frame(url, deadline, failure)
+        value = self.evaluate(
+            expression, deadline, failure, user_gesture, serialize_send=serialize_send
+        )
+        self.check_frame(url, deadline, failure)
+        return value
+
+    def evaluate(
+        self,
+        expression,
+        deadline,
+        failure,
+        user_gesture=False,
+        *,
+        serialize_send=nullcontext,
+    ):
         result, _ = self._call(
             "Runtime.evaluate",
             {
@@ -170,13 +245,12 @@ class PageControl:
             },
             deadline,
             failure,
+            serialize_send=serialize_send,
         )
         remote = result.get("result")
-        status = remote.get("value") if isinstance(remote, dict) else None
-        if "exceptionDetails" in result or not isinstance(status, dict):
+        if "exceptionDetails" in result or not isinstance(remote, dict):
             raise ChromiumError(Failure.CDP_FAILED)
-        self.check_frame(url, deadline, failure)
-        return status
+        return remote.get("value")
 
     def _check(self, deadline: Deadline, failure: Failure) -> float:
         if self.process.exited():
@@ -220,15 +294,25 @@ class PageControl:
                 continue
             return message
 
-    def _call(self, method, params, deadline, failure, *, browser=False):
+    def _call(
+        self,
+        method,
+        params,
+        deadline,
+        failure,
+        *,
+        browser=False,
+        serialize_send=nullcontext,
+    ):
         self._check(deadline, failure)
         self._sequence += 1
         message = {"id": self._sequence, "method": method, "params": params}
         session = None if browser else self._session
         if session is not None:
             message["sessionId"] = session
+        wire = json.dumps(message)
         try:
-            self.connection.send(json.dumps(message))
+            self.connection.send_command(wire, deadline, failure, serialize_send)
         except (OSError, WebSocketException):
             self._check(deadline, failure)
             raise ChromiumError(Failure.CDP_FAILED) from None
@@ -339,6 +423,6 @@ class PageControl:
 
     def close(self):
         try:
-            self.connection.close()
+            self.connection.disconnect()
         except (OSError, WebSocketException):
             raise ChromiumError(Failure.CLEANUP_FAILED) from None

@@ -18,13 +18,13 @@ CHUNK_BYTES = 64 * 1024
 
 
 class FrameServer(HTTPServer):
-    def __init__(self, connection, frame, source, policy, token):
+    def __init__(self, connection, frame, source, policy, token, guarded=False):
         self.connection = connection
         self.frame = frame
         self.source = source
         self.policy = policy
         self.prefix = f"/{token}/"
-        self.page, self.csp = frame_page(frame)
+        self.page, self.csp = frame_page(frame, guarded)
         self.terminal = None
         self.last_progress = 0.0
         super().__init__(("127.0.0.1", 0), FrameRequest)
@@ -138,9 +138,9 @@ class FrameRequest(BaseHTTPRequestHandler):
         )
 
 
-def frame_worker(connection, frame, source, policy, token):
+def frame_worker(connection, frame, source, policy, token, guarded=False):
     try:
-        with FrameServer(connection, frame, source, policy, token) as server:
+        with FrameServer(connection, frame, source, policy, token, guarded) as server:
             connection.send(("listening", server.server_port))
             while server.terminal is None:
                 server.handle_request()

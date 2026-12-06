@@ -1,6 +1,7 @@
 """C3 wiring with the real host, mailbox, presenter and local input endpoint."""
 
 import sys
+from queue import Empty, Queue
 from threading import Event, Thread
 from types import SimpleNamespace
 
@@ -72,6 +73,7 @@ def endpoints(monkeypatch):
     browsers = {}
     overlay_starts = []
     overlay_stops = []
+    actions = Queue()
 
     def browser(session, context, spec):
         assert context not in browsers
@@ -80,7 +82,10 @@ def endpoints(monkeypatch):
 
     def overlay(session, system_python):
         def receive(*, timeout_seconds, cancelled):
-            Event().wait(0.005)
+            try:
+                return actions.get(timeout=0.01)
+            except Empty:
+                return None
 
         return SimpleNamespace(
             command=(system_python,),
@@ -94,7 +99,11 @@ def endpoints(monkeypatch):
     monkeypatch.setattr(launch, "ChromiumController", browser)
     monkeypatch.setattr(launch, "Overlay", overlay)
     return SimpleNamespace(
-        calls=calls, browsers=browsers, starts=overlay_starts, stops=overlay_stops
+        calls=calls,
+        browsers=browsers,
+        starts=overlay_starts,
+        stops=overlay_stops,
+        actions=actions,
     )
 
 
@@ -179,6 +188,8 @@ def test_runtime_reuses_local_controls_and_retires_lost_paused_owner(
         ready.set()
         wait_for(lambda: host.controls.status.available)
         emit(session, "next")
+        wait_for(lambda: host.controls._painted_scope is not None)
+        endpoints.actions.put("next")
         wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/1")
         actions = [action for _, action in endpoints.calls[2:]]
         assert actions[:2] == ["blank", "https://example.test/0"]
@@ -196,15 +207,23 @@ def test_runtime_reuses_local_controls_and_retires_lost_paused_owner(
             and playback_thread.is_alive()
         )
         assert host.playback_worker.status.state == "playing"
-        emit(session, "previous")
+        wait_for(lambda: host.controls._painted_scope is not None)
+        endpoints.actions.put("previous")
         wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/0")
-        emit(session, "toggle_pause")
+        endpoints.actions.put("toggle_pause")
         wait_for(lambda: host.playback_worker.status.state == "paused")
         before = len(endpoints.calls)
         endpoints.browsers[BrowserContext.UNTRUSTED_WEB].dead = True
-        wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/1")
-        wait_for(lambda: host.playback_worker.status.state == "paused")
+        wait_for(lambda: endpoints.calls[-1][1] == "saver")
+        assert host.playback_worker.status.paused
         assert endpoints.calls[before][1] == "stop"
+        wait_for(
+            lambda: (
+                host.controls._painted_scope is host.playback_worker.local_snapshot()[2]
+            )
+        )
+        endpoints.actions.put("next")
+        wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/1")
     finally:
         host.request_shutdown()
         owner.join(8)

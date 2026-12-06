@@ -166,8 +166,8 @@ until re-enabled; disabling does not erase selection or its occurrences.
 Set **Fallback Scene dwell in seconds** with **Save fallback dwell**. Its default
 is **30 seconds**, and accepted values are integers **1–86400**. It applies only
 to otherwise untimed image, portrait-pair and web Scenes, not untimed video. This
-normal progression setting is separate from the planned
-[maximum static duration](operations/display.md#utility-screensaver-planned-115).
+normal progression setting is separate from the
+[maximum static duration](operations/display.md#utility-screensaver-115).
 Each Settings button saves only its own setting.
 
 The playback worker consumes active/composition changes at its next display-step
@@ -208,18 +208,10 @@ scripts/timers running, and video pauses. Previous/Next while paused select and
 hold the target; a new video starts paused. Restart begins a fresh unpaused epoch.
 
 Controls are hidden initially and hide after **5 seconds** without local activity,
-even while paused. Keyboard/button activity reveals and resets the timer; playback
+even while paused. On-screen button activity resets the timer; playback
 status updates do not. Move the pointer to, click, or touch the **bottom 8 logical
 pixels** to reveal the panel. Pointer movement elsewhere on content does not reveal
 it. The edge hotspot is disabled while the panel is visible or output is suppressed.
-
-| Key | Action |
-| --- | --- |
-| Left / Right | Previous / Next |
-| Space | Play/Pause |
-| Ctrl+Left / Ctrl+Right | Seek back / forward 10 seconds |
-| M | Toggle mute |
-| Up / Down | Volume +10 / -10, capped at 0–100 |
 
 Seek buttons appear only for seekable active video; mute and volume buttons appear
 only when video audio control is available. Unsupported actions do not interrupt
@@ -230,21 +222,19 @@ and the active Chrome player must open that output. Playback stays silent
 when the clip has no audio track or the designated output cannot be used.
 If an opted-in clip starts at volume zero, **Volume +10** can try the configured
 route. The other audio controls appear once the route is confirmed.
-The compositor reserves these keys for playback regardless of content focus;
-general web-page keyboard interaction is outside V0. There is no remote web
-playback API. See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md)
-for the native compositor input evidence and its physical-peripheral limits.
+The appliance uses the on-screen controls instead of the former compositor
+playback shortcuts. Those reserved keys are inert because delayed invocations
+cannot prove when the original key action happened. There is no remote web
+playback API. The [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md)
+records the earlier native input baseline and its physical-peripheral limits.
 
-The planned #115 clock/date screensaver will use the bottom-edge hotspot and
-the on-screen controls. #115 will turn off the compositor playback shortcuts
-listed above because a delayed key cannot be tied to the playback state that
-received it. This also applies during ordinary playback after a recovery or wake.
+The #115 clock/date screensaver uses the bottom-edge hotspot and on-screen controls.
 Click or touch the saver hotspot to try to reveal the retained presentation
 without changing Pause. Moving the pointer within the hotspot can show only
 the controls. Pointer entry alone, a parked pointer or controls auto-hide
-will not reveal held content or reset its age. Previous/Next will navigate once
-and preserve Pause, without choosing the expired content. Play/Pause will
-toggle once and try to reveal the held presentation in the resulting state.
+does not reveal held content or reset its age. Previous/Next navigate once
+and preserve Pause, without choosing the expired content. Play/Pause toggles
+once and tries to reveal the held presentation in the resulting state.
 A successful deliberate reveal can restart the static interval. An outage
 does not reset it. While paused, only the unexpired held presentation can
 return automatically, and it must be ready and safe to show before its original

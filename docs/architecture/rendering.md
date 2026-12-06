@@ -35,10 +35,11 @@ nor alternate engines justify replacing that foundation. The installed Ubuntu/Pi
 physical 1080p graphics evidence. #76 qualifies video after #93, independently
 of native 4K HDMI, whose physical qualification is deferred to #194.
 
-## System utility presentation (planned #115)
+## System utility presentation (#115)
 
-Serve the bundled clock/date document through the existing trusted SceneCanvas
-controller and single shared surface owner. It is neither a stored Scene/Widget
+The existing trusted SceneCanvas serves the bundled clock/date document
+as a local data document under the single shared surface owner. It needs no
+media delivery helper. Updating the timezone does not remap the clock. It is neither a stored Scene/Widget
 nor a third-party Web Scene. Reuse trusted navigation/readiness, cancellation,
 blanking and verified retirement. Never leave video/audio or an isolated web
 owner running behind the saver. A failing Canvas degrades to safe black and
@@ -122,7 +123,7 @@ by the consumption count. It owns display-step history, dwell execution,
 Previous/Next, Play/Pause and common auto-hiding controls. Scene duration and
 Sequence overrides remain #19/#20 configuration. Shared transitions remain #8;
 #57 may use a simple fixed image-local fade without another Widget option.
-#115 owns the planned static presentation precaution, including while paused.
+#115 owns the static presentation precaution, including while paused.
 
 ### Trusted image frame delivery (#57)
 
@@ -504,7 +505,7 @@ login provisioning nor session portability. #64 owns profile/process lifecycle;
 no profile wipe/copy machinery is added to emulate incognito.
 
 Scene duration and Sequence overrides own dwell, executed later by #8. Each new
-web presentation navigates freshly. A candidate rejected by the planned
+web presentation navigates freshly. A candidate rejected by the
 [#115 preflight](#isolated-web-preflight) is not a new presentation. V0 has no
 web-specific duration or periodic reload option. Third-party pages may continue
 their own scripts/timers/network; Pause holds Scene progression without freezing
@@ -539,7 +540,7 @@ security gates remain separate.
 
 ## Guarded static re-presentation (#115)
 
-This is planned behavior. Trusted same-key media retaining its original
+Trusted same-key media retaining its original
 interval requires guarded publication. A foreground web candidate matching
 the active exposure's configured URL is rejected before target navigation.
 A genuinely different URL may paint provisionally before authoritative
@@ -559,8 +560,8 @@ ownership.
 
 ### Trusted SceneCanvas publication
 
-The current image and video documents can paint before their adapter reports
-readiness. Guard every trusted single image, ordered portrait pair or paused
+Ordinary unguarded media may paint before the adapter reports readiness.
+The same-key path guards every trusted single image, ordered portrait pair or paused
 video frame attempt that retains the original static interval, whatever time
 remains. This includes early Previous/Next, normal dwell rollover, history
 replay and running or paused recovery. Inspect without committing and
@@ -576,12 +577,22 @@ deadline in the same trusted Canvas operation that enables paint, without
 deferring the change to a later callback. Bind publication to the exact
 prepared document/candidate and the serialized presentation that owns it.
 Order it against invalidation under the existing ownership and cancellation
-rules. A stale, superseded or cancelled operation cannot later reveal its
-document. If the owner cannot establish current authority there, refuse
-publication. Compare to the worker's monotonic cutoff in the same timebase or
+rules. Refuse publication if the owner cannot establish current authority
+for that document. Compare to the worker's monotonic cutoff in the same timebase or
 using a conservative monotonic translation that cannot extend it. Do not start
 a fresh timer when the document, readiness result or reveal command arrives.
-At or after the cutoff, reject without making the content paintable.
+At or after the cutoff, reject without making the content paintable. The
+controller samples the prepared document’s monotonic clock before reading
+the worker clock, so transport time and a timer-resolution margin can only
+shorten the allowance. The controller acquires the WebSocket protocol mutex
+within the CDP deadline and prepares and removes the frame from the protocol's
+outgoing queue before taking the playback mailbox. Only the final cancellation
+and deadline check and a nonblocking socket write are ordered against mailbox
+intent and shared shutdown. If shutdown wins, no reveal bytes are written.
+If dispatch wins, the same owner retains the document through
+acknowledgment or verified browser retirement. Uncertain retirement is fatal.
+In the exact document, one synchronous operation checks
+readiness and cutoff, then removes the hiding attribute for the whole layer.
 
 A controller-side check before sending a reveal, a browser load milestone,
 or a later worker readiness result is not the publication gate. A delayed

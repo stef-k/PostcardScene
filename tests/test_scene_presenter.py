@@ -87,6 +87,11 @@ class Browser:
     def browser_exited(self):
         return self.dead
 
+    def show_utility(self, timezone, *, cancelled):
+        assert self.url is None
+        self.calls.append((self.context, "saver"))
+        self.url = "utility"
+
     def stop(self):
         self.calls.append((self.context, "stop"))
         self.on_stop()
@@ -225,7 +230,7 @@ def test_worker_reuses_canvas_and_replays_exact_pairs_and_current_web(
         rendering.web.on_blank = change_dwell_during_presentation
         command(worker, "previous")
         assert rendering.web.url == NEW_URL
-        assert worker.status.paused and worker.status.remaining_seconds == 12
+        assert worker.status.paused and worker.status.remaining_seconds == 20
         assert NEW_URL not in repr(worker.status)
         rendering.trusted.on_stop = lambda: None
         rendering.web.on_blank = outside_database

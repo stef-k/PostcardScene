@@ -61,14 +61,25 @@ class Endpoint:
 def controls():
     submitted = []
 
-    def submit(*command, video_ticket):
+    def submit(*command, video_ticket, scope):
         submitted.append(command)
         result = Future()
         result.set_result(Outcome.OK)
         return result
 
-    playback = SimpleNamespace(status=PlaybackStatus(), submit=submit)
-    playback.control_snapshot = lambda: (playback.status, None)
+    playback = SimpleNamespace(
+        status=PlaybackStatus(),
+        submit_local=submit,
+        scope=object(),
+        ticket=None,
+        saver=False,
+    )
+    playback.local_snapshot = lambda: (
+        playback.status,
+        playback.ticket,
+        playback.scope,
+        playback.saver,
+    )
     clock = SimpleNamespace(now=0.0)
     instance = Controls(
         playback, Endpoint(), Endpoint(), Event(), clock=lambda: clock.now
@@ -81,7 +92,7 @@ def test_visibility_activity_and_suppression_never_change_pause(controls):
     owner.playback.status = PlaybackStatus(paused=True, state="paused")
     owner.refresh()
     assert owner.overlay.states[-1] == ControlState(enabled=True)
-    owner.activity("activity")
+    owner.activity("activity", scope=owner.playback.scope)
     owner.refresh()
     assert owner.overlay.states[-1].visible and owner.overlay.states[-1].paused
     clock.now = 4.9
@@ -90,7 +101,7 @@ def test_visibility_activity_and_suppression_never_change_pause(controls):
     clock.now = 5.0
     owner.refresh()
     assert not owner.overlay.states[-1].visible
-    owner.activity("next")
+    owner.activity("next", scope=owner.playback.scope)
     owner.refresh()
     assert submitted == [("next", None)]
     owner.playback.status = replace(
@@ -98,7 +109,7 @@ def test_visibility_activity_and_suppression_never_change_pause(controls):
     )
     owner.refresh()
     assert owner.overlay.states[-1] == ControlState()
-    owner.activity("next")
+    owner.activity("next", scope=owner.playback.scope)
     assert submitted == [("next", None)]
     owner.playback.status = replace(
         owner.playback.status, reason="ready", output_suppressed=False
@@ -109,11 +120,14 @@ def test_visibility_activity_and_suppression_never_change_pause(controls):
 
 def test_actions_capabilities_and_bounded_feedback(controls):
     owner, _, submitted = controls
+    owner.refresh()
     for action in Action:
-        owner.activity(action)
+        owner.activity(action, scope=owner.playback.scope)
     assert submitted == [("previous", None), ("toggle_pause", None), ("next", None)]
     video = ContentSnapshot(seekable=True, audio_available=True, muted=True, volume=95)
     owner.playback.status = PlaybackStatus(kind="video", video=video)
+    owner.playback.ticket = object()
+    owner.refresh()
     for action in (
         Action.SEEK_BACK,
         Action.SEEK_FORWARD,
@@ -121,7 +135,7 @@ def test_actions_capabilities_and_bounded_feedback(controls):
         Action.VOLUME_DOWN,
         Action.VOLUME_UP,
     ):
-        owner.activity(action)
+        owner.activity(action, scope=owner.playback.scope)
     assert submitted[3:] == [
         ("seek_relative", -10),
         ("seek_relative", 10),
@@ -132,14 +146,15 @@ def test_actions_capabilities_and_bounded_feedback(controls):
     owner.playback.status = PlaybackStatus(
         kind="video", video=ContentSnapshot(volume=0)
     )
-    owner.activity(Action.VOLUME_DOWN)
-    owner.activity(Action.TOGGLE_MUTE)
-    owner.activity(Action.VOLUME_UP)
+    owner.refresh()
+    owner.activity(Action.VOLUME_DOWN, scope=owner.playback.scope)
+    owner.activity(Action.TOGGLE_MUTE, scope=owner.playback.scope)
+    owner.activity(Action.VOLUME_UP, scope=owner.playback.scope)
     assert submitted[8:] == [("set_volume", 10)]
     pending = Future()
-    owner.playback.submit = lambda *_, **_kwargs: pending
-    owner.activity("next")
-    owner.activity("previous")
+    owner.playback.submit_local = lambda *_, **_kwargs: pending
+    owner.activity("next", scope=owner.playback.scope)
+    owner.activity("previous", scope=owner.playback.scope)
     assert owner.feedback == Outcome.BUSY
     pending.set_result(Outcome.UNAVAILABLE)
     owner.refresh()
@@ -147,10 +162,10 @@ def test_actions_capabilities_and_bounded_feedback(controls):
     owner.playback.status = PlaybackStatus(
         kind="video", video=replace(video, ended=True)
     )
-    owner.activity("seek_forward_10")
+    owner.activity("seek_forward_10", scope=owner.playback.scope)
     assert owner.feedback == Outcome.UNAVAILABLE
     with pytest.raises(ValueError):
-        owner.activity("https://secret")
+        owner.activity("https://secret", scope=owner.playback.scope)
 
 
 def test_queued_overlay_seek_cannot_target_the_next_video(controls):
@@ -159,8 +174,14 @@ def test_queued_overlay_seek_cannot_target_the_next_video(controls):
         kind="video", video=ContentSnapshot(seekable=True)
     )
     ticket = object()
-    owner.playback.control_snapshot = lambda: (owner.playback.status, ticket)
-    owner.activity("activity")
+    owner.playback.local_snapshot = lambda: (
+        owner.playback.status,
+        ticket,
+        owner.playback.scope,
+        False,
+    )
+    owner.refresh()
+    owner.activity("activity", scope=owner.playback.scope)
     owner.refresh()
     old_paint = owner.overlay.states[-1]
     compositor_turns = iter((False, True))
@@ -176,8 +197,8 @@ def test_queued_overlay_seek_cannot_target_the_next_video(controls):
     with pytest.raises(CapabilityError, match="cancelled"):
         owner._serve()
     assert not submitted
-    assert owner.overlay.states == [old_paint, old_paint]
-    owner.activity("seek_forward_10", from_overlay=True)
+    assert owner.overlay.states[-2:] == [old_paint, old_paint]
+    owner.activity("seek_forward_10", scope=owner.playback.scope)
     assert submitted == [("seek_relative", 10)]
 
 
@@ -186,7 +207,8 @@ def test_progress_refresh_does_not_extend_visibility(controls):
     owner.playback.status = PlaybackStatus(
         kind="video", video=ContentSnapshot(seekable=True)
     )
-    owner.activity("activity")
+    owner.refresh()
+    owner.activity("activity", scope=owner.playback.scope)
     owner.refresh()
     for now in (1, 3, 5):
         clock.now = now
@@ -196,7 +218,7 @@ def test_progress_refresh_does_not_extend_visibility(controls):
         )
         owner.refresh()
     assert not owner.overlay.states[-1].visible
-    assert len(owner.overlay.states) == 2
+    assert len(owner.overlay.states) == 3
 
 
 def test_coordinator_shutdown_and_degraded_vs_uncertain_cleanup(controls):
@@ -413,9 +435,11 @@ def test_compositor_input_cannot_dispatch_after_overlay_exit(
     monkeypatch.setattr(channel, "receive", receive_across_exit)
     submitted = []
     playback = SimpleNamespace(
-        status=PlaybackStatus(), submit=lambda *cmd, **kwargs: submitted.append(cmd)
+        status=PlaybackStatus(),
+        submit_local=lambda *cmd, **kwargs: submitted.append(cmd),
     )
-    playback.control_snapshot = lambda: (playback.status, None)
+    scope = object()
+    playback.local_snapshot = lambda: (playback.status, None, scope, False)
     owner = Controls(playback, overlay, channel, Event())
     assert owner._attempt() is not malformed
     assert not submitted
@@ -447,7 +471,7 @@ def test_closed_state_and_stream_framing():
         with pytest.raises(ValueError, match="^invalid_state$"):
             decode_state(invalid)
     panel = SimpleNamespace(
-        state=ControlState(), update=lambda value: setattr(panel, "state", value)
+        state=ControlState(), update=lambda value, _tag: setattr(panel, "state", value)
     )
     frames = []
     tag1, tag2 = "a" * REQUEST_ID_WIDTH, "b" * REQUEST_ID_WIDTH
@@ -508,23 +532,22 @@ def test_button_vocabulary_and_fixed_production_mapping():
         (Action.VOLUME_UP, "Volume +10")
     ]
     tree = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
-    expected = {
-        "Left": "previous",
-        "Right": "next",
-        "space": "toggle_pause",
-        "C-Left": "seek_back_10",
-        "C-Right": "seek_forward_10",
-        "m": "toggle_mute",
-        "Up": "volume_up_10",
-        "Down": "volume_down_10",
+    bindings = {
+        binding.get("key"): binding.find("action")
+        for binding in tree.findall("./keyboard/keybind")
     }
-    actual = {}
-    for binding in tree.findall("./keyboard/keybind"):
-        action = binding.find("action")
-        if action.attrib == {"name": "None"}:
-            continue
-        assert action.attrib == {"name": "Execute"}
-        executable, event = action.findtext("command").split()
-        assert executable == "/opt/postcardscene/venv/bin/postcardscene-input-emitter"
-        actual[binding.get("key")] = Action(event).value
-    assert actual == expected
+    assert set(bindings) == {
+        "W-Return",
+        "Left",
+        "Right",
+        "space",
+        "C-Left",
+        "C-Right",
+        "m",
+        "Up",
+        "Down",
+    }
+    assert all(
+        action.attrib == {"name": "None"} and len(action) == 0
+        for action in bindings.values()
+    )

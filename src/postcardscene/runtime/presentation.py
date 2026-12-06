@@ -1,6 +1,6 @@
 """Typed, target-free execution boundary for V0 playback."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Callable, Protocol
 
@@ -18,11 +18,14 @@ class Outcome(StrEnum):
 
 
 class PresentationError(Exception):
-    def __init__(self, outcome: Outcome, *, primary_reason: StrEnum | None = None):
+    def __init__(
+        self, outcome: Outcome, *, primary_reason: StrEnum | None = None, retained=False
+    ):
         self.primary_reason = (
             primary_reason if isinstance(primary_reason, StrEnum) else None
         )
         self.outcome = Outcome(outcome)
+        self.retained = retained
         super().__init__(self.outcome.value)
 
 
@@ -36,6 +39,7 @@ class ContentSnapshot:
     audio_available: bool = False
     muted: bool | None = None
     volume: int | None = None
+    frame_seconds: float | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,40 @@ class PresentedStep:
 
     content: ContentSnapshot
     configuration: PlaybackConfiguration
+    static_key: tuple | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class CanvasPublication:
+    """Authority to publish one prepared trusted media document before its cutoff."""
+
+    end: float
+    clock: Callable
+    authorize: Callable
+    serialize: Callable
+
+
+@dataclass(frozen=True, repr=False)
+class StaticAttempt:
+    """Private exposure rules for one attempt through the existing presenter."""
+
+    key: tuple | None
+    deadline: float | None
+    clock: Callable
+    serialize: Callable
+    before_handover: Callable
+    match: str = "either"
+
+    def permits(self, key):
+        same = key is not None and key == self.key
+        if not same:
+            return self.match != "held"
+        return (
+            self.match != "different"
+            and key[0] != "web_view"
+            and self.deadline is not None
+            and self.clock() < self.deadline
+        )
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,6 @@
 import logging
 from dataclasses import dataclass
 from enum import StrEnum
-from threading import Event
 
 from postcardscene.graphics import WaylandSession
 from postcardscene.graphics.mutation import DisplayMutationGuard
@@ -15,6 +14,7 @@ from postcardscene.runtime.operating_target import ScheduleOperatingTarget
 from postcardscene.runtime.output import OutputMonitor
 from postcardscene.runtime.panel import PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl, panel_status
+from postcardscene.runtime.playback import RuntimeStop
 from postcardscene.runtime.schedule import ScheduleWorker
 
 
@@ -53,7 +53,7 @@ class RuntimeHost:
     """
 
     def __init__(self, database=None, policy=None, config=None):
-        self.stop_event = Event()
+        self.stop_event = RuntimeStop()
         self._status = RuntimeStatus(Lifecycle.STARTING, _SUMMARIES[Lifecycle.STARTING])
         self._has_run = False
         if (database is None) != (policy is None):

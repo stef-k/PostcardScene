@@ -179,7 +179,7 @@ manual operating controls. Physical standby/wake remains #116.
 
 #110 persists the backend choice (`auto|cec|ddc|signal`, automatic CEC -> DDC
 -> signal priority and strict explicit selection), wake delay (0–30 seconds,
-default 5), and currently unenforced maximum static duration (300–14400
+default 5), and maximum static duration (300–14400
 seconds, default 1800). #111–#114 supply bounded hardware owners, verified
 physical or signal-only status, readiness, local status and Display settings.
 #104 removed transient diagnostic Wake/Sleep and moved the local socket to
@@ -187,7 +187,7 @@ status-only access. #115 Unit A removes dormant protection-power infrastructure
 and bumps both ends of that socket to strict v3. The accepted schedule/playback
 join remains intact, with scheduled operation as the sole panel-power intent.
 
-[#115 Unit B](https://github.com/stef-k/PostcardScene/issues/115) plans a
+[#115 Unit B](https://github.com/stef-k/PostcardScene/issues/115) adds a
 hardware-agnostic static-content precaution in the existing player and
 SceneCanvas. Normal dwell still applies. Running playback prefers a different
 eligible result at static expiry. If that is not available, or if playback is
