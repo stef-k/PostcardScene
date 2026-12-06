@@ -26,9 +26,10 @@ Physical panel sleep/off remains separate: runtime stays running or degraded.
 
 One host-owned `threading.Event` is the process cancellation boundary. SIGTERM and
 SIGINT request the same shutdown path; the host waits interruptibly on that event.
-Setting the shared event is ordered with the bounded trusted reveal send under
-the playback mailbox lock, regardless of which runtime owner requests stop.
-CDP preparation, reply handling and browser retirement do not hold that lock.
+Setting the shared event is ordered with the trusted reveal's final dispatch
+check and nonblocking socket write under the playback mailbox lock, regardless
+of which runtime owner requests stop. Protocol-mutex acquisition, frame
+preparation, reply handling and browser retirement do not hold that lock.
 Future source reconciliation, scheduling, provider refresh and renderer supervision
 belong here, outside Flask requests, and must observe the shared event without
 clearing it and bound their work and cleanup. This freezes ownership/cancellation,

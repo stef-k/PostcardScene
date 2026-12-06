@@ -584,9 +584,12 @@ a fresh timer when the document, readiness result or reveal command arrives.
 At or after the cutoff, reject without making the content paintable. The
 controller samples the prepared document’s monotonic clock before reading
 the worker clock, so transport time and a timer-resolution margin can only
-shorten the allowance. The controller orders only the paint-enabling send
-against mailbox intent and shared shutdown. If shutdown wins, it sends no
-reveal. If the send wins, the same owner retains the document through
+shorten the allowance. The controller acquires the WebSocket protocol mutex
+within the CDP deadline and prepares and removes the frame from the protocol's
+outgoing queue before taking the playback mailbox. Only the final cancellation
+and deadline check and a nonblocking socket write are ordered against mailbox
+intent and shared shutdown. If shutdown wins, no reveal bytes are written.
+If dispatch wins, the same owner retains the document through
 acknowledgment or verified browser retirement. Uncertain retirement is fatal.
 In the exact document, one synchronous operation checks
 readiness and cutoff, then removes the hiding attribute for the whole layer.

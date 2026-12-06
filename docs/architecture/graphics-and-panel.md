@@ -166,9 +166,13 @@ is constructed as `127.0.0.1`, with proxies disabled and no public control API.
 The locked `websockets` synchronous client supplies framing, bounded messages and
 queues; the private controller limits commands to version/target discovery,
 attachment, page lifecycle/navigation, denying downloads and the fixed trusted
-video transport. It selects one
-initial black page and fails closed on extra/replaced page targets. No generic
-CDP, DOM automation or GPU diagnostic API is exposed.
+Canvas commands. CDP writes acquire the library's protocol mutex in bounded
+intervals, then send one prepared frame without blocking. A failed or short
+write closes the transport. Retirement disconnects locally without waiting for
+a WebSocket close handshake and verifies browser process-group exit separately.
+The controller selects one initial black page and fails closed on extra or
+replaced page targets. No generic CDP, DOM automation or GPU diagnostic API is
+exposed.
 
 Navigation follows the [CDP Page contract](https://chromedevtools.github.io/devtools-protocol/tot/Page/):
 command acceptance alone is insufficient. A matching main-frame/loader load event
