@@ -165,13 +165,19 @@ class ScenePresenter:
             key = _static_key(step, target, start_paused)
             self._preflight(attempt, key, retained=False)
             _check_cancelled(cancelled)
+
+            def read_final_target():
+                nonlocal config
+                config, latest = _read_target(
+                    self._database, step, observe_configuration
+                )
+                return latest
+
             if isinstance(target, WebTarget):
 
                 def authorize_web():
-                    nonlocal config, key
-                    config, latest = _read_target(
-                        self._database, step, observe_configuration
-                    )
+                    nonlocal key
+                    latest = read_final_target()
                     key = _static_key(step, latest, start_paused)
                     self._preflight(attempt, key, retained=False)
                     _check_cancelled(cancelled)
@@ -184,9 +190,7 @@ class ScenePresenter:
                 )
                 snapshot = ContentSnapshot()
             else:
-                publication = self._publication(
-                    attempt, key, step, target, observe_configuration
-                )
+                publication = self._publication(attempt, key, target, read_final_target)
                 snapshot = self._present_media(
                     target, start_paused, cancelled, publication
                 )
@@ -209,13 +213,13 @@ class ScenePresenter:
         if attempt is not None and not attempt.permits(key):
             raise PresentationError(Outcome.UNAVAILABLE, retained=retained)
 
-    def _publication(self, attempt, key, step, prepared, observe_configuration):
+    @staticmethod
+    def _publication(attempt, key, prepared, read_final_target):
         if attempt is None or key is None or key != attempt.key:
             return None
 
         def authorize(reveal_end):
-            _, target = _read_target(self._database, step, observe_configuration)
-            if target != prepared:
+            if read_final_target() != prepared:
                 raise PresentationError(Outcome.UNAVAILABLE)
             attempt.authorize(reveal_end)
 

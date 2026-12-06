@@ -18,7 +18,11 @@ from postcardscene.domain import create_sequence, list_sequence_memberships
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.presentation import Outcome
-from postcardscene.settings import set_active_sequence, set_display_power_settings
+from postcardscene.settings import (
+    set_active_sequence,
+    set_default_scene_dwell,
+    set_display_power_settings,
+)
 
 
 def evaluate(controller, expression):
@@ -217,6 +221,34 @@ def test_early_pair_repeat_has_one_paint_boundary(
         assert observed and ("publication" in observed) == (ending != "decode_failure")
         assert state.static.saver or surfaces.active == "none"
     assert state.static.exposure.since == 0
+
+
+def test_trusted_repeat_dwell_uses_final_authorization_settings(
+    catalog, browser, monkeypatch
+):
+    controller, surfaces, _ = browser
+    db, policy = repeated_pair(catalog)
+    set_default_scene_dwell(db, 60)
+    now = [0.0]
+    state = machine_at(db, policy, surfaces, now)
+    state.paused = True
+    assert action(state, "next") == Outcome.OK and state.remaining == 60
+    first = state.current
+    publish = controller.publish_frame
+
+    def save_while_hidden(url, publication, **options):
+        assert screenshot(controller).getbbox() is None
+        set_default_scene_dwell(db, 180)
+        publish(url, publication, **options)
+        # Settlement observes selection again, but is not the dwell authority.
+        set_default_scene_dwell(db, 240)
+
+    monkeypatch.setattr(controller, "publish_frame", save_while_hidden)
+    now[0] = 60
+    assert action(state, "next") == Outcome.OK
+    assert state.current != first and state.planner.history == (first, state.current)
+    assert state.paused and state.static.exposure.since == 0
+    assert state.remaining == 180
 
 
 @pytest.mark.parametrize(

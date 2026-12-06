@@ -2,7 +2,10 @@
 
 from time import monotonic
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from postcardscene.display_planner import PlanStatus
+from postcardscene.persistence import DatabaseError
 from postcardscene.playback_configuration import Eligibility
 from postcardscene.runtime.presentation import Outcome, PresentationError, StaticAttempt
 from postcardscene.runtime.static_protection import StaticExposure
@@ -125,7 +128,14 @@ class StaticPlayback:
             )
             # A different foreground URL can paint provisionally, but an
             # epoch changed during that load has no authority to commit.
-            if not self.selection(owner):
+            try:
+                selected = self.selection(owner)
+            except (DatabaseError, SQLAlchemyError):
+                # An acknowledged reveal still needs guarded retirement.
+                raise PresentationError(
+                    Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
+                ) from None
+            if not selected:
                 return Outcome.UNAVAILABLE
             with self.mailbox:
                 require_current()

@@ -22,8 +22,10 @@ from test_static_canvas import (
 
 from postcardscene.graphics.chromium import ChromiumError, Failure, _cdp
 from postcardscene.graphics.chromium._errors import Deadline
+from postcardscene.persistence import DatabaseError
 from postcardscene.runtime import Lifecycle, RuntimeHost, cli
 from postcardscene.runtime.playback import JOIN_SECONDS, PlaybackWorker
+from postcardscene.runtime.playback_state import FAILURE_LIMIT
 from postcardscene.runtime.presentation import Outcome
 from postcardscene.settings import set_display_power_settings
 
@@ -304,6 +306,89 @@ def test_shutdown_and_sleep_order_held_restore_against_authorization(
         assert exit_code == 0 and host.status.state == Lifecycle.STOPPED
         assert surfaces.active == "none" and controller._process is None
         assert seam.prepared[0].exited()
+
+
+@pytest.mark.parametrize("retirement_fails", [False, True])
+def test_post_ack_read_failure_retires_before_queued_sleep(
+    catalog, browser, monkeypatch, retirement_fails
+):
+    controller, surfaces, urls = browser
+    db, policy = repeated_pair(catalog)
+    worker = PlaybackWorker.for_surfaces(db, policy, surfaces, Event())
+    state = worker._machine
+    now = [0.0]
+    state.clock = state.static.exposure.clock = lambda: now[0]
+    state.updated = now[0]
+    state.paused = True
+    read_started, fail_read = Event(), Event()
+    configuration, publish = state.configuration, controller.publish_frame
+    settled = []
+
+    def fail_settlement_read():
+        state.configuration = configuration
+        read_started.set()
+        assert fail_read.wait(JOIN_SECONDS)
+        raise DatabaseError()
+
+    def acknowledge(*args, **kwargs):
+        result = publish(*args, **kwargs)
+        state.configuration = fail_settlement_read
+        return result
+
+    def fail_stop():
+        assert (controller._process, controller._control) == exact
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    worker.start()
+    with monkeypatch.context() as patch:
+        try:
+            assert worker.submit("next").result(timeout=10) == Outcome.OK
+            first = state.current
+            state.failures = FAILURE_LIMIT - 1
+            now[0] = 60
+            patch.setattr(controller, "publish_frame", acknowledge)
+            repeat = worker.submit("next")
+            assert read_started.wait(10)
+            exact = controller._process, controller._control
+            assert screenshot(controller).getbbox() is not None
+            if retirement_fails:
+                patch.setattr(controller, "stop", fail_stop)
+
+            def observe_settlement(_):
+                # The worker resolves Next before it claims the queued Sleep.
+                owner = exact[0].exited(), surfaces.active, state.suppressed
+                ledger = state.attempts_left, state.retry_at
+                held = state.current, state.planner.history, state.planner._cursor
+                exposure = state.paused, state.static.exposure.since
+                settled.append((owner, ledger, held, exposure))
+
+            repeat.add_done_callback(observe_settlement)
+            sleep = worker.set_output_suppressed(True)
+            assert not sleep.done() and worker.local_snapshot()[2] is None
+            fail_read.set()
+            assert repeat.result(timeout=JOIN_SECONDS) == (
+                Outcome.CLEANUP_FAILED if retirement_fails else Outcome.CANCELLED
+            )
+            assert sleep.result(timeout=JOIN_SECONDS) == (
+                Outcome.REJECTED if retirement_fails else Outcome.OK
+            )
+            [(owner, ledger, held, exposure)] = settled
+            assert owner == (
+                (False, "trusted_image", False)
+                if retirement_fails
+                else (True, "none", False)
+            )
+            assert ledger == (1, 0) and held == (first, (first,), 0)
+            assert exposure == (True, 0)
+        finally:
+            fail_read.set()
+            worker.request_shutdown()
+            worker.thread.join(JOIN_SECONDS)
+    assert not worker.thread.is_alive() and len(urls) == 2
+    assert worker.failure == ("cleanup_failed" if retirement_fails else None)
+    assert worker.failure_primary_reason == (
+        Outcome.CANCELLED if retirement_fails else None
+    )
 
 
 def test_cdp_deadline_alone_bounds_protocol_mutex_wait(browser):
