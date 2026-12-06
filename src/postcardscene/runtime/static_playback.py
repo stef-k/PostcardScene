@@ -33,13 +33,21 @@ class StaticPlayback:
         owner.content = None
         owner.report("presenting", "loading")
 
-    def selection(self, owner):
+    def selection(self, owner, *, reveal_cancelled=None):
         config = owner.configuration()
         owner.discard_stale_epoch()
         if config.eligibility != Eligibility.READY:
+            # After an authorized reveal, blanking in place cannot settle Idle.
+            primary = None
+            if reveal_cancelled is not None:
+                primary = (
+                    Outcome.CANCELLED if reveal_cancelled() else Outcome.UNAVAILABLE
+                )
             owner.idle(
                 intentional=config.eligibility
-                in (Eligibility.IDLE, Eligibility.SEQUENCE_DISABLED)
+                in (Eligibility.IDLE, Eligibility.SEQUENCE_DISABLED),
+                retire_owner=reveal_cancelled is not None,
+                primary_reason=primary,
             )
             self.admission("ordinary")
             return False
@@ -129,14 +137,21 @@ class StaticPlayback:
             # A different foreground URL can paint provisionally, but an
             # epoch changed during that load has no authority to commit.
             try:
-                selected = self.selection(owner)
+                selected = self.selection(
+                    owner,
+                    reveal_cancelled=cancelled if reveal_end is not None else None,
+                )
             except (DatabaseError, SQLAlchemyError):
                 # An acknowledged reveal still needs guarded retirement.
                 raise PresentationError(
                     Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
                 ) from None
             if not selected:
-                return Outcome.UNAVAILABLE
+                return (
+                    Outcome.CANCELLED
+                    if reveal_end is not None and cancelled()
+                    else Outcome.UNAVAILABLE
+                )
             with self.mailbox:
                 require_current()
                 if (

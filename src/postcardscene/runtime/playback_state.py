@@ -144,8 +144,8 @@ class PlaybackState:
             ) from None
         self.content = None
 
-    def idle(self, *, intentional=False):
-        self.clear()
+    def idle(self, *, intentional=False, retire_owner=False, primary_reason=None):
+        self.clear(retire_owner=retire_owner, primary_reason=primary_reason)
         if intentional and self.static:
             self.static.reset()
         self.current = None

@@ -27,7 +27,7 @@ from postcardscene.runtime import Lifecycle, RuntimeHost, cli
 from postcardscene.runtime.playback import JOIN_SECONDS, PlaybackWorker
 from postcardscene.runtime.playback_state import FAILURE_LIMIT
 from postcardscene.runtime.presentation import Outcome
-from postcardscene.settings import set_display_power_settings
+from postcardscene.settings import set_active_sequence, set_display_power_settings
 
 
 @contextmanager
@@ -389,6 +389,74 @@ def test_post_ack_read_failure_retires_before_queued_sleep(
     assert worker.failure_primary_reason == (
         Outcome.CANCELLED if retirement_fails else None
     )
+
+
+@pytest.mark.parametrize("primary", [None, Outcome.UNAVAILABLE, Outcome.CANCELLED])
+def test_post_ack_idle_retires_exact_owner_before_next_completes(
+    catalog, browser, monkeypatch, primary
+):
+    controller, surfaces, urls = browser
+    db, policy = repeated_pair(catalog)
+    worker = PlaybackWorker.for_surfaces(db, policy, surfaces, Event())
+    state = worker._machine
+    now = [0.0]
+    state.clock = state.static.exposure.clock = lambda: now[0]
+    show = state.presenter.show
+    exact = sleep = None
+
+    def fail_stop():
+        assert (controller._process, controller._control) == exact
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    def select_idle_after_ack(*args, **kwargs):
+        nonlocal exact, sleep
+        shown = show(*args, **kwargs)
+        exact = controller._process, controller._control
+        assert screenshot(controller).getbbox() is not None
+        assert state.planner.history == (first,) and state.current is first
+        assert state.paused and state.static.exposure.since == 0
+        set_active_sequence(db, None)
+        if primary is not None:
+            patch.setattr(controller, "stop", fail_stop)
+        if primary == Outcome.CANCELLED:
+            sleep = worker.set_output_suppressed(True)
+            assert not sleep.done()
+        return shown
+
+    initial = worker.submit("next")
+    worker.start()
+    with monkeypatch.context() as patch:
+        try:
+            assert initial.result(timeout=10) == Outcome.OK
+            assert worker.submit("pause").result(timeout=JOIN_SECONDS) == Outcome.OK
+            first = state.current
+            now[0] = 60
+            patch.setattr(state.presenter, "show", select_idle_after_ack)
+            outcome = worker.submit("next").result(timeout=10)
+            if primary is None:
+                assert outcome == Outcome.UNAVAILABLE
+                assert exact[0].exited() and surfaces.active == "none"
+                assert controller._process is None and not state.presenter._ready
+                assert worker.status.state == "idle" and worker.status.paused
+                assert state.current is None and state.planner.history == ()
+                assert state.planner._cursor == -1
+                assert state.static.exposure.key is state.static.exposure.since is None
+            else:
+                assert outcome == Outcome.CLEANUP_FAILED
+                worker.thread.join(JOIN_SECONDS)
+                assert not worker.thread.is_alive()
+                assert worker.failure == "cleanup_failed"
+                assert worker.failure_primary_reason == primary
+                assert (controller._process, controller._control) == exact
+                assert not exact[0].exited() and surfaces.active == "trusted_image"
+                if sleep is not None:
+                    assert sleep.result(timeout=JOIN_SECONDS) == Outcome.REJECTED
+                assert not state.suppressed
+            assert len(urls) == 2
+        finally:
+            worker.request_shutdown()
+            worker.thread.join(JOIN_SECONDS)
+    assert not worker.thread.is_alive()
 
 
 def test_cdp_deadline_alone_bounds_protocol_mutex_wait(browser):

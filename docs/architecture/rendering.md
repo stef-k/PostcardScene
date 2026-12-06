@@ -606,12 +606,13 @@ This does not roll back an earlier legitimate local action or prevent
 independent epoch invalidation.
 
 If a reveal may have executed but cannot commit, the same owner retains
-picture, audio, browser and delivery until verified retirement. A disconnect
-does not prove retirement. Uncertain retirement is fatal and preserves the
-primary failure without replacement or new panel intent. Do not retry the
-command. If an adapter cannot enforce the gate, skip the candidate without
-exposing it. An unexpired, fully ready held single image or pair must still
-be able to publish.
+picture, audio, browser and delivery until verified retirement. This includes
+a post-acknowledgment selection of No Sequence / Idle. Blanking the document
+or disconnecting transport does not prove retirement. Uncertain retirement is
+fatal and preserves the primary failure without replacement or new panel
+intent. Do not retry the command. If an adapter cannot enforce the gate, skip
+the candidate without exposing it. An unexpired, fully ready held single image
+or pair must still be able to publish.
 
 For acceptance, with pair P1 authoritative at 60/1800 seconds, press Next to
 select P2 with the same ordered pair. Decode one member and delay or fail the
