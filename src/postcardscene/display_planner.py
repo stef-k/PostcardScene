@@ -39,6 +39,7 @@ class DisplayStep:
 class PlanResult:
     status: PlanStatus
     step: DisplayStep | None = None
+    replay_index: int | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -119,6 +120,55 @@ class DisplayPlanner:
     def previous(self):
         return self._request(-1)
 
+    def inspect(self, direction, position=None):
+        """Inspect one attempt without changing committed history or its cursor."""
+        try:
+            configuration = self.configuration()
+            if configuration.eligibility != Eligibility.READY:
+                return PlanResult(PlanStatus.INELIGIBLE)
+            epoch = self.epoch
+            index = self._cursor + direction if position is None else position
+            if 0 <= index < len(self._history):
+                return self._inspect_replay(index, epoch)
+            if direction < 0:
+                return PlanResult(PlanStatus.HISTORY_BOUNDARY)
+            step = self._plan(self._next_member(configuration.sequence))
+            if self.epoch is not epoch:
+                return PlanResult(PlanStatus.CONFIGURATION_CHANGED)
+            return PlanResult(PlanStatus.READY if step else PlanStatus.INELIGIBLE, step)
+        except (DatabaseError, SQLAlchemyError, ValueError):
+            return PlanResult(PlanStatus.FAILURE)
+
+    def _inspect_replay(self, index, epoch):
+        step = self._history[index]
+        try:
+            status = (
+                PlanStatus.READY if self._valid_history(step) else PlanStatus.INELIGIBLE
+            )
+        except ValueError:
+            status = PlanStatus.INELIGIBLE
+        except (DatabaseError, SQLAlchemyError):
+            status = PlanStatus.FAILURE
+        if self.epoch is not epoch:
+            return PlanResult(PlanStatus.CONFIGURATION_CHANGED)
+        # A failed authority read still inspected this entry in the live epoch.
+        return PlanResult(status, step if status == PlanStatus.READY else None, index)
+
+    def commit(self, result, epoch):
+        """Commit a ready inspection only in the epoch that authorized it."""
+        if self.epoch is not epoch or result.status != PlanStatus.READY:
+            return False
+        if result.replay_index is None:
+            self._append(result.step)
+        else:
+            self._cursor = result.replay_index
+        return True
+
+    def _append(self, step):
+        self._history.append(step)
+        self._history = self._history[-32:]
+        self._cursor = len(self._history) - 1
+
     def revalidate(self, step):
         """Resolve a held current identity without advancing order or history."""
         try:
@@ -148,9 +198,7 @@ class DisplayPlanner:
                 return PlanResult(PlanStatus.CONFIGURATION_CHANGED)
             if step is None:
                 return PlanResult(PlanStatus.INELIGIBLE)
-            self._history.append(step)
-            self._history = self._history[-32:]
-            self._cursor = len(self._history) - 1
+            self._append(step)
             return PlanResult(PlanStatus.READY, step)
         except (DatabaseError, SQLAlchemyError, ValueError):
             # Never expose DB values, URLs or raw exception details in status.

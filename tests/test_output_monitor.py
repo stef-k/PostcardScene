@@ -547,7 +547,7 @@ def test_startup_and_cleanup_order(catalog, monkeypatch):
             calls.append("stop " + name)
 
         monkeypatch.setattr(component, method, cleanup)
-    monkeypatch.setattr(host.stop_event, "wait", host.request_shutdown)
+    monkeypatch.setattr(host, "_wait_for_shutdown", host.request_shutdown)
     host.run()
     assert calls == [
         "catalog",
@@ -568,7 +568,7 @@ def test_output_join_uncertainty_is_fatal_and_cleanup_continues(catalog, monkeyp
     monkeypatch.setattr(monitor.thread, "start", lambda: None)
     monkeypatch.setattr(monitor.thread, "join", bounds.append)
     monkeypatch.setattr(monitor.thread, "is_alive", lambda: True)
-    monkeypatch.setattr(host.stop_event, "wait", host.request_shutdown)
+    monkeypatch.setattr(host, "_wait_for_shutdown", host.request_shutdown)
     with pytest.raises(RuntimeError, match="cleanup bound"):
         host.run()
     assert bounds == [5.0]

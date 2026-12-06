@@ -16,7 +16,6 @@ from test_runtime_playback import managed_configuration as managed_configuration
 
 from postcardscene import panel_client
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
-from postcardscene.graphics.local_input import emit
 from postcardscene.operating_schedule import (
     WeeklyWindow,
     get_operating_schedule,
@@ -27,7 +26,7 @@ from postcardscene.power import Kind, PowerResult, Reason, State, Status
 from postcardscene.power._types import PowerError
 from postcardscene.runtime import Lifecycle, RuntimeHost, operating_target
 from postcardscene.runtime.panel_control import PanelControl
-from postcardscene.runtime.presentation import Outcome
+from postcardscene.runtime.presentation import Outcome, PresentationError
 from postcardscene.settings import set_display_power_settings, set_timezone
 
 
@@ -157,7 +156,8 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         tick(True, wake=True)
         wait_for(lambda: playback.status.state == "playing")
         wait_for(lambda: host.controls.status.available)
-        emit(host.controls.channel.session, "toggle_pause")
+        wait_for(lambda: host.controls._painted_scope is not None)
+        endpoints.actions.put("toggle_pause")
         wait_for(lambda: playback.status.paused and overlay_states[-1].visible)
         web = endpoints.browsers[BrowserContext.UNTRUSTED_WEB]
         signal.hook = lambda method, _: (
@@ -436,6 +436,7 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
     scheduled_host, endpoints, monkeypatch
 ):
     host, signal = scheduled_host
+    _web_scenes(host.schedule_worker.database, 2)
     playback, panel, worker = (
         host.playback_worker,
         host.panel_coordinator,
@@ -454,12 +455,14 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
 
     monkeypatch.setattr(panel, "_wait", wait_for_intent)
 
-    original_blank = web.blank
+    original_show = playback._machine.presenter.show
 
-    def blocked_blank(*, cancelled):
+    def blocked_show(step, *, cancelled, **kwargs):
         blank.set()
         assert unblock_blank.wait(3)
-        original_blank(cancelled=cancelled)
+        if cancelled():
+            raise PresentationError(Outcome.CANCELLED, retained=True)
+        return original_show(step, cancelled=cancelled, **kwargs)
 
     def retire():
         retiring.set()
@@ -496,7 +499,7 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
         assert worker.status.applied_active is True
         wait_for(lambda: playback.status.state == "playing")
         monkeypatch.setattr(operating_target, "monotonic", lambda: now[0])
-        monkeypatch.setattr(web, "blank", blocked_blank)
+        monkeypatch.setattr(playback._machine.presenter, "show", blocked_show)
         monkeypatch.setattr(playback, "set_output_suppressed", suppression)
         web.on_stop = retire
         playback.submit("next")

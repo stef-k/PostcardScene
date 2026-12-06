@@ -30,16 +30,21 @@ def session():
 @pytest.fixture
 def helper(tmp_path):
     script = tmp_path / "helper.py"
-    script.write_text(
-        "import sys\nprint('ready', flush=True)\n"
-        "for line in sys.stdin:\n"
-        " tag, _, command = line.strip().partition(' ')\n"
-        " if command == 'show': print(f'activity\\n{tag} shown', flush=True)\n"
-        " elif command == 'hide': print(f'{tag} hidden', flush=True)\n"
-        " elif '\"seekable\":true' in command:\n"
-        "  print(f'seek_forward_10\\ntoggle_pause\\n{tag} updated\\nseek_back_10', flush=True)\n"
-        " elif command.startswith('{'): print(f'toggle_pause\\n{tag} updated', flush=True)\n"
-    )
+    script.write_text(r"""import sys
+print("ready", flush=True)
+old = None
+for line in sys.stdin:
+    tag, _, command = line.strip().partition(" ")
+    if command == "show":
+        print(f"{tag} shown\n{tag} activity", flush=True)
+    elif command == "hide":
+        print(f"{tag} hidden", flush=True)
+    elif '"seekable":true' in command:
+        print(f"{old} seek_forward_10\nnext\n{tag} updated\n{tag} seek_back_10", flush=True)
+    elif command.startswith("{"):
+        print(f"{tag} updated\n{tag} toggle_pause", flush=True)
+    old = tag
+""")
     return script
 
 
@@ -83,7 +88,6 @@ def test_overlay_protocol_repeated_show_hide_action_and_cleanup(overlay):
         ControlState(enabled=True, visible=True, seekable=True),
         discard_video_actions=True,
     )
-    assert overlay.receive() == "toggle_pause"
     assert overlay.receive() == "seek_back_10"
     overlay.update(ControlState())
     assert not overlay.visible

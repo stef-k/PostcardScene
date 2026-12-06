@@ -47,7 +47,7 @@ class VideoDelivery:
         self._pending_pin = None
         self.url = None
 
-    def start(self, selected, source, policy, deadline: Deadline):
+    def start(self, selected, source, policy, deadline: Deadline, *, guarded=False):
         """Pin outside the transaction and hand off only the read-only FD."""
         deadline.check()
         try:
@@ -62,7 +62,7 @@ class VideoDelivery:
                 timeout_seconds=deadline.end - monotonic(),
                 isolate=True,
             ) as descriptor:
-                self._launch(selected, descriptor)
+                self._launch(selected, descriptor, guarded)
         except VideoFileError as error:
             self._pending_pin = error.pending_cleanup
             result = VideoError(self._pin_failure(error, deadline))
@@ -84,7 +84,7 @@ class VideoDelivery:
             return VideoFailure.DELIVERY
         return VideoFailure.SOURCE
 
-    def _launch(self, selected, descriptor):
+    def _launch(self, selected, descriptor, guarded):
         self._token = secrets.token_urlsafe(32)
         mime = _MIME.get(
             PurePosixPath(selected.relative_path).suffix.lower(),
@@ -95,7 +95,7 @@ class VideoDelivery:
             with sender:
                 self._process = multiprocessing.get_context("spawn").Process(
                     target=video_delivery_worker,
-                    args=(sender, self._token, selected.size_bytes, mime),
+                    args=(sender, self._token, selected.size_bytes, mime, guarded),
                 )
                 self._process.start()
                 self._channel.settimeout(0.1)

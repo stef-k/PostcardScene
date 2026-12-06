@@ -4,6 +4,7 @@ import signal
 import subprocess
 import sys
 from threading import Event, Thread
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +18,7 @@ def test_lifecycle_and_prompt_cancellation(monkeypatch):
     initial = host.status
     states = [initial.state]
     waiting = Event()
-    original_wait = host.stop_event.wait
+    original_wait = host._wait_for_shutdown
     original_set = host._set_state
 
     def record(state):
@@ -26,10 +27,10 @@ def test_lifecycle_and_prompt_cancellation(monkeypatch):
 
     def wait():
         waiting.set()
-        return original_wait()
+        original_wait()
 
     monkeypatch.setattr(host, "_set_state", record)
-    monkeypatch.setattr(host.stop_event, "wait", wait)
+    monkeypatch.setattr(host, "_wait_for_shutdown", wait)
     thread = Thread(target=host.run, daemon=True)
     thread.start()
     try:
@@ -61,7 +62,7 @@ def test_degraded_remains_operational(monkeypatch):
         assert not host.stop_event.is_set()
         host.request_shutdown()
 
-    monkeypatch.setattr(host.stop_event, "wait", optional_failure)
+    monkeypatch.setattr(host, "_wait_for_shutdown", optional_failure)
     host.run()
     assert host.status.state == Lifecycle.STOPPED
     host.mark_degraded()
@@ -76,7 +77,7 @@ def test_fatal_failure_propagates_and_executable_returns_nonzero(
     def fail():
         raise RuntimeError("secret /private/path")
 
-    monkeypatch.setattr(host.stop_event, "wait", fail)
+    monkeypatch.setattr(host, "_wait_for_shutdown", fail)
     with pytest.raises(RuntimeError, match="secret"):
         host.run()
     assert host.status.state == Lifecycle.ERROR
@@ -85,7 +86,7 @@ def test_fatal_failure_propagates_and_executable_returns_nonzero(
     assert "/private" not in host.status.summary
 
     executable_host = RuntimeHost()
-    monkeypatch.setattr(executable_host.stop_event, "wait", fail)
+    monkeypatch.setattr(executable_host, "_wait_for_shutdown", fail)
     monkeypatch.setattr(cli, "RuntimeHost", lambda *args: executable_host)
     monkeypatch.setattr(
         cli,
@@ -112,6 +113,46 @@ def test_shutdown_before_run_and_no_restart():
     assert host.status.state == Lifecycle.STOPPED
     with pytest.raises(RuntimeError, match="only run once"):
         host.run()
+    assert host.status.state == Lifecycle.STOPPED
+
+
+@pytest.mark.parametrize("at_startup", [False, True])
+def test_cli_signal_latches_inside_host_synchronization(
+    catalog, monkeypatch, at_startup
+):
+    host = RuntimeHost()
+    monkeypatch.setattr(cli, "RuntimeHost", lambda *args: host)
+    monkeypatch.setattr(
+        cli,
+        "load_runtime_config",
+        lambda: {"DATABASE_PATH": catalog[0].path, "MEDIA_ALLOWED_ROOTS": []},
+    )
+    event = host.stop_event
+    triggered = []
+    set_stop = event.set
+
+    def admit():
+        # Fail without a deadlock if a regression calls Event.set in the handler.
+        assert not event._cond._lock.locked()
+        set_stop()
+
+    def signal_during_wait(timeout=0):
+        assert 0 <= timeout <= 0.05
+        with event._cond:
+            signal.raise_signal(signal.SIGTERM)
+            assert not event.is_set()
+            triggered.append(True)
+
+    monkeypatch.setattr(event, "set", admit)
+    if at_startup:
+        host.catalog_worker = SimpleNamespace(
+            start=signal_during_wait, join=lambda: None, failure=None
+        )
+        host.output_monitor = object()  # Must not start after the latch.
+    else:
+        monkeypatch.setattr(event, "wait", signal_during_wait)
+    assert cli.main() == 0
+    assert triggered == [True] and event.is_set()
     assert host.status.state == Lifecycle.STOPPED
 
 
@@ -230,11 +271,7 @@ def test_live_panel_owner_degradation_and_shutdown_order(
     monkeypatch.setattr(owner, "join", join_panel)
     monkeypatch.setattr(host.catalog_worker, "join", join_catalog)
 
-    original_wait = host.stop_event.wait
-
-    def wait(timeout=None):
-        if timeout is not None:
-            return original_wait(timeout)
+    def wait():
         # Missing CEC/Wayland and controlled DDC unavailability are nonfatal.
         assert owner.apply_operating(True).result(2).value == "degraded"
         assert owner.status.state == "degraded"
@@ -249,7 +286,7 @@ def test_live_panel_owner_degradation_and_shutdown_order(
         "probe",
         lambda cancelled: PowerResult(Kind.DDC, Status.UNAVAILABLE, Reason.UNAVAILABLE),
     )
-    monkeypatch.setattr(host.stop_event, "wait", wait)
+    monkeypatch.setattr(host, "_wait_for_shutdown", wait)
     host.run()
     assert calls == ["control", "panel", "catalog"]
     assert host.status.state == Lifecycle.STOPPED

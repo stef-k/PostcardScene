@@ -35,10 +35,11 @@ nor alternate engines justify replacing that foundation. The installed Ubuntu/Pi
 physical 1080p graphics evidence. #76 qualifies video after #93, independently
 of native 4K HDMI, whose physical qualification is deferred to #194.
 
-## System utility presentation (planned #115)
+## System utility presentation (#115)
 
-Serve the bundled clock/date document through the existing trusted SceneCanvas
-controller and single shared surface owner. It is neither a stored Scene/Widget
+The existing trusted SceneCanvas serves the bundled clock/date document
+as a local data document under the single shared surface owner. It needs no
+media delivery helper. Updating the timezone does not remap the clock. It is neither a stored Scene/Widget
 nor a third-party Web Scene. Reuse trusted navigation/readiness, cancellation,
 blanking and verified retirement. Never leave video/audio or an isolated web
 owner running behind the saver. A failing Canvas degrades to safe black and
@@ -122,7 +123,7 @@ by the consumption count. It owns display-step history, dwell execution,
 Previous/Next, Play/Pause and common auto-hiding controls. Scene duration and
 Sequence overrides remain #19/#20 configuration. Shared transitions remain #8;
 #57 may use a simple fixed image-local fade without another Widget option.
-#115 owns the planned static presentation precaution, including while paused.
+#115 owns the static presentation precaution, including while paused.
 
 ### Trusted image frame delivery (#57)
 
@@ -504,7 +505,7 @@ login provisioning nor session portability. #64 owns profile/process lifecycle;
 no profile wipe/copy machinery is added to emulate incognito.
 
 Scene duration and Sequence overrides own dwell, executed later by #8. Each new
-web presentation navigates freshly. A candidate rejected by the planned
+web presentation navigates freshly. A candidate rejected by the
 [#115 preflight](#isolated-web-preflight) is not a new presentation. V0 has no
 web-specific duration or periodic reload option. Third-party pages may continue
 their own scripts/timers/network; Pause holds Scene progression without freezing
@@ -539,7 +540,7 @@ security gates remain separate.
 
 ## Guarded static re-presentation (#115)
 
-This is planned behavior. Trusted same-key media retaining its original
+Trusted same-key media retaining its original
 interval requires guarded publication. A foreground web candidate matching
 the active exposure's configured URL is rejected before target navigation.
 A genuinely different URL may paint provisionally before authoritative
@@ -559,8 +560,8 @@ ownership.
 
 ### Trusted SceneCanvas publication
 
-The current image and video documents can paint before their adapter reports
-readiness. Guard every trusted single image, ordered portrait pair or paused
+Ordinary unguarded media may paint before the adapter reports readiness.
+The same-key path guards every trusted single image, ordered portrait pair or paused
 video frame attempt that retains the original static interval, whatever time
 remains. This includes early Previous/Next, normal dwell rollover, history
 replay and running or paused recovery. Inspect without committing and
@@ -571,30 +572,47 @@ required image decodes or confirmation of the decoded frame in the required
 paused state. The final operation makes the complete image or pair, or the
 paused frame, paintable. Neither portrait member can paint independently.
 
-Enforce readiness, the still-current presentation authority and the original
-deadline in the same trusted Canvas operation that enables paint, without
-deferring the change to a later callback. Bind publication to the exact
-prepared document/candidate and the serialized presentation that owns it.
-Order it against invalidation under the existing ownership and cancellation
-rules. A stale, superseded or cancelled operation cannot later reveal its
-document. If the owner cannot establish current authority there, refuse
-publication. Compare to the worker's monotonic cutoff in the same timebase or
-using a conservative monotonic translation that cannot extend it. Do not start
-a fresh timer when the document, readiness result or reveal command arrives.
-At or after the cutoff, reject without making the content paintable.
+After final validation, the worker may authorize one reveal under the existing
+mailbox, bound to the operation, observed planner epoch, revalidated
+presentation, exact browser, page session and prepared top-level document.
+Admission of shutdown or applicable cancellation or observed supersession
+under the same mailbox wins if it happens first. In that case do not enqueue
+or send a reveal. After authorization, the exact command may be dropped or
+attempted once even if invalidation wins before the actual write. It must not
+be transferred, renewed or replayed. Keep database, renderer and transport
+work outside the mailbox. Independent configuration writes are observed at
+the existing revalidation seams.
 
-A controller-side check before sending a reveal, a browser load milestone,
-or a later worker readiness result is not the publication gate. A delayed
-acknowledgment cannot authorize a reveal or renew age. Commit a guarded history
-change only on confirmed, authorized publication in the current epoch. A
-successful same-key publication keeps its original age. A held restore does
-not commit history. Rejection, failure or cancellation does not append,
-evict or move committed history or change the last-ready held identity.
-Use the existing cancellation/retirement and retry accounting on rejection or
-failure. If an adapter cannot enforce this boundary, skip the guarded candidate
-without exposing it. An unexpired, fully ready held single image or pair must
-still be able to publish. The gate is software paint eligibility, not a
-compositor fence or a claim about exact HDMI scan-out timing.
+The browser decides paint eligibility synchronously in the exact document.
+Check the document identity, hidden state and readiness for all required
+decodes or a decoded paused silent video frame. Use a finite cutoff equal to
+the earlier of the original exposure cutoff and the one-second reveal
+operation deadline. That operation starts with the prepared document's clock
+exchange and includes final validation and acknowledgment. Translate the cutoff
+conservatively using the document's monotonic clock sample and a resolution
+margin. Preparation never renews the exposure cutoff. Delay and invalidation
+never restart either deadline. Reject if a required fact cannot be established
+or the browser samples at or after the cutoff. Success removes hiding for
+the whole layer in the same operation. No later callback grants paint
+authority. This is a software decision, not a physical frame or HDMI deadline.
+
+Transport acceptance is not acknowledgment. Only a positive reply matched to
+the command, session and still-current document can support commitment.
+Recheck invalidation, observed epoch and presentation, and expiry at the
+separate mailbox commitment point. Losing results do not alter committed
+history, cursor, held identity, Pause, retry accounting or exposure age.
+A successful held restore leaves history and original age unchanged.
+This does not roll back an earlier legitimate local action or prevent
+independent epoch invalidation.
+
+If a reveal may have executed but cannot commit, the same owner retains
+picture, audio, browser and delivery until verified retirement. This includes
+a post-acknowledgment selection of No Sequence / Idle. Blanking the document
+or disconnecting transport does not prove retirement. Uncertain retirement is
+fatal and preserves the primary failure without replacement or new panel
+intent. Do not retry the command. If an adapter cannot enforce the gate, skip
+the candidate without exposing it. An unexpired, fully ready held single image
+or pair must still be able to publish.
 
 For acceptance, with pair P1 authoritative at 60/1800 seconds, press Next to
 select P2 with the same ordered pair. Decode one member and delay or fail the

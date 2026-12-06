@@ -162,6 +162,10 @@ class FakeCDP:
         self.load = load
         self.closed = False
 
+    def send_command(self, raw, deadline, failure):
+        deadline.check(failure)
+        self.send(raw)
+
     def send(self, raw):
         message = json.loads(raw)
         self.sent.append(message)
@@ -211,7 +215,7 @@ class FakeCDP:
         time.sleep(min(timeout, 0.001))
         raise TimeoutError
 
-    def close(self):
+    def disconnect(self):
         self.closed = True
 
 

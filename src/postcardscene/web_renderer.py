@@ -47,7 +47,7 @@ class WebRenderer:
     def __init__(self, surfaces: ContentSurfaces):
         self._surfaces = surfaces
 
-    def show(self, target: WebTarget, *, cancelled=None):
+    def show(self, target: WebTarget, *, cancelled=None, authorize=None):
         try:
             if (
                 type(target) is not WebTarget
@@ -71,6 +71,8 @@ class WebRenderer:
                 with self._surfaces.operation(ContentClass.UNTRUSTED_WEB) as browser:
                     # Retire stale remote content before every fresh presentation.
                     browser.blank(cancelled=cancelled)
+                    if authorize is not None:
+                        target = authorize()
                     browser.navigate(
                         target.url, timeout_seconds=15, cancelled=cancelled
                     )

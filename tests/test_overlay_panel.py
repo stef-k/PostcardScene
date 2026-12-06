@@ -65,8 +65,17 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
     )
     gdk = SimpleNamespace(
         EventMask=SimpleNamespace(
-            ENTER_NOTIFY_MASK=1, BUTTON_PRESS_MASK=2, TOUCH_MASK=4
-        )
+            ENTER_NOTIFY_MASK=1,
+            BUTTON_PRESS_MASK=2,
+            TOUCH_MASK=4,
+            POINTER_MOTION_MASK=8,
+        ),
+        EventType=SimpleNamespace(
+            ENTER_NOTIFY="enter",
+            MOTION_NOTIFY="motion",
+            BUTTON_PRESS="press",
+            TOUCH_BEGIN="touch",
+        ),
     )
     settings = {}
 
@@ -106,24 +115,46 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
         assert window.properties["set_decorated"] == (False,)
         assert "set_app_paintable" not in window.properties
     assert b"background-color: transparent" in css[0]
-    panel.update(ControlState(enabled=True))
+    panel.update(ControlState(enabled=True), "first")
     assert panel.hotspot.visible and not panel.panel.visible
-    for name in ("enter-notify-event", "button-press-event", "touch-event"):
-        assert panel.hotspot.signals[name]() is True
-    assert events == ["activity"] * 3
-    panel.update(ControlState(enabled=True, visible=True, paused=True))
+    old = panel.hotspot
+
+    def input_from(window, signal, kind, x=4, *, emulated=False):
+        event = SimpleNamespace(
+            type=kind, x=x, y=1, button=1, get_pointer_emulated=lambda: emulated
+        )
+        assert window.signals[signal](window, event) is True
+
+    input_from(old, "enter-notify-event", "enter")
+    input_from(old, "motion-notify-event", "motion")
+    input_from(old, "motion-notify-event", "motion", x=5)
+    input_from(old, "button-press-event", "press")
+    input_from(old, "touch-event", "touch")
+    input_from(old, "button-press-event", "press", emulated=True)
+    assert events == [
+        "first pointer_enter",
+        "first pointer_move",
+        "first activity",
+        "first activity",
+    ]
+    panel.update(ControlState(enabled=True, visible=True, paused=True), "second")
+    assert old is not panel.hotspot and "destroy" in old.properties
     assert not panel.hotspot.visible and panel.panel.visible
     visible = {action for action, button in panel.controls.items() if button.visible}
     assert visible == {Action.PREVIOUS, Action.TOGGLE_PAUSE, Action.NEXT}
     assert panel.controls[Action.TOGGLE_PAUSE].label == "Play"
-    panel.update(ControlState(enabled=True, visible=True, seekable=True, audio=True))
+    panel.update(
+        ControlState(enabled=True, visible=True, seekable=True, audio=True), "third"
+    )
     events.clear()
     for action, button in panel.controls.items():
         assert button.visible
         button.signals["clicked"](button)
-    assert events == [action.value for action in panel.controls]
-    panel.update(ControlState())
+    assert events == [f"third {action.value}" for action in panel.controls]
+    panel.update(ControlState(enabled=True), "remap")
+    input_from(panel.hotspot, "enter-notify-event", "enter")
+    input_from(panel.hotspot, "motion-notify-event", "motion")
+    input_from(old, "button-press-event", "press")
+    assert events[-2:] == ["remap pointer_enter", "first activity"]
+    panel.update(ControlState(), "disabled")
     assert not panel.panel.visible and not panel.hotspot.visible
-    events.clear()
-    panel.reveal()
-    assert not events

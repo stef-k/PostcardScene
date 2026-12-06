@@ -14,6 +14,7 @@ from postcardscene.runtime.presentation import (
     PlaybackStatus,
     PresentationError,
 )
+from postcardscene.runtime.static_playback import StaticPlayback
 
 FAILURE_LIMIT = 8
 BACKOFF_SECONDS = 5.0
@@ -31,6 +32,7 @@ def dwell_seconds(configuration, kind):
 
 def valid_command(name, value):
     if name in {
+        "activity",
         "next",
         "previous",
         "pause",
@@ -52,7 +54,18 @@ def valid_command(name, value):
 class PlaybackState:
     """Worker-private state. Tests may drive this same seam with a fake clock."""
 
-    def __init__(self, planner, configuration, presenter, clock, publish):
+    def __init__(
+        self,
+        planner,
+        configuration,
+        presenter,
+        clock,
+        publish,
+        *,
+        read_policy=None,
+        admission=None,
+        mailbox=None,
+    ):
         self.planner = planner
         self.configuration = configuration
         self.presenter = presenter
@@ -71,6 +84,12 @@ class PlaybackState:
         self.failures = 0
         self.state = "idle"
         self.reason = "idle"
+        self.admission = admission or (lambda mode: None)
+        self.static = (
+            StaticPlayback(read_policy, clock, self.admission, mailbox)
+            if read_policy is not None
+            else None
+        )
 
     def report(self, state=None, reason=None):
         if state is not None:
@@ -88,7 +107,9 @@ class PlaybackState:
                 membership_id=step.membership_id if step else None,
                 scene_id=step.scene_id if step else None,
                 widget_id=step.widget_id if step else None,
-                kind=step.kind if step else None,
+                kind=step.kind
+                if step and not (self.static and self.static.saver)
+                else None,
                 remaining_seconds=self.remaining,
                 video=self.content if step and step.kind == "video" else None,
             )
@@ -104,6 +125,9 @@ class PlaybackState:
     def clear(self, *, primary_reason=None, retire_owner=False):
         # Retirement must finish even when a newer command cancelled show.
         # The presenter owns a bounded cleanup deadline independent of that token.
+        if self.static and self.static.saver:
+            self.admission(None)
+            self.static.saver = False
         try:
             if retire_owner:
                 self.presenter.stop()
@@ -120,8 +144,10 @@ class PlaybackState:
             ) from None
         self.content = None
 
-    def idle(self, *, intentional=False):
-        self.clear()
+    def idle(self, *, intentional=False, retire_owner=False, primary_reason=None):
+        self.clear(retire_owner=retire_owner, primary_reason=primary_reason)
+        if intentional and self.static:
+            self.static.reset()
         self.current = None
         self.remaining = None
         self.retry_previous = False
@@ -143,8 +169,12 @@ class PlaybackState:
     def discard_stale_epoch(self):
         if self.epoch is self.planner.epoch:
             return False
-        if self.content is not None:
+        if self.content is not None or (self.static and self.static.saver):
             self.clear()
+        if self.static:
+            # Selection invalidates logical steps, not physical exposure to the
+            # same content under the replacement Sequence.
+            self.static.forward = None
         # Epoch ownership outlives reverse intent, including the final cooldown.
         self.epoch = self.planner.epoch
         self.retry_previous = False
@@ -168,15 +198,30 @@ class PlaybackState:
             if self.current and self.current.kind == "video"
             else None
         )
-        self.current = None
+        if not (self.static and self.static.exposure.key is not None):
+            self.current = None
         self.remaining = None
         self.failures += 1
         self.report("degraded", reason or "unavailable")
         if self.failures >= FAILURE_LIMIT:
-            self.retry_at = self.clock() + BACKOFF_SECONDS
-            self.failures = 0
+            self.backoff()
 
-    def advance(self, direction, cancelled):
+    @property
+    def attempts_left(self):
+        return FAILURE_LIMIT - self.failures
+
+    def backoff(self):
+        self.retry_at = self.clock() + BACKOFF_SECONDS
+        self.failures = 0
+
+    def advance(self, direction, cancelled, *, automatic=False):
+        running_video = (
+            self.content is not None
+            and self.current.kind == "video"
+            and not self.paused
+        )
+        if self.static and not running_video:
+            return self.static.advance(self, direction, cancelled, automatic=automatic)
         if direction == "previous":
             return self.previous(cancelled)
         self.retry_previous = False
@@ -248,6 +293,13 @@ class PlaybackState:
             raise PresentationError(Outcome.CANCELLED)
         if result.status != PlanStatus.READY:
             raise PresentationError(Outcome.UNAVAILABLE)
+        if self.static:
+            exposure = self.static.exposure
+            exposure.refresh(boundary=True)
+            if exposure.policy is None and (
+                self.current.kind != "video" or self.paused
+            ):
+                raise PresentationError(Outcome.UNAVAILABLE)
         self.report("presenting", "loading")
         try:
             presented = self.presenter.show(
@@ -267,16 +319,23 @@ class PlaybackState:
             return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
+        self.ready(self.current, presented)
+        return Outcome.OK
+
+    def ready(self, step, presented, *, renew=False):
         self.accept_content(presented.content)
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
-        self.remaining = dwell_seconds(presented.configuration, self.current.kind)
+        self.current = step
+        self.remaining = dwell_seconds(presented.configuration, step.kind)
         self.updated = self.clock()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0
+        self.retry_at = 0.0
         self.retry_previous = False
+        if self.static:
+            self.static.exposure.ready(presented.static_key, renew=renew)
         self.report("paused" if self.paused else "playing", "ready")
-        return Outcome.OK
 
     def accept_content(self, content):
         if not isinstance(content, ContentSnapshot):
@@ -310,12 +369,17 @@ class PlaybackState:
         self.account_time()
         if self.suppressed:
             return None
+        if self.static:
+            return self.static.tick(self, cancelled)
+        return self.tick_media(cancelled)
+
+    def tick_media(self, cancelled):
         if self.retry_at > self.clock():
             return self.retry_at - self.clock()
         if self.content is None:
             if self.current is None:
                 direction = "previous" if self.retry_previous else "next"
-                self.advance(direction, cancelled)
+                self.advance(direction, cancelled, automatic=True)
             else:
                 self.present(cancelled)
             return 0.0
@@ -323,7 +387,7 @@ class PlaybackState:
         # A known deadline needs no renderer reply. In particular a media
         # stall at the deadline must not delay retirement of a timed video.
         if not self.paused and self.remaining == 0:
-            self.advance("next", cancelled)
+            self.advance("next", cancelled, automatic=True)
             return 0.0
         if video and self.clock() >= self.poll_at:
             content = self.presenter.snapshot(
@@ -337,7 +401,7 @@ class PlaybackState:
             if cancelled():
                 return 0.0
         if not self.paused and (self.remaining == 0 or (video and self.content.ended)):
-            self.advance("next", cancelled)
+            self.advance("next", cancelled, automatic=True)
             return 0.0
         self.report()
         wait = None if self.paused else self.remaining
@@ -347,7 +411,9 @@ class PlaybackState:
         return wait
 
     def check_static_owner(self, cancelled):
-        if self.content is not None and self.current.kind != "video":
+        if self.static and self.static.saver:
+            self.presenter.snapshot(cancelled=cancelled)
+        elif self.content is not None and self.current.kind != "video":
             content = self.presenter.snapshot(cancelled=cancelled)
             if content is not None:
                 self.accept_content(content)
@@ -359,12 +425,21 @@ class PlaybackState:
         if value == self.suppressed:
             return Outcome.OK
         if value:
+            self.admission(None)
             self.clear(retire_owner=True)
             self.suppressed = True
+            if self.static:
+                self.static.reset()
+                self.retry_at = 0.0
         elif release_if_ready is None:
             self._release_output()
         elif not release_if_ready(self._release_output):
             return Outcome.UNAVAILABLE
+        if not value:
+            if self.static:
+                self.static.waking = True
+            else:
+                self.admission("ordinary")
         # Only the suppression bit changes under the panel owner's lock.
         self.report("idle", "suppressed" if value else "idle")
         return Outcome.OK
@@ -375,24 +450,43 @@ class PlaybackState:
             return self._set_output_suppressed(value, release_if_ready)
         if self.suppressed:
             return Outcome.UNAVAILABLE
+        if name == "activity":
+            return (
+                self.static.reveal(self, cancelled)
+                if self.static
+                else Outcome.UNAVAILABLE
+            )
         if name in {"next", "previous"}:
             return self.advance(name, cancelled)
         if name in {"pause", "resume", "toggle_pause"}:
-            paused = not self.paused if name == "toggle_pause" else name == "pause"
-            if paused != self.paused:
-                self.paused = paused
-                if self.content and self.current.kind == "video":
-                    operation = (
-                        self.presenter.pause if paused else self.presenter.resume
-                    )
-                    self.accept_content(operation(cancelled=cancelled))
-                self.updated = self.clock()
-            if self.content:
-                self.report("paused" if self.paused else "playing", "ready")
-            else:
-                self.report()
-            return Outcome.OK
+            return self.change_pause(name, cancelled)
         return self.video_command(name, value, cancelled)
+
+    def change_pause(self, name, cancelled):
+        paused = not self.paused if name == "toggle_pause" else name == "pause"
+        if paused != self.paused:
+            self.paused = paused
+            if self.content and self.current.kind == "video":
+                operation = self.presenter.pause if paused else self.presenter.resume
+                self.accept_content(operation(cancelled=cancelled))
+                if self.static and self.content.active:
+                    exposure = self.static.exposure
+                    exposure.refresh(boundary=True)
+                    exposure.ready(("video", self.current.media) if paused else None)
+                    if paused and exposure.policy is None:
+                        self.clear()
+                        self.backoff()
+                        self.report("degraded", "unavailable")
+                        return Outcome.OK
+            self.updated = self.clock()
+        if self.static and self.static.saver and name == "toggle_pause":
+            self.report()
+            return self.static.reveal(self, cancelled)
+        if self.content:
+            self.report("paused" if self.paused else "playing", "ready")
+        else:
+            self.report()
+        return Outcome.OK
 
     def video_command(self, name, value, cancelled):
         if not self.content or self.current.kind != "video" or not self.content.active:
@@ -419,7 +513,17 @@ class PlaybackState:
             if error.outcome == Outcome.UNAVAILABLE and error.primary_reason is None:
                 return Outcome.UNAVAILABLE
             raise
+        before = self.content.frame_seconds
         self.accept_content(content)
+        if (
+            self.static
+            and self.paused
+            and name == "seek_relative"
+            and before is not None
+            and self.content.frame_seconds is not None
+            and self.content.frame_seconds != before
+        ):
+            self.static.exposure.ready(("video", self.current.media), renew=True)
         self.report()
         return Outcome.OK
 

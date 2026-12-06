@@ -18,7 +18,7 @@
       {{ field(form.display_power_backend) }}
       {{ field(form.display_wake_delay_seconds) }}
       {{ field(form.maximum_static_dwell_seconds) }}
-      <p>Maximum static dwell is a separate setting from Scene playback duration. It accepts 300–14400 seconds and cannot be disabled. The setting is saved but not enforced yet.</p>
+      <p>Maximum static dwell is a separate setting from Scene playback duration. It accepts 300–14400 seconds and cannot be disabled. Playback uses it to limit unchanged photos, web pages and paused video.</p>
       <button class="btn btn-primary" type="submit">Save display policy</button>
     </form>
   </div></section>
@@ -55,7 +55,7 @@
   <section class="card mt-4" aria-labelledby="static-duration-title"><div class="card-body p-4 p-md-5">
     <h2 id="static-duration-title" class="h4">Static duration</h2>
     {% if policy %}<p>Configured maximum static dwell: {{ policy.maximum_static_dwell_seconds }} seconds.</p>{% endif %}
-    <p>The planned utility screensaver is a playback precaution. It will not request panel standby.</p>
+    <p>The utility screensaver is a playback precaution. It does not request panel standby.</p>
     <p>Use Schedule to manage standby and playback, including temporary Sleep and Keep active overrides. Display settings and status make no physical hardware support claim.</p>
   </div></section>
 </div></div>

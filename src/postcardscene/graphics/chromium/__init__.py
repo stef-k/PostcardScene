@@ -5,6 +5,8 @@ existing shutdown Event; no controller thread, worker or retry loop is started.
 """
 
 from collections.abc import Callable
+from math import isfinite
+from time import monotonic
 from urllib.parse import urlsplit
 
 from postcardscene.graphics import WaylandSession
@@ -20,6 +22,8 @@ from ._launch import (
     Profile,
     launch_arguments,
 )
+from ._publication import publication_expression
+from ._utility import UTILITY_PAGE, timezone_expression
 from ._video import VideoCommand, video_expression
 
 __all__ = [
@@ -183,6 +187,63 @@ class ChromiumController:
             Deadline(timeout_seconds, cancelled),
             user_gesture=command == VideoCommand.PLAY,
         )
+
+    def publish_frame(self, url, publication, *, cancelled):
+        """Enable paint only in the prepared document, on its own monotonic clock."""
+        self._validate_frame_url(url)
+        control = self._control
+        if control is None:
+            raise ChromiumError(Failure.BROWSER_EXITED)
+        # One budget covers the clock exchange, final validation, and reply.
+        # The serialized surface owner pins this control's process, session
+        # and loader. The nonce also checks the loader in the reveal itself.
+        deadline = Deadline(1, cancelled)
+        failure = Failure.CDP_FAILED
+        sample = control.evaluate_frame(
+            url, publication_expression(url), deadline, failure
+        )
+        if (
+            not isinstance(sample, list)
+            or len(sample) != 2
+            or not isinstance(sample[0], str)
+            or type(sample[1]) not in (int, float)
+            or not isfinite(sample[1])
+        ):
+            raise ChromiumError(failure)
+        nonce, browser_now = sample
+        # Sample the worker clock after the browser round trip. Transport
+        # delay only shortens the allowance. Leave room for JS timer rounding.
+        remaining = min(
+            publication.end - publication.clock(),
+            deadline.end - monotonic(),
+        )
+        cutoff = browser_now + 1000 * remaining - 1
+        if not isfinite(cutoff):
+            raise ChromiumError(failure)
+        reveal = publication_expression(url, nonce, cutoff)
+        publication.authorize(deadline.end)
+        # No authorization or mailbox is involved in sending or receiving.
+        # On failure the enclosing surface operation retires the exact owner.
+        if control.evaluate_frame(url, reveal, deadline, failure) is not True:
+            raise ChromiumError(failure)
+
+    def show_utility(self, timezone, *, cancelled):
+        if self.context != BrowserContext.TRUSTED_IMAGE:
+            raise ChromiumError(Failure.INVALID_SPEC)
+        self._navigate(UTILITY_PAGE, Deadline(5, cancelled), frame=True)
+        self.update_utility(timezone, cancelled=cancelled)
+
+    def update_utility(self, timezone, *, cancelled):
+        if self.context != BrowserContext.TRUSTED_IMAGE or self._control is None:
+            raise ChromiumError(Failure.INVALID_SPEC)
+        ready = self._control.evaluate_frame(
+            UTILITY_PAGE,
+            timezone_expression(timezone),
+            Deadline(1, cancelled),
+            Failure.CDP_FAILED,
+        )
+        if ready is not True:
+            raise ChromiumError(Failure.CDP_FAILED)
 
     def owns_process(self, pid) -> bool:
         return self._process is not None and self._process.owns_process(pid)
