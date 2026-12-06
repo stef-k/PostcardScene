@@ -25,7 +25,7 @@ _INTERNAL = object()
 
 
 class RuntimeStop(Event):
-    """Order shared stop (from any runtime owner) against playback publication."""
+    """Order shared stop against reveal dispatch and wake the playback mailbox."""
 
     def __init__(self):
         super().__init__()
@@ -134,10 +134,10 @@ class PlaybackWorker:
                 self._scope = object() if mode is not None else None
 
     @contextmanager
-    def _serialize(self, cancelled):
-        """Order a trusted reveal or readiness commitment against mailbox intent."""
+    def _serialize(self, cancelled=None):
+        """Order a reveal send or readiness commitment against mailbox intent."""
         with self._condition:
-            if cancelled():
+            if cancelled is not None and cancelled():
                 raise PresentationError(Outcome.CANCELLED)
             yield
 

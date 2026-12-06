@@ -211,20 +211,20 @@ class ChromiumController:
         # delay only shortens the allowance. Leave room for JS timer rounding.
         cutoff = browser_now + 1000 * (publication.end - publication.clock()) - 1
         publication.authorize()
-        with publication.serialize(cancelled):
-            try:
-                ready = self._control.evaluate_frame(
-                    url,
-                    publication_expression(url, nonce, cutoff),
-                    Deadline(1, cancelled),
-                    Failure.CDP_FAILED,
-                )
-                if ready is not True:
-                    raise ChromiumError(Failure.CDP_FAILED)
-            except ChromiumError as error:
-                # Do not release serialization while an unacknowledged reveal
-                # could still execute in a live renderer.
-                self._retire(error)
+        try:
+            ready = self._control.evaluate_frame(
+                url,
+                publication_expression(url, nonce, cutoff),
+                Deadline(1, cancelled),
+                Failure.CDP_FAILED,
+                serialize_send=publication.serialize,
+            )
+            if ready is not True:
+                raise ChromiumError(Failure.CDP_FAILED)
+        except ChromiumError as error:
+            # The playback owner cannot hand off this document while a
+            # dispatched reveal might still execute. Retire on uncertain reply.
+            self._retire(error)
 
     def show_utility(self, timezone, *, cancelled):
         if self.context != BrowserContext.TRUSTED_IMAGE:

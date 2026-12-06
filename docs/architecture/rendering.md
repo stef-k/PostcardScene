@@ -577,17 +577,18 @@ deadline in the same trusted Canvas operation that enables paint, without
 deferring the change to a later callback. Bind publication to the exact
 prepared document/candidate and the serialized presentation that owns it.
 Order it against invalidation under the existing ownership and cancellation
-rules. A stale, superseded or cancelled operation cannot later reveal its
-document. If the owner cannot establish current authority there, refuse
-publication. Compare to the worker's monotonic cutoff in the same timebase or
+rules. Refuse publication if the owner cannot establish current authority
+for that document. Compare to the worker's monotonic cutoff in the same timebase or
 using a conservative monotonic translation that cannot extend it. Do not start
 a fresh timer when the document, readiness result or reveal command arrives.
 At or after the cutoff, reject without making the content paintable. The
 controller samples the prepared document’s monotonic clock before reading
 the worker clock, so transport time and a timer-resolution margin can only
-shorten the allowance. The controller orders the bounded reveal against
-mailbox intent and retires the browser before releasing ownership if the
-result is uncertain. In the exact document, one synchronous operation checks
+shorten the allowance. The controller orders only the paint-enabling send
+against mailbox intent and shared shutdown. If shutdown wins, it sends no
+reveal. If the send wins, the same owner retains the document through
+acknowledgment or verified browser retirement. Uncertain retirement is fatal.
+In the exact document, one synchronous operation checks
 readiness and cutoff, then removes the hiding attribute for the whole layer.
 
 A controller-side check before sending a reveal, a browser load milestone,

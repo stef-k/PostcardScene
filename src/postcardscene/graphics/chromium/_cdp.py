@@ -6,6 +6,7 @@ import re
 import socket
 import struct
 import time
+from contextlib import nullcontext
 
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
@@ -165,13 +166,32 @@ class PageControl:
             raise ChromiumError(Failure.CDP_FAILED)
         return status
 
-    def evaluate_frame(self, url, expression, deadline, failure, user_gesture=False):
+    def evaluate_frame(
+        self,
+        url,
+        expression,
+        deadline,
+        failure,
+        user_gesture=False,
+        *,
+        serialize_send=nullcontext,
+    ):
         self.check_frame(url, deadline, failure)
-        value = self.evaluate(expression, deadline, failure, user_gesture)
+        value = self.evaluate(
+            expression, deadline, failure, user_gesture, serialize_send=serialize_send
+        )
         self.check_frame(url, deadline, failure)
         return value
 
-    def evaluate(self, expression, deadline, failure, user_gesture=False):
+    def evaluate(
+        self,
+        expression,
+        deadline,
+        failure,
+        user_gesture=False,
+        *,
+        serialize_send=nullcontext,
+    ):
         result, _ = self._call(
             "Runtime.evaluate",
             {
@@ -181,6 +201,7 @@ class PageControl:
             },
             deadline,
             failure,
+            serialize_send=serialize_send,
         )
         remote = result.get("result")
         if "exceptionDetails" in result or not isinstance(remote, dict):
@@ -229,15 +250,29 @@ class PageControl:
                 continue
             return message
 
-    def _call(self, method, params, deadline, failure, *, browser=False):
+    def _call(
+        self,
+        method,
+        params,
+        deadline,
+        failure,
+        *,
+        browser=False,
+        serialize_send=nullcontext,
+    ):
         self._check(deadline, failure)
         self._sequence += 1
         message = {"id": self._sequence, "method": method, "params": params}
         session = None if browser else self._session
         if session is not None:
             message["sessionId"] = session
+        wire = json.dumps(message)
         try:
-            self.connection.send(json.dumps(message))
+            # Only the bounded write is ordered against shutdown/mailbox
+            # intent. All CDP preparation and reply processing stay outside.
+            with serialize_send():
+                deadline.check(failure)
+                self.connection.send(wire)
         except (OSError, WebSocketException):
             self._check(deadline, failure)
             raise ChromiumError(Failure.CDP_FAILED) from None
