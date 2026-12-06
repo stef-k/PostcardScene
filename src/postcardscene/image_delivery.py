@@ -160,7 +160,9 @@ class ImageFrameHandle:
         self._close_preserving_error()
 
 
-def start_image_frame(frame, source, policy, *, cancelled=None, timeout_seconds=10.0):
+def start_image_frame(
+    frame, source, policy, *, cancelled=None, timeout_seconds=10.0, guarded=False
+):
     """Return only after loopback bind; timeout is trusted lack-of-progress policy."""
     validate_context(frame, source)
     if not isinstance(policy, PathPolicy):
@@ -185,7 +187,8 @@ def start_image_frame(frame, source, policy, *, cancelled=None, timeout_seconds=
         try:
             with sender:
                 handle._process = context.Process(
-                    target=frame_worker, args=(sender, frame, source, policy, token)
+                    target=frame_worker,
+                    args=(sender, frame, source, policy, token, guarded),
                 )
                 handle._process.start()
         except Exception:

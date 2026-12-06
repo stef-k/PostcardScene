@@ -16,7 +16,6 @@ from test_runtime_playback import managed_configuration as managed_configuration
 
 from postcardscene import panel_client
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
-from postcardscene.graphics.local_input import emit
 from postcardscene.operating_schedule import (
     WeeklyWindow,
     get_operating_schedule,
@@ -157,7 +156,8 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         tick(True, wake=True)
         wait_for(lambda: playback.status.state == "playing")
         wait_for(lambda: host.controls.status.available)
-        emit(host.controls.channel.session, "toggle_pause")
+        wait_for(lambda: host.controls._painted_scope is not None)
+        endpoints.actions.put("toggle_pause")
         wait_for(lambda: playback.status.paused and overlay_states[-1].visible)
         web = endpoints.browsers[BrowserContext.UNTRUSTED_WEB]
         signal.hook = lambda method, _: (
@@ -436,6 +436,7 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
     scheduled_host, endpoints, monkeypatch
 ):
     host, signal = scheduled_host
+    _web_scenes(host.schedule_worker.database, 2)
     playback, panel, worker = (
         host.playback_worker,
         host.panel_coordinator,

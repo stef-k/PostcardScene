@@ -87,6 +87,11 @@ class Browser:
     def browser_exited(self):
         return self.dead
 
+    def show_utility(self, timezone, *, cancelled):
+        assert self.url is None
+        self.calls.append((self.context, "saver"))
+        self.url = "utility"
+
     def stop(self):
         self.calls.append((self.context, "stop"))
         self.on_stop()

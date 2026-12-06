@@ -5,7 +5,13 @@ from threading import Event, Lock, Thread
 from time import monotonic
 
 from postcardscene.graphics._capability import CapabilityError, CapabilityStatus
-from postcardscene.graphics.control_protocol import VIDEO_ACTIONS, Action, ControlState
+from postcardscene.graphics.control_protocol import (
+    POINTER_ENTER,
+    POINTER_MOVE,
+    VIDEO_ACTIONS,
+    Action,
+    ControlState,
+)
 from postcardscene.runtime.presentation import Outcome
 
 AUTO_HIDE_SECONDS = 5.0
@@ -88,6 +94,7 @@ class Controls:
         self._hide_at = None
         self._sent = None
         self._painted_video = None
+        self._painted_scope = None
         self.thread = Thread(target=self._run, name="playback-controls", daemon=True)
 
     @property
@@ -131,19 +138,25 @@ class Controls:
         if self.failure:
             raise ControlsCleanupError(self.status.reason)
 
-    def activity(self, value, *, from_overlay=False):
+    def activity(self, value, *, scope=None):
         if self.cancelled():
             return
-        action = Action(value)
-        snapshot, video_ticket = self.playback.control_snapshot()
-        state = control_state(snapshot)
-        if not state.enabled:
+        snapshot, video_ticket, current, saver = self.playback.local_snapshot()
+        if scope is None or scope is not current:
             return
-        command = playback_command(action, state)
-        if (
-            from_overlay
-            and action in VIDEO_ACTIONS
-            and (video_ticket is None or video_ticket is not self._painted_video)
+        state = control_state(snapshot)
+        if not state.enabled or (saver and value == POINTER_ENTER):
+            return
+        action = (
+            Action.ACTIVITY if value in (POINTER_ENTER, POINTER_MOVE) else Action(value)
+        )
+        command = (
+            ("activity", None)
+            if saver and value == Action.ACTIVITY
+            else playback_command(action, state)
+        )
+        if action in VIDEO_ACTIONS and (
+            video_ticket is None or video_ticket is not self._painted_video
         ):
             command = None
         # Both sockets/pipes belong to the same live controls generation.
@@ -157,16 +170,21 @@ class Controls:
             if self._pending is not None and not self._pending.done():
                 outcome = Outcome.BUSY
             else:
-                self._pending = self.playback.submit(
-                    *command, video_ticket=video_ticket
+                self._pending = self.playback.submit_local(
+                    *command, scope=scope, video_ticket=video_ticket
                 )
                 outcome = Outcome.OK
         with self._lock:
             self._feedback = outcome
 
     def refresh(self):
-        snapshot, video_ticket = self.playback.control_snapshot()
+        snapshot, video_ticket, scope, _ = self.playback.local_snapshot()
         state = control_state(snapshot)
+        change_scope = scope is not self._painted_scope
+        if scope is None:
+            state = ControlState()
+        if change_scope:
+            self._hide_at = None
         if not state.enabled:
             self._hide_at = None
         visible = self._hide_at is not None and self.clock() < self._hide_at
@@ -176,7 +194,7 @@ class Controls:
         has_video_controls = sent.seekable or sent.audio or sent.can_raise_silent_volume
         painted_video = video_ticket if visible and has_video_controls else None
         change_video = painted_video is not self._painted_video
-        if sent != self._sent or change_video:
+        if sent != self._sent or change_scope or change_video:
             self.overlay.update(
                 sent,
                 timeout_seconds=0.5,
@@ -185,6 +203,7 @@ class Controls:
             )
             self._sent = sent
             self._painted_video = painted_video
+            self._painted_scope = scope
         if self._pending is not None and self._pending.done():
             with self._lock:
                 self._feedback = self._pending.result()
@@ -230,10 +249,11 @@ class Controls:
                     raise CapabilityError("session_unavailable")
                 check_at = monotonic() + 1.0
             self.refresh()
-            for source in (self.channel, self.overlay):
-                action = source.receive(timeout_seconds=0.1, cancelled=self.cancelled)
-                if action is not None:
-                    self.activity(action, from_overlay=source is self.overlay)
+            # The packaged compositor emitter has no original-dispatch scope.
+            self.channel.receive(timeout_seconds=0.1, cancelled=self.cancelled)
+            action = self.overlay.receive(timeout_seconds=0.1, cancelled=self.cancelled)
+            if action is not None:
+                self.activity(action, scope=self._painted_scope)
 
     def _retire(self, primary):
         reason = primary.reason if primary else "stopped"
@@ -256,6 +276,7 @@ class Controls:
                 fatal = True
         self._hide_at = self._sent = self._pending = None
         self._painted_video = None
+        self._painted_scope = None
         # A bad residual frame blocks an otherwise safe retry. It must not
         # replace the primary diagnosis when retirement itself is uncertain.
         if (

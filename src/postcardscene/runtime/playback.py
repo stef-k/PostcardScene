@@ -2,6 +2,8 @@
 
 from collections import deque
 from concurrent.futures import Future
+from contextlib import contextmanager
+from functools import partial
 from threading import Condition, Event, Thread
 from time import monotonic
 
@@ -13,11 +15,13 @@ from postcardscene.runtime.presentation import (
     PresentationError,
 )
 from postcardscene.runtime.scene_presenter import ScenePresenter
+from postcardscene.runtime.static_protection import read_static_policy
 
 MAILBOX_LIMIT = 32
 JOIN_SECONDS = 5.0
 _VIDEO_COMMANDS = frozenset({"seek_relative", "mute", "unmute", "set_volume"})
 _CURRENT_VIDEO = object()
+_INTERNAL = object()
 
 
 class PlaybackWorker:
@@ -39,6 +43,7 @@ class PlaybackWorker:
             database,
             ScenePresenter(database, path_policy, surfaces, hdmi_card=hdmi_card),
             stop_event,
+            read_policy=partial(read_static_policy, database),
         )
 
     def __init__(
@@ -51,6 +56,7 @@ class PlaybackWorker:
         configuration=None,
         clock=monotonic,
         wait=None,
+        read_policy=None,
     ):
         self.stop_event = stop_event
         self._condition = Condition()
@@ -59,6 +65,8 @@ class PlaybackWorker:
         self._operation_cancel = Event()
         self._status = PlaybackStatus()
         self._video_ticket = None
+        self._scope = None
+        self._input_mode = None
         self._failure = None
         self._failure_primary_reason = None
         self._closed = False
@@ -70,6 +78,9 @@ class PlaybackWorker:
             presenter,
             clock,
             self._publish,
+            read_policy=read_policy,
+            admission=self._set_admission,
+            serialize=self._serialize,
         )
         # An uncooperative backend must not prevent fatal process exit/reaping.
         self.thread = Thread(target=self._run, name="playback", daemon=True)
@@ -83,6 +94,28 @@ class PlaybackWorker:
         """Pair the capability snapshot with its opaque presentation ticket."""
         with self._condition:
             return self._status, self._video_ticket
+
+    def local_snapshot(self):
+        """Return private input authority alongside the controls capability snapshot."""
+        with self._condition:
+            scope = None if self.stop_event.is_set() else self._scope
+            return self._status, self._video_ticket, scope, self._input_mode == "saver"
+
+    def _set_admission(self, mode):
+        with self._condition:
+            if self._closed or self.stop_event.is_set():
+                mode = None
+            if self._input_mode != mode:
+                self._input_mode = mode
+                self._scope = object() if mode is not None else None
+
+    @contextmanager
+    def _serialize(self, cancelled):
+        """Order a trusted reveal or readiness commitment against mailbox intent."""
+        with self._condition:
+            if cancelled():
+                raise PresentationError(Outcome.CANCELLED)
+            yield
 
     @property
     def failure(self):
@@ -113,12 +146,24 @@ class PlaybackWorker:
             # No presentation exists to retire before the first schedule decision.
             self._machine.suppressed = True
             self._machine.report("idle", "suppressed")
+        else:
+            self._set_admission("ordinary")
         self.thread.start()
 
     def submit(
         self, name, value=None, *, video_ticket=_CURRENT_VIDEO, release_if_ready=None
     ):
-        """Submit a command, optionally authorized by an earlier control snapshot."""
+        """Submit an internal command, including schedule-owned output suppression."""
+        return self._submit(name, value, video_ticket, release_if_ready, _INTERNAL)
+
+    def submit_local(self, name, value, *, scope, video_ticket):
+        """Admit only input carrying the still-current producing paint scope."""
+        return self._submit(name, value, video_ticket, None, scope)
+
+    def _admitted(self, scope):
+        return scope is _INTERNAL or (scope is not None and scope is self._scope)
+
+    def _submit(self, name, value, video_ticket, release_if_ready, scope):
         result = Future()
         with self._condition:
             current = self._video_ticket
@@ -126,6 +171,8 @@ class PlaybackWorker:
                 self._closed
                 or self.stop_event.is_set()
                 or not valid_command(name, value)
+                or not self._admitted(scope)
+                or (scope is not _INTERNAL and name == "set_output_suppressed")
             ):
                 result.set_result(Outcome.REJECTED)
             elif (
@@ -137,8 +184,11 @@ class PlaybackWorker:
             elif len(self._commands) >= MAILBOX_LIMIT:
                 result.set_result(Outcome.BUSY)
             else:
-                self._commands.append((name, value, result, current, release_if_ready))
+                self._commands.append(
+                    (name, value, result, current, release_if_ready, scope)
+                )
                 if name in {
+                    "activity",
                     "next",
                     "previous",
                     "pause",
@@ -167,8 +217,9 @@ class PlaybackWorker:
                 self._condition.notify_all()
 
     def request_shutdown(self):
-        self.stop_event.set()
         with self._condition:
+            self.stop_event.set()
+            self._set_admission(None)
             self._operation_cancel.set()
             self._condition.notify_all()
 
@@ -193,6 +244,7 @@ class PlaybackWorker:
             self._video_ticket = None
             self._closed = True
             self.stop_event.set()
+            self._set_admission(None)
             self._operation_cancel.set()
             self._condition.notify_all()
 
@@ -209,6 +261,7 @@ class PlaybackWorker:
         except BaseException:
             self._fatal("worker_failed")
         finally:
+            self._set_admission(None)
             self._machine.report("stopping", "stopping")
             try:
                 self._machine.presenter.stop()
@@ -220,7 +273,7 @@ class PlaybackWorker:
                 self._closed = True
                 pending = tuple(self._commands)
                 self._commands.clear()
-            for _, _, result, _, _ in pending:
+            for _, _, result, _, _, _ in pending:
                 if result.set_running_or_notify_cancel():
                     result.set_result(Outcome.REJECTED)
             self._machine.content = None
@@ -251,9 +304,13 @@ class PlaybackWorker:
                 self._machine.execute(self._machine.check_static_owner, cancelled)
                 continue
             if command is not None:
-                name, value, result, submitted_ticket, release_if_ready = command
+                name, value, result, submitted_ticket, release_if_ready, scope = command
                 if result.set_running_or_notify_cancel():
-                    if self.stop_event.is_set():
+                    with self._condition:
+                        admitted = not self.stop_event.is_set() and self._admitted(
+                            scope
+                        )
+                    if not admitted:
                         result.set_result(Outcome.REJECTED)
                         continue
                     # A queued control belongs to the video visible on submission,

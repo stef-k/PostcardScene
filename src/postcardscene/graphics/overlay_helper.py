@@ -8,59 +8,33 @@ from dataclasses import replace
 if __package__:
     from .control_protocol import (
         MAX_MESSAGE_BYTES,
-        REQUEST_ID_WIDTH,
+        POINTER_ENTER,
+        POINTER_MOVE,
         Action,
         ControlState,
         buttons,
         decode_state,
+        valid_request_id,
     )
 else:
     from control_protocol import (
         MAX_MESSAGE_BYTES,
-        REQUEST_ID_WIDTH,
+        POINTER_ENTER,
+        POINTER_MOVE,
         Action,
         ControlState,
         buttons,
         decode_state,
+        valid_request_id,
     )
 
 
 class Panel:
     def __init__(self, Gtk, Gdk, layer, emit):
-        self.Gtk = Gtk
+        self.Gtk, self.Gdk, self.layer = Gtk, Gdk, layer
         self.emit = emit
         self.state = ControlState()
-        self.panel = self.window(Gtk, layer, "PostcardScene controls")
-        self.panel.set_name("psc-controls")
-        self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.box.set_border_width(12)
-        self.panel.add(self.box)
-        self.controls = {}
-        # Build once so a state update cannot destroy a button during a click.
-        for action, label in buttons(ControlState(seekable=True, audio=True)):
-            button = Gtk.Button(label=label)
-            button.set_no_show_all(True)
-            button.connect("clicked", lambda _button, event=action: emit(event.value))
-            self.box.pack_start(button, False, False, 0)
-            self.controls[action] = button
-        self.hotspot = self.window(Gtk, layer, "PostcardScene edge reveal")
-        self.hotspot.set_name("psc-edge")
-        layer.set_anchor(self.hotspot, layer.Edge.LEFT, True)
-        layer.set_anchor(self.hotspot, layer.Edge.RIGHT, True)
-        self.hotspot.set_size_request(1, 8)
-        self.hotspot.add_events(
-            Gdk.EventMask.ENTER_NOTIFY_MASK
-            | Gdk.EventMask.BUTTON_PRESS_MASK
-            | Gdk.EventMask.TOUCH_MASK
-        )
-        for event in ("enter-notify-event", "button-press-event", "touch-event"):
-            self.hotspot.connect(event, self.reveal)
-        for window in (self.panel, self.hotspot):
-            # GTK paints the CSS background; app-paintable would skip that scrim.
-            visual = window.get_screen().get_rgba_visual()
-            if visual is None:
-                raise RuntimeError("unavailable")
-            window.set_visual(visual)
+        self._build("")
         css = Gtk.CssProvider()
         css.load_from_data(b"""
             #psc-edge { background-color: transparent; background-image: none;
@@ -74,6 +48,51 @@ class Panel:
         Gtk.StyleContext.add_provider_for_screen(
             self.panel.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
+
+    def _build(self, tag):
+        Gtk, Gdk, layer = self.Gtk, self.Gdk, self.layer
+
+        def emit(action):
+            if tag:
+                self.emit(f"{tag} {action}")
+
+        self.panel = self.window(Gtk, layer, "PostcardScene controls")
+        self.panel.set_name("psc-controls")
+        self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.box.set_border_width(12)
+        self.panel.add(self.box)
+        self.controls = {}
+        for action, label in buttons(self.state):
+            button = Gtk.Button(label=label)
+            button.set_no_show_all(True)
+            button.connect("clicked", lambda _button, event=action: emit(event.value))
+            self.box.pack_start(button, False, False, 0)
+            self.controls[action] = button
+        self.hotspot = self.window(Gtk, layer, "PostcardScene edge reveal")
+        self.hotspot.set_name("psc-edge")
+        layer.set_anchor(self.hotspot, layer.Edge.LEFT, True)
+        layer.set_anchor(self.hotspot, layer.Edge.RIGHT, True)
+        self.hotspot.set_size_request(1, 8)
+        self.hotspot.add_events(
+            Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.TOUCH_MASK
+        )
+        edge = Hotspot(Gdk, emit)
+        for event in (
+            "enter-notify-event",
+            "motion-notify-event",
+            "button-press-event",
+            "touch-event",
+        ):
+            self.hotspot.connect(event, edge.receive)
+        for window in (self.panel, self.hotspot):
+            # GTK paints the CSS background; app-paintable would skip that scrim.
+            visual = window.get_screen().get_rgba_visual()
+            if visual is None:
+                raise RuntimeError("unavailable")
+            window.set_visual(visual)
         self.panel.realize()
         self.hotspot.realize()
 
@@ -89,30 +108,48 @@ class Panel:
         window.connect("delete-event", lambda *_: True)
         return window
 
-    def reveal(self, *_):
-        if self.state.enabled and not self.state.visible:
-            self.emit(Action.ACTIVITY.value)
-        return True
-
-    def update(self, state):
+    def update(self, state, tag):
+        # A retired native mapping cannot attribute queued events or a held
+        # click/contact to the replacement. Callbacks retain their own tag.
+        self.destroy()
         self.state = state
-        labels = dict(buttons(state))
-        for action, button in self.controls.items():
-            button.set_visible(action in labels)
-            if action in labels:
-                button.set_label(labels[action])
-        # Retire the old input surface before mapping its replacement.
-        self.hotspot.hide()
+        self._build(tag)
         if state.visible:
+            for button in self.controls.values():
+                button.set_visible(True)
             self.panel.show_all()
-        else:
-            self.panel.hide()
-            if state.enabled:
-                self.hotspot.show_all()
+        elif state.enabled:
+            self.hotspot.show_all()
 
     def destroy(self):
         self.panel.destroy()
         self.hotspot.destroy()
+
+
+class Hotspot:
+    """Events from one native mapping, including its initial pointer position."""
+
+    def __init__(self, Gdk, emit):
+        self.types, self.emit = Gdk.EventType, emit
+        self.origin = None
+
+    def receive(self, _widget, event):
+        kind = event.type
+        if kind == self.types.ENTER_NOTIFY:
+            self.origin = event.x, event.y
+            self.emit(POINTER_ENTER)
+        elif kind == self.types.MOTION_NOTIFY:
+            position = event.x, event.y
+            if self.origin is not None and position != self.origin:
+                self.emit(POINTER_MOVE)
+            self.origin = position
+        elif kind == self.types.TOUCH_BEGIN or (
+            kind == self.types.BUTTON_PRESS
+            and event.button == 1
+            and not event.get_pointer_emulated()
+        ):
+            self.emit(Action.ACTIVITY.value)
+        return True
 
 
 class Commands:
@@ -139,9 +176,7 @@ class Commands:
 
     def _apply(self, line):
         tag, _, command = line.partition(b" ")
-        if len(tag) != REQUEST_ID_WIDTH or any(
-            digit not in b"0123456789abcdef" for digit in tag
-        ):
+        if not valid_request_id(tag):
             return False
         if command in (b"show", b"hide"):
             state = replace(self.panel.state, enabled=True, visible=command == b"show")
@@ -152,7 +187,7 @@ class Commands:
             except ValueError:
                 return False
             reply = "updated"
-        self.panel.update(state)
+        self.panel.update(state, tag.decode("ascii"))
         self.sync()
         self.emit(f"{tag.decode('ascii')} {reply}")
         return True

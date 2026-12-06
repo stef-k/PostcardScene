@@ -8,6 +8,14 @@ MAX_MESSAGE_BYTES = 1024
 REQUEST_SEQUENCE_WIDTH = 16
 REQUEST_NONCE_BYTES = 16
 REQUEST_ID_WIDTH = REQUEST_SEQUENCE_WIDTH + 2 * REQUEST_NONCE_BYTES
+POINTER_ENTER = "pointer_enter"
+POINTER_MOVE = "pointer_move"
+
+
+def valid_request_id(tag):
+    return len(tag) == REQUEST_ID_WIDTH and all(
+        digit in b"0123456789abcdef" for digit in tag
+    )
 
 
 class Action(StrEnum):

@@ -53,6 +53,7 @@ def _snapshot(state, audio_verified=False):
         # Chrome does not open a PCM at initial volume 0. Permit one increase
         # on an armed track without advertising a verified audio route.
         volume=state.get("volume") if audio or state.get("volume") == 0 else None,
+        frame_seconds=_seconds(state.get("frameTime")),
     )
 
 
@@ -110,7 +111,15 @@ class CanvasVideo:
         self._end = None
 
     def show(
-        self, selected, source, policy, *, start_paused, cancelled, audio_volume=None
+        self,
+        selected,
+        source,
+        policy,
+        *,
+        start_paused,
+        cancelled,
+        audio_volume=None,
+        publication=None,
     ):
         deadline = Deadline(self._timeout, cancelled)
         self._end = None
@@ -118,8 +127,19 @@ class CanvasVideo:
             with self._surfaces.operation(
                 _CANVAS, retire_delivery=self._close
             ) as browser:
+                if publication is not None and (
+                    not start_paused
+                    or not callable(getattr(browser, "publish_frame", None))
+                ):
+                    raise VideoError(VideoFailure.BROWSER)
                 self._delivery = VideoDelivery()
-                self._delivery.start(selected, source, policy, deadline)
+                self._delivery.start(
+                    selected,
+                    source,
+                    policy,
+                    deadline,
+                    **({"guarded": True} if publication is not None else {}),
+                )
                 browser.blank(cancelled=cancelled, timeout_seconds=_remaining(deadline))
                 browser.navigate_frame(
                     self._delivery.url,
@@ -144,6 +164,10 @@ class CanvasVideo:
                     state = self._play(browser, deadline)
                     if not state["ended"]:
                         state = self._check_audio_route(browser, deadline, state)
+                if publication is not None:
+                    browser.publish_frame(
+                        self._delivery.url, publication, cancelled=cancelled
+                    )
                 self._reset_progress(state)
             if state["ended"]:
                 # The decoded frame was authoritative before this very short

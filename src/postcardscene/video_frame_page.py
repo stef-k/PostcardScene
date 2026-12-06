@@ -3,9 +3,12 @@
 import base64
 import hashlib
 
+from postcardscene.graphics.chromium._publication import GATE
+
 _STYLE = """
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: black; }
 video { display: block; width: 100%; height: 100%; object-fit: contain; }
+body[data-prepared] video { opacity: 0; }
 """
 
 _SCRIPT = """
@@ -125,6 +128,9 @@ _SCRIPT = """
         video.load();
     }, {once: true});
     window.postcardVideo = command;
+    const readyToPublish = () => !retired && frames > 0 && video.paused
+        && !video.ended && !video.seeking && !video.error && video.readyState >= 2;
+    /* PUBLICATION */
     video.muted = true;
     video.requestVideoFrameCallback(frame);
     video.src = 'media';
@@ -136,16 +142,22 @@ def _hash(content):
     return base64.b64encode(hashlib.sha256(content.encode()).digest()).decode()
 
 
-PAGE = (
-    '<!doctype html><html><head><meta charset="utf-8">'
-    '<meta name="viewport" content="width=device-width, initial-scale=1">'
-    f"<title>Video frame</title><style>{_STYLE}</style></head>"
-    f'<body><video preload="auto" muted playsinline disablepictureinpicture></video>'
-    f"<script>{_SCRIPT}</script></body></html>"
-).encode()
+def video_page(guarded=False):
+    script = _SCRIPT.replace("/* PUBLICATION */", GATE if guarded else "")
+    body = "<body data-prepared>" if guarded else "<body>"
+    page = (
+        '<!doctype html><html><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>Video frame</title><style>{_STYLE}</style></head>"
+        f'{body}<video preload="auto" muted playsinline disablepictureinpicture></video>'
+        f"<script>{script}</script></body></html>"
+    )
+    csp = (
+        "default-src 'none'; media-src 'self'; "
+        f"style-src 'sha256-{_hash(_STYLE)}'; script-src 'sha256-{_hash(script)}'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    )
+    return page.encode(), csp
 
-CSP = (
-    "default-src 'none'; media-src 'self'; "
-    f"style-src 'sha256-{_hash(_STYLE)}'; script-src 'sha256-{_hash(_SCRIPT)}'; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-)
+
+PAGE, CSP = video_page()

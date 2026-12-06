@@ -6,7 +6,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from postcardscene.video_file_worker import receive_video_fd_message
-from postcardscene.video_frame_page import CSP, PAGE
+from postcardscene.video_frame_page import video_page
 
 _BYTE_RANGE = re.compile(r"bytes=([0-9]{0,20})-([0-9]{0,20})", re.IGNORECASE | re.ASCII)
 _CHUNK_BYTES = 64 * 1024
@@ -47,7 +47,7 @@ class VideoRequest(BaseHTTPRequestHandler):
         self.send_response_only(status)
         self.send_header("Content-Length", str(length))
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", self.server.csp)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -74,8 +74,8 @@ class VideoRequest(BaseHTTPRequestHandler):
         if not self._valid_request():
             self._headers(404)
         elif self.path == self.server.page_path:
-            self._headers(200, len(PAGE), "text/html; charset=utf-8")
-            self.wfile.write(PAGE)
+            self._headers(200, len(self.server.page), "text/html; charset=utf-8")
+            self.wfile.write(self.server.page)
         elif self.path == self.server.page_path + "media":
             self._media()
         else:
@@ -111,11 +111,12 @@ class VideoRequest(BaseHTTPRequestHandler):
 
 
 class VideoServer(HTTPServer):
-    def __init__(self, token, descriptor, size, mime):
+    def __init__(self, token, descriptor, size, mime, guarded=False):
         self.page_path = f"/{token}/"
         self.descriptor = descriptor
         self.size = size
         self.mime = mime
+        self.page, self.csp = video_page(guarded)
         super().__init__(("127.0.0.1", 0), VideoRequest)
 
     def get_request(self):
@@ -130,14 +131,14 @@ class VideoServer(HTTPServer):
             raise
 
 
-def video_delivery_worker(channel, token, size, mime):
+def video_delivery_worker(channel, token, size, mime, guarded=False):
     descriptor = None
     failure = b"video_delivery_failed"
     try:
         message, descriptor = receive_video_fd_message(channel)
         if message != b"ready" or descriptor is None:
             return
-        with VideoServer(token, descriptor, size, mime) as server:
+        with VideoServer(token, descriptor, size, mime, guarded) as server:
             channel.send(str(server.server_port).encode("ascii"))
             server.serve_forever()
     except _ReadFailed:

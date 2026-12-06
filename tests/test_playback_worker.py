@@ -450,13 +450,13 @@ def test_controls_cannot_submit_old_video_authorization_to_replacement(
             ready.set()
 
     worker._machine.publish = notify
-    submit = worker.submit
+    submit_local = worker.submit_local
     submitted = []
 
     def replace_before_submit(name, value, **kwargs):
         presenter.content = replace(presenter.content, volume=20)
-        assert submit("next").result(2) == Outcome.OK
-        submitted.append(submit(name, value, **kwargs))
+        assert worker.submit("next").result(2) == Outcome.OK
+        submitted.append(submit_local(name, value, **kwargs))
         return submitted[-1]
 
     owner = Controls(
@@ -465,12 +465,15 @@ def test_controls_cannot_submit_old_video_authorization_to_replacement(
     worker.start()
     try:
         assert ready.wait(2)
+        _, ticket, scope, _ = worker.local_snapshot()
+        owner._painted_scope, owner._painted_video = scope, ticket
         with monkeypatch.context() as patch:
-            patch.setattr(worker, "submit", replace_before_submit)
-            owner.activity(action)
+            patch.setattr(worker, "submit_local", replace_before_submit)
+            owner.activity(action, scope=scope)
         assert submitted[0].result(2) == Outcome.UNAVAILABLE
         assert absent not in presenter.calls
-        owner.activity(action)
+        owner._painted_video = worker.control_snapshot()[1]
+        owner.activity(action, scope=scope)
         assert owner._pending.result(2) == Outcome.OK
         assert present in presenter.calls
     finally:

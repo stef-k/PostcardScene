@@ -160,7 +160,18 @@ class PageControl:
 
     def video(self, url, expression, deadline, *, user_gesture):
         failure = Failure.VIDEO_TIMEOUT
+        status = self.evaluate_frame(url, expression, deadline, failure, user_gesture)
+        if not isinstance(status, dict):
+            raise ChromiumError(Failure.CDP_FAILED)
+        return status
+
+    def evaluate_frame(self, url, expression, deadline, failure, user_gesture=False):
         self.check_frame(url, deadline, failure)
+        value = self.evaluate(expression, deadline, failure, user_gesture)
+        self.check_frame(url, deadline, failure)
+        return value
+
+    def evaluate(self, expression, deadline, failure, user_gesture=False):
         result, _ = self._call(
             "Runtime.evaluate",
             {
@@ -172,11 +183,9 @@ class PageControl:
             failure,
         )
         remote = result.get("result")
-        status = remote.get("value") if isinstance(remote, dict) else None
-        if "exceptionDetails" in result or not isinstance(status, dict):
+        if "exceptionDetails" in result or not isinstance(remote, dict):
             raise ChromiumError(Failure.CDP_FAILED)
-        self.check_frame(url, deadline, failure)
-        return status
+        return remote.get("value")
 
     def _check(self, deadline: Deadline, failure: Failure) -> float:
         if self.process.exited():
