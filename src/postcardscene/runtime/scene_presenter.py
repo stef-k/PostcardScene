@@ -165,10 +165,31 @@ class ScenePresenter:
             key = _static_key(step, target, start_paused)
             self._preflight(attempt, key, retained=False)
             _check_cancelled(cancelled)
-            publication = self._publication(
-                attempt, key, step, target, observe_configuration
-            )
-            snapshot = self._present(target, start_paused, cancelled, publication)
+            if isinstance(target, WebTarget):
+
+                def authorize_web():
+                    nonlocal key
+                    _, latest = _read_target(
+                        self._database, step, observe_configuration
+                    )
+                    key = _static_key(step, latest, start_paused)
+                    self._preflight(attempt, key, retained=False)
+                    _check_cancelled(cancelled)
+                    return latest
+
+                self._web.show(
+                    target,
+                    cancelled=cancelled,
+                    **({"authorize": authorize_web} if attempt is not None else {}),
+                )
+                snapshot = ContentSnapshot()
+            else:
+                publication = self._publication(
+                    attempt, key, step, target, observe_configuration
+                )
+                snapshot = self._present_media(
+                    target, start_paused, cancelled, publication
+                )
             _check_cancelled(cancelled)
         except (ImageRendererError, WebRendererError, VideoError) as error:
             self._presentation_failed(error)
@@ -201,12 +222,10 @@ class ScenePresenter:
             attempt.deadline, attempt.clock, authorize, attempt.serialize
         )
 
-    def _present(self, target, start_paused, cancelled, publication=None):
+    def _present_media(self, target, start_paused, cancelled, publication):
         # The adapters blank same-owner content before navigating. Image delivery
         # is already retired on readiness, but the decoded document stays visible.
-        if isinstance(target, WebTarget):
-            self._web.show(target, cancelled=cancelled)
-        elif isinstance(target, _VideoTarget):
+        if isinstance(target, _VideoTarget):
             # C1's decoded image can be blanked in place. Transitioning into
             # or out of video retires the whole browser and delivery authority.
             self._video_active = True

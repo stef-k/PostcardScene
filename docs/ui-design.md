@@ -87,13 +87,14 @@ button padding. Previous, Play/Pause and Next are always present when visible;
 seek ±10 seconds appears only for seekable video, and mute/volume ±10 only with
 audio capability. Play/Pause reflects logical pause; no filenames, URLs, scrubber
 or permanent dashboard chrome is shown. Native button activation emits one typed
-action; compositor keys provide focus-independent keyboard operation.
+action tagged with the acknowledged input paint. Legacy compositor playback
+keys remain reserved but do not invoke actions.
 
 Controls start hidden. Local actions reveal/reset a fixed five-second timer;
 pause and status refresh do not prevent auto-hide. A separate transparent
 8-logical-pixel bottom-edge hotspot accepts pointer enter/click/touch only while
 the main panel is hidden. Suppression disables both surfaces. Arbitrary pointer
-motion over content does not reveal controls. The planned #115 utility saver
+motion over content does not reveal controls. The #115 utility saver
 is not suppression. It reuses the same transient overlay and hotspot, without
 video-only controls. Ordinary playback preserves pointer-enter chrome reveal.
 On the saver, movement within the mapped hotspot can show controls, but
@@ -101,8 +102,9 @@ entry or focus from a remap is inert. Only a fresh click or touch activation
 on the hotspot requests held-content reveal. Overlay actions follow the
 [local admission boundary](architecture/runtime-and-scheduling.md#local-action-admission)
 so an action for a retired saver cannot affect recovered media. Scheduled
-Sleep still disables both surfaces. The installed #93 path was exercised
-with compositor-level keyboard and pointer input on native Pi HDMI.
+Sleep still disables both surfaces. The earlier installed #93 path was exercised with compositor-level keyboard
+and pointer input on native Pi HDMI. The #115 changes still require #116
+qualification.
 Physical keyboard, mouse and touchscreen compatibility was not tested. See the
 [mixed-Sequence evidence](evidence/94-pi-mixed-sequence.md#pause-native-controls-and-ownership).
 

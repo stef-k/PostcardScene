@@ -311,12 +311,13 @@ Manual navigation retains Pause, including video paused from its first authorita
 state. Web pages remain live while logically paused. Suppression retires output/audio
 and holds progression without changing user Pause or claiming panel standby. Release revalidates the
 current step; a video may restart from its beginning. Live scheduling is the
-sole runtime caller of suppression. The planned #115 Unit B saver is a playback
-presentation and would only be retired through suppression for scheduled Sleep.
+sole runtime caller of suppression. Scheduled Sleep retires the utility saver
+just like other visible presentations before requesting panel power.
 
-To apply a changed selection while paused, use local Next or resume playback.
-Selecting **None / Idle** leaves a black HDMI output once the worker rereads
-settings. It is not panel standby. A runtime restart rereads the saved active
+To apply a changed selection during ordinary paused playback, use local Next
+or resume playback. While the saver is showing, the playback retry also
+observes selection changes. **None / Idle** leaves black HDMI output once
+the worker rereads settings. It is not panel standby. A runtime restart rereads the saved active
 selection and fallback dwell, but resets the current step, history, media stream
 and Pause. An ordered Sequence starts at its first eligible occurrence.
 See the [mixed-Sequence run](../evidence/94-pi-mixed-sequence.md) for native

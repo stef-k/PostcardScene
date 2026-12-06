@@ -239,20 +239,22 @@ pipes (maximum 1024 bytes per frame including newline). Each request carries a
 non-repeating sequence and a fresh random challenge sent only with that request.
 The helper echoes the combined tag after
 applying the command and completing a Wayland round trip. Only one exact reply
-is valid per written request. The helper otherwise returns only closed actions.
+is valid per written request. The helper otherwise returns only closed actions tagged with their producing
+paint. Replacement mappings retire the old native windows and keep their tags
+separate. Unacknowledged or obsolete input cannot be forwarded.
 The bottom panel uses OVERLAY with zero exclusive zone and genuinely unmaps on
 hide. A separate transparent **8 logical-pixel bottom-edge** surface enables
 pointer/touch reveal only while controls are hidden and output is not suppressed.
 There is no full-screen hidden interceptor or global pointer observation.
-In the planned [#115 input contract](runtime-and-scheduling.md#local-action-admission),
+In the [#115 input contract](runtime-and-scheduling.md#local-action-admission),
 ordinary pointer-enter still shows chrome. A saver hotspot remap or focus
 change under an already positioned pointer is not activation. Use the same
 hotspot and acknowledged input paint for a fresh click or touch to request
 held-content reveal. Local motion on the saver hotspot is chrome-only.
 
 `graphics.local_input.InputChannel` carries the same nine typed actions through
-an owner-only runtime-directory socket. The packaged labwc `rc.xml` maps fixed
-compositor keys to one absolute emitter plus one allowlisted action. Labwc
+an owner-only runtime-directory socket for diagnostics and compatibility. The
+old labwc bindings called an absolute emitter with one allowlisted action. Labwc
 [`Execute`](https://github.com/labwc/labwc/blob/a98fd8f9742ef7621c8b479353409fd06b82cf75/src/action.c#L1076-L1082)
 spawns that command without event time or playback scope. Even the emitter
 process's start time cannot prove scope at dispatch. Labwc's
@@ -260,7 +262,7 @@ process's start time cannot prove scope at dispatch. Labwc's
 can delay the emitter's creation after dispatch. The emitter looks up the current
 socket only when it runs. Rotating that socket, draining datagrams or checking
 generation after send cannot distinguish a delayed invocation from a new key.
-The planned [#115 admission boundary](runtime-and-scheduling.md#local-action-admission)
+The [#115 admission boundary](runtime-and-scheduling.md#local-action-admission)
 disables the action-only playback bindings and drops legacy action-only input
 before it reaches Controls activity or mailbox admission. Keep those reserved
 keys inert rather than exposing new page input. The overlay and hotspot stay
@@ -332,7 +334,7 @@ persisted values as `DatabaseError` rather than substituting defaults.
   actual wake transition. Already-authoritatively-on state may return immediately;
   there is no sleep delay or per-backend delay matrix.
 - `maximum_static_dwell_seconds`: integer 300–14400, default 1800; booleans
-  rejected. The field is persisted but currently unenforced. #115 retains
+  rejected. Playback enforces this field independently of panel power. #115 retains
   the default and inclusive range with no Off value in V0. Existing saved
   values remain valid and unchanged without a migration. The limit is
   independent of Scene duration, membership overrides and default playback
@@ -343,7 +345,7 @@ These settings are durable appliance state for backup/restore. CEC/DDC selectors
 remain trusted host/install authority, outside these administrator policy fields.
 #111 supplies backend execution, #112/#113 runtime ownership, and #114 the
 authenticated Display policy/status page. #104 joins live scheduling and
-playback. Live protection enforcement and physical evidence remain #115/#116.
+playback. Playback enforces static duration in #115. Physical evidence remains #116.
 
 The host/runtime remains alive while the panel sleeps so administration, scheduling, catalog reconciliation, and later provider refresh can continue.
 
@@ -417,7 +419,7 @@ Pi/display compatibility, actual standby or non-root permission claims.
 shared stop Event and exclusive CEC/DDC/signal backend instances. Its one thread
 owns every backend call. #113 supplies live RuntimeHost construction and local
 transport below; #114 supplies Display UI. Suppression is owned outside the
-panel coordinator. #115 owns the planned presentation precaution.
+panel coordinator. #115 owns the presentation precaution.
 
 **#104 scope correction accepted and merged in PR #206.** The
 original #112–#114 transient diagnostics are historical contracts, not part of

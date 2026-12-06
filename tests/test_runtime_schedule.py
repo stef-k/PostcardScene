@@ -26,7 +26,7 @@ from postcardscene.power import Kind, PowerResult, Reason, State, Status
 from postcardscene.power._types import PowerError
 from postcardscene.runtime import Lifecycle, RuntimeHost, operating_target
 from postcardscene.runtime.panel_control import PanelControl
-from postcardscene.runtime.presentation import Outcome
+from postcardscene.runtime.presentation import Outcome, PresentationError
 from postcardscene.settings import set_display_power_settings, set_timezone
 
 
@@ -455,12 +455,14 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
 
     monkeypatch.setattr(panel, "_wait", wait_for_intent)
 
-    original_blank = web.blank
+    original_show = playback._machine.presenter.show
 
-    def blocked_blank(*, cancelled):
+    def blocked_show(step, *, cancelled, **kwargs):
         blank.set()
         assert unblock_blank.wait(3)
-        original_blank(cancelled=cancelled)
+        if cancelled():
+            raise PresentationError(Outcome.CANCELLED, retained=True)
+        return original_show(step, cancelled=cancelled, **kwargs)
 
     def retire():
         retiring.set()
@@ -497,7 +499,7 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
         assert worker.status.applied_active is True
         wait_for(lambda: playback.status.state == "playing")
         monkeypatch.setattr(operating_target, "monotonic", lambda: now[0])
-        monkeypatch.setattr(web, "blank", blocked_blank)
+        monkeypatch.setattr(playback._machine.presenter, "show", blocked_show)
         monkeypatch.setattr(playback, "set_output_suppressed", suppression)
         web.on_stop = retire
         playback.submit("next")

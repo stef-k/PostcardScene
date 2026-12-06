@@ -172,7 +172,9 @@ class PlaybackState:
         if self.content is not None or (self.static and self.static.saver):
             self.clear()
         if self.static:
-            self.static.reset()
+            # Selection invalidates logical steps, not physical exposure to the
+            # same content under the replacement Sequence.
+            self.static.forward = None
         # Epoch ownership outlives reverse intent, including the final cooldown.
         self.epoch = self.planner.epoch
         self.retry_previous = False
@@ -213,7 +215,12 @@ class PlaybackState:
         self.failures = 0
 
     def advance(self, direction, cancelled, *, automatic=False):
-        if self.static:
+        running_video = (
+            self.content is not None
+            and self.current.kind == "video"
+            and not self.paused
+        )
+        if self.static and not running_video:
             return self.static.advance(self, direction, cancelled, automatic=automatic)
         if direction == "previous":
             return self.previous(cancelled)
@@ -286,6 +293,13 @@ class PlaybackState:
             raise PresentationError(Outcome.CANCELLED)
         if result.status != PlanStatus.READY:
             raise PresentationError(Outcome.UNAVAILABLE)
+        if self.static:
+            exposure = self.static.exposure
+            exposure.refresh(boundary=True)
+            if exposure.policy is None and (
+                self.current.kind != "video" or self.paused
+            ):
+                raise PresentationError(Outcome.UNAVAILABLE)
         self.report("presenting", "loading")
         try:
             presented = self.presenter.show(
@@ -308,7 +322,7 @@ class PlaybackState:
         self.ready(self.current, presented)
         return Outcome.OK
 
-    def ready(self, step, presented):
+    def ready(self, step, presented, *, renew=False):
         self.accept_content(presented.content)
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
@@ -319,6 +333,8 @@ class PlaybackState:
         self.failures = 0
         self.retry_at = 0.0
         self.retry_previous = False
+        if self.static:
+            self.static.exposure.ready(presented.static_key, renew=renew)
         self.report("paused" if self.paused else "playing", "ready")
 
     def accept_content(self, content):
@@ -453,7 +469,7 @@ class PlaybackState:
             if self.content and self.current.kind == "video":
                 operation = self.presenter.pause if paused else self.presenter.resume
                 self.accept_content(operation(cancelled=cancelled))
-                if self.static:
+                if self.static and self.content.active:
                     self.static.exposure.refresh(boundary=True)
                     self.static.exposure.ready(
                         ("video", self.current.media) if paused else None

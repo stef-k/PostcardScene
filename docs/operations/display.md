@@ -400,41 +400,25 @@ The idempotent `show`/`hide` commands remain for controlled diagnostics; `stop`
 exits without replying. Nonblocking output, malformed input,
 EOF and parent disconnect cause retirement, with bounded process-group cleanup.
 
-Helper output and the private socket accept only `activity`, `previous`,
-`toggle_pause`, `next`, `seek_back_10`, `seek_forward_10`, `toggle_mute`,
-`volume_down_10`, `volume_up_10`. The inherited-pipe parent retains at most 16
-events. `InputChannel` binds `postcardscene-input.sock` with mode 0600 in #62's
-validated 0700 runtime directory, rejects live or unverified endpoints and removes
-only its verified inode. Linux socket diagnostics must confirm the bound receiver
-without sending any input. An unverified successful bind prevents replacement.
-Unknown/oversized datagrams fail closed. The emitter has a 100 ms
-send bound and prints no raw diagnostics.
+Helper output tags closed navigation, transport and hotspot events with the
+acknowledged paint. The inherited-pipe parent retains at most 16 frames.
+`InputChannel` still verifies and owns the private 0600 socket in the 0700 runtime
+directory, but its legacy action-only datagrams cannot invoke playback or show
+controls. Unknown or oversized datagrams fail closed. Packaged labwc bindings
+reserve the old playback keys with `None`. The disposable W-F12 emitter probe
+continues to test transport, not production input authority.
 
-The visible compact dark panel is separate from a transparent bottom-edge hotspot
-of 8 logical pixels, with zero exclusive zone. Hide unmaps the panel; the hotspot
-maps only while enabled and hidden. Pointer enter/click/touch **at that bottom
-edge** reveals controls. Arbitrary motion over Chromium/mpv does not. Suppression
-disables both surfaces. No full-screen transparent surface intercepts content.
+The compact dark control panel unmaps on hide. Its separate 8-logical-pixel
+hotspot maps only while enabled and hidden. Ordinary pointer entry reveals
+chrome. On the utility saver, only movement within the mapped hotspot reveals
+chrome, while a fresh click or touch can request held-content reveal. There is
+no full-screen interceptor. Suppression disables both surfaces.
 
-The packaged labwc `rc.xml` includes the playback bindings alongside its inert
-desktop fallback binding. Each invokes `/opt/postcardscene/venv/bin/postcardscene-input-emitter`
-directly with one fixed action: Left/Right navigate, Space toggles pause,
-Ctrl+Left/Right seek ±10 seconds, M toggles mute, Up/Down adjust volume ±10.
-No shell, environment expansion or user-configurable command is used. The existing
-`probe_keybinding` now emits only `activity` for disposable W-F12 smoke tests.
-These reserved keys are appliance playback policy; arbitrary web-page keyboard
-interaction is not a V0 goal. No installed compositor configuration is modified
-by runtime or Flask.
-This describes the shipped bindings. The [planned #115 saver](#utility-screensaver-planned-115)
-will disable those action-only shortcuts and retain the on-screen controls.
-
-`runtime.controls.Controls(playback, overlay, channel, stop_event)` starts once
-and joins within five seconds. It alternates bounded socket/pipe reads on one
-thread, sends changed state only as needed, and forwards to #89 rather than
-executing media work. Controls start hidden and auto-hide five monotonic seconds
-after local activity, including while paused; snapshot refresh does not prolong
-visibility. Both inputs require a live overlay peer at dispatch. Video capability
-actions unavailable in the same playback generation return small local feedback.
+One cancellable Controls thread updates changed state and submits only scoped
+paint actions to the playback mailbox. Both input sources still use bounded
+reads and existing helper/socket retirement. Controls auto-hide after five
+monotonic seconds without activity, including while paused. Video commands
+also require their original video generation.
 Unknown mute/volume values are not guessed. Ordinary helper or Wayland
 loss can recover after both endpoints retire and Wayland is ready again. A
 malformed helper frame or local input datagram stops automatic controls recovery
@@ -545,7 +529,7 @@ environment.
 The ordinary-Python CEC, DDC and signal capabilities are implemented independently
 of the running appliance. #113 constructs them when trusted host configuration
 enables the live panel group below. The schedule uses that owner through #104.
-Static-duration enforcement and the utility screensaver are planned for #115 Unit B.
+Playback enforces static duration separately from panel power. See the [utility screensaver](#utility-screensaver-115).
 
 The future installation/doctor owner (#26) must provide the fixed trusted tools
 `/usr/bin/cec-ctl`, `/usr/bin/ddcutil` and `/usr/bin/wlopm`, with normal non-root
@@ -696,9 +680,9 @@ Uncertain command authority never permits stacking another backend. Device selec
 and permissions remain trusted host provisioning, outside this form.
 
 Wake delay follows an actual wake transition before presentation release; already
-confirmed on does not incur that delay. Maximum static dwell is available to
-configure now, but is not enforced yet. It is separate from Scene/Sequence
-duration. A save sends no runtime command.
+confirmed on does not incur that delay. Maximum static dwell is separate from Scene/Sequence duration. Playback rereads
+the saved setting within 15 seconds while static content or the saver is in use.
+A save sends no runtime command.
 
 **Live panel status** is a page-load snapshot; use **Refresh live status** for a new
 bounded read. The runtime's configured/selected backend may lag saved policy.
@@ -716,9 +700,9 @@ the weekly schedule. **Keep active** does not change what playback presents.
 Display has no transient test actions. Physical standby/wake qualification
 remains #116.
 
-## Utility screensaver (planned #115)
+## Utility screensaver (#115)
 
-The planned #115 Unit B feature is a precaution against prolonged static exposure, not a
+The utility screensaver is a precaution against prolonged static exposure, not a
 guarantee against burn-in or a manufacturer-rated limit. [Issue #115](https://github.com/stef-k/PostcardScene/issues/115)
 retains the **1800-second (30-minute)** default and inclusive integer range
 of **300–14400 seconds (5 minutes to 4 hours)**. There is no Off setting in V0.
@@ -726,8 +710,8 @@ Existing saved values stay unchanged without a migration. Four hours is still
 a limit, not a disable switch.
 
 When eligible static content has stayed unchanged for the configured duration,
-running playback will try to show different content first. If it cannot, or if
-playback is paused at expiry, the existing SceneCanvas will show a small, slowly
+running playback tries to show different content first. If it cannot, or if
+playback is paused at expiry, the existing SceneCanvas shows a small, slowly
 moving local clock, date and weekday on black. Repeating the same content does
 not restart its age. Healthy running video keeps its normal playback behavior.
 
@@ -745,7 +729,7 @@ to be fully ready and safe to show before its original cutoff, even early
 in the interval. Neither member of a pair appears on its own. A repeat that
 fails or misses the cutoff does not change history or restart the timer.
 
-The same screen will cover an unavailable selected presentation, including a
+The same screen covers an unavailable selected presentation, including a
 mounted media outage. Time spent waiting still counts toward the old content's
 static limit. On recovery, running playback tries different eligible content
 first and falls back to the unexpired retained item only if no different item
@@ -762,7 +746,7 @@ when the controls hide. Use the [on-screen controls](../composition.md#local-pla
 to navigate or toggle Pause. A successful deliberate reveal can start a new
 static interval. Ordinary playback still reveals controls on pointer-enter.
 
-Scheduled Sleep will still turn off output and silence media before requesting
-panel sleep. The saver never requests power; working power status is not a
+Scheduled Sleep still retires visible output and silences media before
+requesting panel sleep. The saver never requests power; working power status is not a
 prerequisite for the saver while standalone playback is active.
 

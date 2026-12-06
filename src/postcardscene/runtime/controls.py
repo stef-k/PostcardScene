@@ -142,7 +142,7 @@ class Controls:
         if self.cancelled():
             return
         snapshot, video_ticket, current, saver = self.playback.local_snapshot()
-        if scope is None or scope is not current:
+        if scope is None or scope is not current or scope is not self._painted_scope:
             return
         state = control_state(snapshot)
         if not state.enabled or (saver and value == POINTER_ENTER):

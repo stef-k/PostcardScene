@@ -73,7 +73,7 @@ truthful display snapshot. Both properties are in-process only, for later #26
 use, without general IPC or web API. Suspension does not prove physical standby.
 See the [shared mutation ordering](graphics-and-panel.md#shared-display-mutation-124).
 #104 joins the schedule to both playback and panel power as described below.
-#115 owns planned static protection and #116 retains physical schedule/panel
+#115 owns static protection and #116 retains physical schedule/panel
 and screensaver qualification on the #66 Raspberry Pi/HDMI baseline.
 
 ## Scene/sequence runtime behavior
@@ -221,7 +221,7 @@ static owner retires before bounded fallback, even while paused. Global Pause
 freezes the remaining budget and automatic progression, pauses actual video, and leaves image
 or web content displayed (web scripts continue). Previous/Next use planner history
 while retaining Pause; new video receives `start_paused=True`. Pause is transient
-and does not exempt visible content from the planned #115 static precaution.
+and does not exempt visible content from the #115 static precaution.
 
 Navigation/state commands cancel the private in-flight operation token. An
 interrupted read-only video poll keeps the current browser, endpoint, video
@@ -252,7 +252,8 @@ no physical-power claim.
 Frozen thread-safe `status` contains fixed state/reason, composition IDs, remaining
 dwell at the last update and optional bounded video progress/audio capabilities.
 Media paths and web targets never enter it. No playback state is persisted.
-The controls owner gets that snapshot and its opaque video generation together.
+The controls owner gets that snapshot, the opaque video generation and the
+private input scope together.
 Capability-dependent commands carry the same generation through mailbox admission
 and execution. Replacing the video invalidates the ticket even when replaying
 the same catalog identity. Ordinary transport stays independent of media
@@ -459,9 +460,8 @@ Scheduling logic belongs to the long-running application runtime, not Flask requ
 
 ## Static-content protection and utility screensaver (#115)
 
-This is the planned [#115 Unit B contract](https://github.com/stef-k/PostcardScene/issues/115).
-Unit A does not enforce static duration or add a saver. Playback will own static exposure and all presentation
-transitions. The saver is an alternative presentation, not output suppression
+Playback owns static exposure and all presentation transitions under
+[issue #115](https://github.com/stef-k/PostcardScene/issues/115). The saver is an alternative presentation, not output suppression
 or a Sequence step. It does not own power and does not require the optional
 panel runtime. Preserve normal duration precedence, history, logical Pause and
 held playback identity. Explicit No Sequence / Idle (including a deliberately
@@ -668,8 +668,9 @@ A remains on saver/black with the same backoff and no traversal rewind.
 Playback owns one private local admission scope. An ordinary scope spans
 ordinary media replacements; a saver scope belongs to one ready saver
 generation. The existing Controls owner carries proven scope to playback.
-Bind each overlay action to the acknowledged paint that produced it, before
-it can queue on the helper pipe. A scope change needs a new input paint even
+Each native input mapping tags actions before they can queue on the helper pipe.
+The controller accepts actions only for the acknowledged producing paint and
+Controls forwards the playback scope associated with that paint. A scope change needs a new input paint even
 if the controls look identical. Drop frames or callbacks whose producing
 paint cannot be established. If needed, retire the old input mapping through
 the existing helper lifecycle before opening the replacement. Do not infer

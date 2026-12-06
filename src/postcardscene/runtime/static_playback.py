@@ -56,7 +56,7 @@ class StaticPlayback:
         owner.presenter.show_saver(policy[1], cancelled=cancelled)
         self.saver = True
         self.timezone = policy[1]
-        owner.report("playing", "ready")
+        owner.report("paused" if owner.paused else "playing", "ready")
         self.admission("saver")
 
     def present(
@@ -73,7 +73,7 @@ class StaticPlayback:
         if cancelled():
             return Outcome.CANCELLED
         epoch = owner.epoch
-        exposure.refresh(boundary=True)
+        exposure.refresh()
         attempt = StaticAttempt(
             None if renew else exposure.key,
             exposure.deadline,
@@ -98,10 +98,9 @@ class StaticPlayback:
                 owner.clear()
                 return Outcome.UNAVAILABLE
             with self.serialize(cancelled):
-                owner.ready(step, shown)
+                owner.ready(step, shown, renew=renew)
                 if result is not None:
                     owner.planner.commit(result, epoch)
-                exposure.ready(shown.static_key, renew=renew)
                 self.forward = None
                 self.admission("ordinary")
         except PresentationError as error:
@@ -114,8 +113,10 @@ class StaticPlayback:
         return Outcome.OK
 
     def fallback(self, owner, cancelled):
+        if cancelled():
+            return
         owner.backoff()
-        if not cancelled() and (owner.content is None or self.exposure.check()):
+        if owner.content is None or self.exposure.check():
             if self.selection(owner):
                 self.show_saver(owner, cancelled)
 
@@ -123,14 +124,21 @@ class StaticPlayback:
         if cancelled():
             return Outcome.CANCELLED
         self.exposure.refresh(boundary=True)
+        if self.exposure.expired and owner.content is not None:
+            owner.clear()
         if not self.selection(owner):
             return Outcome.UNAVAILABLE
-        forward = direction == "next"
+        delta = 1 if direction == "next" else -1
+        forward = delta > 0
+        if not automatic:
+            self.forward = None
         position = self.forward if automatic and forward else None
+        epoch = owner.epoch
         budget = owner.attempts_left
         for used in range(budget):
             if cancelled():
                 return Outcome.CANCELLED
+            self.exposure.refresh(boundary=True)
             held_slot = (
                 recovery
                 and forward
@@ -143,14 +151,13 @@ class StaticPlayback:
             if held_slot:
                 outcome = self.present(owner, owner.current, cancelled, match="held")
             else:
-                result = owner.planner.inspect(1 if forward else -1, position)
-                if (
-                    owner.discard_stale_epoch()
-                    or result.status == PlanStatus.HISTORY_BOUNDARY
-                ):
+                result = owner.planner.inspect(delta, position)
+                if owner.discard_stale_epoch():
+                    return Outcome.UNAVAILABLE
+                if result.status == PlanStatus.HISTORY_BOUNDARY:
                     break
                 if result.replay_index is not None:
-                    position = result.replay_index + (1 if forward else -1)
+                    position = result.replay_index + delta
                 outcome = self.present(
                     owner,
                     result.step,
@@ -160,6 +167,8 @@ class StaticPlayback:
                 )
             if outcome in (Outcome.OK, Outcome.CANCELLED):
                 return outcome
+            if owner.epoch is not epoch:
+                return Outcome.UNAVAILABLE
             if automatic and forward:
                 self.forward = position
             owner.failures += 1
@@ -207,16 +216,32 @@ class StaticPlayback:
 
     def retry(self, owner, cancelled):
         self.exposure.refresh(boundary=True)
+        waking, self.waking = self.waking, False
         if not self.selection(owner):
             return
-        waking, self.waking = self.waking, False
         if waking and owner.current is not None:
             outcome = self.present(owner, owner.current, cancelled)
             if outcome != Outcome.UNAVAILABLE:
                 return
             owner.failures += 1
-        if owner.paused:
-            if not waking and self.exposure.deadline is not None:
+        if (
+            owner.retry_previous
+            and not waking
+            and self.exposure.key is None
+            and not self.saver
+        ):
+            owner.previous(cancelled)
+            return
+        if (
+            not waking
+            and owner.current is not None
+            and self.exposure.key is None
+            and not self.saver
+        ):
+            owner.present(cancelled)
+            return
+        if owner.paused and not waking:
+            if self.exposure.deadline is not None:
                 outcome = self.present(owner, owner.current, cancelled, match="held")
                 if outcome != Outcome.UNAVAILABLE:
                     return
@@ -227,5 +252,5 @@ class StaticPlayback:
                 "next",
                 cancelled,
                 automatic=True,
-                recovery=self.exposure.key is not None,
+                recovery=self.exposure.key is not None and owner.current is not None,
             )

@@ -9,7 +9,7 @@ POLICY_SECONDS = 15.0
 
 
 def read_static_policy(database):
-    with database.transaction() as session:
+    with database.transaction(nowait=True) as session:
         row = session.get(ApplicationSettings, 1)
         if row is None:
             raise DatabaseError("Application settings row is missing.")

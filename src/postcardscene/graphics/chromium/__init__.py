@@ -216,7 +216,7 @@ class ChromiumController:
                 ready = self._control.evaluate_frame(
                     url,
                     publication_expression(url, nonce, cutoff),
-                    Deadline(1),
+                    Deadline(1, None),
                     Failure.CDP_FAILED,
                 )
                 if ready is not True:
