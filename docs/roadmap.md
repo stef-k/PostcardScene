@@ -323,9 +323,35 @@ External photos/videos, NAS libraries, Immich assets, replaceable caches, thumbn
 
 V1/V2 provider integrations must extend this security/privacy model for outbound HTTP, credentials, retention, and third-party data handling.
 
+### End-user experience and user journeys
+
+Before V0 release, validate the ordinary journey from first login to a visible
+presentation, then changing content, checking what is playing or why it is not,
+setting the schedule and recovering from an unavailable source. The guided path
+uses a bounded picker for whole directories under approved local or mounted
+roots, representative media preview and the existing composition model. Show the
+configured selection separately from confirmed playback or unknown state.
+
+Use the authenticated web control plane from a separate device. Browsing,
+previewing, saving an inactive draft, cancelling or failing validation must not
+change active playback, even when the draft starts with shared dependencies.
+Administrative UI and previews stay off the public display. Activation requires
+separate confirmation, respects scheduled Sleep and may briefly show black.
+
+Validate desktop and narrow/mobile use, keyboard access and contextual help. The
+[V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211) owns
+acceptance after #10 and #11 close and before the final documentation and release
+gates. Persistent item selection, folder-name conventions and richer provider
+setup remain [post-V0 source work](https://github.com/stef-k/PostcardScene/issues/209).
+Portable packages and SSH content deployment belong to
+[separate post-V0 planning](https://github.com/stef-k/PostcardScene/issues/213).
+
 ### Documentation and operator guidance
 
 Documentation is part of feature completion rather than a final cleanup stage.
+Use concise inline guidance, actionable empty/error states and links from relevant
+control pages to existing operator or user documentation. Keep help discoverable
+without introducing a second help platform.
 
 V0 documentation should remain lean while covering:
 
@@ -352,7 +378,7 @@ creating many small documents prematurely.
 
 V0 is successful when a supported Raspberry Pi-class Linux system can consume a verified PostcardScene release through the documented native installation path, boot into a controlled safe graphics/display state, start PostcardScene unattended, maintain a bounded local/NAS media catalog, play correctly presented images and controlled video/audio, display isolated supported URLs, compose basic scenes, obey timezone-correct schedules, sleep/wake the physical display reliably, degrade safely through source/media/renderer/display failures, expose a documented secure administration boundary, create and verify a complete application-state backup, restore it in place and onto a clean replacement host, and provide sufficient operator documentation to install, diagnose, update, remove/reinstall, back up, recover, and secure the appliance without reading implementation code.
 
-Before closing V0, the exact candidate must also pass its release-readiness, security, backup/restore, physical-hardware, documentation/license/notice, and no-known-blocker closure gates tracked by the V0 issue.
+Before closing V0, the exact candidate must also pass its release-readiness, security, backup/restore, physical-hardware, end-user journey, documentation/license/notice, and no-known-blocker closure gates tracked by the V0 issue.
 
 Do not postpone reliability, security, recovery, or operability work merely to add additional content providers.
 

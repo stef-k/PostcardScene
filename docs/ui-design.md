@@ -35,6 +35,31 @@ before introducing more tokens. Exact color values may evolve with real UI needs
 Bootstrap's spacing utilities are sufficient for the current shell; avoid a
 parallel spacing system or speculative component classes.
 
+## V0 user journeys and help
+
+Make the first presentation and everyday content changes discoverable from the
+authenticated control interface. Guide users through browsing an approved local
+or mounted directory, inspecting eligible items, selecting a whole directory
+and previewing representative media. Keep direct path entry and advanced forms
+available. The common path does not require a separate editing visit for every
+composition object.
+
+Keep draft edits isolated from the active presentation, including its shared
+dependencies. Browsing, previewing, saving an inactive draft, cancelling and
+failed validation leave playback unchanged. Admin UI, errors and previews stay
+on the control device. Make activation an explicit confirmation separate from
+preview and draft save. Respect scheduled Sleep and allow a brief black frame at
+the switch. Distinguish configured selection from confirmed playback, and label
+unavailable or stale status honestly.
+
+Use short inline guidance and actionable empty/error states. Link to the exact
+help section for tasks that need more explanation, such as an unavailable NAS or
+a host-only prerequisite. Keep important next steps visible without relying on
+tooltips. Verify the common journeys at desktop and narrow/mobile sizes with
+keyboard access, visible focus and understandable feedback. Reuse the control
+shell and components. The [V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211)
+owns scope and acceptance evidence.
+
 ## Projected scenes and information overlays
 
 The display-facing UI shares the restrained design language but has a different
