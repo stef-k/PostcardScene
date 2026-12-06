@@ -167,7 +167,7 @@ def test_cli_failures_are_nonzero_and_sanitized(failure, catalog, monkeypatch, c
 
     database = catalog[0]
     host = RuntimeHost(database, catalog[3])
-    host.request_shutdown()
+    monkeypatch.setattr(host, "_wait_for_shutdown", host.request_shutdown)
     monkeypatch.setattr(cli, "Database", lambda path: database)
     monkeypatch.setattr(cli, "RuntimeHost", lambda *args: host)
     monkeypatch.setattr(

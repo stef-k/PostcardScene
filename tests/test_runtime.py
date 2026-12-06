@@ -3,7 +3,7 @@ import selectors
 import signal
 import subprocess
 import sys
-from threading import Event, Thread, current_thread, main_thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -18,19 +18,19 @@ def test_lifecycle_and_prompt_cancellation(monkeypatch):
     initial = host.status
     states = [initial.state]
     waiting = Event()
-    original_wait = host.stop_event.wait
+    original_wait = host._wait_for_shutdown
     original_set = host._set_state
 
     def record(state):
         original_set(state)
         states.append(host.status.state)
 
-    def wait(timeout):
+    def wait():
         waiting.set()
-        return original_wait(timeout)
+        original_wait()
 
     monkeypatch.setattr(host, "_set_state", record)
-    monkeypatch.setattr(host.stop_event, "wait", wait)
+    monkeypatch.setattr(host, "_wait_for_shutdown", wait)
     thread = Thread(target=host.run, daemon=True)
     thread.start()
     try:
@@ -56,13 +56,13 @@ def test_lifecycle_and_prompt_cancellation(monkeypatch):
 def test_degraded_remains_operational(monkeypatch):
     host = RuntimeHost()
 
-    def optional_failure(timeout):
+    def optional_failure():
         host.mark_degraded()
         assert host.status.state == Lifecycle.DEGRADED
         assert not host.stop_event.is_set()
         host.request_shutdown()
 
-    monkeypatch.setattr(host.stop_event, "wait", optional_failure)
+    monkeypatch.setattr(host, "_wait_for_shutdown", optional_failure)
     host.run()
     assert host.status.state == Lifecycle.STOPPED
     host.mark_degraded()
@@ -74,10 +74,10 @@ def test_fatal_failure_propagates_and_executable_returns_nonzero(
 ):
     host = RuntimeHost()
 
-    def fail(timeout):
+    def fail():
         raise RuntimeError("secret /private/path")
 
-    monkeypatch.setattr(host.stop_event, "wait", fail)
+    monkeypatch.setattr(host, "_wait_for_shutdown", fail)
     with pytest.raises(RuntimeError, match="secret"):
         host.run()
     assert host.status.state == Lifecycle.ERROR
@@ -86,7 +86,7 @@ def test_fatal_failure_propagates_and_executable_returns_nonzero(
     assert "/private" not in host.status.summary
 
     executable_host = RuntimeHost()
-    monkeypatch.setattr(executable_host.stop_event, "wait", fail)
+    monkeypatch.setattr(executable_host, "_wait_for_shutdown", fail)
     monkeypatch.setattr(cli, "RuntimeHost", lambda *args: executable_host)
     monkeypatch.setattr(
         cli,
@@ -270,11 +270,8 @@ def test_live_panel_owner_degradation_and_shutdown_order(
     monkeypatch.setattr(host.panel_control, "stop", stop_control)
     monkeypatch.setattr(owner, "join", join_panel)
     monkeypatch.setattr(host.catalog_worker, "join", join_catalog)
-    original_wait = host.stop_event.wait
 
-    def wait(timeout):
-        if current_thread() is not main_thread():
-            return original_wait(timeout)
+    def wait():
         # Missing CEC/Wayland and controlled DDC unavailability are nonfatal.
         assert owner.apply_operating(True).result(2).value == "degraded"
         assert owner.status.state == "degraded"
@@ -289,7 +286,7 @@ def test_live_panel_owner_degradation_and_shutdown_order(
         "probe",
         lambda cancelled: PowerResult(Kind.DDC, Status.UNAVAILABLE, Reason.UNAVAILABLE),
     )
-    monkeypatch.setattr(host.stop_event, "wait", wait)
+    monkeypatch.setattr(host, "_wait_for_shutdown", wait)
     host.run()
     assert calls == ["control", "panel", "catalog"]
     assert host.status.state == Lifecycle.STOPPED

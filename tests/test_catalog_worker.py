@@ -241,7 +241,7 @@ def test_cleanup_timeout_reports_error_with_bounded_join(catalog, monkeypatch):
     monkeypatch.setattr(host.catalog_worker, "start", lambda: None)
     monkeypatch.setattr(host.catalog_worker.thread, "join", waits.append)
     monkeypatch.setattr(host.catalog_worker.thread, "is_alive", lambda: True)
-    monkeypatch.setattr(host.stop_event, "wait", host.request_shutdown)
+    monkeypatch.setattr(host, "_wait_for_shutdown", host.request_shutdown)
     with pytest.raises(RuntimeError, match="cleanup bound"):
         host.run()
     assert waits == [5.0]

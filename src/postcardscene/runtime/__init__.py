@@ -177,8 +177,7 @@ class RuntimeHost:
                     logging.getLogger("postcardscene.runtime.lifecycle").info(
                         "Runtime entering normal service operation."
                     )
-                    while not self._shutdown_pending():
-                        self.stop_event.wait(0.05)
+                    self._wait_for_shutdown()
             except BaseException as error:
                 try:
                     self._stop_components(started)
@@ -214,6 +213,10 @@ class RuntimeHost:
                 component.start()
             if component is not self.panel_control:
                 started.append(component)
+
+    def _wait_for_shutdown(self):
+        while not self._shutdown_pending():
+            self.stop_event.wait(0.05)
 
     def _stop_components(self, started):
         self.request_shutdown()
