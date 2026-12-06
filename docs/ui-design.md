@@ -38,11 +38,19 @@ parallel spacing system or speculative component classes.
 ## V0 user journeys and help
 
 Make the first presentation and everyday content changes discoverable from the
-control interface. Guide users through browsing an approved local or mounted
-directory, previewing a draft and explicitly confirming playback. The common path
-does not require a separate editing visit for every composition object. Keep
-the advanced forms available. Browsing, previewing and cancelling do not change
-what plays. Do not equate the selected configuration with confirmed playback.
+authenticated control interface. Guide users through browsing an approved local
+or mounted directory, inspecting eligible items, selecting a whole directory
+and previewing representative media. Keep direct path entry and advanced forms
+available. The common path does not require a separate editing visit for every
+composition object.
+
+Keep draft edits isolated from the active presentation, including its shared
+dependencies. Browsing, previewing, saving an inactive draft, cancelling and
+failed validation leave playback unchanged. Admin UI, errors and previews stay
+on the control device. Make activation an explicit confirmation separate from
+preview and draft save. Respect scheduled Sleep and allow a brief black frame at
+the switch. Distinguish configured selection from confirmed playback, and label
+unavailable or stale status honestly.
 
 Use short inline guidance and actionable empty/error states. Link to the exact
 help section for tasks that need more explanation, such as an unavailable NAS or

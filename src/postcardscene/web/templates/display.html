@@ -18,7 +18,7 @@
       {{ field(form.display_power_backend) }}
       {{ field(form.display_wake_delay_seconds) }}
       {{ field(form.maximum_static_dwell_seconds) }}
-      <p>Maximum static dwell is a safety ceiling of 300–14400 seconds and cannot be disabled. It is separate from Scene playback duration.</p>
+      <p>Maximum static dwell is a separate setting from Scene playback duration. It accepts 300–14400 seconds and cannot be disabled. The setting is saved but not enforced yet.</p>
       <button class="btn btn-primary" type="submit">Save display policy</button>
     </form>
   </div></section>
@@ -39,13 +39,11 @@
       <dl class="row mb-0">
         <dt class="col-sm-5">Runtime configured backend</dt><dd class="col-sm-7">{{ backends[s.configured_backend] }}</dd>
         <dt class="col-sm-5">Currently selected backend</dt><dd class="col-sm-7">{{ backends[s.active_backend] }}</dd>
-        <dt class="col-sm-5">Effective intent</dt>
+        <dt class="col-sm-5">Operating intent</dt>
         <dd class="col-sm-7">
-          {% if s.desired_active is not none %}{{ 'Active' if s.desired_active else 'Sleep' }}
-          {% elif s.operating_active is none %}Waiting for the first schedule decision
-          {% else %}Pending panel reconciliation{% endif %}
+          {% if s.operating_active is not none %}{{ 'Active' if s.operating_active else 'Sleep' }}
+          {% else %}Waiting for the first schedule decision{% endif %}
         </dd>
-        <dt class="col-sm-5">Protection requires sleep</dt><dd class="col-sm-7">{{ 'Yes' if s.protection_sleep else 'No' }}</dd>
         <dt class="col-sm-5">Observed physical state</dt><dd class="col-sm-7">{{ s.physical }}</dd>
         <dt class="col-sm-5">Signal state</dt><dd class="col-sm-7">{{ s.signal }}</dd>
         <dt class="col-sm-5">Evidence</dt><dd class="col-sm-7">{{ s.evidence|replace('_', ' ') }}</dd>
@@ -54,10 +52,10 @@
     {% endif %}
     <a class="btn btn-theme mt-3" href="{{ url_for('display.index') }}">Refresh live status</a>
   </div></section>
-  <section class="card mt-4" aria-labelledby="protection-title"><div class="card-body p-4 p-md-5">
-    <h2 id="protection-title" class="h4">Panel protection</h2>
+  <section class="card mt-4" aria-labelledby="static-duration-title"><div class="card-body p-4 p-md-5">
+    <h2 id="static-duration-title" class="h4">Static duration</h2>
     {% if policy %}<p>Configured maximum static dwell: {{ policy.maximum_static_dwell_seconds }} seconds.</p>{% endif %}
-    <p>Playback Pause and schedule Keep active do not disable panel protection. Live static-content and stalled-video protection enforcement is not implemented yet.</p>
+    <p>The planned utility screensaver is a playback precaution. It will not request panel standby.</p>
     <p>Use Schedule to manage standby and playback, including temporary Sleep and Keep active overrides. Display settings and status make no physical hardware support claim.</p>
   </div></section>
 </div></div>

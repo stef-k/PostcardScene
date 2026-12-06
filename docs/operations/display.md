@@ -545,7 +545,7 @@ environment.
 The ordinary-Python CEC, DDC and signal capabilities are implemented independently
 of the running appliance. #113 constructs them when trusted host configuration
 enables the live panel group below. The schedule uses that owner through #104.
-Static-content protection and the utility screensaver are planned in #115.
+Static-duration enforcement and the utility screensaver are planned for #115 Unit B.
 
 The future installation/doctor owner (#26) must provide the fixed trusted tools
 `/usr/bin/cec-ctl`, `/usr/bin/ddcutil` and `/usr/bin/wlopm`, with normal non-root
@@ -569,8 +569,8 @@ udev rules or root application requirement is introduced here.
   Fresh `wlopm` output-mode readback confirms only compositor signal on/off.
   The query also requires a matching output-power mode event from a private
   `WAYLAND_DEBUG=client` trace; missing/failed events cannot masquerade as off.
-  **Signal off never confirms physical monitor/TV standby.** The future owner must
-  keep intentional signal sleep from conflicting with output reconciliation.
+  **Signal off never confirms physical monitor/TV standby.** The runtime suspends
+  output reconciliation throughout intentional scheduled Signal sleep and wake.
 
 Each command has a three-second deadline, 16 KiB capture limit and 50 ms
 cancellation polling, followed by at most 250 ms kill/reap cleanup. Public results
@@ -626,27 +626,26 @@ Clients connect with Linux AF_UNIX `SOCK_SEQPACKET` and send exactly one UTF-8 J
 packet, maximum 1024 bytes, with exactly these keys:
 
 ```json
-{"version":2,"action":"status"}
+{"version":3,"action":"status"}
 ```
 
-This is the revised #104 contract accepted and merged in PR #206.
-Version 2 accepts only `status`, with no additional arguments, v1 compatibility
-or negotiation. Planned #115 changes both ends to strict v3 on this same
-endpoint, removing only the protection-sleep status field. Update web and
-runtime together. A mixed-version pair cannot
-read live panel status; durable settings remain usable. The listener handles one client at a time with
+#104 (PR #206) established status-only access. #115 Unit A removes the dormant
+protection-sleep status and updates both ends to strict v3 on the same socket.
+Only `status` is accepted, with no additional arguments, v1/v2 support or
+negotiation. Update web and runtime together. A mixed-version pair cannot read
+live panel status, but saved settings remain usable. The listener handles one client at a time with
 100 ms receive/send bounds. Oversized/malformed/unauthorized packets are rejected;
 clients should use a bounded timeout and treat absent socket, timeout or disconnect
 as unavailable. Responses fit one packet of at most 1024 bytes:
 `version`, `outcome` (`accepted|unavailable|rejected|cleanup_failed`) and `status`.
-Status contains configured/lifecycle/backend, operating/protection and effective
-intent, physical/signal observation, evidence, fixed reason and signal-sleep
-ownership. `intentional_signal_sleep` is always JSON `true` or `false` when
+Status contains configured/lifecycle/backend, operating and desired intent
+(the same schedule decision), physical/signal observation, evidence, fixed
+reason and signal-sleep ownership. `intentional_signal_sleep` is always JSON `true` or `false` when
 configured, including startup, wake delay and degraded status.
 No selectors, serials, tool output, environment or schedule data leave
 the runtime. Accepted means status read, not confirmed physical transition;
 read status to observe convergence. Signal-only evidence always leaves physical
-state unknown. On joined startup the operating and effective intent fields can be
+state unknown. On joined startup the operating and desired intent fields can be
 null while the runtime waits for or adopts its first schedule decision.
 
 Normal service shutdown stops
@@ -682,9 +681,9 @@ with nonzero exit rather than replacing the owner. In-process
 that snapshot as on/off/ready. No new status IPC, renderer or labwc configuration
 is introduced. Wlopm changes power without requiring a mode reapply.
 [Live scheduling](runtime.md#weekly-schedule-and-temporary-overrides) joins the
-existing playback and panel owners. #115 is the planned presentation precaution,
-and #116 owns scheduled power and screensaver evidence on actual hardware. Software checks make no physical standby/wake
-or Raspberry Pi support claim.
+existing playback and panel owners. #116 still owns scheduled power and
+screensaver evidence on actual hardware. Unit A software checks make no physical
+standby/wake or Raspberry Pi support claim.
 
 ## Display settings and status
 
@@ -703,7 +702,7 @@ duration. A save sends no runtime command.
 
 **Live panel status** is a page-load snapshot; use **Refresh live status** for a new
 bounded read. The runtime's configured/selected backend may lag saved policy.
-Before joined startup adopts a schedule decision, effective intent shows
+Before joined startup adopts a schedule decision, operating intent shows
 **Waiting for the first schedule decision**.
 Physical state confirmed means physical CEC/DDC evidence. Signal output on/off
 leaves physical panel state unknown. Unknown/degraded status never proves standby;
@@ -719,7 +718,7 @@ remains #116.
 
 ## Utility screensaver (planned #115)
 
-The planned feature is a precaution against prolonged static exposure, not a
+The planned #115 Unit B feature is a precaution against prolonged static exposure, not a
 guarantee against burn-in or a manufacturer-rated limit. [Issue #115](https://github.com/stef-k/PostcardScene/issues/115)
 retains the **1800-second (30-minute)** default and inclusive integer range
 of **300–14400 seconds (5 minutes to 4 hours)**. There is no Off setting in V0.

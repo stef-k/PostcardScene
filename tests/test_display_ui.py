@@ -20,7 +20,7 @@ def panel_peer(tmp_path, monkeypatch):
     monkeypatch.setattr(panel_client, "SOCKET_PATH", path)
     requests = []
     response = {
-        "version": 2,
+        "version": 3,
         "outcome": "accepted",
         "status": {
             "configured": True,
@@ -120,8 +120,8 @@ def test_policy_roundtrip_unavailable_and_atomic_validation(display_ui, monkeypa
         "HDMI-CEC → DDC/CI → signal",
         "actual wake transition",
         "cannot be disabled",
-        "Pause and schedule Keep active",
-        "not implemented yet",
+        "not enforced yet",
+        "It will not request panel standby.",
     ):
         assert explanation in page
 
@@ -179,7 +179,29 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         state="degraded", evidence="none", signal="unknown", reason="tool_missing"
     )
     assert "Unknown/degraded" in exchange(lambda: client.get("/display")).text
-    assert requests == [{"version": 2, "action": "status"}] * 4
+    assert requests == [{"version": 3, "action": "status"}] * 4
+
+
+def test_v2_runtime_status_is_unavailable_without_blocking_settings(
+    display_ui, panel_peer
+):
+    _, client, db, post = display_ui
+    response, requests, exchange = panel_peer
+    response["version"] = 2
+    response["status"]["protection_sleep"] = False
+    page = exchange(lambda: client.get("/display"))
+    assert page.status_code == 200 and "Runtime panel status unavailable" in page.text
+    assert "Physical state confirmed" not in page.text
+    assert (
+        post(
+            display_power_backend="ddc",
+            display_wake_delay_seconds=7,
+            maximum_static_dwell_seconds=900,
+        ).status_code
+        == 302
+    )
+    assert get_display_power_settings(db) == DisplayPowerSettings("ddc", 7, 900)
+    assert requests == [{"version": 3, "action": "status"}]
 
 
 @pytest.mark.parametrize(
@@ -193,7 +215,7 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
 def test_bad_protocol_is_unavailable(panel_peer, payload):
     _, requests, exchange = panel_peer
     assert exchange(panel_client.read_status, payload) == panel_client.PanelResponse()
-    assert requests == [{"version": 2, "action": "status"}]
+    assert requests == [{"version": 3, "action": "status"}]
 
 
 @pytest.mark.parametrize("encoding", ["utf-16", "utf-32"])
@@ -212,20 +234,20 @@ def test_non_utf8_status_is_unavailable(panel_peer, encoding):
     assert len(payload) <= 1024
     assert exchange(panel_client.read_status, payload) == panel_client.PanelResponse()
     assert exchange(panel_client.read_status) == panel_client.PanelResponse("rejected")
-    assert requests == [{"version": 2, "action": "status"}] * 2
+    assert requests == [{"version": 3, "action": "status"}] * 2
 
 
 @pytest.mark.parametrize(
     "malform",
     [
-        pytest.param(lambda raw: raw.replace(b'"version":2', b'"version":1'), id="v1"),
+        pytest.param(lambda raw: raw.replace(b'"version":3', b'"version":1'), id="v1"),
         pytest.param(
-            lambda raw: raw.replace(b'"version":2', b'"version":1,"version":2'),
-            id="v1-then-v2",
+            lambda raw: raw.replace(b'"version":3', b'"version":1,"version":3'),
+            id="v1-then-v3",
         ),
         pytest.param(
-            lambda raw: raw.replace(b'"version":2', b'"version":2,"version":1'),
-            id="v2-then-v1",
+            lambda raw: raw.replace(b'"version":3', b'"version":3,"version":1'),
+            id="v3-then-v1",
         ),
         pytest.param(
             lambda raw: raw.replace(
@@ -233,6 +255,18 @@ def test_non_utf8_status_is_unavailable(panel_peer, encoding):
                 b'"intentional_signal_sleep":true,"intentional_signal_sleep":false',
             ),
             id="duplicate-nested-status",
+        ),
+        pytest.param(
+            lambda raw: raw.replace(
+                b'"configured":true', b'"configured":true,"protection_sleep":false'
+            ),
+            id="obsolete-status-field",
+        ),
+        pytest.param(
+            lambda raw: raw.replace(
+                b'"desired_active":true', b'"desired_active":false'
+            ),
+            id="conflicting-intent-fields",
         ),
         pytest.param(lambda raw: raw + b"\xff", id="invalid-utf8"),
         pytest.param(lambda raw: raw.ljust(1025), id="oversized"),
@@ -248,7 +282,7 @@ def test_bad_framing_is_unavailable_without_changing_request(panel_peer, malform
     assert exchange(panel_client.read_status, valid) == panel_client.PanelResponse(
         "accepted", response["status"]
     )
-    assert requests == [{"version": 2, "action": "status"}] * 2
+    assert requests == [{"version": 3, "action": "status"}] * 2
 
 
 def test_untrusted_status_never_reaches_page(display_ui, panel_peer):

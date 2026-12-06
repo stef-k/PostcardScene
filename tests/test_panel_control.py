@@ -60,21 +60,21 @@ def exchange(server, request):
         return json.loads(response)
 
 
-def test_reading_protected_status_cannot_change_intent(control):
+def test_reading_status_cannot_change_sleep_intent(control):
     server, owner, backend = control
-    owner.set_protection(True)
+    owner.apply_operating(False)
     before = owner.status
-    response = exchange(server, b'{"version":2,"action":"status"}')
-    assert response["version"] == 2 and response["outcome"] == "accepted"
+    response = exchange(server, b'{"version":3,"action":"status"}')
+    assert response["version"] == 3 and response["outcome"] == "accepted"
     status = response["status"]
     assert status["configured"] is True and status["physical"] == "unknown"
-    assert status["operating_active"] is True and status["desired_active"] is False
-    assert status["protection_sleep"] is True and "diagnostic_active" not in status
+    assert status["operating_active"] is status["desired_active"] is False
+    assert "protection_sleep" not in status and "diagnostic_active" not in status
     assert owner.status is before
     assert not backend.calls
 
 
-def test_v2_status_round_trips_signal_handoff_states(rig, tmp_path, monkeypatch):
+def test_v3_status_round_trips_signal_handoff_states(rig, tmp_path, monkeypatch):
     _, (cec, ddc, signal), db = rig
     set_display_power_settings(db, "signal", 30, 1800)
     now = [0.0]
@@ -275,14 +275,14 @@ def test_live_status_drops_invalidated_cec_evidence(
         owner.join()
 
 
-def test_protection_publishes_pending_sleep_in_socket_and_display(
+def test_operating_sleep_publishes_pending_intent_in_socket_and_display(
     sources_ui, tmp_path, monkeypatch
 ):
     _, client, db, _, _ = sources_ui
     set_display_power_settings(db, "cec", 0, 1800)
     cec = CecBackend("/dev/cec0")
     physical = [0]  # On.
-    observing, finish, protection_requested = Event(), Event(), Event()
+    observing, finish, sleep_requested = Event(), Event(), Event()
 
     def cec_tool(args, env, cancelled):
         match args[-1]:
@@ -291,7 +291,7 @@ def test_protection_publishes_pending_sleep_in_socket_and_display(
             case "--standby":
                 physical[0] = 1
             case "--give-device-power-status":
-                if protection_requested.is_set() and not observing.is_set():
+                if sleep_requested.is_set() and not observing.is_set():
                     observing.set()
                     assert finish.wait(4)
                 return cec_reply(physical[0])
@@ -306,13 +306,13 @@ def test_protection_publishes_pending_sleep_in_socket_and_display(
     owner.start()
     try:
         assert initial_active.result(4) == Outcome.READY
-        protection_requested.set()
-        owner.set_protection(True)
+        sleep_requested.set()
+        owner.apply_operating(False)
         assert observing.wait(4)
         pending = panel_client.read_status().status
         page = client.get("/display").text
-        assert pending["protection_sleep"] and not pending["desired_active"]
-        assert re.search(r"Effective intent</dt>\s*<dd[^>]*>\s*Sleep\s*</dd>", page)
+        assert pending["operating_active"] is pending["desired_active"] is False
+        assert re.search(r"Operating intent</dt>\s*<dd[^>]*>\s*Sleep\s*</dd>", page)
         assert (pending["state"], pending["physical"], pending["evidence"]) == (
             "starting",
             "on",
@@ -335,26 +335,27 @@ def test_protection_publishes_pending_sleep_in_socket_and_display(
 @pytest.mark.parametrize(
     "raw",
     [
-        pytest.param(b'{"version":2,"action":"status"}'.ljust(1025), id="oversized"),
+        pytest.param(b'{"version":3,"action":"status"}'.ljust(1025), id="oversized"),
         b"{",
         b"[]",
         b'{"version":true,"action":"status"}',
         b'{"version":1,"action":"status"}',
-        pytest.param('{"version":2,"action":"status"}'.encode("utf-16"), id="utf16"),
-        pytest.param('{"version":2,"action":"status"}'.encode("utf-32"), id="utf32"),
-        pytest.param(b'{"version":1,"version":2,"action":"status"}', id="v1-then-v2"),
-        pytest.param(b'{"version":2,"version":1,"action":"status"}', id="v2-then-v1"),
+        b'{"version":2,"action":"status"}',
+        pytest.param('{"version":3,"action":"status"}'.encode("utf-16"), id="utf16"),
+        pytest.param('{"version":3,"action":"status"}'.encode("utf-32"), id="utf32"),
+        pytest.param(b'{"version":1,"version":3,"action":"status"}', id="v1-then-v3"),
+        pytest.param(b'{"version":3,"version":1,"action":"status"}', id="v3-then-v1"),
         pytest.param(
-            b'{"version":2,"action":"test_on","action":"status"}', id="old-then-status"
+            b'{"version":3,"action":"test_on","action":"status"}', id="old-then-status"
         ),
         pytest.param(
-            b'{"version":2,"action":"status","action":"test_on"}', id="status-then-old"
+            b'{"version":3,"action":"status","action":"test_on"}', id="status-then-old"
         ),
-        b'{"version":2,"action":"test_on"}',
-        b'{"version":2,"action":"test_off"}',
-        b'{"version":2,"action":"status","path":"secret"}',
-        b'{"version":2,"action":{}}',
-        pytest.param(b'{"version":2,"action":"status"}\xff', id="invalid-utf8"),
+        b'{"version":3,"action":"test_on"}',
+        b'{"version":3,"action":"test_off"}',
+        b'{"version":3,"action":"status","path":"secret"}',
+        b'{"version":3,"action":{}}',
+        pytest.param(b'{"version":3,"action":"status"}\xff', id="invalid-utf8"),
     ],
 )
 def test_rejected_packets_never_submit_intent_or_touch_hardware(control, raw):
@@ -373,7 +374,7 @@ def test_unauthorized_peer_and_private_endpoint(control, monkeypatch):
     assert server.path.stat().st_uid == os.geteuid()
     before = owner.status
     monkeypatch.setattr(server, "_authorized", lambda client: False)
-    assert exchange(server, b'{"version":2,"action":"status"}')["outcome"] == "rejected"
+    assert exchange(server, b'{"version":3,"action":"status"}')["outcome"] == "rejected"
     assert owner.status is before
     assert not backend.calls
 
@@ -408,7 +409,7 @@ def test_unavailable_status(tmp_path):
     server = PanelControl(None, Event(), tmp_path / "panel.sock")
     server.start()
     try:
-        response = exchange(server, b'{"version":2,"action":"status"}')
+        response = exchange(server, b'{"version":3,"action":"status"}')
         assert response["outcome"] == "unavailable"
         assert response["status"]["configured"] is False
     finally:

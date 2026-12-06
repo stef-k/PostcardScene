@@ -183,9 +183,11 @@ default 5), and currently unenforced maximum static duration (300–14400
 seconds, default 1800). #111–#114 supply bounded hardware owners, verified
 physical or signal-only status, readiness, local status and Display settings.
 #104 removed transient diagnostic Wake/Sleep and moved the local socket to
-strict status-only v2. Its accepted schedule/playback join remains intact.
+status-only access. #115 Unit A removes dormant protection-power infrastructure
+and bumps both ends of that socket to strict v3. The accepted schedule/playback
+join remains intact, with scheduled operation as the sole panel-power intent.
 
-[#115](https://github.com/stef-k/PostcardScene/issues/115) plans a
+[#115 Unit B](https://github.com/stef-k/PostcardScene/issues/115) plans a
 hardware-agnostic static-content precaution in the existing player and
 SceneCanvas. Normal dwell still applies. Running playback prefers a different
 eligible result at static expiry. If that is not available, or if playback is
@@ -326,15 +328,23 @@ V1/V2 provider integrations must extend this security/privacy model for outbound
 Before V0 release, validate the ordinary journey from first login to a visible
 presentation, then changing content, checking what is playing or why it is not,
 setting the schedule and recovering from an unavailable source. The guided path
-uses a bounded local/mounted directory picker and a basic draft preview. It keeps
-the existing composition model and does not change live playback until confirmed.
-Show configured selection separately from confirmed playback or unknown state.
+uses a bounded picker for whole directories under approved local or mounted
+roots, representative media preview and the existing composition model. Show the
+configured selection separately from confirmed playback or unknown state.
 
-Use desktop and narrow/mobile checks, accessible forms and contextual guidance.
-This is a release gate after runtime and physical qualification, before final
-documentation, security and release acceptance. See [the V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211).
-Persistent per-item selection, directory-name conventions and richer provider
-and composition experiences remain later work.
+Use the authenticated web control plane from a separate device. Browsing,
+previewing, saving an inactive draft, cancelling or failing validation must not
+change active playback, even when the draft starts with shared dependencies.
+Administrative UI and previews stay off the public display. Activation requires
+separate confirmation, respects scheduled Sleep and may briefly show black.
+
+Validate desktop and narrow/mobile use, keyboard access and contextual help. The
+[V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211) owns
+acceptance after #10 and #11 close and before the final documentation and release
+gates. Persistent item selection, folder-name conventions and richer provider
+setup remain [post-V0 source work](https://github.com/stef-k/PostcardScene/issues/209).
+Portable packages and SSH content deployment belong to
+[separate post-V0 planning](https://github.com/stef-k/PostcardScene/issues/213).
 
 ### Documentation and operator guidance
 

@@ -5,7 +5,7 @@ import socket
 from dataclasses import dataclass
 
 SOCKET_PATH = "/run/postcardscene/panel-control.sock"
-VERSION = 2
+VERSION = 3
 LIMIT = 1024
 TIMEOUT = 0.1
 
@@ -37,7 +37,6 @@ VOCABULARY = {
     ),
 }
 BOOL_FIELDS = (
-    "protection_sleep",
     "signal_sleep_owned",
     "intentional_signal_sleep",
 )
@@ -95,9 +94,9 @@ def _decode(raw: bytes) -> PanelResponse:
             raise ValueError
     if any(type(status[key]) is not bool for key in BOOL_FIELDS):
         raise ValueError
-    if any(
-        status[key] is not None and type(status[key]) is not bool
-        for key in INTENT_FIELDS
+    active = status["operating_active"]
+    if (active is not None and type(active) is not bool) or (
+        status["desired_active"] is not active
     ):
         raise ValueError
     if status["evidence"] != "physical" and status["physical"] != "unknown":

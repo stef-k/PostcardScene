@@ -310,9 +310,9 @@ video. Video status reads cannot delay a timed Scene past its dwell budget.
 Manual navigation retains Pause, including video paused from its first authoritative
 state. Web pages remain live while logically paused. Suppression retires output/audio
 and holds progression without changing user Pause or claiming panel standby. Release revalidates the
-current step; a video may restart from its beginning. Live scheduling uses
-this mechanism. The planned #115 saver is a playback presentation and does not
-use suppression except when scheduling retires all output.
+current step; a video may restart from its beginning. Live scheduling is the
+sole runtime caller of suppression. The planned #115 Unit B saver is a playback
+presentation and would only be retired through suppression for scheduled Sleep.
 
 To apply a changed selection while paused, use local Next or resume playback.
 Selecting **None / Idle** leaves a black HDMI output once the worker rereads

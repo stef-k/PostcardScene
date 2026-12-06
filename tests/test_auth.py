@@ -264,7 +264,7 @@ def test_known_diagnostics_and_errors_do_not_disclose_auth_values(
     assert result.exit_code != 0
     rendered += result.output + caplog.text
     with pytest.raises(ValueError) as error:
-        _decode(json.dumps({"version": 2, "outcome": injected, "status": {}}).encode())
+        _decode(json.dumps({"version": 3, "outcome": injected, "status": {}}).encode())
     rendered += str(error.value)
     assert app.secret_key not in rendered.encode()
     assert all(value not in rendered for value in values)
