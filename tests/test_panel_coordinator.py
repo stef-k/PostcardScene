@@ -92,25 +92,6 @@ def test_startup_idempotence_and_real_event_wakeup(rig):
     assert worker.status.state == "stopped"
 
 
-def test_protection_overrides_operating_and_release_reuses_current_intent(rig):
-    worker, (cec, _, _), _ = rig
-    worker._tick()
-    worker.set_protection(True)
-    worker._tick()
-    active = worker.apply_operating(True)
-    worker._tick()
-    assert active.result() == Outcome.READY
-    assert worker.status.operating_active and not worker.status.desired_active
-    assert worker.status.physical == State.OFF
-
-    cleared = worker.set_protection(False)
-    assert worker.status_for_intent(active) is None
-    worker._tick()
-    assert cleared.result() == Outcome.READY
-    assert worker.status.physical == State.ON
-    assert [c for c in cec.calls if c in {"on", "off"}] == ["off", "on"]
-
-
 @pytest.mark.parametrize("choice,selected", [("cec", Kind.CEC), ("auto", Kind.DDC)])
 def test_strict_selection_and_auto_priority(rig, choice, selected):
     worker, (cec, ddc, signal), db = rig
@@ -207,7 +188,7 @@ def test_settings_failure_holds_last_state_and_redacts(rig, monkeypatch):
     pending = worker.apply_operating(False)
     original = panel.get_display_power_settings
     before_read = worker.status
-    assert before_read.desired_active is False and before_read.state == "starting"
+    assert before_read.operating_active is False and before_read.state == "starting"
     assert before_read.physical == State.ON
 
     def fail(_):
@@ -217,7 +198,9 @@ def test_settings_failure_holds_last_state_and_redacts(rig, monkeypatch):
     worker._tick()
     assert pending.result() == Outcome.DEGRADED
     assert cec.calls == calls
-    assert worker.status.desired_active is False and worker.status.physical == State.ON
+    assert (
+        worker.status.operating_active is False and worker.status.physical == State.ON
+    )
     assert worker.status.reason == "settings_unavailable"
     assert "secret" not in repr(worker.status)
     monkeypatch.setattr(panel, "get_display_power_settings", original)
@@ -263,11 +246,11 @@ def test_shutdown_cancels_hardware_and_pending_generation(rig):
 
 def test_new_intent_cancels_inflight_generation(rig):
     worker, (cec, _, _), _ = rig
-    first = worker.apply_operating(False)
+    first = worker.apply_operating(True)
 
     def change(method, cancelled):
         cec.hook = None
-        worker.set_protection(True)
+        worker.apply_operating(False)
         assert cancelled()
 
     cec.hook = change
@@ -283,14 +266,14 @@ def test_ready_future_completing_after_supersession_has_no_authority(rig, monkey
     wake = worker.apply_operating(True)
     complete = wake.set_result
 
-    def finish_after_protection(outcome):
-        worker.set_protection(True)
+    def finish_after_sleep(outcome):
+        worker.apply_operating(False)
         complete(outcome)
 
-    monkeypatch.setattr(wake, "set_result", finish_after_protection)
+    monkeypatch.setattr(wake, "set_result", finish_after_sleep)
     worker._tick()
     assert wake.result(0) == Outcome.READY
-    assert worker.status.state == "starting" and worker.status.desired_active is False
+    assert worker.status.state == "starting" and worker.status.operating_active is False
     worker._tick()
     assert worker.status.state == "ready" and worker.status.physical == State.OFF
     assert worker.status_for_intent(wake) is None
@@ -521,9 +504,7 @@ def test_signal_off_observed_during_backend_change_requires_wake(rig):
 
 
 @pytest.mark.parametrize("rig", [True], indirect=True, ids=["joined"])
-@pytest.mark.parametrize(
-    "blocker", ["sleep", "protection", "superseded", "stop", "cleanup"]
-)
+@pytest.mark.parametrize("blocker", ["sleep", "superseded", "stop", "cleanup"])
 def test_missing_startup_signal_does_not_replace_over_intent_or_cleanup(rig, blocker):
     worker, (_, ddc, signal), db = rig
     set_display_power_settings(db, "signal", 30, 1800)
@@ -535,8 +516,6 @@ def test_missing_startup_signal_does_not_replace_over_intent_or_cleanup(rig, blo
 
     if blocker == "sleep":
         worker.apply_operating(False)
-    elif blocker == "protection":
-        worker.set_protection(True)
     elif blocker == "superseded":
         signal.hook = lambda *_: worker.apply_operating(True)
     elif blocker == "stop":
@@ -567,7 +546,7 @@ def test_superseded_signal_to_ddc_replacement_has_no_stale_evidence(rig):
             assert pending.active_backend == Kind.DDC and pending.state == "starting"
             assert pending.signal == pending.physical == State.UNKNOWN
             assert pending.evidence == "none"
-            worker.set_protection(True)
+            worker.apply_operating(False)
             assert cancelled()
 
     ddc.hook = interrupt
@@ -576,5 +555,5 @@ def test_superseded_signal_to_ddc_replacement_has_no_stale_evidence(rig):
     assert worker.status.evidence == "none"  # The cancelled ON result cannot publish.
     worker._tick()
     assert worker.status.active_backend == Kind.DDC and worker.status.state == "ready"
-    assert worker.status.operating_active and worker.status.protection_sleep
+    assert worker.status.operating_active is False
     assert worker.status.physical == State.OFF and worker.status.signal == State.UNKNOWN

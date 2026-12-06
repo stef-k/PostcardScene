@@ -55,6 +55,58 @@ def scheduled_host(catalog, managed_configuration, endpoints, tmp_path, monkeypa
         yield host, signal
 
 
+def test_unreadable_startup_schedule_holds_media_and_panel(
+    scheduled_host, endpoints, monkeypatch
+):
+    host, signal = scheduled_host
+    worker, panel = host.schedule_worker, host.panel_coordinator
+    replace_operating_schedule(worker.database, False, ())  # Active once readable.
+    schedule_checked, panel_checked, readable = Event(), Event(), Event()
+
+    def read_schedule(database, **options):
+        if not readable.is_set():
+            raise OSError("schedule unavailable")
+        return get_operating_schedule(database, **options)
+
+    def schedule_wait(seconds):
+        if schedule_checked.is_set():
+            host.stop_event.wait(seconds)
+        else:
+            schedule_checked.set()
+            wait_for(lambda: readable.is_set() or host.stop_event.is_set())
+
+    # Observe the end of a real panel pass, not just its default status.
+    panel_wait = panel._wait
+
+    def wait_after_panel_pass(deadline):
+        panel_checked.set()
+        panel_wait(deadline)
+
+    monkeypatch.setattr(
+        "postcardscene.runtime.schedule.get_operating_schedule", read_schedule
+    )
+    monkeypatch.setattr(worker, "_wait", schedule_wait)
+    monkeypatch.setattr(panel, "_wait", wait_after_panel_pass)
+    owner = Thread(target=host.run)
+    owner.start()
+    try:
+        assert schedule_checked.wait(3) and panel_checked.wait(3)
+        assert (
+            worker.status.state == "degraded" and worker.status.desired_active is None
+        )
+        assert panel.status.operating_active is None and not signal.calls
+        assert host.playback_worker.status.output_suppressed
+        assert host.playback_worker.submit("next").result(2) == Outcome.UNAVAILABLE
+        assert all(action == "stop" for _, action in endpoints.calls)
+        readable.set()
+        wait_for(lambda: host.playback_worker.status.state == "playing")
+        assert panel.status.operating_active is True and panel.status.state == "ready"
+    finally:
+        host.request_shutdown()
+        owner.join(8)
+    assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
+
+
 def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     scheduled_host, endpoints, monkeypatch
 ):
@@ -170,7 +222,7 @@ def test_joined_active_startup_replaces_missing_signal(
     worker._tick(lambda: 15)
     assert panel.status.active_backend == Kind.SIGNAL
     assert panel.status.reason == Reason.TOOL_MISSING and len(signal_queries) == 1
-    assert panel.status.operating_active and panel.status.desired_active
+    assert panel.status.operating_active is True
     assert panel.status.signal == State.UNKNOWN and not panel.status.signal_sleep_owned
     assert monitor.reconcile() is None and playback.status.output_suppressed
 
@@ -236,7 +288,7 @@ def test_joined_schedule_waits_through_signal_wake_delay(
         # A final Sleep poll can still run after the test advances the clock.
         if (
             not args
-            and panel.status.desired_active is True
+            and panel.status.operating_active is True
             and not cancelled()
             and not observing.is_set()
         ):

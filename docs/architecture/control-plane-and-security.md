@@ -131,14 +131,12 @@ See [operations](../operations/runtime.md#weekly-schedule-and-temporary-override
 
 The runtime owns `/run/postcardscene/panel-control.sock`: Linux AF_UNIX
 SOCK_SEQPACKET, one JSON packet per connection, request/response maximum 1024
-bytes. The revised #104 / PR #206 contract is strict version 2, exact `status`
-action only, with no v1 support or negotiation. Only fixed panel status and
-outcome fields leave the process. No mutation actions, backend arguments,
-paths, schedule fields or raw tool output are accepted. #115 plans a coordinated
-strict v3 server/client change on the same socket solely to remove
-`protection_sleep` from configured status. There is no compatibility mode,
-new action or screensaver status interface. An unmatched version remains
-unavailable, leaving durable Display settings usable.
+bytes. #104 / PR #206 established the exact `status` action. #115 Unit A updates
+both ends to strict v3 on the same socket and removes `protection_sleep` from
+configured status. Only fixed panel status and outcome fields leave the process.
+No mutation actions, backend arguments, paths, schedule fields or raw tool output
+are accepted. There is no v1/v2 support, negotiation or screensaver status.
+An unmatched version leaves live status unavailable and Display settings usable.
 
 The pre-existing directory must belong to the non-root runtime UID with mode
 0700 (socket 0600), or 0750 (socket 0660, directory GID). Only the runtime owner
@@ -154,14 +152,13 @@ request, 1024-byte receive bound and 100 ms connect/read/write timeouts without
 retries. Invalid responses and socket failures become sanitized unavailable
 feedback. Only validated fixed vocabulary reaches templates. Settings saves send
 no socket command; unavailable runtime status leaves durable management usable.
-On joined startup the operating and effective intent fields may be null until
-a decision is adopted. Neither intent field supplies physical evidence.
+The v3 fields `operating_active` and `desired_active` report the same intent and
+are both null on joined startup until a decision is adopted. Neither supplies
+physical evidence.
 Flask never imports/constructs panel hardware owners or invokes their tools.
-For #115, retain the atomic save and existing maximum-static setting
-(default 1800 seconds, inclusive integer range 300–14400, no Off in V0).
-Preserve stored values without a migration. Update the copy to describe the
-presentation precaution and remove protection-sleep status without adding a
-control or hardware mutation.
+Unit A retains the atomic save and existing maximum-static setting (default 1800
+seconds, inclusive integer range 300–14400, no Off in V0). Stored values do not
+change and no migration is needed. Enforcement and the utility saver are Unit B.
 Cleanup failure requires runtime recovery and is never retried from Flask. General runtime/playback
 IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).
 See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
@@ -341,7 +338,7 @@ not physical device proof.
 | Browser startup/profile/CDP | `ChromiumLaunchSpec`, context-marked `Profile`, `_cdp.PageControl` | One private profile/process/control session; deny downloads before content; reject caller file/script/data/extension/internal schemes; no broad file-access flags | Distinct trusted-image/untrusted-web roots and groups; runtime UID, separate from web signing authority; minimal child environment | No URL/profile/token/CDP port or raw browser output; private CDP logger does not propagate | `test_chromium.py` profile, launch isolation, malformed metadata/protocol and cleanup cases; download-order/environment assertions strengthened here | `clear` |
 | Filesystem Source form/catalog identity | `PathPolicy`, `validate_source`, descriptor-relative traversal; `mounted_source` deepest NFS/NFS4/CIFS coverage | Read only beneath trusted roots; no descendant symlinks/special files; no mount command or root-policy edit in Flask | DB-only control health; runtime catalog and spawned mounted operations | Authenticated Source forms show configured paths; anonymous requests and health/error rows do not disclose them | `test_filesystem_source.py`, `test_local_directory.py`, `test_mounted_source.py`, `test_sources.py` | `clear` |
 | Image/video bytes and catalog metadata | Shared no-follow `open_image_item` / `_open_media_item`; fresh Source snapshots; pinned-file mount check | Selected regular file only; image token routes or inherited video FD, never arbitrary media path API | Runtime-owned helpers; private image loopback server and mpv socketpair; no Flask media serving | Fixed failures, no original path/token in HTTP errors or access logs | `test_image_safe_open.py`, `test_image_delivery.py`, `test_video_file.py`; `test_catalog_metadata.py` decoder-open race and mounted-local rejection | `hardened here`: metadata now uses the existing pinned opener instead of reopening a checked pathname |
-| Installed identities, DB and panel socket | Versioned units; `install_host.preserved_identities`; doctor identity checks; `PanelControl` / `panel_client` | Shared SQLite/WAL/SHM and strict status-only v2 protocol; no endpoint replacement | `postcardscene-web:postcardscene` versus runtime `postcardscene`; web has no supplementary device groups, capabilities or Wayland access; parent 0750, socket 0660 | Closed panel vocabulary only; no device selector/backend argument crosses the socket | `test_web_service.py`, `test_panel_control.py`, `test_display_ui.py`, `test_doctor.py`; existing `scripts/smoke_native_install.py` two-UID Linux lane | `clear` for software; device behavior is `physical evidence` |
+| Installed identities, DB and panel socket | Versioned units; `install_host.preserved_identities`; doctor identity checks; `PanelControl` / `panel_client` | Shared SQLite/WAL/SHM and strict status-only v3 protocol; no endpoint replacement | `postcardscene-web:postcardscene` versus runtime `postcardscene`; web has no supplementary device groups, capabilities or Wayland access; parent 0750, socket 0660 | Closed panel vocabulary only; no device selector/backend argument crosses the socket | `test_web_service.py`, `test_panel_control.py`, `test_display_ui.py`, `test_doctor.py`; existing `scripts/smoke_native_install.py` two-UID Linux lane | `clear` for software; device behavior is `physical evidence` |
 | Config, status, errors and logs | Trusted config loader; typed runtime/status results; production `safe_diagnostics`; auth/recovery and doctor owners | Host configuration is executable host authority, never web-editable; public results grant no new authority | Signing key private to web; runtime configuration contains only its selected fields; no full parent environment to graphics children | No signing/password/hash/session/cookie/CSRF authority, raw CEC/DDC selectors, arbitrary environment, subprocess output or secret command lines in application diagnostics | `test_auth.py::test_known_diagnostics_and_errors_do_not_disclose_auth_values`, `test_web_server.py`, `test_runtime_service.py`, `test_configuration.py`, `test_resource_health.py`, `test_power_command.py`, `test_doctor.py` | `clear` |
 
 ### Complete application-owned subprocess inventory

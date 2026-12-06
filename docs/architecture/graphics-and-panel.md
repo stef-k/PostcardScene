@@ -422,14 +422,14 @@ panel coordinator. #115 owns the planned presentation precaution.
 **#104 scope correction accepted and merged in PR #206.** The
 original #112–#114 transient diagnostics are historical contracts, not part of
 the revised V0 scope. Prior acceptance evidence still applies to surviving
-requirements. The shipped coordinator has a dormant protection-sleep intent
-above operating intent. #115 removes that intent and priority; the operating
-intent alone drives application-requested power. `apply_operating(bool)`
+requirements. #115 Unit A removes the dormant protection-sleep intent and its
+priority. The operating intent alone drives application-requested power. `apply_operating(bool)`
 retains its generation-specific Future. A newer intent supersedes the pending
 generation without replay. READY requires the current target to converge.
 Timeout does not retract an intent, and cancelling its Future is not supported.
 
-Startup probes immediately. Intent changes wake the thread; health reconciliation
+Joined startup waits for the first schedule decision before probing. Standalone
+panel operation probes immediately. Intent changes wake the thread; reconciliation
 has a fixed 15-second budget including hardware operations. Backend cancellation
 also observes changed intents and the pass deadline. Shared-stop
 checks occur within 50 ms during idle/handshake waits. Join cancels and waits at
@@ -458,8 +458,8 @@ owner's existing lock. An effective target change immediately withdraws readines
 settings or hardware I/O. The last observation may remain visible while the new
 target is pending. A superseded Future cannot authorize playback. Only the
 current generation can establish fresh readiness. Frozen status reports lifecycle,
-backend choices, operating/effective intent, physical and signal observations,
-evidence class and fixed reasons. #115 removes the old protection intent field.
+backend choices, operating intent, physical and signal observations, evidence
+class and fixed reasons.
 If the current owner's
 observation invalidates readiness or prior evidence, status becomes pending with
 unknown evidence before any further probe or command, even when the owner stays
@@ -500,13 +500,12 @@ establish Active readiness from its own observations before playback can resume.
 The #124 output monitor suspends #63 mode reconciliation while this gate holds.
 It is an ownership gate, not physical standby evidence. The local panel-only
 socket exposes this gate as a strict JSON boolean, never an internal phase, with
-the fixed #112 status in strict status-only v2. Planned #115 v3 keeps the
-same socket and signal ownership, removing only the protection field. See
+the fixed #112 status in strict status-only v3. #115 Unit A keeps the
+same socket and Signal ownership with no protection field. See
 [operations](../operations/display.md#live-panel-runtime-and-local-control-113).
 [The #104 target](runtime-and-scheduling.md#live-operating-target-104) waits for
 playback retirement before requesting operating sleep and uses this owner's
-effective readiness at the actual playback suppression change on wake. #115
-retains this handoff without a protection priority branch.
+Active readiness at the actual playback suppression change on wake.
 
 ### Shared display mutation (#124)
 

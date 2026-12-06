@@ -21,7 +21,8 @@ def panel_status(coordinator):
     return {
         "configured": True,
         **asdict(status),
-        "desired_active": status.desired_active,
+        # Both wire fields now report the sole operating intent.
+        "desired_active": status.operating_active,
         "intentional_signal_sleep": coordinator.intentional_signal_sleep,
     }
 

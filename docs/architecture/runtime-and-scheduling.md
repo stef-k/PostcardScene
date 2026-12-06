@@ -411,8 +411,9 @@ separate POST/CSRF actions. No request starts runtime work or sends commands.
 
 ### Live operating target (#104)
 
-The live schedule join was independently accepted and merged in PR #206.
-The planned #115 simplification is called out below.
+The [live schedule join in PR #206](https://github.com/stef-k/PostcardScene/pull/206)
+was independently accepted. #115 Unit A removes its dormant protection-power
+infrastructure; the schedule is the sole live panel-power intent.
 
 With both owners configured, RuntimeHost starts exactly one schedule worker
 after playback, controls and panel ownership exist. Playback starts held and
@@ -421,16 +422,13 @@ decision. An unreadable startup schedule cannot briefly launch media or trigger
 a default wake. A host without both owners retains its standalone development
 capabilities and starts no schedule worker.
 
-One process-local gate serializes two fixed reasons, schedule and protection.
-It sends #89's boolean suppression command only when their OR changes and
-commits changed reasons after authoritative completion. Queued work has not
-acquired renderer authority and can be cancelled. An executing retirement gets
-its own bounded acknowledgment window. The gate reserves that window within the
-remaining schedule pass before submitting the command, and treats missing or
-failed retirement acknowledgment as fatal. The protection slot shipped as
-infrastructure, not as an active product behavior. #115 supersedes that slot
-and the associated panel intent. The change retains a schedule-only suppression
-path, the bounded queue/retirement acknowledgment and fail-stop ordering.
+The schedule target is the sole runtime caller of #89's boolean suppression
+command. It records a changed state only after authoritative completion and
+does not resubmit an acknowledged state. Queued work has not acquired renderer
+authority and can be cancelled. The target reserves a bounded retirement
+acknowledgment window within the remaining schedule pass before queueing work.
+Missing or failed retirement acknowledgment is fatal; shared shutdown leaves
+cleanup to the playback owner's bounded join.
 
 Sleep establishes suppression and retires playback/audio before submitting
 panel operating sleep. Panel failure keeps playback suppressed. Wake submits
@@ -461,8 +459,8 @@ Scheduling logic belongs to the long-running application runtime, not Flask requ
 
 ## Static-content protection and utility screensaver (#115)
 
-This is the planned [#115 contract](https://github.com/stef-k/PostcardScene/issues/115),
-not implemented behavior. Playback owns static exposure and all presentation
+This is the planned [#115 Unit B contract](https://github.com/stef-k/PostcardScene/issues/115).
+Unit A does not enforce static duration or add a saver. Playback will own static exposure and all presentation
 transitions. The saver is an alternative presentation, not output suppression
 or a Sequence step. It does not own power and does not require the optional
 panel runtime. Preserve normal duration precedence, history, logical Pause and
