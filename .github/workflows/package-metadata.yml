@@ -1,0 +1,27 @@
+name: Package metadata
+
+on:
+  pull_request:
+    paths:
+      - 'README.md'
+      - 'LICENSE'
+      - '.github/workflows/package-metadata.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  wheel-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.5"
+          python-version: "3.12"
+      - name: Require package readme and license
+        run: test -f README.md && test -f LICENSE
+      - run: uv build --wheel --no-sources

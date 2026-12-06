@@ -2,10 +2,16 @@ name: Quality
 
 on:
   pull_request:
-    paths-ignore:
-      # README.md is a package input, so do not exclude Markdown by extension.
-      - 'docs/**'
-      - 'AGENTS.md'
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'install*.py'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'runtime-requirements.txt'
+      - '.github/workflows/quality.yml'
+      - '.github/workflows/release.yml'
 
 permissions:
   contents: read
