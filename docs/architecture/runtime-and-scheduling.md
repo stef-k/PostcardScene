@@ -26,6 +26,8 @@ Physical panel sleep/off remains separate: runtime stays running or degraded.
 
 One host-owned `threading.Event` is the process cancellation boundary. SIGTERM and
 SIGINT request the same shutdown path; the host waits interruptibly on that event.
+Setting the shared event is ordered with trusted paint publication under the
+playback mailbox lock, regardless of which runtime owner requests stop.
 Future source reconciliation, scheduling, provider refresh and renderer supervision
 belong here, outside Flask requests, and must observe the shared event without
 clearing it and bound their work and cleanup. This freezes ownership/cancellation,
@@ -701,8 +703,11 @@ cancel work, and again at execution before changing state. Invalidate the
 scope before entering, replacing or leaving a saver or suppressing output,
 including an automatic handover. During these transitions and while
 suppressed, admit no new local actions.
-Reopen with a fresh scope only when the replacement input authority is
-established. Wake still requires current Active readiness at the actual
+Admitting scheduled Sleep invalidates queued local input immediately. If Sleep
+is cancelled before execution, the current output can establish a fresh input
+scope without retiring or replaying invalidated actions. Otherwise reopen with
+a fresh scope only when the replacement input authority is established.
+Wake still requires current Active readiness at the actual
 suppression release; wake does not reauthorize buffered input. Stop closes
 admission permanently for that runtime. An action that already won worker
 serialization may finish once within existing bounds, but neither an old

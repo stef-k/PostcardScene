@@ -24,6 +24,23 @@ _CURRENT_VIDEO = object()
 _INTERNAL = object()
 
 
+class RuntimeStop(Event):
+    """Order shared stop (from any runtime owner) against playback publication."""
+
+    def __init__(self):
+        super().__init__()
+        self.mailbox = Condition()
+
+    def set(self):
+        with self.mailbox:
+            super().set()
+            self.mailbox.notify_all()
+
+
+def _is_sleep(name, value):
+    return name == "set_output_suppressed" and value is True
+
+
 class PlaybackWorker:
     """Construct/start once; the host calls join after its stop_event wakes.
 
@@ -59,8 +76,11 @@ class PlaybackWorker:
         read_policy=None,
     ):
         self.stop_event = stop_event
-        self._condition = Condition()
+        self._condition = (
+            stop_event.mailbox if isinstance(stop_event, RuntimeStop) else Condition()
+        )
         self._commands = deque()
+        self._executing_local = False
         self._check_static = False
         self._operation_cancel = Event()
         self._status = PlaybackStatus()
@@ -98,8 +118,12 @@ class PlaybackWorker:
     def local_snapshot(self):
         """Return private input authority alongside the controls capability snapshot."""
         with self._condition:
-            scope = None if self.stop_event.is_set() else self._scope
-            return self._status, self._video_ticket, scope, self._input_mode == "saver"
+            return (
+                self._status,
+                self._video_ticket,
+                self._local_scope(),
+                self._input_mode == "saver",
+            )
 
     def _set_admission(self, mode):
         with self._condition:
@@ -161,7 +185,17 @@ class PlaybackWorker:
         return self._submit(name, value, video_ticket, None, scope)
 
     def _admitted(self, scope):
-        return scope is _INTERNAL or (scope is not None and scope is self._scope)
+        return scope is _INTERNAL or (
+            scope is not None and scope is self._local_scope()
+        )
+
+    def _local_scope(self):
+        if self.stop_event.is_set() or any(
+            _is_sleep(name, value) and not future.cancelled()
+            for name, value, future, *_ in self._commands
+        ):
+            return None
+        return self._scope
 
     def _submit(self, name, value, video_ticket, release_if_ready, scope):
         result = Future()
@@ -187,7 +221,12 @@ class PlaybackWorker:
                 self._commands.append(
                     (name, value, result, current, release_if_ready, scope)
                 )
-                if name in {
+                sleep = _is_sleep(name, value)
+                if sleep and self._scope is not None:
+                    # Invalidate queued input even if this Sleep is cancelled.
+                    # In that case the existing surface can admit a fresh scope.
+                    self._scope = object()
+                if not (sleep and self._executing_local) and name in {
                     "activity",
                     "next",
                     "previous",
@@ -281,17 +320,37 @@ class PlaybackWorker:
             self._machine.remaining = None
             self._machine.report("stopped", "stopped")
 
+    def _claim_command(self):
+        """Claim execution under the same lock that admits pending Sleep."""
+        while self._commands:
+            command = self._commands.popleft()
+            name, value, result, submitted_ticket, _, scope = command
+            if not result.set_running_or_notify_cancel():
+                continue
+            if self.stop_event.is_set() or not self._admitted(scope):
+                return command, Outcome.REJECTED
+            # A queued control belongs to the video visible on submission,
+            # even when Previous replays the same catalog identity.
+            if name in _VIDEO_COMMANDS and (
+                self._video_ticket is None or submitted_ticket is not self._video_ticket
+            ):
+                return command, Outcome.UNAVAILABLE
+            if _is_sleep(name, value):
+                # Close the gap between leaving the queue and retiring output.
+                self._set_admission(None)
+            self._executing_local = scope is not _INTERNAL
+            return command, None
+        return None, None
+
     def _loop(self):
         while not self.stop_event.is_set():
             with self._condition:
                 check_static = self._check_static
                 self._check_static = False
-                command = (
-                    self._commands.popleft()
-                    if self._commands and not check_static
-                    else None
+                self._executing_local = False
+                command, outcome = (
+                    (None, None) if check_static else self._claim_command()
                 )
-                ticket = self._video_ticket
                 # Replace only under the mailbox lock, so intent arriving during
                 # an operation cannot be erased by an event.clear race.
                 token = Event()
@@ -304,22 +363,8 @@ class PlaybackWorker:
                 self._machine.execute(self._machine.check_static_owner, cancelled)
                 continue
             if command is not None:
-                name, value, result, submitted_ticket, release_if_ready, scope = command
-                if result.set_running_or_notify_cancel():
-                    with self._condition:
-                        admitted = not self.stop_event.is_set() and self._admitted(
-                            scope
-                        )
-                    if not admitted:
-                        result.set_result(Outcome.REJECTED)
-                        continue
-                    # A queued control belongs to the video visible on submission,
-                    # even when Previous replays the same catalog identity.
-                    if name in _VIDEO_COMMANDS and (
-                        ticket is None or submitted_ticket is not ticket
-                    ):
-                        result.set_result(Outcome.UNAVAILABLE)
-                        continue
+                name, value, result, _, release_if_ready, _ = command
+                if outcome is None:
                     try:
                         outcome = self._machine.execute(
                             lambda cancel: self._machine.command(
@@ -330,7 +375,7 @@ class PlaybackWorker:
                     except BaseException:
                         result.set_result(Outcome.CLEANUP_FAILED)
                         raise
-                    result.set_result(outcome)
+                result.set_result(outcome)
                 continue
             timeout = self._machine.execute(self._machine.tick, cancelled)
             if isinstance(timeout, Outcome):

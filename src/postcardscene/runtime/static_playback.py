@@ -68,10 +68,11 @@ class StaticPlayback:
         ):
             return Outcome.UNAVAILABLE
         validated = owner.planner.revalidate(step)
-        if owner.discard_stale_epoch() or validated.status != PlanStatus.READY:
-            return Outcome.UNAVAILABLE
+        changed = owner.discard_stale_epoch()
         if cancelled():
             return Outcome.CANCELLED
+        if changed or validated.status != PlanStatus.READY:
+            return Outcome.UNAVAILABLE
         epoch = owner.epoch
         exposure.refresh()
         attempt = StaticAttempt(
@@ -109,7 +110,7 @@ class StaticPlayback:
             if not error.retained:
                 owner.clear(primary_reason=error.primary_reason or error.outcome)
             owner.discard_stale_epoch()
-            return error.outcome
+            return Outcome.CANCELLED if cancelled() else error.outcome
         return Outcome.OK
 
     def fallback(self, owner, cancelled):
@@ -152,7 +153,10 @@ class StaticPlayback:
                 outcome = self.present(owner, owner.current, cancelled, match="held")
             else:
                 result = owner.planner.inspect(delta, position)
-                if owner.discard_stale_epoch():
+                changed = owner.discard_stale_epoch()
+                if cancelled():
+                    return Outcome.CANCELLED
+                if changed:
                     return Outcome.UNAVAILABLE
                 if result.status == PlanStatus.HISTORY_BOUNDARY:
                     break
@@ -165,8 +169,10 @@ class StaticPlayback:
                     result=result,
                     match="different" if recovery else "either",
                 )
-            if outcome in (Outcome.OK, Outcome.CANCELLED):
+            if outcome == Outcome.OK:
                 return outcome
+            if outcome == Outcome.CANCELLED or cancelled():
+                return Outcome.CANCELLED
             if owner.epoch is not epoch:
                 return Outcome.UNAVAILABLE
             if automatic and forward:
@@ -221,7 +227,7 @@ class StaticPlayback:
             return
         if waking and owner.current is not None:
             outcome = self.present(owner, owner.current, cancelled)
-            if outcome != Outcome.UNAVAILABLE:
+            if outcome != Outcome.UNAVAILABLE or cancelled():
                 return
             owner.failures += 1
         if (

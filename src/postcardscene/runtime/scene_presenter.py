@@ -168,8 +168,8 @@ class ScenePresenter:
             if isinstance(target, WebTarget):
 
                 def authorize_web():
-                    nonlocal key
-                    _, latest = _read_target(
+                    nonlocal config, key
+                    config, latest = _read_target(
                         self._database, step, observe_configuration
                     )
                     key = _static_key(step, latest, start_paused)

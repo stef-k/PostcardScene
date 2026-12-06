@@ -230,7 +230,7 @@ def test_worker_reuses_canvas_and_replays_exact_pairs_and_current_web(
         rendering.web.on_blank = change_dwell_during_presentation
         command(worker, "previous")
         assert rendering.web.url == NEW_URL
-        assert worker.status.paused and worker.status.remaining_seconds == 12
+        assert worker.status.paused and worker.status.remaining_seconds == 20
         assert NEW_URL not in repr(worker.status)
         rendering.trusted.on_stop = lambda: None
         rendering.web.on_blank = outside_database

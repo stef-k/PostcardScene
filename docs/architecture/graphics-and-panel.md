@@ -546,7 +546,8 @@ physical HDMI/hotplug evidence. Signal off never proves physical panel standby.
 
 The authenticated server-rendered Display page edits the complete #110 policy
 atomically, independently of live runtime availability. It separates persisted
-policy, best-effort #113 status and configured panel protection. Physical
+policy from best-effort live schedule and #113 panel status. The persisted
+maximum static duration limits playback exposure, not panel power. Physical
 confirmation requires physical evidence; signal-only status leaves physical
 state unknown, and unknown/degraded results make no standby claim. A joined
 runtime that has not adopted its first scheduling intent reports waiting, not
@@ -554,7 +555,6 @@ Active. The Display page has no transient power actions. Existing Schedule
 overrides are the manual operating controls. Keep active changes only the
 schedule decision, not presentation policy.
 Flask never executes hardware commands or exposes trusted host selectors.
-The page distinguishes live scheduling from pending static-protection enforcement.
 
 ## Static exposure and scheduled power
 

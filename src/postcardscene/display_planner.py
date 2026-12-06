@@ -129,18 +129,7 @@ class DisplayPlanner:
             epoch = self.epoch
             index = self._cursor + direction if position is None else position
             if 0 <= index < len(self._history):
-                step = self._history[index]
-                try:
-                    valid = self._valid_history(step)
-                except ValueError:
-                    valid = False
-                if self.epoch is not epoch:
-                    return PlanResult(PlanStatus.CONFIGURATION_CHANGED)
-                return PlanResult(
-                    PlanStatus.READY if valid else PlanStatus.INELIGIBLE,
-                    step if valid else None,
-                    index,
-                )
+                return self._inspect_replay(index, epoch)
             if direction < 0:
                 return PlanResult(PlanStatus.HISTORY_BOUNDARY)
             step = self._plan(self._next_member(configuration.sequence))
@@ -149,6 +138,21 @@ class DisplayPlanner:
             return PlanResult(PlanStatus.READY if step else PlanStatus.INELIGIBLE, step)
         except (DatabaseError, SQLAlchemyError, ValueError):
             return PlanResult(PlanStatus.FAILURE)
+
+    def _inspect_replay(self, index, epoch):
+        step = self._history[index]
+        try:
+            status = (
+                PlanStatus.READY if self._valid_history(step) else PlanStatus.INELIGIBLE
+            )
+        except ValueError:
+            status = PlanStatus.INELIGIBLE
+        except (DatabaseError, SQLAlchemyError):
+            status = PlanStatus.FAILURE
+        if self.epoch is not epoch:
+            return PlanResult(PlanStatus.CONFIGURATION_CHANGED)
+        # A failed authority read still inspected this entry in the live epoch.
+        return PlanResult(status, step if status == PlanStatus.READY else None, index)
 
     def commit(self, result, epoch):
         """Commit a ready inspection only in the epoch that authorized it."""

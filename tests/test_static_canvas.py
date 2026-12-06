@@ -15,7 +15,9 @@ from test_scene_presenter import configure_composition
 
 from postcardscene.catalog import MediaItem
 from postcardscene.domain import create_sequence, list_sequence_memberships
+from postcardscene.graphics.chromium import ChromiumError, Failure
 from postcardscene.persistence import DatabaseError
+from postcardscene.runtime import RuntimeHost
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.presentation import Outcome
 from postcardscene.settings import set_active_sequence, set_display_power_settings
@@ -243,11 +245,7 @@ def test_held_pair_restores_without_drawing_history(
     ) == ["1", "1"]
 
 
-@pytest.mark.parametrize("late", [False, True])
-def test_held_single_image_restores_from_verified_black_or_misses_cutoff(
-    catalog, browser, monkeypatch, late
-):
-    controller, surfaces, _ = browser
+def single_image(catalog):
     db, policy, _ = fit_pair(catalog)
     with db.transaction(write=True) as session:
         image = list_sequence_memberships(session, 1)[-1].scene_id
@@ -259,6 +257,15 @@ def test_held_single_image_restores_from_verified_black_or_misses_cutoff(
             session, name="Single image", mode="ordered", memberships=[(image, None)]
         ).id
     set_active_sequence(db, selection)
+    return db, policy
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_held_single_image_restores_from_verified_black_or_misses_cutoff(
+    catalog, browser, monkeypatch, late
+):
+    controller, surfaces, _ = browser
+    db, policy = single_image(catalog)
     now = [0.0]
     state = machine_at(db, policy, surfaces, now)
     state.paused = True
@@ -414,6 +421,72 @@ def test_video_pause_without_a_first_valid_policy_retires_output(catalog, browse
     state.execute(state.tick, lambda: False)
     assert state.state == "paused" and state.current is held
     assert state.planner.history == (held,) and exposure.since == 0
+
+
+@pytest.mark.parametrize("kind", ["single", "pair", "paused_video"])
+def test_runtime_stop_at_final_reveal_keeps_automatic_restore_black(
+    catalog, browser, monkeypatch, kind
+):
+    controller, surfaces, _ = browser
+    if kind == "paused_video":
+        db, policy, _ = video_composition(catalog, media="video")
+    elif kind == "pair":
+        db, policy = repeated_pair(catalog)
+    else:
+        db, policy = single_image(catalog)
+    set_display_power_settings(db, "auto", 5, 300)
+    host = RuntimeHost()
+    worker = host.playback_worker = PlaybackWorker.for_surfaces(
+        db, policy, surfaces, host.stop_event
+    )
+    state = worker._machine
+    now = [0.0]
+    state.clock = state.static.exposure.clock = lambda: now[0]
+    state.updated = now[0]
+    state.paused = True
+    assert action(state, "next") == Outcome.OK
+    held = state.current
+    width, height = evaluate(controller, "[innerWidth, innerHeight]")
+    columns = (width // 4, width * 3 // 4) if kind == "pair" else (width // 2,)
+    assert all(pixel(controller, x, height // 2) != (0, 0, 0) for x in columns)
+    state.clear(retire_owner=True)
+    assert state.current is held and surfaces.active == "none"
+    now[0] = 60
+    saw_cut = []
+    publish = controller.publish_frame
+
+    def intercept(url, publication, **kwargs):
+        evaluate_frame = controller._control.evaluate_frame
+
+        def stop_before_eval(target, expression, *args, **options):
+            if "postcardPublish?." not in expression:
+                return evaluate_frame(target, expression, *args, **options)
+            # The browser clock has been sampled and serialization entered,
+            # but the paint-enabling CDP evaluation has not been sent.
+            black = [(0, 0, 0)] * len(columns)
+            assert [pixel(controller, x, height // 2) for x in columns] == black
+            host.request_shutdown()
+            assert host.stop_event.is_set()
+            try:
+                value = evaluate_frame(target, expression, *args, **options)
+            except ChromiumError as error:
+                assert error.reason == Failure.CANCELLED
+                saw_cut.append(True)
+                raise
+            finally:
+                # Sample the prepared document, before controller retirement.
+                assert [pixel(controller, x, height // 2) for x in columns] == black
+            return value
+
+        with monkeypatch.context() as patch:
+            patch.setattr(controller._control, "evaluate_frame", stop_before_eval)
+            return publish(url, publication, **kwargs)
+
+    monkeypatch.setattr(controller, "publish_frame", intercept)
+    state.execute(state.tick, host.stop_event.is_set)
+    assert saw_cut == [True] and surfaces.active == "none"
+    assert state.current is held and state.planner.history == (held,)
+    assert state.static.exposure.since == 0 and state.paused
 
 
 def test_clock_uses_offline_local_date_and_stays_inside_responsive_safe_regions(

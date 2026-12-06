@@ -18,10 +18,12 @@ from postcardscene.graphics.chromium import (
     Failure,
 )
 from postcardscene.graphics.surfaces import ContentSurfaces
+from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.presentation import Outcome
 from postcardscene.settings import (
     set_active_sequence,
+    set_default_scene_dwell,
     set_display_power_settings,
     set_timezone,
 )
@@ -187,8 +189,9 @@ def test_running_outage_prefers_alternative_and_latches_expiry(catalog, renderin
     )
 
 
+@pytest.mark.parametrize("cancel_sleep", [False, True])
 def test_saver_scope_is_checked_before_cancellation_and_after_queueing(
-    catalog, rendering
+    catalog, rendering, cancel_sleep
 ):
     db, _, _, policy = catalog
     url = "https://example.test/a"
@@ -209,6 +212,7 @@ def test_saver_scope_is_checked_before_cancellation_and_after_queueing(
             worker._condition.notify_all()
         wait_for(lambda: worker.local_snapshot()[3])
         _, _, saver, _ = worker.local_snapshot()
+        held = state.current
         assert saver is not ordinary and saver is not None
         with worker._condition:
             token = worker._operation_cancel
@@ -220,9 +224,30 @@ def test_saver_scope_is_checked_before_cancellation_and_after_queueing(
                 == Outcome.REJECTED
             )
             assert not token.is_set()
+            queued = worker.submit_local(
+                "toggle_pause", None, scope=saver, video_ticket=None
+            )
+            assert not queued.done()
             sleep = worker.set_output_suppressed(True)
             old = worker.submit_local("activity", None, scope=saver, video_ticket=None)
-        assert sleep.result(3) == Outcome.OK and old.result(3) == Outcome.REJECTED
+            if cancel_sleep:
+                assert sleep.cancel()
+                reopened = worker.local_snapshot()[2]
+                assert reopened is not None and reopened is not saver
+        assert queued.result(3) == old.result(3) == Outcome.REJECTED
+        assert state.current is held and state.planner.history == (held,)
+        assert targets(rendering) == [url] and worker.status.paused
+        if cancel_sleep:
+            assert state.static.saver and not worker.status.output_suppressed
+            assert (
+                worker.submit_local(
+                    "activity", None, scope=reopened, video_ticket=None
+                ).result(3)
+                == Outcome.OK
+            )
+            assert targets(rendering) == [url, url] and worker.status.paused
+            return
+        assert sleep.result(3) == Outcome.OK
         assert worker.local_snapshot()[2] is None
         assert (
             worker.submit_local("next", None, scope=None, video_ticket=None).result()
@@ -256,6 +281,163 @@ def test_saver_scope_is_checked_before_cancellation_and_after_queueing(
         worker.submit_local("next", None, scope=scope, video_ticket=None).result()
         == Outcome.REJECTED
     )
+
+
+def test_sleep_does_not_cancel_a_local_action_that_won_execution(
+    catalog, rendering, monkeypatch
+):
+    db, _, _, policy = catalog
+    url = "https://example.test/a"
+    web_sequence(db, (url,))
+    set_display_power_settings(db, "auto", 5, 300)
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    state = worker._machine
+    now = [0.0]
+    state.clock = state.static.exposure.clock = lambda: now[0]
+    state.updated = now[0]
+    entered, release = Event(), Event()
+    reveal = state.static.reveal
+
+    def held_reveal(owner, cancelled):
+        entered.set()
+        assert release.wait(3)
+        assert not cancelled()
+        return reveal(owner, cancelled)
+
+    monkeypatch.setattr(state.static, "reveal", held_reveal)
+    worker.start()
+    try:
+        wait_for(lambda: worker.status.state == "playing")
+        assert worker.submit("pause").result(3) == Outcome.OK
+        with worker._condition:
+            now[0] = 300
+            worker._condition.notify_all()
+        wait_for(lambda: worker.local_snapshot()[3])
+        action = worker.submit_local(
+            "toggle_pause", None, scope=worker.local_snapshot()[2], video_ticket=None
+        )
+        assert entered.wait(3)
+        sleep = worker.set_output_suppressed(True)
+        release.set()
+        assert action.result(3) == sleep.result(3) == Outcome.OK
+        assert targets(rendering) == [url, url] and not worker.status.paused
+        assert worker.status.output_suppressed and rendering.web.url is None
+    finally:
+        release.set()
+        worker.join()
+
+
+@pytest.mark.parametrize("across_backoff", [False, True])
+def test_running_outage_skips_failed_history_read(
+    catalog, rendering, monkeypatch, across_backoff
+):
+    db, _, _, policy = catalog
+    urls = tuple(f"https://example.test/{part}" for part in "abc")
+    web_sequence(db, urls)
+    now = [0.0]
+    state = machine_at(db, policy, rendering.surfaces, now)
+    for name in ("next", "next", "next", "previous", "previous"):
+        assert action(state, name) == Outcome.OK
+    history = state.planner.history
+    a, b, c = history
+    validated = []
+    valid_history = state.planner._valid_history
+
+    def read(step):
+        validated.append(step)
+        assert state.planner.history == history and state.current is a
+        assert state.planner._cursor == 0
+        if step is b:
+            raise DatabaseError("failed replay authority read")
+        return valid_history(step)
+
+    monkeypatch.setattr(state.planner, "_valid_history", read)
+    if across_backoff:
+        state.failures = 6  # Owner loss and the B probe fill this window.
+    rendering.web.dead = True
+    now[0] = 60
+    state.execute(state.check_static_owner, lambda: False)
+    state.execute(state.tick, lambda: False)
+    if across_backoff:
+        assert validated == [b] and state.static.saver
+        assert state.planner._cursor == 0 and state.current is a
+        now[0] = state.retry_at
+        state.execute(state.tick, lambda: False)
+    assert validated == [b, c, c]
+    assert state.current is c and state.planner.history == history
+    assert state.planner._cursor == 2 and state.static.forward is None
+    assert targets(rendering) == [*urls, urls[1], urls[0], urls[2]]
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_cancelled_ineligible_revalidation_spends_no_attempt(
+    catalog, rendering, monkeypatch, automatic
+):
+    db, _, _, policy = catalog
+    urls = tuple(f"https://example.test/{part}" for part in "abc")
+    _, source_b, _ = web_sequence(db, urls)
+    state = machine_at(db, policy, rendering.surfaces, [0.0])
+    for name in ("next", "next", "next", "previous", "previous"):
+        assert action(state, name) == Outcome.OK
+    history = state.planner.history
+    a, b, _ = history
+    cancel = Event()
+    revalidate = state.planner.revalidate
+
+    def lose_source(step):
+        assert step is b
+        with db.transaction(write=True) as session:
+            domain.get_source(session, source_b).enabled = False
+        cancel.set()
+        result = revalidate(step)
+        assert result.status == "ineligible"
+        return result
+
+    monkeypatch.setattr(state.planner, "revalidate", lose_source)
+    state.failures = 7
+    outcome = state.execute(
+        lambda cancelled: state.advance("next", cancelled, automatic=automatic),
+        cancel.is_set,
+    )
+    assert outcome == Outcome.CANCELLED
+    assert state.failures == 7 and state.static.forward is None and state.retry_at == 0
+    assert state.current is a and state.planner.history == history
+    assert state.planner._cursor == 0 and rendering.web.url == urls[0]
+    assert targets(rendering) == [*urls, urls[1], urls[0]]
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_web_dwell_uses_authority_from_successful_foreground_attempt(
+    catalog, rendering, monkeypatch, retry
+):
+    db, _, _, policy = catalog
+    a, b, c = (f"https://example.test/{part}" for part in "abc")
+    _, source_b = web_sequence(db, (a, b), dwell=None)
+    set_default_scene_dwell(db, 60)
+    state = machine_at(db, policy, rendering.surfaces, [0.0])
+    assert action(state, "next") == Outcome.OK and state.remaining == 60
+    first = state.current
+    navigate = rendering.web.navigate
+
+    def save_before_final_read():
+        set_default_scene_dwell(db, 180)
+
+    def foreground(url, **kwargs):
+        navigate(url, **kwargs)
+        if retry and url == b:
+            with db.transaction(write=True) as session:
+                domain.get_source(session, source_b).configuration = {"url": c}
+            rendering.web.on_blank = save_before_final_read
+            raise ChromiumError(Failure.NAVIGATION_TIMEOUT)
+
+    if not retry:
+        rendering.web.on_blank = save_before_final_read
+    monkeypatch.setattr(rendering.web, "navigate", foreground)
+    assert action(state, "next") == Outcome.OK
+    assert targets(rendering) == ([a, b, c] if retry else [a, b])
+    assert state.static.exposure.key == ("web_view", c if retry else b)
+    assert state.planner.history == (first, state.current)
+    assert state.remaining == 180
 
 
 def test_guarded_web_history_skips_backward_and_forward_without_appending(
