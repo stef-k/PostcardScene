@@ -60,7 +60,14 @@ Advertised HDMI-CEC support must not be treated as proof that PostcardScene can 
   [video compatibility notes](composition.md#video-compatibility) for the
   codec, container and source-resolution boundary.
 
-Issue #10 owns physical display-power behaviour and its supported backends.
+**Panel power on the LG reference** ([#116 evidence](evidence/116-pi-panel-and-saver.md)).
+The managed Signal backend reliably removed and restored HDMI-A-2 at the
+tested 1080p mode. The TV showed **No Signal**, not confirmed standby. The
+CEC adapter could send Image View On and wake the TV in a direct probe, but
+scheduled Standby was not honored and a TV On reply disagreed with the observed
+panel. Do not select CEC on this combination expecting reliable scheduled
+standby and wake. DDC/CI VCP D6 did not respond. These are observations on
+the tested LG, not a finding about other LG models or HDMI adapters.
 
 ## Image-display qualities
 

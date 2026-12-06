@@ -697,8 +697,25 @@ local paths or raw errors.
 Use the existing [Schedule overrides](runtime.md#weekly-schedule-and-temporary-overrides) for manual
 **Sleep** or **Keep active**. They obey the same playback and power ordering as
 the weekly schedule. **Keep active** does not change what playback presents.
-Display has no transient test actions. Physical standby/wake qualification
-remains #116.
+Display has no transient test actions. See the [Pi 5 / LG panel record](../evidence/116-pi-panel-and-saver.md)
+for qualified signal behavior and the remaining physical standby gate.
+
+### Troubleshoot panel status
+
+Use **Refresh live status** after the runtime has had time to reevaluate.
+If the runtime is unavailable, check the installed runtime service first.
+If the selected backend is unknown or degraded, check the intended HDMI
+connection and trusted selector. CEC needs a configured non-TV logical
+address on that connector and non-root access to its CEC device. Check the
+TV's CEC settings if available. DDC/CI needs I2C access and a display that
+actually responds to VCP D6. An acknowledged command is not standby.
+A CEC power report can also disagree with the actual panel on an
+incompatible TV. Verify that hardware before relying on scheduled standby.
+The Signal backend can be useful on such a display, but its On/Off status
+only describes the signal. On the Ubuntu 26.04.1 reference, a ddcutil
+discovery diagnostic can keep Automatic from reaching Signal
+([#215](https://github.com/stef-k/PostcardScene/issues/215)). Explicit Signal
+selection and a managed runtime restart recovered signal control on that rig.
 
 ## Utility screensaver (#115)
 
@@ -748,5 +765,7 @@ static interval. Ordinary playback still reveals controls on pointer-enter.
 
 Scheduled Sleep still retires visible output and silences media before
 requesting panel sleep. The saver never requests power; working power status is not a
-prerequisite for the saver while standalone playback is active.
+prerequisite for the saver while standalone playback is active. The
+[reference native 1080p run](../evidence/116-pi-panel-and-saver.md#native-static-presentation)
+confirmed readable dim text, motion, local exit and Pause retention.
 
