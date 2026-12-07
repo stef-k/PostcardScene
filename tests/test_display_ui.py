@@ -163,7 +163,8 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         reason="confirmed",
     )
     page = exchange(lambda: client.get("/display")).text
-    assert "Physical state confirmed: off" in page
+    assert "CEC-reported power state: off" in page
+    assert "Physical state confirmed" not in page
     assert "Waiting for the first schedule decision" not in page
     status.update(
         active_backend="signal",

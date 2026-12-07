@@ -339,8 +339,8 @@ persisted values as `DatabaseError` rather than substituting defaults.
   not authorize stacking commands after an uncertain operation. There is no
   disabled mode or plugin registry; no usable backend means degraded/unavailable.
 - `display_wake_delay_seconds`: integer 0–30, default 5; booleans rejected.
-  This is the post-wake handshake allowance before presentation release after an
-  actual wake transition. Already-authoritatively-on state may return immediately;
+  This is the post-wake handshake allowance before presentation release.
+  When no wake is required, an already-on observation may return immediately;
   there is no sleep delay or per-backend delay matrix.
 - `maximum_static_dwell_seconds`: integer 300–14400, default 1800; booleans
   rejected. Playback enforces this field independently of panel power. #115 retains
@@ -385,10 +385,12 @@ is introduced.
 
 CEC accepts only an optional trusted `/dev/cecN` (0–9999, canonical decimal) and
 never discovers adapters. Kernel capability information must report transmit
-support and exactly one allocated non-TV logical address. Installation owns
-adapter configuration. Wake sends Image View On first; sleep sends Standby;
+support (`CEC_CAP_TRANSMIT`, `0x04`) and exactly one allocated non-TV logical address.
+Installation owns adapter configuration. Wake sends Image View On first; sleep sends Standby;
 both then request TV logical-address-0 power status with a one-second reply
-budget. Only a matching three-byte Report Power Status reply confirms on/standby.
+budget. Only a matching three-byte Report Power Status reply establishes the
+TV-reported state. A reply is not independent proof of physical On or standby,
+and command exit or ACK alone establishes neither state nor readiness.
 Transitional, absent, malformed or lost-HPD authority remains unknown. No Active
 Source, adapter reconfiguration or arbitrary CEC messages are added. Parsing
 follows [upstream cec-ctl](https://github.com/gjasny/v4l-utils/blob/master/utils/cec-ctl/cec-ctl.cpp).
@@ -457,15 +459,26 @@ holds the last applied physical/effective state and degrades. Explicit backend
 choice is strict. Auto probes CEC, DDC, then signal, skipping definitive unavailable
 capabilities; unknown capability holds selection rather than authorizing another
 owner. Once usable, the selected backend remains responsible through transient
-failures and uncertain request readback, including retrying wake when standby has
-removed query availability. No commands are issued on an unproven capability.
+failures and uncertain request readback, including when standby has removed query
+availability. No commands are issued on an unproven capability.
 Backend-setting changes while asleep retain the old owner through verified wake
 and its handshake; selection changes at an effectively active safe point, or
 after an explicit settings change before any command has been issued.
 
-Matching physical CEC/DDC or effective signal observations avoid repeated commands.
-A wake request from off/unknown must establish on and complete the configured
-wake delay before readiness; an initially confirmed on observation needs no delay.
+Matching observations normally avoid repeated commands. #217 is the CEC exception:
+when the effective intent changes from Sleep to Active and the selected CEC
+owner has validated its adapter/address, it attempts one directed Image View On
+before querying power. Neither a prior On report nor an unknown report skips it.
+Initial Active and an edge without an established CEC owner use ordinary
+status-driven convergence. Each attempt revalidates the adapter and address
+before sending. If authority is lost it sends nothing. After an attempt is
+admitted, including one cancelled or blocked by lost authority, unchanged Active
+retries only observe that owner; they do not resend or fall back on uncertainty.
+A new Sleep → Active edge can attempt again.
+
+A wake request must establish on and complete the configured wake delay before
+readiness. For CEC this uses a post-attempt On report, not command delivery.
+An initially on observation without a wake attempt needs no delay.
 A failed or cancelled wake observation invalidates elapsed readiness time, even
 if a newer intent superseded the observation. Verified ON starts a fresh delay.
 A new effective sleep interrupts it. Intent submission publishes under the

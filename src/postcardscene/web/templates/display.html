@@ -31,7 +31,11 @@
       {% if live.outcome == 'cleanup_failed' %}<p>Runtime panel failure; runtime recovery is required.</p>{% endif %}
     {% else %}
       {% if s.evidence == 'physical' and s.physical != 'unknown' %}
-        <p class="fw-semibold">Physical state confirmed: {{ s.physical }}</p>
+        {% if s.active_backend == 'cec' %}
+          <p class="fw-semibold">CEC-reported power state: {{ s.physical }}</p>
+        {% else %}
+          <p class="fw-semibold">Physical state confirmed: {{ s.physical }}</p>
+        {% endif %}
       {% elif s.evidence == 'signal_only' %}
         <p class="fw-semibold">Signal output {{ s.signal }}; physical panel unknown</p>
       {% else %}<p class="fw-semibold">Unknown/degraded — physical panel state cannot be established.</p>{% endif %}

@@ -6,6 +6,7 @@ from ._backend import Backend
 from ._types import Kind, PowerError, Reason, State
 
 DEVICE = re.compile(r"/dev/cec(?:0|[1-9][0-9]{0,3})\Z")
+CEC_CAP_TRANSMIT = 0x04  # linux/cec.h, not CEC_CAP_PASSTHROUGH (0x08).
 
 
 class CecBackend(Backend):
@@ -16,6 +17,12 @@ class CecBackend(Backend):
         ):
             raise ValueError("Invalid trusted CEC selector.")
         self._device = device
+        self._route_established = False
+
+    @property
+    def route_established(self) -> bool:
+        """Whether the configured route has been validated, even without TV readback."""
+        return self._route_established
 
     def _operate(self, requested, cancelled):
         if self._device is None:
@@ -27,11 +34,18 @@ class CecBackend(Backend):
         addresses = re.findall(
             rb"(?m)^\s*Logical Address\s*: ([0-9]{1,2}) \([^\r\n]+\)\s*$", info
         )
-        if len(caps) != 1 or not int(caps[0], 16) & 8 or len(addresses) != 1:
+        if (
+            len(caps) != 1
+            or not int(caps[0], 16) & CEC_CAP_TRANSMIT
+            or len(addresses) != 1
+        ):
             raise PowerError(Reason.UNAVAILABLE)
         address = int(addresses[0])
         if not 1 <= address <= 14:
             raise PowerError(Reason.UNAVAILABLE)
+        # Remember prior authority to attempt wake, but revalidate before every
+        # message. A standby TV may stop answering without losing the adapter.
+        self._route_established = True
         args += [
             "--skip-info",
             "--show-raw",

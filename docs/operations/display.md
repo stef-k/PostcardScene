@@ -539,8 +539,9 @@ udev rules or root application requirement is introduced here.
 - CEC needs a trusted canonical `/dev/cecN` selector and an already-configured
   adapter with transmit support and one non-TV logical address. Missing selection
   is unavailable; the application never guesses an adapter. It sends Image View
-  On first for wake and Standby for sleep, then queries TV power status. Physical
-  on/off is reported only from an actual matching stable status reply.
+  On first for wake and Standby for sleep, then queries TV power status. A
+  matching stable reply reports the TV's stated power, not proof of what the
+  panel is physically doing.
 - DDC optionally consumes a trusted positive display number. Without it, multiple
   responsive displays are unavailable/ambiguous. Brief discovery must identify one
   I2C bus and D6 must be readable before control. The capability retains that bus,
@@ -679,8 +680,15 @@ explicit HDMI-CEC, DDC/CI or Signal only selection is strict with no silent fall
 Uncertain command authority never permits stacking another backend. Device selectors
 and permissions remain trusted host provisioning, outside this form.
 
-Wake delay follows an actual wake transition before presentation release; already
-confirmed on does not incur that delay. Maximum static dwell is separate from Scene/Sequence duration. Playback rereads
+When the schedule changes from Sleep to Active with an established CEC route,
+PostcardScene attempts one directed wake even if the TV previously reported On
+or did not reply. It checks the route before sending and uses a fresh On report
+and the configured wake delay before releasing playback. If the route is lost,
+it sends nothing. A failed or interrupted attempt is not replayed for the same
+transition. Startup in Active does not force a wake based on schedule alone.
+
+Wake delay is not needed when an already-on observation requires no wake attempt.
+Maximum static dwell is separate from Scene/Sequence duration. Playback rereads
 the saved setting within 15 seconds while static content or the saver is in use.
 A save sends no runtime command.
 
@@ -688,7 +696,8 @@ A save sends no runtime command.
 bounded read. The runtime's configured/selected backend may lag saved policy.
 Before joined startup adopts a schedule decision, operating intent shows
 **Waiting for the first schedule decision**.
-Physical state confirmed means physical CEC/DDC evidence. Signal output on/off
+**CEC-reported power state** reflects the TV's reply. **Physical state
+confirmed** reflects DDC/CI readback. Signal output on/off
 leaves physical panel state unknown. Unknown/degraded status never proves standby;
 blank playback is not power evidence. Unavailable/not-configured runtime, malformed
 responses and socket failures show **Runtime panel status unavailable**, without

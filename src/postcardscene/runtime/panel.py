@@ -81,6 +81,7 @@ class PanelCoordinator:
         self._selection_choice = None
         self._wake_verified_at = None
         self._wake_pending = False
+        self._cec_wake: Literal["pending", "attempted"] | None = None
         self._pass_generation = 0
         self._deadline = float("inf")
         self.thread = Thread(target=self._run, name="panel-power", daemon=True)
@@ -147,6 +148,15 @@ class PanelCoordinator:
         status = replace(self._status, state="starting", operating_active=active)
         if active != self._status.operating_active:
             status = replace(status, reason=Reason.UNAVAILABLE)
+            self._cec_wake = (
+                "pending"
+                if active
+                and self._status.operating_active is False
+                and self._selected is not None
+                and self._selected.kind == Kind.CEC
+                and self._selected.route_established
+                else None
+            )
         self._status = status
         self._hold_signal_for_sleep()
         self._generation += 1
@@ -356,7 +366,22 @@ class PanelCoordinator:
                     self._signal_handoff = "wake"
         return cancelled
 
+    def _begin_cec_wake(self):
+        with self._lock:
+            if self._cec_wake != "pending" or self._pass_cancelled(self._clock()):
+                return False
+            # Consume the transition, not the Future generation. Cancellation
+            # after admission cannot establish that the directed message was unsent.
+            self._cec_wake = "attempted"
+            self._command_issued = self._wake_pending = True
+            return True
+
     def _reconcile(self, active, settings):
+        if active and self._begin_cec_wake():
+            # Request revalidates the adapter and sends Image View On before
+            # asking the TV for power status. A pre-wake report may be stale.
+            result = self._call(self._selected, "request_on")
+            return self._readiness(result, active, settings.display_wake_delay_seconds)
         choice = settings.display_power_backend
         if self._selected is None:
             result = self._select(choice)
@@ -377,7 +402,11 @@ class PanelCoordinator:
                 return False
         if result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}:
             self._usable = True
-        if self._selected is not None and not self._matches(result, active):
+        if (
+            self._selected is not None
+            and not self._matches(result, active)
+            and not (active and self._selected.kind == Kind.CEC and self._cec_wake)
+        ):
             if self._usable and result.status != Status.CANCELLED:
                 if self._selected.kind == Kind.SIGNAL:
                     with self._lock:

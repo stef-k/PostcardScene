@@ -18,6 +18,7 @@ class Backend:
         self.calls = []
         self.failure = None
         self.hook = None
+        self.route_established = False
 
     def run(self, method, cancelled):
         self.calls.append(method)
@@ -30,6 +31,7 @@ class Backend:
                 Reason.UNAVAILABLE,
                 cleanup_failed=self.failure == Status.CLEANUP_FAILED,
             )
+        self.route_established = True
         if method in {"on", "off"}:
             self.state = State.ON if method == "on" else State.OFF
         signal = self.kind == Kind.SIGNAL
@@ -162,9 +164,11 @@ def test_wake_handshake_restarts_after_operating_sleep_during_delay(rig):
     assert worker.status.state == "ready"
     worker.apply_operating(False)
     worker._tick()
+    cec.state = State.ON  # Some TVs report On after a standby request.
     result = worker.apply_operating(True)
     worker._tick()
     assert not result.done() and worker.status.reason == "wake_delay"
+    assert cec.calls[-1] == "on"
     now[0] = 5
     worker.apply_operating(False)
     worker._tick()
@@ -298,10 +302,11 @@ def test_lost_sleep_readback_retains_authority_and_can_wake(rig):
             cec.failure = None
 
     cec.hook = recover
+    before_wake = len(cec.calls)
     worker.apply_operating(True)
     worker._tick()
     assert worker.status.physical == State.ON
-    assert cec.calls[-2:] == ["observe", "on"]
+    assert cec.calls[before_wake:] == ["on"]
     assert not ddc.calls and not signal.calls
 
 
@@ -357,12 +362,27 @@ def test_unavailable_uncommanded_backend_can_be_explicitly_replaced(rig):
     assert signal.calls == ["probe"]
 
 
+def test_cec_route_first_available_after_sleep_does_not_force_wake(rig):
+    worker, (cec, _, _), db = rig
+    set_display_power_settings(db, "cec", 5, 1800)
+    cec.failure = Status.UNAVAILABLE
+    worker.apply_operating(False)
+    worker._tick()
+    cec.failure = None
+    wake = worker.apply_operating(True)
+    worker._tick()
+    assert wake.result(timeout=0) == Outcome.READY
+    assert cec.calls == ["probe", "observe"]
+
+
 def test_wake_readback_cancelled_by_intent_keeps_handshake(rig):
     worker, (cec, _, _), db = rig
     set_display_power_settings(db, "cec", 5, 1800)
     now = [0.0]
     worker._clock = lambda: now[0]
-    cec.state = State.OFF
+    worker.apply_operating(False)
+    worker._tick()
+    worker.apply_operating(True)
 
     def interrupt(method, cancelled):
         if method == "on":
