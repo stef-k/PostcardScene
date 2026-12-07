@@ -404,6 +404,10 @@ observed values 1 mean on, 2/3/4 mean non-on, and all others (including write-on
 [brief discovery](https://www.ddcutil.com/command_detect/) (including current
 optional DRM fields and complete nonresponsive `Invalid display` entries) and
 [non-continuous VCP output](https://www.ddcutil.com/command_getvcp/).
+Brief discovery skips the exact leading `Unable to determine dynamic sleep stats
+file name` advisory (#215). It still validates the remaining output. If discovery
+finds only nonresponsive displays, Auto can continue to Signal. Malformed
+output still degrades without fallback. D6 readback does not accept the advisory.
 
 Signal power consumes `WaylandSession` readiness/client environment and one ready
 #63 `DisplayStatus` connector. It retains that exact output across intentional off,
