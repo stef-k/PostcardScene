@@ -386,11 +386,14 @@ is introduced.
 CEC accepts only an optional trusted `/dev/cecN` (0–9999, canonical decimal) and
 never discovers adapters. Kernel capability information must report transmit
 support (`CEC_CAP_TRANSMIT`, `0x04`) and exactly one allocated non-TV logical address.
-Installation owns adapter configuration. Wake sends Image View On first; sleep sends Standby;
-both then request TV logical-address-0 power status with a one-second reply
-budget. Only a matching three-byte Report Power Status reply establishes the
-TV-reported state. A reply is not independent proof of physical On or standby,
-and command exit or ACK alone establishes neither state nor readiness.
+Installation owns adapter configuration. Wake sends Image View On first and
+checks the final transmit status from verbose `cec-ctl` output, not its exit
+code alone. Wake results distinguish definitely unsent, reported failure,
+uncertain delivery and successful transmission. Successful transmission and
+Standby are followed by TV logical-address-0 power status with a one-second
+reply budget. Only a matching three-byte Report Power Status reply establishes
+the TV-reported state. Neither it nor a transmit ACK is independent proof of
+physical On or standby.
 Transitional, absent, malformed or lost-HPD authority remains unknown. No Active
 Source, adapter reconfiguration or arbitrary CEC messages are added. Parsing
 follows [upstream cec-ctl](https://github.com/gjasny/v4l-utils/blob/master/utils/cec-ctl/cec-ctl.cpp).
@@ -470,14 +473,20 @@ when the effective intent changes from Sleep to Active and the selected CEC
 owner has validated its adapter/address, it attempts one directed Image View On
 before querying power. Neither a prior On report nor an unknown report skips it.
 Initial Active and an edge without an established CEC owner use ordinary
-status-driven convergence. Each attempt revalidates the adapter and address
-before sending. If authority is lost it sends nothing. After an attempt is
-admitted, including one cancelled or blocked by lost authority, unchanged Active
-retries only observe that owner; they do not resend or fall back on uncertainty.
-A new Sleep → Active edge can attempt again.
+status-driven convergence. Each attempt revalidates the same configured adapter
+and its claimed address. If authority is lost before launch, or cancellation
+prevents launch, the wake remains pending and can try again on a later bounded
+pass. An On report cannot complete an unsent scheduled wake. An explicit backend
+change can still take effect if no power command acquired ownership. Once a CEC
+wake may have been sent, unchanged Active passes only observe. A failed or
+unconfirmed transmit leaves readiness degraded even if the TV reports On, and
+does not permit fallback or automatic replay. A new Sleep → Active edge can
+attempt again.
 
 A wake request must establish on and complete the configured wake delay before
-readiness. For CEC this uses a post-attempt On report, not command delivery.
+readiness. For CEC this uses a fresh On report after successful transmission,
+not the transmit result alone. After readiness completes, normal status-driven
+recovery resumes if a later observation reports Off.
 An initially on observation without a wake attempt needs no delay.
 A failed or cancelled wake observation invalidates elapsed readiness time, even
 if a newer intent superseded the observation. Verified ON starts a fresh delay.

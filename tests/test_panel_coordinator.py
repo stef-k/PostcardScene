@@ -5,7 +5,7 @@ from time import monotonic
 import pytest
 
 from postcardscene.persistence import Database
-from postcardscene.power import Kind, PowerResult, Reason, State, Status
+from postcardscene.power import Kind, PowerResult, Reason, State, Status, Transmission
 from postcardscene.runtime import panel
 from postcardscene.runtime.panel import Outcome, PanelCoordinator
 from postcardscene.schema import upgrade_database
@@ -41,6 +41,9 @@ class Backend:
             Reason.SIGNAL_ONLY if signal else Reason.CONFIRMED,
             physical=State.UNKNOWN if signal else self.state,
             signal=self.state if signal else State.UNKNOWN,
+            transmission=Transmission.SENT
+            if self.kind == Kind.CEC and method == "on"
+            else None,
         )
 
     def probe(self, cancelled):

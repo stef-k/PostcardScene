@@ -1,9 +1,11 @@
 """Linux CEC adapter authority and TV-only power messages."""
 
 import re
+from dataclasses import replace
 
 from ._backend import Backend
-from ._types import Kind, PowerError, Reason, State
+from ._command import Cancelled
+from ._types import Kind, PowerError, PowerResult, Reason, State, Transmission
 
 DEVICE = re.compile(r"/dev/cec(?:0|[1-9][0-9]{0,3})\Z")
 CEC_CAP_TRANSMIT = 0x04  # linux/cec.h, not CEC_CAP_PASSTHROUGH (0x08).
@@ -24,7 +26,34 @@ class CecBackend(Backend):
         """Whether the configured route has been validated, even without TV readback."""
         return self._route_established
 
+    def request_on(self, cancelled: Cancelled) -> PowerResult:
+        transmission = Transmission.NOT_SENT
+        try:
+            self._check(cancelled)
+            args, address = self._route(cancelled)
+            transmission = Transmission.UNCERTAIN
+            raw = self._command.run(
+                [*args, "--verbose", "--image-view-on"], {}, cancelled
+            )
+            transmission = _wake_transmission(raw)
+            if transmission == Transmission.FAILED:
+                raise PowerError(Reason.TOOL_FAILED)
+            if transmission == Transmission.UNCERTAIN:
+                raise PowerError(Reason.MALFORMED)
+            result = self._observed(State.ON, self._readback(args, address, cancelled))
+        except PowerError as error:
+            if transmission == Transmission.UNCERTAIN and error.not_launched:
+                transmission = Transmission.NOT_SENT
+            result = self._failed(State.ON, error)
+        return replace(result, transmission=transmission)
+
     def _operate(self, requested, cancelled):
+        args, address = self._route(cancelled)
+        if requested == State.OFF:
+            self._command.run([*args, "--standby"], {}, cancelled)
+        return self._readback(args, address, cancelled)
+
+    def _route(self, cancelled):
         if self._device is None:
             raise PowerError(Reason.NOT_CONFIGURED)
         args = ["--device", self._device]
@@ -56,9 +85,9 @@ class CecBackend(Backend):
             "--timeout",
             "1000",
         ]
-        if requested is not None:
-            message = "--image-view-on" if requested == State.ON else "--standby"
-            self._command.run([*args, message], {}, cancelled)
+        return args, address
+
+    def _readback(self, args, address, cancelled):
         raw = self._command.run([*args, "--give-device-power-status"], {}, cancelled)
         # Require the actual three-byte TV Report Power Status reply, not a
         # echoed request, a successful exit, or another adapter's traffic.
@@ -75,3 +104,22 @@ class CecBackend(Backend):
         ):
             return State.UNKNOWN
         return {0: State.ON, 1: State.OFF}.get(int(replies[0][1], 16), State.UNKNOWN)
+
+
+def _wake_transmission(raw: bytes) -> Transmission:
+    # cec-ctl may exit zero after a failed CEC_TRANSMIT. --verbose prints
+    # the final kernel Tx status even when it is OK, unlike the request echo.
+    statuses = re.findall(rb"(?m)^[ \t]*Tx, ([^\r\n]+)$", raw)
+    if len(statuses) != 1:
+        return Transmission.UNCERTAIN
+    flags = [part.split(b" (", 1)[0] for part in statuses[0].split(b", ")]
+    if {b"Max Retries", b"Aborted", b"Timeout"}.intersection(flags):
+        return Transmission.FAILED
+    # OK can include counts from earlier failed kernel attempts.
+    if flags[0] == b"OK":
+        return Transmission.SENT
+    if {b"Not Acknowledged", b"Arbitration Lost", b"Low Drive", b"Error"}.intersection(
+        flags
+    ):
+        return Transmission.FAILED
+    return Transmission.UNCERTAIN

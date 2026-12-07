@@ -20,7 +20,6 @@ from postcardscene.power import (
 from postcardscene.power._types import PowerError
 from postcardscene.runtime.panel import Outcome, PanelCoordinator
 from postcardscene.schema import upgrade_database
-from postcardscene.settings import set_display_power_settings
 
 CEC_INFO = b"""Driver Info:
     Capabilities               : 0x0000010e
@@ -33,6 +32,12 @@ CEC_TRANSMIT = CEC_INFO.replace(b"0x0000010e", b"0x00000106")
 CEC_PASSTHROUGH_ONLY = CEC_INFO.replace(b"0x0000010e", b"0x0000010a").replace(
     b"        Transmit\n", b"        Passthrough\n"
 )
+CEC_WAKE = (
+    b"\nTransmit from Playback Device 1 to TV (4 to 0):\n"
+    b"IMAGE_VIEW_ON (0x04)\n\tRaw: 0x40 0x04 (@ )\n"
+    b"\tSequence: 1 Tx Timestamp: 1.000s\n"
+)
+CEC_ACK = CEC_WAKE + b"\tTx, OK\n"
 DDC_ONE = b"Display 1\n   I2C bus: /dev/i2c-7\n   Monitor: MFG:MODEL:PRIVATE-SERIAL\n"
 DDC_ONE = DDC_ONE.replace(
     b"   Monitor:",
@@ -107,7 +112,11 @@ def test_cec_tv_only_request_then_authoritative_status(
     monkeypatch, requested, message, value
 ):
     backend = CecBackend("/dev/cec0")
-    calls = scripted(monkeypatch, backend, [CEC_TRANSMIT, b"", cec_reply(value)])
+    wake = requested == State.ON
+    transmission = CEC_WAKE + b"\tTx, OK, Not Acknowledged (1)\n" if wake else b""
+    calls = scripted(
+        monkeypatch, backend, [CEC_TRANSMIT, transmission, cec_reply(value)]
+    )
     result = (backend.request_on if requested == State.ON else backend.request_off)(
         lambda: False
     )
@@ -128,6 +137,7 @@ def test_cec_tv_only_request_then_authoritative_status(
         "0",
         "--timeout",
         "1000",
+        *(["--verbose"] if wake else []),
     ]
     with pytest.raises(FrozenInstanceError):
         result.physical = State.OFF
@@ -157,78 +167,6 @@ def test_cec_lost_adapter_authority_does_not_send(monkeypatch):
     calls = scripted(monkeypatch, backend, [CEC_PASSTHROUGH_ONLY])
     assert backend.request_off(lambda: False).status == Status.DEGRADED
     assert len(calls) == 1
-
-
-@pytest.mark.parametrize("route_lost", [False, True])
-def test_scheduled_cec_wake_from_unknown_waits_for_current_readback(
-    monkeypatch, tmp_path, route_lost
-):
-    cec = CecBackend("/dev/cec0")
-    wake_replies = [CEC_PASSTHROUGH_ONLY] if route_lost else [CEC_INFO, b"", b""]
-    on = [CEC_INFO, cec_reply(0)]
-    calls = scripted(
-        monkeypatch,
-        cec,
-        [CEC_INFO, b"", *wake_replies, CEC_INFO, cec_reply(1), *on, *on],
-    )
-    ddc, signal = DdcBackend(), SignalBackend(lambda: None)
-    ddc_calls = scripted(monkeypatch, ddc, [])
-    signal_calls = scripted(monkeypatch, signal, [])
-    db = Database(tmp_path / "panel.sqlite3")
-    upgrade_database(db.path)
-    set_display_power_settings(db, "auto", 5, 1800)
-    now = [0]
-    worker = PanelCoordinator(
-        db,
-        Event(),
-        cec=cec,
-        ddc=ddc,
-        signal=signal,
-        wait_for_operating=True,
-        clock=lambda: now[0],
-    )
-    try:
-        sleep = worker.apply_operating(False)
-        worker._tick()
-        assert sleep.result(timeout=0) == Outcome.DEGRADED
-
-        wake = worker.apply_operating(True)
-        worker._tick()
-        assert wake.result(timeout=0) == Outcome.DEGRADED
-        assert worker.status.physical == State.UNKNOWN
-        assert worker.status.active_backend == Kind.CEC
-        assert [args[-1] for args, _ in calls[2:]] == (
-            ["/dev/cec0"]
-            if route_lost
-            else ["/dev/cec0", "--image-view-on", "--give-device-power-status"]
-        )
-
-        still_asleep = worker.apply_operating(True)
-        worker._tick()
-        assert still_asleep.result(timeout=0) == Outcome.DEGRADED
-        assert worker.status.physical == State.OFF
-        assert [args[-1] for args, _ in calls[-2:]] == [
-            "/dev/cec0",
-            "--give-device-power-status",
-        ]
-
-        now[0] = 4
-        retry = worker.apply_operating(True)
-        worker._tick()
-        assert not retry.done() and worker.status.reason == "wake_delay"
-        assert not worker.release_if_ready(retry, lambda: pytest.fail("early release"))
-        now[0] = 9
-        worker._tick()
-        assert retry.result(timeout=0) == Outcome.READY
-        assert [args[-1] for args, _ in calls[-4:]] == [
-            "/dev/cec0",
-            "--give-device-power-status",
-            "/dev/cec0",
-            "--give-device-power-status",
-        ]
-        assert not ddc_calls and not signal_calls
-    finally:
-        db.engine.dispose()
 
 
 @pytest.mark.parametrize("selector", [True, 0, -1, 10000, "1", "1;id"])

@@ -33,7 +33,7 @@ class Command:
         if self.cleanup_failed:
             raise PowerError(Reason.CLEANUP_FAILED, cleanup_failed=True)
         if cancelled():
-            raise PowerError(Reason.CANCELLED)
+            raise PowerError(Reason.CANCELLED, not_launched=True)
         # wlopm can print default off without receiving a mode event. Its
         # query needs bounded private protocol evidence, as in graphics #65.
         trace = self.kind == Kind.SIGNAL and not arguments
@@ -50,9 +50,9 @@ class Command:
                 shell=False,
             )
         except FileNotFoundError:
-            raise PowerError(Reason.TOOL_MISSING) from None
+            raise PowerError(Reason.TOOL_MISSING, not_launched=True) from None
         except OSError:
-            raise PowerError(Reason.TOOL_FAILED) from None
+            raise PowerError(Reason.TOOL_FAILED, not_launched=True) from None
         failure = None
         captured = b""
         try:

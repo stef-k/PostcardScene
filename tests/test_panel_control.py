@@ -10,7 +10,7 @@ from test_graphics_output import display as display
 from test_output_monitor import signal_output as signal_output
 from test_panel_coordinator import Backend
 from test_panel_coordinator import rig as rig
-from test_power_backends import CEC_INFO, cec_reply
+from test_power_backends import CEC_ACK, CEC_INFO, cec_reply
 from test_runtime_playback import configured as configured
 from test_runtime_playback import managed_configuration as managed_configuration
 from test_runtime_playback import wait_for
@@ -288,6 +288,7 @@ def test_operating_sleep_publishes_pending_intent_in_socket_and_display(
         match args[-1]:
             case "--image-view-on":
                 physical[0] = 0
+                return CEC_ACK
             case "--standby":
                 physical[0] = 1
             case "--give-device-power-status":

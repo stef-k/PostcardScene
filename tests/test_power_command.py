@@ -101,6 +101,7 @@ def test_cancellation_interrupts_both_pipe_and_exit_wait(monkeypatch, close_stdo
         with pytest.raises(PowerError) as caught:
             Command(Kind.DDC).run([], {}, cancelled.is_set)
         assert caught.value.reason == Reason.CANCELLED
+        assert not caught.value.not_launched
         assert children[0].poll() is not None
     finally:
         timer.cancel()
@@ -150,6 +151,7 @@ def test_launch_failure_is_sanitized(monkeypatch, error, reason):
     with pytest.raises(PowerError) as caught:
         Command(Kind.SIGNAL).run([], {}, lambda: False)
     assert caught.value.reason == reason
+    assert caught.value.not_launched
     assert "PRIVATE" not in str(caught.value)
 
 

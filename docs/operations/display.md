@@ -681,11 +681,14 @@ Uncertain command authority never permits stacking another backend. Device selec
 and permissions remain trusted host provisioning, outside this form.
 
 When the schedule changes from Sleep to Active with an established CEC route,
-PostcardScene attempts one directed wake even if the TV previously reported On
-or did not reply. It checks the route before sending and uses a fresh On report
-and the configured wake delay before releasing playback. If the route is lost,
-it sends nothing. A failed or interrupted attempt is not replayed for the same
-transition. Startup in Active does not force a wake based on schedule alone.
+PostcardScene sends a directed wake even if the TV previously reported On or did
+not reply. If it cannot send because the route is temporarily unavailable, it
+can try again on the same route during a later reconciliation pass. Playback
+waits for successful transmission, a fresh On report and the configured wake
+delay. A failed or unconfirmed transmission keeps the wake degraded even if the
+TV reports On, and is not replayed or handed off to another backend during that
+Active interval. Startup in Active does not force a wake based on schedule alone.
+After a completed wake, a later Off report can trigger normal CEC recovery.
 
 Wake delay is not needed when an already-on observation requires no wake attempt.
 Maximum static dwell is separate from Scene/Sequence duration. Playback rereads
