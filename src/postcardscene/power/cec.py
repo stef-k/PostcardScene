@@ -9,6 +9,9 @@ from ._types import Kind, PowerError, PowerResult, Reason, State, Transmission
 
 DEVICE = re.compile(r"/dev/cec(?:0|[1-9][0-9]{0,3})\Z")
 CEC_CAP_TRANSMIT = 0x04  # linux/cec.h, not CEC_CAP_PASSTHROUGH (0x08).
+_TX_ATTEMPT_ERRORS = (b"Arbitration Lost", b"Not Acknowledged", b"Low Drive", b"Error")
+_TX_TERMINAL_FAILURES = (b"Aborted", b"Timeout", b"Max Retries")
+_TX_FLAGS = (b"OK", *_TX_ATTEMPT_ERRORS, *_TX_TERMINAL_FAILURES)
 
 
 class CecBackend(Backend):
@@ -109,17 +112,34 @@ class CecBackend(Backend):
 def _wake_transmission(raw: bytes) -> Transmission:
     # cec-ctl may exit zero after a failed CEC_TRANSMIT. --verbose prints
     # the final kernel Tx status even when it is OK, unlike the request echo.
-    statuses = re.findall(rb"(?m)^[ \t]*Tx, ([^\r\n]+)$", raw)
+    statuses = re.findall(rb"(?m)^[ \t]*Tx\b[^\n]*\n?", raw)
     if len(statuses) != 1:
         return Transmission.UNCERTAIN
-    flags = [part.split(b" (", 1)[0] for part in statuses[0].split(b", ")]
-    if {b"Max Retries", b"Aborted", b"Timeout"}.intersection(flags):
+    prefix = b"\tTx, "
+    status = statuses[0]
+    if not status.startswith(prefix) or not status.endswith(b"\n"):
+        return Transmission.UNCERTAIN
+
+    fields = status[len(prefix) : -1].split(b", ")
+    previous = -1
+    for field in fields:
+        flag, counted, count = field.partition(b" (")
+        if flag not in _TX_FLAGS:
+            return Transmission.UNCERTAIN
+        index = _TX_FLAGS.index(flag)
+        if index <= previous:
+            return Transmission.UNCERTAIN
+        previous = index
+        if counted and (
+            flag not in _TX_ATTEMPT_ERRORS
+            or not re.fullmatch(rb"[1-9][0-9]{0,2}\)", count)
+            or int(count[:-1]) > 255
+        ):
+            return Transmission.UNCERTAIN
+
+    if fields[0] != b"OK":
         return Transmission.FAILED
-    # OK can include counts from earlier failed kernel attempts.
-    if flags[0] == b"OK":
-        return Transmission.SENT
-    if {b"Not Acknowledged", b"Arbitration Lost", b"Low Drive", b"Error"}.intersection(
-        flags
-    ):
-        return Transmission.FAILED
-    return Transmission.UNCERTAIN
+    # OK can coexist with earlier attempt errors, but not a terminal failure.
+    if fields[-1] in _TX_TERMINAL_FAILURES:
+        return Transmission.UNCERTAIN
+    return Transmission.SENT

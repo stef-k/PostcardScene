@@ -376,10 +376,14 @@ argv, no shell/PATH lookup, explicit environment with C locale, a 16 KiB capture
 limit, a three-second deadline per command and 50 ms cancellation polling. Stderr
 is discarded except the signal query's private, jointly capped protocol trace.
 Direct tools are killed and reaped within 250 ms on timeout/cancellation/failure.
-Cleanup uncertainty preserves the primary reason, retains process ownership and
-latches the instance against further commands; the future owner must request
-runtime restart rather than construct a replacement. Operations have a fixed
-maximum command count (CEC three, DDC four, signal two), with no internal retries.
+Cancellation before launch and verified pre-exec rejection are the only
+command-runner evidence that execution was impossible. For these fixed Linux
+CPython launches, rejection requires `ENOENT` or `EACCES` attributed to the
+exact executable. An ambiguous launch failure without a child handle is fatal
+cleanup uncertainty, as is failed bounded cleanup of a known child. Both preserve
+the primary reason and block further commands until supervisor recovery.
+Operations have a fixed maximum command count (CEC three, DDC four, signal two),
+with no internal retries.
 No DB transaction, selection loop, worker, RuntimeHost/UI or playback integration
 is introduced.
 
@@ -387,8 +391,10 @@ CEC accepts only an optional trusted `/dev/cecN` (0–9999, canonical decimal) a
 never discovers adapters. Kernel capability information must report transmit
 support (`CEC_CAP_TRANSMIT`, `0x04`) and exactly one allocated non-TV logical address.
 Installation owns adapter configuration. Wake sends Image View On first and
-checks the final transmit status from verbose `cec-ctl` output, not its exit
-code alone. Wake results distinguish definitely unsent, reported failure,
+requires one complete, newline-terminated verbose `cec-ctl` transmit record,
+with known flags in formatter order and valid retry counts, not exit code alone.
+An OK can include earlier attempt errors but cannot accompany a terminal failure.
+Wake results distinguish definitely unsent, reported failure,
 uncertain delivery and successful transmission. Successful transmission and
 Standby are followed by TV logical-address-0 power status with a one-second
 reply budget. Only a matching three-byte Report Power Status reply establishes

@@ -1,5 +1,6 @@
 """Bounded execution of the three fixed, direct host panel tools."""
 
+import errno
 import os
 import selectors
 import subprocess
@@ -20,7 +21,7 @@ REAP_TIMEOUT = 0.25
 
 
 class Command:
-    """Serialized owner. Failed reaping latches authority until process restart."""
+    """Serialized owner. Uncertain child ownership latches until process restart."""
 
     def __init__(self, kind: Kind):
         self.kind = kind
@@ -40,19 +41,33 @@ class Command:
         environment = {**environment, "LC_ALL": "C"}
         if trace:
             environment["WAYLAND_DEBUG"] = "client"
+        executable = TOOLS[self.kind]
         try:
             self.process = subprocess.Popen(
-                [TOOLS[self.kind], *arguments],
+                [executable, *arguments],
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT if trace else subprocess.DEVNULL,
                 shell=False,
             )
-        except FileNotFoundError:
-            raise PowerError(Reason.TOOL_MISSING, not_launched=True) from None
-        except OSError:
-            raise PowerError(Reason.TOOL_FAILED, not_launched=True) from None
+        except Exception as error:
+            # With this fixed invocation on Linux CPython, these errors naming
+            # the executable are exec/spawn rejections, not parent pipe failures.
+            if (
+                isinstance(error, OSError)
+                and error.filename == executable
+                and error.errno in {errno.ENOENT, errno.EACCES}
+            ):
+                reason = (
+                    Reason.TOOL_MISSING
+                    if error.errno == errno.ENOENT
+                    else Reason.TOOL_FAILED
+                )
+                raise PowerError(reason, not_launched=True) from None
+            # Popen can fail after exec but before handing us the child handle.
+            self.cleanup_failed = True
+            raise PowerError(Reason.TOOL_FAILED, cleanup_failed=True) from None
         failure = None
         captured = b""
         try:

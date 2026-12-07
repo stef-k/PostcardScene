@@ -563,9 +563,9 @@ contain only closed state/reason values; raw output, stderr, selectors, display
 serials and environment values are discarded from status. Stderr is discarded
 except query-only Wayland trace, which shares the same capture cap and is parsed
 privately before being discarded. A timeout or uncertain request must not trigger
-another backend. Cleanup failure is separately marked,
-blocks further calls on that capability, and requires restart through the later
-runtime owner. These direct tools must not be replaced with shell wrappers.
+another backend. If the runtime cannot confirm child ownership after a launch
+error or cannot retire a known child, it stops for supervisor recovery without
+issuing another panel command. Do not replace these tools with shell wrappers.
 
 Tests cover fake protocol responses and controlled child-process failure,
 cancellation and reaping. They do not prove tool/package compatibility, physical
@@ -684,10 +684,11 @@ When the schedule changes from Sleep to Active with an established CEC route,
 PostcardScene sends a directed wake even if the TV previously reported On or did
 not reply. If it cannot send because the route is temporarily unavailable, it
 can try again on the same route during a later reconciliation pass. Playback
-waits for successful transmission, a fresh On report and the configured wake
-delay. A failed or unconfirmed transmission keeps the wake degraded even if the
-TV reports On, and is not replayed or handed off to another backend during that
-Active interval. Startup in Active does not force a wake based on schedule alone.
+waits for a complete, successful CEC transmit report, a fresh On report and the
+configured wake delay. A failed or unconfirmed transmission keeps the wake
+degraded even if the TV reports On, and is not replayed or handed off to another
+backend during that Active interval. Startup in Active does not force a wake
+based on schedule alone.
 After a completed wake, a later Off report can trigger normal CEC recovery.
 
 Wake delay is not needed when an already-on observation requires no wake attempt.

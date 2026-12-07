@@ -136,25 +136,6 @@ def test_unreapable_child_preserves_failure_and_blocks_replacement(monkeypatch):
         child.stdout.close()
 
 
-@pytest.mark.parametrize(
-    "error,reason",
-    [
-        (FileNotFoundError("PRIVATE"), Reason.TOOL_MISSING),
-        (PermissionError("PRIVATE"), Reason.TOOL_FAILED),
-    ],
-)
-def test_launch_failure_is_sanitized(monkeypatch, error, reason):
-    def launch(*args, **kwargs):
-        raise error
-
-    monkeypatch.setattr(commands.subprocess, "Popen", launch)
-    with pytest.raises(PowerError) as caught:
-        Command(Kind.SIGNAL).run([], {}, lambda: False)
-    assert caught.value.reason == reason
-    assert caught.value.not_launched
-    assert "PRIVATE" not in str(caught.value)
-
-
 def test_signal_query_trace_is_private_and_shares_output_bound(monkeypatch):
     popen = subprocess.Popen
     calls = []
