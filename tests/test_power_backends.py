@@ -1,20 +1,25 @@
 """Software contracts only: fake host tools do not establish physical support."""
 
 from dataclasses import FrozenInstanceError
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
 
 from postcardscene.graphics.output import DisplayStatus
+from postcardscene.persistence import Database
 from postcardscene.power import (
     CecBackend,
     DdcBackend,
+    Kind,
     Reason,
     SignalBackend,
     State,
     Status,
 )
 from postcardscene.power._types import PowerError
+from postcardscene.runtime.panel import Outcome, PanelCoordinator
+from postcardscene.schema import upgrade_database
 
 CEC_INFO = b"""Driver Info:
     Capabilities               : 0x0000010e
@@ -30,6 +35,15 @@ DDC_ONE = DDC_ONE.replace(
 )
 DDC_TWO = (
     DDC_ONE + b"\nDisplay 2\n   I2C bus: /dev/i2c-8\n   Monitor: OTHER:MODEL:PRIVATE\n"
+)
+DDC_DISCOVERY_ADVISORY = b"Unable to determine dynamic sleep stats file name\n"
+# Exact ddcutil detect stdout from issue #215.
+DDC_NONRESPONSIVE_CAPTURE = DDC_DISCOVERY_ADVISORY + (
+    b"Invalid display\n"
+    b"   I2C bus:          /dev/i2c-14\n"
+    b"   DRM connector:    card1-HDMI-A-2\n"
+    b"   drm_connector_id: 45\n"
+    b"   Monitor:          GSM:LG TV:\n\n"
 )
 
 
@@ -148,9 +162,10 @@ def test_ddc_selector_is_bounded_positive_integer(selector):
         DdcBackend(selector)
 
 
-def test_ddc_ambiguous_discovery_never_writes(monkeypatch):
+@pytest.mark.parametrize("raw", [DDC_TWO, DDC_ONE * 2])
+def test_ddc_ambiguous_discovery_never_writes(monkeypatch, raw):
     backend = DdcBackend()
-    calls = scripted(monkeypatch, backend, [DDC_TWO])
+    calls = scripted(monkeypatch, backend, [raw])
     assert backend.request_off(lambda: False).reason == Reason.AMBIGUOUS
     assert len(calls) == 1
 
@@ -220,24 +235,34 @@ def test_ddc_standard_power_values(monkeypatch, value, state):
         b"VCP D6 SNC x01\nVCP D6 SNC x04\n",
         b"secret error",
         b"VCP D6 C 1 5\n",
+        DDC_DISCOVERY_ADVISORY + b"VCP D6 SNC x01\n",
     ],
 )
 def test_ddc_bad_capability_never_writes(monkeypatch, raw):
     backend = DdcBackend()
     calls = scripted(monkeypatch, backend, [DDC_ONE, raw])
-    assert backend.request_off(lambda: False).physical == State.UNKNOWN
+    result = backend.request_off(lambda: False)
+    assert result.status == Status.DEGRADED and result.reason == Reason.MALFORMED
+    assert result.physical == State.UNKNOWN
     assert len(calls) == 2
 
 
 @pytest.mark.parametrize(
     "raw",
-    [b"secret error", DDC_ONE * 2, DDC_ONE + b"Invalid display\n", b"Display 1\n"],
+    [
+        b"secret error",
+        DDC_ONE + b"Invalid display\n",
+        b"Display 1\n",
+        DDC_DISCOVERY_ADVISORY,
+        DDC_NONRESPONSIVE_CAPTURE + b"unexpected discovery output\n",
+        DDC_NONRESPONSIVE_CAPTURE.replace(b"file name\n", b"file name?\n"),
+    ],
 )
 def test_ddc_malformed_discovery_is_sanitized(monkeypatch, raw):
     backend = DdcBackend()
     scripted(monkeypatch, backend, [raw])
     result = backend.probe(lambda: False)
-    assert result.status in (Status.DEGRADED, Status.UNAVAILABLE)
+    assert result.status == Status.DEGRADED and result.reason == Reason.MALFORMED
     assert "secret" not in repr(result)
 
 
@@ -260,6 +285,41 @@ def signal_reply(mode):
         f"[1.002] zwlr_output_power_v1@7.mode({value})\n"
         f"HDMI-A-2 on\nHDMI-A-1 {mode}\n"
     ).encode()
+
+
+def test_auto_sleep_reaches_signal_after_ddc_discovery_advisory(monkeypatch, tmp_path):
+    cec = CecBackend("/dev/cec0")
+    cec_calls = scripted(
+        monkeypatch, cec, [CEC_INFO.split(b"      Logical Address ")[0]]
+    )
+    ddc = DdcBackend()
+    ddc_calls = scripted(monkeypatch, ddc, [DDC_NONRESPONSIVE_CAPTURE] * 2)
+    signal = signal_backend()
+    signal_calls = scripted(
+        monkeypatch, signal, [signal_reply("on"), b"", signal_reply("off")]
+    )
+    db = Database(tmp_path / "panel.sqlite3")
+    upgrade_database(db.path)
+    worker = PanelCoordinator(
+        db, Event(), cec=cec, ddc=ddc, signal=signal, wait_for_operating=True
+    )
+    ddc_result = ddc.probe(lambda: False)
+    sleep = worker.apply_operating(False)
+    try:
+        worker._tick()
+    finally:
+        db.engine.dispose()
+
+    assert sleep.result(timeout=0) == Outcome.READY, worker.status
+    assert ddc_result.status == Status.UNAVAILABLE
+    assert ddc_result.reason == Reason.UNAVAILABLE
+    assert worker.status.configured_backend == "auto"
+    assert worker.status.active_backend == Kind.SIGNAL
+    assert worker.status.signal == State.OFF and worker.status.physical == State.UNKNOWN
+    assert worker.status.evidence == "signal_only"
+    assert cec_calls == [(["--device", "/dev/cec0"], {})]
+    assert ddc_calls == [(["--noconfig", "--brief", "detect"], {})] * 2
+    assert [args for args, _ in signal_calls] == [[], ["--off", "HDMI-A-1"], []]
 
 
 @pytest.mark.parametrize("requested,mode", [(State.ON, "on"), (State.OFF, "off")])

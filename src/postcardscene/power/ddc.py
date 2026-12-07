@@ -73,7 +73,11 @@ class DdcBackend(Backend):
 
 
 def _displays(raw: bytes) -> list[tuple[int, int]]:
-    if not raw.strip() or raw.strip() == b"No displays found":
+    if not raw.strip():
+        return []
+    # This leading ddcutil advisory is not a detection record (#215).
+    raw = raw.removeprefix(b"Unable to determine dynamic sleep stats file name\n")
+    if raw.strip() == b"No displays found":
         return []
     blocks = _ENTRY.findall(raw)
     residue = _ENTRY.sub(b"", raw)
