@@ -409,7 +409,9 @@ survives sleep and wake. Exact video position is not guaranteed. Unavailable
 operations retry on the bounded cadence.
 The [Display page](display.md#display-settings-and-status) distinguishes
 signal-only evidence from physical state. A schedule decision or blank screen
-does not prove physical standby. Physical standby/wake qualification remains #116.
+does not prove physical standby. The [#116 native run](../evidence/116-pi-panel-and-saver.md#weekly-schedule-and-hdmi-signal)
+verified scene/audio retirement and five-second wake gating on Signal only.
+Its TV displayed No Signal and did not establish scheduled physical standby.
 
 ## Security audit and host trust (#134)
 
