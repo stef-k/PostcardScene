@@ -2,9 +2,10 @@
 
 **Partial hardware qualification.** Native utility presentation, scheduled
 media retirement and the explicit Wayland signal path passed on this rig.
-Scheduled physical panel standby/wake did not qualify, and an Automatic
-startup defect reproduced on the managed Pi. This record leaves #116 and
-#10 open. It is not support evidence for another TV, distro or display mode.
+Scheduled physical panel standby/wake did not qualify. The original Automatic
+startup failure and the accepted #215 retest are recorded separately below.
+This record leaves #116 and #10 open. It is not support evidence for another TV,
+distro or display mode.
 
 ## Exact reference and method
 
@@ -83,13 +84,15 @@ During Sleep, bottom-edge and former Play-button clicks left the output at
 the original all-black framebuffer, with no deferred playback action visible.
 
 This TV still reported On after the initial command and every retry in this
-interval. Display correctly showed **Sleep**, **Physical state confirmed:
-on**, and **degraded / state mismatch**. It did not conflate retired content
-with standby or switch to another backend. The authenticated Schedule page
-remained usable. At 20:02:43.977 the new Keep active intent found the TV still
-On. B returned at 20:02:45.711 with **Play** on the overlay. This proves Pause
-and held identity through schedule suppression and release, not a physical
-wake or its delay. An already-on observation does not incur the wake delay.
+interval. Display showed **Sleep**, “Physical state confirmed: on”, and
+**degraded / state mismatch**. The quoted label reflected the software's
+classification of the CEC reply, not an independent observation of the panel.
+The runtime did not treat retired content as standby or switch to another
+backend. The authenticated Schedule page remained usable. At 20:02:43.977 the
+new Keep active intent again read On from the TV. B returned at 20:02:45.711
+with **Play** on the overlay. This proves Pause and held identity through
+schedule suppression and release, not a physical wake or its delay. The
+runtime did not apply the wake delay when it accepted that On reply.
 
 In a separate run the maintainer turned the TV off with its remote at
 20:05:22–29. HPD remained connected, but the power-status query timed out
@@ -133,7 +136,8 @@ in Europe/Athens ended its first Active window at 22:09 and opened the next
 at 22:10. The running 1920×1080 H.264/AAC fixture used the actual HDMI-A-2
 ALSA device, with only card 1 running. The maintainer saw moving video and
 heard the tone, then reported that both stopped and the TV showed
-**No Signal**. This was not observed panel standby.
+**No Signal**. Signal returned after about one minute, before the TV entered
+standby.
 
 | Record (UTC) | Observation |
 | --- | --- |
@@ -178,9 +182,10 @@ confirmed at 20:12:36.685. No historical windows replayed.
   The new compositor briefly supplied black, and the same panel owner
   reasserted signal-off at 20:14:19.491. Neither lifecycle operation started
   media or a competing panel owner.
-- On the approved real host reboot with saved Sleep, **Automatic** did not
-  turn the signal off. The new runtime and web were still live. The first
-  post-boot sample at 20:15:17 showed both PCMs closed but HDMI-A-2 on.
+- **Original Automatic startup failure (2026-12-06).** On the approved real
+  host reboot with saved Sleep, **Automatic** did not turn the signal off.
+  The new runtime and web were still live. The first post-boot sample at
+  20:15:17 showed both PCMs closed but HDMI-A-2 on.
   The runtime stayed at Sleep / selected DDC/CI / degraded / malformed
   output. No media or audio was observed in the available post-boot
   samples. These samples do not cover the earliest compositor startup.
@@ -195,13 +200,13 @@ backend. A direct unprivileged reproduction with the same executable,
 arguments and environment returned the same **malformed output** result.
 There was no DDC power write. This is separate from the TV's CEC behavior.
 
-[#215](https://github.com/stef-k/PostcardScene/issues/215) tracks the
-minimal correction. Recognize only the evidenced advisory in discovery,
-leave all other validation and uncertainty handling intact, regress the
-captured bytes, then repeat the same managed startup. This candidate was
-not patched. Saving **Signal only** and restarting the runtime recovered
-the scheduled signal-off behavior on the new boot. A subsequent Keep
-active restored the mode and displayed the blue photo.
+[#215](https://github.com/stef-k/PostcardScene/issues/215) tracked the correction
+to recognize only the evidenced advisory in discovery, leave all other
+validation and uncertainty handling intact, regress the captured bytes and
+repeat the managed startup. This original candidate was not patched.
+Saving **Signal only** and restarting the runtime recovered the scheduled
+signal-off behavior on the new boot. A subsequent Keep active restored the
+mode and displayed the blue photo.
 
 ## Restoration and #10 assessment
 
@@ -215,29 +220,39 @@ address, as before. The final black Idle capture matched the baseline
 byte-for-byte, SHA-256
 `c1161e09bb43363d2777bdb410b3e59e98b33eae3b374322b5e86079ab089a12`.
 
-| #116 / #10 requirement | Result |
+| #116 / #10 requirement | Historical result on the original 2026-12-06 candidate |
 | --- | --- |
 | Real representative panel-power path | **Open.** Signal-only is usable on the tested rig, but the TV showed No Signal. No managed physical standby/wake pass. |
 | Backend limits and installation permissions | **Evidenced for this rig.** Non-root CEC device and I2C access, DDC D6 unsupported, false CEC On reply and direct Image View On behavior documented. |
-| Operating ordering, Pause and recovery | **Evidenced on explicit Signal** for weekly scheduling, audio, web, Pause, override expiry, timezone convergence and bounded recovery. Auto startup remains blocked by #215. |
+| Operating ordering, Pause and recovery | **Evidenced on explicit Signal** for weekly scheduling, audio, web, Pause, override expiry, timezone convergence and bounded recovery. Auto startup failed on this candidate (#215). |
 | Native utility and local interaction | **Evidenced.** Actual 300 s, different content, paused expiry, readable moving clock, local/automatic recovery, Sleep precedence and no saver power request. |
 | UI and status | **Signal and unavailable evidence distinguished.** CEC's valid-looking On response did not reflect the visible panel. Do not rely on that backend with this TV. |
-| Umbrella | **Keep open.** #110–#115 are closed. Fix and retest Auto startup, and qualify a genuinely compatible physical power path before #116/#10 acceptance. |
+| Umbrella | **Remained open.** #110–#115 were closed. The #215 fix and retest were pending, and #116/#10 still needed a qualified physical power path. |
 
 ## Follow-up after this qualification
 
-The findings above are the historical observations on the exact 2026-12-06
-candidate, not the current software state. The display was subsequently
-identified as the **LG 32LE5300**. [#215](https://github.com/stef-k/PostcardScene/issues/215)
-was corrected in [PR #219](https://github.com/stef-k/PostcardScene/pull/219)
-and physically retested on the same managed Pi/LG: with Automatic and scheduled
-Sleep due on cold boot, the nonresponsive DDC display was classified unavailable
-and HDMI-A-2 signal-off was verified with playback/audio suppressed and physical
-panel state still unknown. That test restored the original managed baseline.
+The display was subsequently identified as the **LG 32LE5300**. The accepted
+2026-12-07 [#215](https://github.com/stef-k/PostcardScene/issues/215) candidate
+in [PR #219](https://github.com/stef-k/PostcardScene/pull/219) was commit
+`89fd45edaa98955f311956b7310bc3d9c68bd5a9`, tree
+`4b2882a461bbefe617ea59c3994b3ecc7b32d273`. The physical retest used the same
+managed Pi/LG, with **Automatic** selected, weekly **Sleep** due on cold boot,
+and no allocated CEC logical address. The nonresponsive DDC display was
+classified unavailable, HDMI-A-2 signal-off was verified, and playback and
+audio stayed suppressed. Display reported **Signal output off; physical panel
+unknown**. The maintainer found the TV already in standby after boot and did
+not witness its starting state or the transition. The retest does not establish
+that PostcardScene caused standby. The original managed baseline was restored.
+
+In the separate 2026-12-07 [targeted LG investigation](https://github.com/stef-k/PostcardScene/issues/116),
+the TV entered its own standby after about 16 minutes of HDMI signal loss.
+Restoring signal alone did not wake it. A separate directed CEC Image View On
+probe woke it. This differs from the original one-minute Signal cycle, which
+restored HDMI before standby. After overnight Sleep, HDMI signal can return
+while the TV stays dark. The TV-owned timeout is not direct scheduled standby,
+and the probe is not managed wake qualification.
 
 Generic CEC transmit/wake corrections remain under [#217](https://github.com/stef-k/PostcardScene/issues/217),
-and an explicit opt-in signal sleep plus directed CEC wake compatibility path is
-being evaluated in [#218](https://github.com/stef-k/PostcardScene/issues/218).
-The LG's native signal-loss standby delay (observed separately at approximately
-16 minutes) is TV-owned, not proof of PostcardScene-initiated physical Standby.
-Neither follow-up closes #116 or #10.
+and the opt-in signal sleep plus directed CEC wake mode proposed in
+[#218](https://github.com/stef-k/PostcardScene/issues/218) is not implemented or
+qualified. #116 and #10 remain open.

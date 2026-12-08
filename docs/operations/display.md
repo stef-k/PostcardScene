@@ -538,9 +538,10 @@ udev rules or root application requirement is introduced here.
 
 - CEC needs a trusted canonical `/dev/cecN` selector and an already-configured
   adapter with transmit support and one non-TV logical address. Missing selection
-  is unavailable; the application never guesses an adapter. It sends Image View
-  On first for wake and Standby for sleep, then queries TV power status. Physical
-  on/off is reported only from an actual matching stable status reply.
+  is unavailable; the application never guesses an adapter. It uses Image View
+  On for wake and Standby for sleep, then queries TV power status. A matching
+  stable reply reports the TV's CEC On or Standby state, not an independent
+  observation of the physical panel.
 - DDC optionally consumes a trusted positive display number. Without it, multiple
   responsive displays are unavailable/ambiguous. Brief discovery must identify one
   I2C bus and D6 must be readable before control. The capability retains that bus,
@@ -679,8 +680,9 @@ explicit HDMI-CEC, DDC/CI or Signal only selection is strict with no silent fall
 Uncertain command authority never permits stacking another backend. Device selectors
 and permissions remain trusted host provisioning, outside this form.
 
-Wake delay follows an actual wake transition before presentation release; already
-confirmed on does not incur that delay. Maximum static dwell is separate from Scene/Sequence duration. Playback rereads
+Wake delay follows an actual wake transition before presentation release. A
+CEC On reply accepted without a wake command does not incur that delay.
+Maximum static dwell is separate from Scene/Sequence duration. Playback rereads
 the saved setting within 15 seconds while static content or the saver is in use.
 A save sends no runtime command.
 
@@ -688,11 +690,13 @@ A save sends no runtime command.
 bounded read. The runtime's configured/selected backend may lag saved policy.
 Before joined startup adopts a schedule decision, operating intent shows
 **Waiting for the first schedule decision**.
-Physical state confirmed means physical CEC/DDC evidence. Signal output on/off
-leaves physical panel state unknown. Unknown/degraded status never proves standby;
-blank playback is not power evidence. Unavailable/not-configured runtime, malformed
-responses and socket failures show **Runtime panel status unavailable**, without
-local paths or raw errors.
+The **Physical state confirmed** label reflects backend readback. For HDMI-CEC,
+it shows what the TV reported, not an independently confirmed panel state. A TV
+can report On while visibly in standby. Signal output on/off leaves physical
+panel state unknown. Unknown/degraded status never proves standby, and blank
+playback is not power evidence. Unavailable/not-configured runtime, malformed
+responses and socket failures show **Runtime panel status unavailable**,
+without local paths or raw errors.
 
 Use the existing [Schedule overrides](runtime.md#weekly-schedule-and-temporary-overrides) for manual
 **Sleep** or **Keep active**. They obey the same playback and power ordering as
@@ -709,17 +713,21 @@ connection and trusted selector. CEC needs a configured non-TV logical
 address on that connector and non-root access to its CEC device. Check the
 TV's CEC settings if available. DDC/CI needs I2C access and a display that
 actually responds to VCP D6. An acknowledged command is not standby.
-A CEC power report can also disagree with the actual panel on an
-incompatible TV. Verify that hardware before relying on scheduled standby.
-The Signal backend can be useful on such a display, but its On/Off status
-only describes the signal. On the original 2026-12-06 Pi/LG candidate, a
-ddcutil discovery diagnostic prevented Automatic from reaching Signal. That
-specific parser defect was corrected and physically retested in
+A CEC power report can disagree with the actual panel. Verify the panel before
+relying on scheduled standby. On the tested LG 32LE5300, **Signal only** restored
+HDMI after about one minute, before the TV entered standby. In a separate test,
+the TV entered its own standby after about 16 minutes without signal and did
+not wake when HDMI signal returned. A separate directed CEC Image View On
+probe woke it. After overnight Sleep, HDMI signal can therefore return while
+the screen stays dark. See the [LG hardware guidance](../display-hardware.md#qualification-status).
+
+On the original 2026-12-06 Pi/LG candidate, a ddcutil discovery diagnostic
+prevented Automatic from reaching Signal. That specific parser defect was
+corrected and physically retested in
 [#215](https://github.com/stef-k/PostcardScene/issues/215) / [PR #219](https://github.com/stef-k/PostcardScene/pull/219).
-The tested LG still has separate CEC standby/wake limitations tracked in
-[#217](https://github.com/stef-k/PostcardScene/issues/217) and
-[#218](https://github.com/stef-k/PostcardScene/issues/218); do not infer direct
-physical standby from a verified HDMI signal-off result.
+Generic CEC wake corrections are tracked in [#217](https://github.com/stef-k/PostcardScene/issues/217).
+The combined signal sleep and CEC wake mode proposed in
+[#218](https://github.com/stef-k/PostcardScene/issues/218) is not implemented or qualified.
 
 ## Utility screensaver (#115)
 

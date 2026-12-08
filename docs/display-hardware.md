@@ -61,18 +61,23 @@ Advertised HDMI-CEC support must not be treated as proof that PostcardScene can 
   codec, container and source-resolution boundary.
 
 **Panel power on the LG reference** ([#116 evidence](evidence/116-pi-panel-and-saver.md)).
-The managed Signal backend reliably removed and restored HDMI-A-2 at the
-tested 1080p mode. The TV showed **No Signal**, not confirmed standby. The
-CEC adapter could send Image View On and wake the TV in a direct probe, but
-scheduled Standby was not honored and a TV On reply disagreed with the observed
-panel. Do not select CEC on this combination expecting reliable scheduled
-standby and wake. DDC/CI VCP D6 did not respond. The display was subsequently identified as the **LG 32LE5300**. These are
-observations on the tested unit, not a finding about other LG models or HDMI
-adapters. The #215 Automatic-discovery defect identified in the historical record
-was fixed and physically retested in [PR #219](https://github.com/stef-k/PostcardScene/pull/219).
-Generic CEC and an opt-in compatibility mode are still being assessed under
-[#217](https://github.com/stef-k/PostcardScene/issues/217) and
-[#218](https://github.com/stef-k/PostcardScene/issues/218).
+The managed Signal backend removed and restored HDMI-A-2 at 1080p in an
+approximately one-minute cycle. The **LG 32LE5300** showed **No Signal** and
+had not entered standby when signal returned. In a separate test, the TV
+entered its own standby after about 16 minutes without signal. Restoring HDMI
+signal alone did not wake it, but a separate directed CEC Image View On probe
+did. After overnight Sleep, **Signal only** can restore the output while the TV
+stays dark.
+
+The TV did not honor scheduled CEC Standby and reported On while the maintainer
+saw it in standby. Do not select CEC on this combination expecting reliable
+scheduled standby and wake. DDC/CI VCP D6 did not respond. These observations
+apply to the tested unit, not other LG models or HDMI adapters. The historical
+#215 Automatic-discovery defect was fixed and physically retested in
+[PR #219](https://github.com/stef-k/PostcardScene/pull/219).
+Generic CEC wake corrections are tracked in [#217](https://github.com/stef-k/PostcardScene/issues/217).
+The opt-in combined mode proposed in [#218](https://github.com/stef-k/PostcardScene/issues/218)
+is not implemented or qualified.
 
 ## Image-display qualities
 
