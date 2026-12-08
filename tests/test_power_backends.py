@@ -28,6 +28,16 @@ CEC_INFO = b"""Driver Info:
     Logical Address Mask       : 0x0010
       Logical Address          : 4 (Playback Device 1)
 """
+CEC_TRANSMIT = CEC_INFO.replace(b"0x0000010e", b"0x00000106")
+CEC_PASSTHROUGH_ONLY = CEC_INFO.replace(b"0x0000010e", b"0x0000010a").replace(
+    b"        Transmit\n", b"        Passthrough\n"
+)
+CEC_WAKE = (
+    b"\nTransmit from Playback Device 1 to TV (4 to 0):\n"
+    b"IMAGE_VIEW_ON (0x04)\n\tRaw: 0x40 0x04 (@ )\n"
+    b"\tSequence: 1 Tx Timestamp: 1.000000s\n"
+)
+CEC_ACK = CEC_WAKE + b"\tTx, OK\n"
 DDC_ONE = b"Display 1\n   I2C bus: /dev/i2c-7\n   Monitor: MFG:MODEL:PRIVATE-SERIAL\n"
 DDC_ONE = DDC_ONE.replace(
     b"   Monitor:",
@@ -102,7 +112,11 @@ def test_cec_tv_only_request_then_authoritative_status(
     monkeypatch, requested, message, value
 ):
     backend = CecBackend("/dev/cec0")
-    calls = scripted(monkeypatch, backend, [CEC_INFO, b"", cec_reply(value)])
+    wake = requested == State.ON
+    transmission = CEC_WAKE + b"\tTx, OK, Not Acknowledged (1)\n" if wake else b""
+    calls = scripted(
+        monkeypatch, backend, [CEC_TRANSMIT, transmission, cec_reply(value)]
+    )
     result = (backend.request_on if requested == State.ON else backend.request_off)(
         lambda: False
     )
@@ -123,6 +137,7 @@ def test_cec_tv_only_request_then_authoritative_status(
         "0",
         "--timeout",
         "1000",
+        *(["--verbose"] if wake else []),
     ]
     with pytest.raises(FrozenInstanceError):
         result.physical = State.OFF
@@ -149,9 +164,7 @@ def test_cec_missing_malformed_transitional_reply_is_unknown(monkeypatch, raw):
 
 def test_cec_lost_adapter_authority_does_not_send(monkeypatch):
     backend = CecBackend("/dev/cec0")
-    calls = scripted(
-        monkeypatch, backend, [CEC_INFO.replace(b"0x0000010e", b"0x00000106")]
-    )
+    calls = scripted(monkeypatch, backend, [CEC_PASSTHROUGH_ONLY])
     assert backend.request_off(lambda: False).status == Status.DEGRADED
     assert len(calls) == 1
 

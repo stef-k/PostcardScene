@@ -8,7 +8,7 @@ from threading import Event, Lock, Thread
 from time import monotonic
 from typing import Literal
 
-from postcardscene.power import Kind, PowerResult, Reason, State, Status
+from postcardscene.power import Kind, PowerResult, Reason, State, Status, Transmission
 from postcardscene.settings import get_display_power_settings
 
 POLL_SECONDS = 15.0
@@ -36,6 +36,13 @@ class PanelStatus:
     signal: State = State.UNKNOWN
     evidence: Literal["physical", "signal_only", "none"] = "none"
     reason: Reason | Literal["settings_unavailable", "wake_delay"] = Reason.UNAVAILABLE
+
+
+@dataclass
+class _CecWake:
+    # Identity stays fixed across repeated Active submissions, but not Sleep.
+    # No attempt is retained until the send could have reached the bus.
+    attempt: PowerResult | None = None
 
 
 class PanelCoordinator:
@@ -81,6 +88,7 @@ class PanelCoordinator:
         self._selection_choice = None
         self._wake_verified_at = None
         self._wake_pending = False
+        self._cec_wake: _CecWake | None = None
         self._pass_generation = 0
         self._deadline = float("inf")
         self.thread = Thread(target=self._run, name="panel-power", daemon=True)
@@ -147,6 +155,15 @@ class PanelCoordinator:
         status = replace(self._status, state="starting", operating_active=active)
         if active != self._status.operating_active:
             status = replace(status, reason=Reason.UNAVAILABLE)
+            self._cec_wake = (
+                _CecWake()
+                if active
+                and self._status.operating_active is False
+                and self._selected is not None
+                and self._selected.kind == Kind.CEC
+                and self._selected.route_established
+                else None
+            )
         self._status = status
         self._hold_signal_for_sleep()
         self._generation += 1
@@ -227,7 +244,12 @@ class PanelCoordinator:
 
     def _call(self, backend, method):
         if self._cancelled():
-            return PowerResult(backend.kind, Status.CANCELLED, Reason.CANCELLED)
+            return PowerResult(
+                backend.kind,
+                Status.CANCELLED,
+                Reason.CANCELLED,
+                transmission=Transmission.NOT_SENT,
+            )
         result = getattr(backend, method)(self._cancelled)
         if result.cleanup_failed or result.status == Status.CLEANUP_FAILED:
             self._fatal("cleanup_failed")
@@ -309,6 +331,7 @@ class PanelCoordinator:
         if kind in {Kind.CEC, Kind.DDC}:
             self._signal_handoff = None
         if replacing:
+            self._cec_wake = None
             self._mark_pending(kind)
         self._hold_signal_for_sleep()
 
@@ -356,9 +379,55 @@ class PanelCoordinator:
                     self._signal_handoff = "wake"
         return cancelled
 
+    def _request_cec_wake(self, wake=None):
+        with self._lock:
+            if self._pass_cancelled(self._clock()):
+                return PowerResult(Kind.CEC, Status.CANCELLED, Reason.CANCELLED)
+            scheduled = wake is not None
+            if not scheduled:
+                wake = self._cec_wake = _CecWake()
+        result = self._call(self._selected, "request_on")
+        with self._lock:
+            dispatched = result.transmission != Transmission.NOT_SENT
+            if dispatched:
+                # Even a superseded request can have acquired command authority.
+                self._command_issued = True
+            if self._cec_wake is wake:
+                if dispatched:
+                    wake.attempt = result
+                elif not scheduled:
+                    # Ordinary reconciliation still needs a fresh observation.
+                    self._cec_wake = None
+        return result
+
+    def _reconcile_cec_wake(self, wake):
+        if wake.attempt is None:
+            # Revalidate and send before trusting power status on a pending edge.
+            return self._request_cec_wake(wake)
+        result = self._call(self._selected, "observe")
+        if wake.attempt.transmission != Transmission.SENT and result.status not in {
+            Status.CANCELLED,
+            Status.CLEANUP_FAILED,
+        }:
+            # A later report may be true as a report, but cannot undo negative
+            # or missing transmission evidence from the required wake.
+            result = replace(result, status=Status.DEGRADED, reason=wake.attempt.reason)
+        return result
+
     def _reconcile(self, active, settings):
         choice = settings.display_power_backend
-        if self._selected is None:
+        with self._lock:
+            wake = self._cec_wake if active else None
+        if wake is not None:
+            if choice in {"ddc", "signal"} and not self._command_issued:
+                # Explicit replacement is still possible before any power command.
+                result = self._select(choice)
+            else:
+                result = self._reconcile_cec_wake(wake)
+                return self._readiness(
+                    result, active, settings.display_wake_delay_seconds
+                )
+        elif self._selected is None:
             result = self._select(choice)
         else:
             result = self._call(self._selected, "observe")
@@ -377,21 +446,26 @@ class PanelCoordinator:
                 return False
         if result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}:
             self._usable = True
-        if self._selected is not None and not self._matches(result, active):
-            if self._usable and result.status != Status.CANCELLED:
-                if self._selected.kind == Kind.SIGNAL:
-                    with self._lock:
-                        self._signal_handoff = "wake"
-                        if not active:
-                            self._status = replace(
-                                self._status, signal_sleep_owned=True
-                            )
-                self._command_issued = True
-                self._wake_pending = active
-                result = self._call(
-                    self._selected, "request_on" if active else "request_off"
-                )
+        if (
+            self._selected is not None
+            and not self._matches(result, active)
+            and self._usable
+            and result.status != Status.CANCELLED
+        ):
+            result = self._request_power(active)
         return self._readiness(result, active, settings.display_wake_delay_seconds)
+
+    def _request_power(self, active):
+        if active and self._selected.kind == Kind.CEC:
+            return self._request_cec_wake()
+        if self._selected.kind == Kind.SIGNAL:
+            with self._lock:
+                self._signal_handoff = "wake"
+                if not active:
+                    self._status = replace(self._status, signal_sleep_owned=True)
+        self._command_issued = True
+        self._wake_pending = active
+        return self._call(self._selected, "request_on" if active else "request_off")
 
     def _readiness(self, result, active, wake_delay):
         matched = self._matches(result, active)
@@ -411,9 +485,14 @@ class PanelCoordinator:
                 self._wake_pending = False
             elif matched and (
                 self._wake_pending
+                or self._cec_wake is not None
                 or (signal and (signal_owned or self._signal_handoff == "wake"))
             ):
-                self._wake_pending = True
+                if self._cec_wake is not None:
+                    # The guarded path has both a successful send and current On.
+                    self._usable = True
+                if signal:
+                    self._wake_pending = True
                 if self._wake_verified_at is None:
                     self._wake_verified_at = now
                 if now < self._wake_verified_at + wake_delay:
@@ -423,6 +502,7 @@ class PanelCoordinator:
                     return None
                 self._wake_verified_at = None
                 self._wake_pending = False
+                self._cec_wake = None
             if signal and active and matched:
                 self._signal_handoff = None
                 signal_owned = False

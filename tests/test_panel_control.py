@@ -10,7 +10,7 @@ from test_graphics_output import display as display
 from test_output_monitor import signal_output as signal_output
 from test_panel_coordinator import Backend
 from test_panel_coordinator import rig as rig
-from test_power_backends import CEC_INFO, cec_reply
+from test_power_backends import CEC_ACK, CEC_INFO, cec_reply
 from test_runtime_playback import configured as configured
 from test_runtime_playback import managed_configuration as managed_configuration
 from test_runtime_playback import wait_for
@@ -243,7 +243,7 @@ def test_live_status_drops_invalidated_cec_evidence(
         assert initial_wake.result(4) == Outcome.READY
         initial = panel_client.read_status().status
         assert initial["state"] == "ready"
-        assert "Physical state confirmed: on" in client.get("/display").text
+        assert "CEC-reported power state: on" in client.get("/display").text
 
         set_display_power_settings(db, "auto", 30, 1800)
         now[0] = 15
@@ -260,7 +260,7 @@ def test_live_status_drops_invalidated_cec_evidence(
             "physical": "unknown",
             "evidence": "none",
         }
-        assert "Unknown/degraded" in page and "Physical state confirmed" not in page
+        assert "Unknown/degraded" in page and "CEC-reported power state" not in page
 
         finish.set()
         wait_for(lambda: owner.status.state == "degraded")
@@ -288,6 +288,7 @@ def test_operating_sleep_publishes_pending_intent_in_socket_and_display(
         match args[-1]:
             case "--image-view-on":
                 physical[0] = 0
+                return CEC_ACK
             case "--standby":
                 physical[0] = 1
             case "--give-device-power-status":
@@ -319,7 +320,7 @@ def test_operating_sleep_publishes_pending_intent_in_socket_and_display(
             "physical",
         )
         assert "starting / unavailable" in page and "ready / confirmed" not in page
-        assert "Physical state confirmed: on" in page
+        assert "CEC-reported power state: on" in page
 
         finish.set()
         wait_for(

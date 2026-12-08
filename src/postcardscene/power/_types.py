@@ -42,6 +42,15 @@ class Status(StrEnum):
     CLEANUP_FAILED = "cleanup_failed"
 
 
+class Transmission(StrEnum):
+    """Transport evidence for a directed CEC wake, independent of readback."""
+
+    NOT_SENT = "not_sent"
+    FAILED = "failed"
+    UNCERTAIN = "uncertain"
+    SENT = "sent"
+
+
 @dataclass(frozen=True)
 class PowerResult:
     backend: Kind
@@ -51,6 +60,7 @@ class PowerResult:
     physical: State = State.UNKNOWN
     signal: State = State.UNKNOWN
     cleanup_failed: bool = False
+    transmission: Transmission | None = None
 
     @property
     def evidence(self) -> str:
@@ -62,7 +72,14 @@ class PowerResult:
 
 
 class PowerError(Exception):
-    def __init__(self, reason: Reason, *, cleanup_failed: bool = False):
+    def __init__(
+        self,
+        reason: Reason,
+        *,
+        cleanup_failed: bool = False,
+        not_launched: bool = False,
+    ):
         super().__init__(reason.value)
         self.reason = reason
         self.cleanup_failed = cleanup_failed
+        self.not_launched = not_launched

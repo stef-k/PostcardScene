@@ -339,8 +339,8 @@ persisted values as `DatabaseError` rather than substituting defaults.
   not authorize stacking commands after an uncertain operation. There is no
   disabled mode or plugin registry; no usable backend means degraded/unavailable.
 - `display_wake_delay_seconds`: integer 0–30, default 5; booleans rejected.
-  This is the post-wake handshake allowance before presentation release after an
-  actual wake transition. Already-authoritatively-on state may return immediately;
+  This is the post-wake handshake allowance before presentation release.
+  When no wake is required, an already-on observation may return immediately;
   there is no sleep delay or per-backend delay matrix.
 - `maximum_static_dwell_seconds`: integer 300–14400, default 1800; booleans
   rejected. Playback enforces this field independently of panel power. #115 retains
@@ -376,19 +376,32 @@ argv, no shell/PATH lookup, explicit environment with C locale, a 16 KiB capture
 limit, a three-second deadline per command and 50 ms cancellation polling. Stderr
 is discarded except the signal query's private, jointly capped protocol trace.
 Direct tools are killed and reaped within 250 ms on timeout/cancellation/failure.
-Cleanup uncertainty preserves the primary reason, retains process ownership and
-latches the instance against further commands; the future owner must request
-runtime restart rather than construct a replacement. Operations have a fixed
-maximum command count (CEC three, DDC four, signal two), with no internal retries.
+Cancellation before launch and verified pre-exec rejection are the only
+command-runner evidence that execution was impossible. For these fixed Linux
+CPython launches, rejection requires `ENOENT` or `EACCES` attributed to the
+exact executable. An ambiguous launch failure without a child handle is fatal
+cleanup uncertainty, as is failed bounded cleanup of a known child. Both preserve
+the primary reason and block further commands until supervisor recovery.
+Operations have a fixed maximum command count (CEC three, DDC four, signal two),
+with no internal retries.
 No DB transaction, selection loop, worker, RuntimeHost/UI or playback integration
 is introduced.
 
 CEC accepts only an optional trusted `/dev/cecN` (0–9999, canonical decimal) and
 never discovers adapters. Kernel capability information must report transmit
-support and exactly one allocated non-TV logical address. Installation owns
-adapter configuration. Wake sends Image View On first; sleep sends Standby;
-both then request TV logical-address-0 power status with a one-second reply
-budget. Only a matching three-byte Report Power Status reply confirms on/standby.
+support (`CEC_CAP_TRANSMIT`, `0x04`) and exactly one allocated non-TV logical address.
+Installation owns adapter configuration. Wake sends Image View On first and
+requires one complete, newline-terminated verbose `cec-ctl` transmit record,
+matching the claimed initiator, TV destination, Image View On opcode and raw
+frame, followed by a valid sequence and transmit status. The exit code alone
+is not evidence. Status uses known flags in formatter order and valid retry counts.
+An OK can include earlier attempt errors but cannot accompany a terminal failure.
+Wake results distinguish definitely unsent, reported failure,
+uncertain delivery and successful transmission. Successful transmission and
+Standby are followed by TV logical-address-0 power status with a one-second
+reply budget. Only a matching three-byte Report Power Status reply establishes
+the TV-reported state. Neither it nor a transmit ACK is independent proof of
+physical On or standby.
 Transitional, absent, malformed or lost-HPD authority remains unknown. No Active
 Source, adapter reconfiguration or arbitrary CEC messages are added. Parsing
 follows [upstream cec-ctl](https://github.com/gjasny/v4l-utils/blob/master/utils/cec-ctl/cec-ctl.cpp).
@@ -457,15 +470,33 @@ holds the last applied physical/effective state and degrades. Explicit backend
 choice is strict. Auto probes CEC, DDC, then signal, skipping definitive unavailable
 capabilities; unknown capability holds selection rather than authorizing another
 owner. Once usable, the selected backend remains responsible through transient
-failures and uncertain request readback, including retrying wake when standby has
-removed query availability. No commands are issued on an unproven capability.
+failures and uncertain request readback, including when standby has removed query
+availability. No commands are issued on an unproven capability.
 Backend-setting changes while asleep retain the old owner through verified wake
 and its handshake; selection changes at an effectively active safe point, or
 after an explicit settings change before any command has been issued.
 
-Matching physical CEC/DDC or effective signal observations avoid repeated commands.
-A wake request from off/unknown must establish on and complete the configured
-wake delay before readiness; an initially confirmed on observation needs no delay.
+Matching observations normally avoid repeated commands. #217 is the CEC exception:
+when the effective intent changes from Sleep to Active and the selected CEC
+owner has validated its adapter/address, it attempts one directed Image View On
+before querying power. Neither a prior On report nor an unknown report skips it.
+Initial Active and an edge without an established CEC owner use ordinary
+status-driven convergence. Each attempt revalidates the same configured adapter
+and its claimed address. If authority is lost before launch, or cancellation
+prevents launch, the wake remains pending and can try again on a later bounded
+pass. An On report cannot complete an unsent scheduled wake. An explicit backend
+change can still take effect if no power command acquired ownership. Once a CEC
+wake may have been sent, unchanged Active passes only observe. A failed or
+unconfirmed transmit leaves readiness degraded even if the TV reports On, and
+does not permit fallback or automatic replay. A new Sleep → Active edge can
+attempt again.
+
+A wake request must establish on and complete the configured wake delay before
+readiness. For CEC this uses a fresh On report after successful transmission,
+not the transmit result alone. A current verified wake readback establishes CEC
+usability for later Standby even if queries then stop answering. After readiness
+completes, normal status-driven recovery resumes if a later observation reports Off.
+An initially on observation without a wake attempt needs no delay.
 A failed or cancelled wake observation invalidates elapsed readiness time, even
 if a newer intent superseded the observation. Verified ON starts a fresh delay.
 A new effective sleep interrupts it. Intent submission publishes under the

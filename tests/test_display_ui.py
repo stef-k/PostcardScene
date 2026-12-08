@@ -163,8 +163,30 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         reason="confirmed",
     )
     page = exchange(lambda: client.get("/display")).text
-    assert "Physical state confirmed: off" in page
+    assert "CEC-reported power state: off" in page
+    assert "Physical state confirmed" not in page
     assert "Waiting for the first schedule decision" not in page
+    status.update(
+        state="degraded",
+        desired_active=True,
+        operating_active=True,
+        physical="on",
+        reason="malformed_output",
+    )
+    page = exchange(lambda: client.get("/display")).text
+    assert "CEC-reported power state: on" in page
+    assert "degraded / malformed output" in page
+    assert re.search(r">CEC-reported state</dt>\s*<dd[^>]*>on</dd>", page)
+    assert re.search(r">Evidence</dt>\s*<dd[^>]*>CEC report</dd>", page)
+    assert (
+        "Observed physical state" not in page and "Physical state confirmed" not in page
+    )
+    assert not re.search(r">Evidence</dt>\s*<dd[^>]*>physical</dd>", page)
+    status.update(state="ready", active_backend="ddc", reason="confirmed")
+    page = exchange(lambda: client.get("/display")).text
+    assert "Physical state confirmed: on" in page
+    assert re.search(r">Observed physical state</dt>\s*<dd[^>]*>on</dd>", page)
+    assert re.search(r">Evidence</dt>\s*<dd[^>]*>physical</dd>", page)
     status.update(
         active_backend="signal",
         physical="unknown",
@@ -175,11 +197,12 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
     page = exchange(lambda: client.get("/display")).text
     assert "Signal output off; physical panel unknown" in page
     assert "Physical state confirmed" not in page
+    assert re.search(r">Evidence</dt>\s*<dd[^>]*>signal only</dd>", page)
     status.update(
         state="degraded", evidence="none", signal="unknown", reason="tool_missing"
     )
     assert "Unknown/degraded" in exchange(lambda: client.get("/display")).text
-    assert requests == [{"version": 3, "action": "status"}] * 4
+    assert requests == [{"version": 3, "action": "status"}] * 6
 
 
 def test_v2_runtime_status_is_unavailable_without_blocking_settings(
