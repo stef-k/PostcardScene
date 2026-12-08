@@ -66,8 +66,13 @@ tested 1080p mode. The TV showed **No Signal**, not confirmed standby. The
 CEC adapter could send Image View On and wake the TV in a direct probe, but
 scheduled Standby was not honored and a TV On reply disagreed with the observed
 panel. Do not select CEC on this combination expecting reliable scheduled
-standby and wake. DDC/CI VCP D6 did not respond. These are observations on
-the tested LG, not a finding about other LG models or HDMI adapters.
+standby and wake. DDC/CI VCP D6 did not respond. The display was subsequently identified as the **LG 32LE5300**. These are
+observations on the tested unit, not a finding about other LG models or HDMI
+adapters. The #215 Automatic-discovery defect identified in the historical record
+was fixed and physically retested in [PR #219](https://github.com/stef-k/PostcardScene/pull/219).
+Generic CEC and an opt-in compatibility mode are still being assessed under
+[#217](https://github.com/stef-k/PostcardScene/issues/217) and
+[#218](https://github.com/stef-k/PostcardScene/issues/218).
 
 ## Image-display qualities
 
