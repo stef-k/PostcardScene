@@ -712,10 +712,14 @@ actually responds to VCP D6. An acknowledged command is not standby.
 A CEC power report can also disagree with the actual panel on an
 incompatible TV. Verify that hardware before relying on scheduled standby.
 The Signal backend can be useful on such a display, but its On/Off status
-only describes the signal. On the Ubuntu 26.04.1 reference, a ddcutil
-discovery diagnostic can keep Automatic from reaching Signal
-([#215](https://github.com/stef-k/PostcardScene/issues/215)). Explicit Signal
-selection and a managed runtime restart recovered signal control on that rig.
+only describes the signal. On the original 2026-12-06 Pi/LG candidate, a
+ddcutil discovery diagnostic prevented Automatic from reaching Signal. That
+specific parser defect was corrected and physically retested in
+[#215](https://github.com/stef-k/PostcardScene/issues/215) / [PR #219](https://github.com/stef-k/PostcardScene/pull/219).
+The tested LG still has separate CEC standby/wake limitations tracked in
+[#217](https://github.com/stef-k/PostcardScene/issues/217) and
+[#218](https://github.com/stef-k/PostcardScene/issues/218); do not infer direct
+physical standby from a verified HDMI signal-off result.
 
 ## Utility screensaver (#115)
 
