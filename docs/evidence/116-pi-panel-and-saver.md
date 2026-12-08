@@ -223,3 +223,21 @@ byte-for-byte, SHA-256
 | Native utility and local interaction | **Evidenced.** Actual 300 s, different content, paused expiry, readable moving clock, local/automatic recovery, Sleep precedence and no saver power request. |
 | UI and status | **Signal and unavailable evidence distinguished.** CEC's valid-looking On response did not reflect the visible panel. Do not rely on that backend with this TV. |
 | Umbrella | **Keep open.** #110–#115 are closed. Fix and retest Auto startup, and qualify a genuinely compatible physical power path before #116/#10 acceptance. |
+
+## Follow-up after this qualification
+
+The findings above are the historical observations on the exact 2026-12-06
+candidate, not the current software state. The display was subsequently
+identified as the **LG 32LE5300**. [#215](https://github.com/stef-k/PostcardScene/issues/215)
+was corrected in [PR #219](https://github.com/stef-k/PostcardScene/pull/219)
+and physically retested on the same managed Pi/LG: with Automatic and scheduled
+Sleep due on cold boot, the nonresponsive DDC display was classified unavailable
+and HDMI-A-2 signal-off was verified with playback/audio suppressed and physical
+panel state still unknown. That test restored the original managed baseline.
+
+Generic CEC transmit/wake corrections remain under [#217](https://github.com/stef-k/PostcardScene/issues/217),
+and an explicit opt-in signal sleep plus directed CEC wake compatibility path is
+being evaluated in [#218](https://github.com/stef-k/PostcardScene/issues/218).
+The LG's native signal-loss standby delay (observed separately at approximately
+16 minutes) is TV-owned, not proof of PostcardScene-initiated physical Standby.
+Neither follow-up closes #116 or #10.
