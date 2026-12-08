@@ -488,6 +488,9 @@ class PanelCoordinator:
                 or self._cec_wake is not None
                 or (signal and (signal_owned or self._signal_handoff == "wake"))
             ):
+                if self._cec_wake is not None:
+                    # The guarded path has both a successful send and current On.
+                    self._usable = True
                 if signal:
                     self._wake_pending = True
                 if self._wake_verified_at is None:

@@ -35,7 +35,7 @@ CEC_PASSTHROUGH_ONLY = CEC_INFO.replace(b"0x0000010e", b"0x0000010a").replace(
 CEC_WAKE = (
     b"\nTransmit from Playback Device 1 to TV (4 to 0):\n"
     b"IMAGE_VIEW_ON (0x04)\n\tRaw: 0x40 0x04 (@ )\n"
-    b"\tSequence: 1 Tx Timestamp: 1.000s\n"
+    b"\tSequence: 1 Tx Timestamp: 1.000000s\n"
 )
 CEC_ACK = CEC_WAKE + b"\tTx, OK\n"
 DDC_ONE = b"Display 1\n   I2C bus: /dev/i2c-7\n   Monitor: MFG:MODEL:PRIVATE-SERIAL\n"

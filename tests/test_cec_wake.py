@@ -136,6 +136,61 @@ def test_scheduled_cec_wake_recovers_lost_route_before_using_on_report(cec_panel
     assert tv.calls.count("--image-view-on") == 1
 
 
+@pytest.mark.parametrize("readback", ["verified", "missing", "superseded"])
+def test_scheduled_wake_requires_current_on_to_enable_later_blind_standby(
+    cec_panel, cec_executable, monkeypatch, readback
+):
+    worker, tv, _ = cec_panel
+    _, executed, _ = cec_executable
+    initial_sleep = worker.apply_operating(False)
+    worker._tick()
+    assert initial_sleep.result(0) == Outcome.DEGRADED
+    assert worker.status.active_backend == Kind.CEC
+    assert worker.status.physical == State.UNKNOWN
+
+    active = worker.apply_operating(True)
+    if readback != "missing":
+        tv.report = cec_reply(0)
+    if readback == "superseded":
+        capture = commands._capture
+
+        def capture_then_sleep(child, cancelled):
+            raw = capture(child, cancelled)
+            if child.args[-1] == "--give-device-power-status" and not active.done():
+                worker.apply_operating(False)
+                assert cancelled()
+            return raw
+
+        monkeypatch.setattr(commands, "_capture", capture_then_sleep)
+    worker._tick()
+    assert not worker.release_if_ready(active, lambda: pytest.fail("premature release"))
+    if readback == "verified":
+        assert worker.status.reason == "wake_delay"
+        tv.now = 5
+        worker._tick()
+        assert active.result(0) == Outcome.READY
+        assert worker.release_if_ready(active, lambda: None)
+    else:
+        assert active.result(0) == (
+            Outcome.SUPERSEDED if readback == "superseded" else Outcome.DEGRADED
+        )
+
+    def report_off_after_standby(operation, _cancelled):
+        if operation == "--standby":
+            tv.report = cec_reply(1)
+
+    tv.report = b""
+    tv.interrupt = report_off_after_standby
+    sleep = worker.apply_operating(False)
+    worker._tick()
+    expected = Outcome.READY if readback == "verified" else Outcome.DEGRADED
+    assert sleep.result(0) == expected
+    worker._tick()
+    completed = executed.read_text().splitlines()
+    assert completed.count("--image-view-on") == 1
+    assert completed.count("--standby") == int(readback == "verified")
+
+
 @pytest.mark.parametrize("keep_active", [True, False])
 def test_scheduled_cec_wake_superseded_during_route_check(cec_panel, keep_active):
     worker, tv, _ = cec_panel
@@ -177,52 +232,68 @@ def test_unsent_cec_wake_does_not_acquire_cross_backend_ownership(cec_panel):
     assert "--image-view-on" not in tv.calls
 
 
+MALFORMED_WAKE_RECORDS = {
+    "missing-status": CEC_WAKE,
+    "missing-lf": CEC_WAKE + b"\tTx, OK",
+    "count-on-ok": CEC_WAKE + b"\tTx, OK (1)\n",
+    "unknown-flag": CEC_WAKE + b"\tTx, OK, New Flag\n",
+    "broken-count": CEC_WAKE + b"\tTx, OK, Not Acknowledged (garbled\n",
+    "zero-count": CEC_WAKE + b"\tTx, OK, Not Acknowledged (0)\n",
+    "noncanonical-count": CEC_WAKE + b"\tTx, OK, Not Acknowledged (01)\n",
+    "overflow-count": CEC_WAKE + b"\tTx, OK, Not Acknowledged (256)\n",
+    "out-of-order": CEC_WAKE + b"\tTx, OK, Error, Arbitration Lost\n",
+    "duplicate-flag": CEC_WAKE + b"\tTx, OK, Not Acknowledged, Not Acknowledged\n",
+    "contradiction": CEC_WAKE + b"\tTx, OK, Max Retries\n",
+    "second-malformed-record": CEC_ACK + b"\tTx,\n",
+    "isolated-ack": b"\tTx, OK\n",
+    "standby-record": CEC_ACK.replace(
+        b"IMAGE_VIEW_ON (0x04)", b"STANDBY (0x36)"
+    ).replace(b"0x40 0x04 (@ )", b"0x40 0x36 (@6)"),
+    "wrong-destination": CEC_ACK.replace(
+        b"TV (4 to 0)", b"Audio System (4 to 5)"
+    ).replace(b"0x40 0x04 (@ )", b"0x45 0x04 (E )"),
+    "wrong-initiator": CEC_ACK.replace(
+        b"Playback Device 1 to TV (4", b"Playback Device 2 to TV (8"
+    ).replace(b"0x40 0x04 (@ )", b"0x80 0x04 (  )"),
+    "mismatched-raw-opcode": CEC_ACK.replace(b"0x40 0x04 (@ )", b"0x40 0x36 (@6)"),
+    "missing-sequence": CEC_ACK.replace(
+        b"\tSequence: 1 Tx Timestamp: 1.000000s\n", b""
+    ),
+    "invalid-sequence": CEC_ACK.replace(b"Sequence: 1", b"Sequence: 0"),
+    "premature-ack": b"\tTx, OK\n" + CEC_WAKE,
+    "extra-incomplete-record": CEC_ACK + CEC_WAKE,
+}
+
+
 @pytest.mark.parametrize(
-    "tx,reason",
+    "record,reason",
     [
-        (b"\tTx, Not Acknowledged (1)\n", Reason.TOOL_FAILED),
-        (b"\tTx, Timeout, Max Retries\n", Reason.TOOL_FAILED),
-        (b"", Reason.MALFORMED),
-        (b"\tTx, OK", Reason.MALFORMED),
-        (b"\tTx, OK (1)\n", Reason.MALFORMED),
-        (b"\tTx, OK, New Flag\n", Reason.MALFORMED),
-        (b"\tTx, OK, Not Acknowledged (garbled\n", Reason.MALFORMED),
-        (b"\tTx, OK, Not Acknowledged (0)\n", Reason.MALFORMED),
-        (b"\tTx, OK, Not Acknowledged (01)\n", Reason.MALFORMED),
-        (b"\tTx, OK, Not Acknowledged (256)\n", Reason.MALFORMED),
-        (b"\tTx, OK, Error, Arbitration Lost\n", Reason.MALFORMED),
-        (b"\tTx, OK, Not Acknowledged, Not Acknowledged\n", Reason.MALFORMED),
-        (b"\tTx, OK, Max Retries\n", Reason.MALFORMED),
-        (b"\tTx, OK\n\tTx,\n", Reason.MALFORMED),
-    ],
-    ids=[
-        "nack",
-        "timed-out-retries",
-        "missing-status",
-        "missing-lf",
-        "count-on-ok",
-        "unknown-flag",
-        "broken-count",
-        "zero-count",
-        "noncanonical-count",
-        "overflow-count",
-        "out-of-order",
-        "duplicate-flag",
-        "contradiction",
-        "second-malformed-record",
+        pytest.param(
+            CEC_WAKE + b"\tTx, Not Acknowledged (1)\n", Reason.TOOL_FAILED, id="nack"
+        ),
+        pytest.param(
+            CEC_WAKE + b"\tTx, Timeout, Max Retries\n",
+            Reason.TOOL_FAILED,
+            id="timed-out-retries",
+        ),
+        *(
+            pytest.param(record, Reason.MALFORMED, id=name)
+            for name, record in MALFORMED_WAKE_RECORDS.items()
+        ),
     ],
 )
 def test_cec_unsuccessful_transmission_cannot_converge_from_on_report(
-    cec_panel, cec_executable, tx, reason
+    cec_panel, cec_executable, record, reason
 ):
     worker, tv, db = cec_panel
     _, executed, _ = cec_executable
     tv.report = cec_reply(1)  # No earlier Standby command acquired ownership.
     worker.apply_operating(False)
     worker._tick()
-    tv.tx, tv.report = CEC_WAKE + tx, cec_reply(0)
+    tv.tx, tv.report = record, cec_reply(0)
     active = worker.apply_operating(True)
     worker._tick()
+    assert worker.status.state == "degraded"
     assert active.result(0) == Outcome.DEGRADED
     assert worker.status.reason == reason
 

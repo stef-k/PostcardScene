@@ -392,7 +392,9 @@ never discovers adapters. Kernel capability information must report transmit
 support (`CEC_CAP_TRANSMIT`, `0x04`) and exactly one allocated non-TV logical address.
 Installation owns adapter configuration. Wake sends Image View On first and
 requires one complete, newline-terminated verbose `cec-ctl` transmit record,
-with known flags in formatter order and valid retry counts, not exit code alone.
+matching the claimed initiator, TV destination, Image View On opcode and raw
+frame, followed by a valid sequence and transmit status. The exit code alone
+is not evidence. Status uses known flags in formatter order and valid retry counts.
 An OK can include earlier attempt errors but cannot accompany a terminal failure.
 Wake results distinguish definitely unsent, reported failure,
 uncertain delivery and successful transmission. Successful transmission and
@@ -491,8 +493,9 @@ attempt again.
 
 A wake request must establish on and complete the configured wake delay before
 readiness. For CEC this uses a fresh On report after successful transmission,
-not the transmit result alone. After readiness completes, normal status-driven
-recovery resumes if a later observation reports Off.
+not the transmit result alone. A current verified wake readback establishes CEC
+usability for later Standby even if queries then stop answering. After readiness
+completes, normal status-driven recovery resumes if a later observation reports Off.
 An initially on observation without a wake attempt needs no delay.
 A failed or cancelled wake observation invalidates elapsed readiness time, even
 if a newer intent superseded the observation. Verified ON starts a fresh delay.

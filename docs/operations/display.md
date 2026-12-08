@@ -689,7 +689,9 @@ configured wake delay. A failed or unconfirmed transmission keeps the wake
 degraded even if the TV reports On, and is not replayed or handed off to another
 backend during that Active interval. Startup in Active does not force a wake
 based on schedule alone.
-After a completed wake, a later Off report can trigger normal CEC recovery.
+After a completed wake, a later Off report can trigger normal CEC recovery. A
+later scheduled Sleep can still send directed Standby if the established CEC
+route is valid but the TV has stopped answering power queries.
 
 Wake delay is not needed when an already-on observation requires no wake attempt.
 Maximum static dwell is separate from Scene/Sequence duration. Playback rereads

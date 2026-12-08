@@ -12,6 +12,10 @@ CEC_CAP_TRANSMIT = 0x04  # linux/cec.h, not CEC_CAP_PASSTHROUGH (0x08).
 _TX_ATTEMPT_ERRORS = (b"Arbitration Lost", b"Not Acknowledged", b"Low Drive", b"Error")
 _TX_TERMINAL_FAILURES = (b"Aborted", b"Timeout", b"Max Retries")
 _TX_FLAGS = (b"OK", *_TX_ATTEMPT_ERRORS, *_TX_TERMINAL_FAILURES)
+_TX_COMPLETION = re.compile(
+    rb"\tSequence: ([1-9][0-9]{0,9}) Tx Timestamp: [0-9]+\.[0-9]{6}s\n"
+    rb"\tTx, ([^\n]+)\n"
+)
 
 
 class CecBackend(Backend):
@@ -33,12 +37,12 @@ class CecBackend(Backend):
         transmission = Transmission.NOT_SENT
         try:
             self._check(cancelled)
-            args, address = self._route(cancelled)
+            args, address, name = self._route(cancelled)
             transmission = Transmission.UNCERTAIN
             raw = self._command.run(
                 [*args, "--verbose", "--image-view-on"], {}, cancelled
             )
-            transmission = _wake_transmission(raw)
+            transmission = _wake_transmission(raw, address, name)
             if transmission == Transmission.FAILED:
                 raise PowerError(Reason.TOOL_FAILED)
             if transmission == Transmission.UNCERTAIN:
@@ -51,7 +55,7 @@ class CecBackend(Backend):
         return replace(result, transmission=transmission)
 
     def _operate(self, requested, cancelled):
-        args, address = self._route(cancelled)
+        args, address, _ = self._route(cancelled)
         if requested == State.OFF:
             self._command.run([*args, "--standby"], {}, cancelled)
         return self._readback(args, address, cancelled)
@@ -64,7 +68,7 @@ class CecBackend(Backend):
         # cec-ctl opens exactly the configured adapter and reports kernel caps.
         caps = re.findall(rb"(?m)^\s*Capabilities\s*: 0x([0-9a-fA-F]{8})\s*$", info)
         addresses = re.findall(
-            rb"(?m)^\s*Logical Address\s*: ([0-9]{1,2}) \([^\r\n]+\)\s*$", info
+            rb"(?m)^\s*Logical Address\s*: ([0-9]{1,2}) \(([^\r\n]+)\)\s*$", info
         )
         if (
             len(caps) != 1
@@ -72,7 +76,8 @@ class CecBackend(Backend):
             or len(addresses) != 1
         ):
             raise PowerError(Reason.UNAVAILABLE)
-        address = int(addresses[0])
+        number, name = addresses[0]
+        address = int(number)
         if not 1 <= address <= 14:
             raise PowerError(Reason.UNAVAILABLE)
         # Remember prior authority to attempt wake, but revalidate before every
@@ -88,7 +93,7 @@ class CecBackend(Backend):
             "--timeout",
             "1000",
         ]
-        return args, address
+        return args, address, name
 
     def _readback(self, args, address, cancelled):
         raw = self._command.run([*args, "--give-device-power-status"], {}, cancelled)
@@ -109,18 +114,23 @@ class CecBackend(Backend):
         return {0: State.ON, 1: State.OFF}.get(int(replies[0][1], 16), State.UNKNOWN)
 
 
-def _wake_transmission(raw: bytes) -> Transmission:
-    # cec-ctl may exit zero after a failed CEC_TRANSMIT. --verbose prints
-    # the final kernel Tx status even when it is OK, unlike the request echo.
-    statuses = re.findall(rb"(?m)^[ \t]*Tx\b[^\n]*\n?", raw)
-    if len(statuses) != 1:
+def _wake_transmission(raw: bytes, address: int, name: bytes) -> Transmission:
+    # --skip-info prints one directed echo followed by the kernel's completion.
+    # The echo and zero exit alone are possible even if CEC_TRANSMIT fails.
+    header_byte = address << 4
+    ascii_preview = header_byte if 32 <= header_byte <= 127 else 32
+    echo = (
+        b"\nTransmit from %s to TV (%d to 0):\n" % (name, address)
+        + b"IMAGE_VIEW_ON (0x04)\n"
+        + b"\tRaw: 0x%02x 0x04 (%c )\n" % (header_byte, ascii_preview)
+    )
+    if not raw.startswith(echo):
         return Transmission.UNCERTAIN
-    prefix = b"\tTx, "
-    status = statuses[0]
-    if not status.startswith(prefix) or not status.endswith(b"\n"):
+    completion = _TX_COMPLETION.fullmatch(raw, len(echo))
+    if completion is None or int(completion[1]) > 0xFFFFFFFF:
         return Transmission.UNCERTAIN
 
-    fields = status[len(prefix) : -1].split(b", ")
+    fields = completion[2].split(b", ")
     previous = -1
     for field in fields:
         flag, counted, count = field.partition(b" (")
