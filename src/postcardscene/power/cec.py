@@ -13,8 +13,9 @@ _TX_ATTEMPT_ERRORS = (b"Arbitration Lost", b"Not Acknowledged", b"Low Drive", b"
 _TX_TERMINAL_FAILURES = (b"Aborted", b"Timeout", b"Max Retries")
 _TX_FLAGS = (b"OK", *_TX_ATTEMPT_ERRORS, *_TX_TERMINAL_FAILURES)
 _TX_COMPLETION = re.compile(
-    rb"\tSequence: ([1-9][0-9]{0,9}) Tx Timestamp: [0-9]+\.[0-9]{6}s\n"
-    rb"\tTx, ([^\n]+)\n"
+    rb"\tSequence: ([1-9][0-9]{0,9}) Tx Timestamp: "
+    rb"(?P<timestamp>[0-9]+\.[0-9]{6})s\n"
+    rb"\tTx, (?P<status>[^\n]+)\n"
 )
 
 
@@ -130,7 +131,7 @@ def _wake_transmission(raw: bytes, address: int, name: bytes) -> Transmission:
     if completion is None or int(completion[1]) > 0xFFFFFFFF:
         return Transmission.UNCERTAIN
 
-    fields = completion[2].split(b", ")
+    fields = completion["status"].split(b", ")
     previous = -1
     for field in fields:
         flag, counted, count = field.partition(b" (")
@@ -149,7 +150,10 @@ def _wake_transmission(raw: bytes, address: int, name: bytes) -> Transmission:
 
     if fields[0] != b"OK":
         return Transmission.FAILED
-    # OK can coexist with earlier attempt errors, but not a terminal failure.
-    if fields[-1] in _TX_TERMINAL_FAILURES:
+    # OK allows earlier attempt errors, not an unset timestamp or terminal failure.
+    if (
+        completion["timestamp"].lstrip(b"0") == b".000000"
+        or fields[-1] in _TX_TERMINAL_FAILURES
+    ):
         return Transmission.UNCERTAIN
     return Transmission.SENT

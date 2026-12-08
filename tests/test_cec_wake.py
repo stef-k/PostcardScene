@@ -260,6 +260,7 @@ MALFORMED_WAKE_RECORDS = {
         b"\tSequence: 1 Tx Timestamp: 1.000000s\n", b""
     ),
     "invalid-sequence": CEC_ACK.replace(b"Sequence: 1", b"Sequence: 0"),
+    "zero-timestamp": CEC_ACK.replace(b"1.000000s", b"0.000000s"),
     "premature-ack": b"\tTx, OK\n" + CEC_WAKE,
     "extra-incomplete-record": CEC_ACK + CEC_WAKE,
 }
@@ -290,15 +291,20 @@ def test_cec_unsuccessful_transmission_cannot_converge_from_on_report(
     tv.report = cec_reply(1)  # No earlier Standby command acquired ownership.
     worker.apply_operating(False)
     worker._tick()
-    tv.tx, tv.report = record, cec_reply(0)
+    tv.tx = record
     active = worker.apply_operating(True)
     worker._tick()
-    assert worker.status.state == "degraded"
-    assert active.result(0) == Outcome.DEGRADED
-    assert worker.status.reason == reason
+    attempted = worker.status
 
-    set_display_power_settings(db, "ddc", 0, 1800)
-    tv.now = 15
+    tv.report = cec_reply(0)  # A later report cannot validate the previous send.
+    worker._tick()
+    tv.now = 5
+    worker._tick()
+    assert not worker.release_if_ready(active, lambda: pytest.fail("unconfirmed wake"))
+    assert active.result(0) == Outcome.DEGRADED
+    assert attempted.state == "degraded" and attempted.reason == reason
+
+    set_display_power_settings(db, "ddc", 5, 1800)
     retry = worker.apply_operating(True)
     worker._tick()
     assert retry.result(0) == Outcome.DEGRADED
@@ -343,7 +349,8 @@ def test_pre_exec_wake_rejection_is_retryable_on_the_same_route(
     else:
         tool.chmod(0o700)
     tv.tx = (
-        CEC_WAKE + b"\tTx, OK, Arbitration Lost (1), Not Acknowledged (255), Error\n"
+        CEC_WAKE.replace(b"1.000000s", b"0.000001s")
+        + b"\tTx, OK, Arbitration Lost (1), Not Acknowledged (255), Error\n"
     )
     retry = worker.apply_operating(True)
     worker._tick()

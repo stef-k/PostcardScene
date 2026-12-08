@@ -24,14 +24,15 @@
   </div></section>
   <section class="card mt-4" aria-labelledby="status-title"><div class="card-body p-4 p-md-5">
     <h2 id="status-title" class="h4">Live panel status</h2>
-    <p>Snapshot at page load. Configured policy is separate from observed physical state.</p>
+    <p>Snapshot at page load. Configured policy is separate from live status.</p>
     {% set s = live.status %}
     {% if not s or live.outcome != 'accepted' %}
       <p role="status">Runtime panel status unavailable</p>
       {% if live.outcome == 'cleanup_failed' %}<p>Runtime panel failure; runtime recovery is required.</p>{% endif %}
     {% else %}
+      {% set is_cec = s.active_backend == 'cec' %}
       {% if s.evidence == 'physical' and s.physical != 'unknown' %}
-        {% if s.active_backend == 'cec' %}
+        {% if is_cec %}
           <p class="fw-semibold">CEC-reported power state: {{ s.physical }}</p>
         {% else %}
           <p class="fw-semibold">Physical state confirmed: {{ s.physical }}</p>
@@ -48,9 +49,9 @@
           {% if s.operating_active is not none %}{{ 'Active' if s.operating_active else 'Sleep' }}
           {% else %}Waiting for the first schedule decision{% endif %}
         </dd>
-        <dt class="col-sm-5">Observed physical state</dt><dd class="col-sm-7">{{ s.physical }}</dd>
+        <dt class="col-sm-5">{{ 'CEC-reported state' if is_cec else 'Observed physical state' }}</dt><dd class="col-sm-7">{{ s.physical }}</dd>
         <dt class="col-sm-5">Signal state</dt><dd class="col-sm-7">{{ s.signal }}</dd>
-        <dt class="col-sm-5">Evidence</dt><dd class="col-sm-7">{{ s.evidence|replace('_', ' ') }}</dd>
+        <dt class="col-sm-5">Evidence</dt><dd class="col-sm-7">{{ 'CEC report' if is_cec and s.evidence == 'physical' else s.evidence|replace('_', ' ') }}</dd>
         <dt class="col-sm-5">Lifecycle / reason</dt><dd class="col-sm-7">{{ s.state }} / {{ s.reason|replace('_', ' ') }}</dd>
       </dl>
     {% endif %}
