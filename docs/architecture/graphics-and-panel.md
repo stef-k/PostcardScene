@@ -442,19 +442,23 @@ Pi/display compatibility, actual standby or non-root permission claims.
 ### Managed CEC Playback role (#221)
 
 The [managed installation](../operations/installation.md#enroll-managed-hdmi-cec-221)
-may enroll one HDMI connector. The panel coordinator checks the route on its
-existing passes, even before the first operating intent and independently of
-backend choice. One bounded child matches the DRM card and connector ID against
-kernel CEC connector information. No unique match, device access or valid
-physical address means no claim. If supplied, `CEC_DEVICE` must match.
+may enroll one HDMI connector. Before RuntimeHost starts, the portable request
+must match a separate, root-controlled approval on this host. The panel
+coordinator checks the route on its existing passes, even before the first
+operating intent and independently of backend choice. One bounded child matches
+the DRM card and connector ID against kernel CEC connector information. No
+unique match, device access or valid physical address means no claim. If
+supplied, `CEC_DEVICE` must match.
 
 On the verified device the child uses nonblocking
 [`CEC_ADAP_S_LOG_ADDRS`](https://docs.kernel.org/userspace-api/media/cec/cec-ioc-adap-g-log-addrs.html)
 to request one kernel-selected Playback address, without remote-control
 passthrough or unregistered fallback. It never sets the physical address,
-clears a role or replaces an existing claim. A filehandle-scoped exclusive
-initiator guard protects the final unclaimed check against another userspace
-initiator and ends when the child closes that handle. Address-allocation polling and
+clears a role or replaces an existing claim. One mode ioctl reserves both
+non-passthrough exclusive roles on the same handle before the final route/role
+check. If either role is busy, the child writes no logical addresses, including
+if another handle can define a pending role after HPD loss. Closing the handle
+releases both reservations. Address-allocation polling and
 kernel CEC announcements are not application power messages. Ownership and the
 physical address are checked again after the request. A power command or
 readback revalidates the route, retains a device descriptor to prevent minor

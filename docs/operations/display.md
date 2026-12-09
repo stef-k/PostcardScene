@@ -584,7 +584,7 @@ catalog refresh. Trusted `POSTCARDSCENE_CONFIG` accepts:
 | --- | --- |
 | `PANEL_POWER_RUNTIME_ENABLED` | Exact bool; default `False` |
 | `CEC_DEVICE` | Optional canonical `/dev/cecN`, N 0–9999 |
-| `CEC_PROVISION_PLAYBACK` | Exact bool, default `False`. Requires managed panel enablement and an explicit `DISPLAY_CONNECTOR` |
+| `CEC_PROVISION_PLAYBACK` | Exact bool, default `False`. Requires managed panel enablement, an explicit `DISPLAY_CONNECTOR` and matching [host-local approval](installation.md#enroll-managed-hdmi-cec-221) |
 | `DDC_DISPLAY` | Optional integer 1–9999, never bool |
 | `DISPLAY_CONNECTOR` | Optional exact `HDMI-A-N`, N 1–9999, using #63 rules |
 

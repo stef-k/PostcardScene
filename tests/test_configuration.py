@@ -12,6 +12,27 @@ from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.runtime import cli
 from postcardscene.web import create_app
 
+ENROLLED_CEC = (
+    "PANEL_POWER_RUNTIME_ENABLED = True\n"
+    "DISPLAY_CONNECTOR = 'HDMI-A-2'\n"
+    "CEC_PROVISION_PLAYBACK = True\n"
+)
+
+
+def managed_config_at(monkeypatch, path):
+    """Keep the real file checks, except for the disposable /tmp ancestor."""
+    tmp = os.stat("/tmp")
+    root_owned = configuration._require_root_owned
+
+    def check(info):
+        if (info.st_dev, info.st_ino) != (tmp.st_dev, tmp.st_ino):
+            root_owned(info)
+
+    monkeypatch.setattr(configuration, "_require_root_owned", check)
+    monkeypatch.setattr(configuration, "MANAGED_CONFIG", path)
+    monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(path))
+    monkeypatch.setenv("POSTCARDSCENE_MANAGED_RUNTIME", "1")
+
 
 def test_web_runtime_share_trusted_roots_and_database(tmp_path, monkeypatch):
     config = tmp_path / "operator.py"
@@ -148,7 +169,19 @@ def test_cec_enrollment_requires_protected_managed_config(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="HDMI authority"):
         load_runtime_config()
     config.write_text(enabled + "DISPLAY_CONNECTOR = 'HDMI-A-2'\n")
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
+    approval = tmp_path / "cec-playback"
+    approval.write_text("HDMI-A-1\n")
+    approval.chmod(0o640)
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
+    approval.write_text("HDMI-A-2\n")
     assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is True
+    approval.chmod(0o660)
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
+    approval.chmod(0o640)
+    approval.rename(tmp_path / "indirect-approval")
+    approval.symlink_to(tmp_path / "indirect-approval")
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
     owner = 1001
     with pytest.raises(ValueError, match="root-controlled"):
         load_runtime_config()

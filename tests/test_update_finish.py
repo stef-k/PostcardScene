@@ -7,9 +7,12 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
+from test_configuration import ENROLLED_CEC, managed_config_at
 from test_update_host import bundle as bundle
 from test_update_host import make_state, populate_release
 from test_update_host import managed as managed
+
+from postcardscene.configuration import load_runtime_config
 
 pytestmark = pytest.mark.skipif(os.geteuid() != 0, reason="requires root ownership")
 
@@ -112,9 +115,24 @@ def committed(managed, monkeypatch, tmp_path):
     return finish, target, old, pf, run, events, states
 
 
-def test_committed_finishes_forward_under_one_lock(committed):
+def test_committed_finishes_forward_under_one_lock(committed, monkeypatch, tmp_path):
     finish, target, old, pf, run, events, states = committed
-    finish.execute(target, pf, run=run)
+    config = tmp_path / "config.py"
+    config.write_text(ENROLLED_CEC)
+    marker = config.with_name("cec-playback")
+    marker.write_text("HDMI-A-2\n")
+    marker.chmod(0o640)
+    managed_config_at(monkeypatch, config)
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is True
+
+    def run_with_enrolled_runtime(args, **kw):
+        if args == ("/usr/bin/systemctl", "start", "postcardscene-runtime.service"):
+            assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is True
+        return run(args, **kw)
+
+    finish.execute(target, pf, run=run_with_enrolled_runtime)
+    assert config.read_bytes() == ENROLLED_CEC.encode()
+    assert marker.read_bytes() == b"HDMI-A-2\n"
     assert finish.update.state_files.read() is None
     assert finish.update.active_version() == target.version
     assert not old.exists()

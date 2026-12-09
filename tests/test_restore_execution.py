@@ -9,19 +9,27 @@ import pytest
 from test_backup_restore import (
     built as built,
 )
+from test_backup_restore import replace_member
 from test_backup_restore import (
     restorable as restorable,
 )
 from test_backup_restore import (
     staging as staging,
 )
+from test_cec_provisioning import kernel as kernel
+from test_configuration import ENROLLED_CEC, managed_config_at
 
+from postcardscene import configuration
 from postcardscene.backup import capture, operation, restore
 from postcardscene.backup import restore_execute as engine
 from postcardscene.backup import restore_files as files
 from postcardscene.backup import restore_host as host
 from postcardscene.backup.files import BackupError
 from postcardscene.persistence import Database
+from postcardscene.power import _cec_host
+from postcardscene.power._command import Command
+from postcardscene.runtime import RuntimeHost, cli
+from postcardscene.schema import upgrade_database
 
 
 @pytest.fixture
@@ -77,8 +85,6 @@ def managed(tmp_path, monkeypatch, restorable, staging):
             pass
 
     monkeypatch.setattr(host, "activate_timer", timer)
-    # Archived default paths are canonical regardless of test filesystem routing.
-    monkeypatch.setattr(capture, "validate_config", lambda data: None)
     candidate = restore.prepare_restore(restorable, staging)
     return ids, candidate, calls
 
@@ -100,6 +106,72 @@ def test_corrupt_current_restored_without_destination(managed, restorable):
         == (candidate.staging_root / "session.key").read_bytes()
     )
     assert len(files.file_set(ids)) == 3
+
+
+@pytest.mark.parametrize("same_host", [False, True], ids=["replacement", "same-host"])
+def test_restored_cec_config_requires_local_enrollment_at_service_start(
+    managed, restorable, kernel, monkeypatch, same_host
+):
+    ids, _, calls = managed
+    config = capture.CONFIG
+    managed_config_at(monkeypatch, config)
+    monkeypatch.setattr(configuration, "DEFAULT_DATABASE_PATH", capture.DATABASE)
+    config.write_text(ENROLLED_CEC if same_host else "# Fresh installation defaults\n")
+    marker = config.with_name("cec-playback")
+
+    def authorize():
+        marker.write_text("HDMI-A-2\n")
+        marker.chmod(0o640)
+
+    if same_host:
+        authorize()
+    else:
+        # A clean target has its own initialized, compatible database and key.
+        for path, *_ in files.file_set(ids):
+            if path not in (config, capture.KEY):
+                path.unlink()
+        upgrade_database(capture.DATABASE)
+        os.chown(capture.DATABASE, ids[0], ids[2])
+        capture.DATABASE.chmod(0o660)
+        capture.KEY.write_bytes(b"n" * 32)
+
+    card, conn, node = (5, 56, 7) if same_host else (3, 92, 1)
+    (kernel.drm / "card5-HDMI-A-2").rename(kernel.drm / f"card{card}-HDMI-A-2")
+    (kernel.drm / f"card{card}-HDMI-A-2" / "connector_id").write_text(str(conn))
+    adapter = kernel.add(
+        node,
+        identity=(1, card, conn),
+        after={"address": 4, "role": 3, "mask": 1 << 4, "count": 1},
+    )
+    archived = ENROLLED_CEC.encode()  # No optional selector to disambiguate hosts.
+    replace_member(restorable, "config.py", archived)
+
+    def command(self, args, environment, cancelled, *, program=None):
+        if program and args[2] == "claim":
+            return f"managed-cec {_cec_host._dispatch(*args)}\n".encode()
+        return b""
+
+    monkeypatch.setattr(Command, "run", command)
+    monkeypatch.setattr(RuntimeHost, "run", lambda self: self.panel_coordinator._tick())
+    services = host.activate_services
+
+    def start_services():
+        services()
+        assert config.read_bytes() == archived
+        assert cli.main() == 0
+
+    # Substitute systemd's service start, then run the real runtime CLI and
+    # first coordinator pass against the target's eligible CEC adapter.
+    monkeypatch.setattr(host, "activate_services", start_services)
+    assert engine.restore_archive(restorable) == {"result": "restore_complete"}
+    assert calls == ["stop", "services", "timer"]
+    if not same_host:
+        assert not marker.exists()
+        assert kernel.writes == [] and adapter.role == 0
+        authorize()
+        assert cli.main() == 0
+    assert kernel.writes == [node] and adapter.role == 3
+    assert config.read_bytes() == archived
 
 
 @pytest.mark.parametrize("boundary", [1, 2, 3])

@@ -588,7 +588,10 @@ The DB can physically contain `MediaItem`/`MediaCatalogState`; the fixed manifes
 classifies these as `regenerable_reconcile_required`. #160 owns invalidating those
 observations and requiring fresh Source reconciliation. External media/provider
 assets, cache/runtime/browser state, logs, release payload, systemd/PAM/tmpfiles,
-and host-specific `service-conflicts.json` are excluded.
+host-specific `service-conflicts.json` and the local CEC approval
+`/etc/postcardscene/cec-playback` are excluded. The latter is operator-owned,
+preserved in place and never restored from an archive. Archived `config.py` is
+still restored byte-for-byte, but cannot enroll a replacement host on its own.
 
 Schema-1 manifest fields are closed: archive schema/kind, UTC creation time,
 application version, SQLite application ID/schema revision, catalog classification,

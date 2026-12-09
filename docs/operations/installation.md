@@ -377,6 +377,12 @@ DISPLAY_CONNECTOR = "HDMI-A-2"
 CEC_PROVISION_PLAYBACK = True
 ```
 
+Verify the HDMI route on **this host**. Use
+`sudoedit /etc/postcardscene/cec-playback` to approve it locally. Put only the
+exact connector name (for example `HDMI-A-2`) on one newline-terminated line.
+Set the file to `root:postcardscene`, mode `0640`. It must be a regular file,
+not a symlink. Missing, invalid or mismatched approval leaves provisioning off.
+
 Omit `CEC_DEVICE` to let the runtime follow kernel connector identity across
 CEC device renumbering. If set, it is an additional assertion of the exact node.
 The existing `postcardscene` service user needs read/write access to the CEC
@@ -386,12 +392,16 @@ present at initial install, verify the host device permissions and add only
 `postcardscene` to `video` (`sudo usermod -aG video postcardscene` on such hosts).
 Never add the web account or make the device world-writable.
 
-Restart `postcardscene-runtime.service` after editing configuration or groups.
-Update and remove/reinstall preserve this configuration and service identity.
-Backups include the config, so verify the connector or disable enrollment before
-starting the runtime with restored config on a replacement host. To stop
-provisioning, remove `CEC_PROVISION_PLAYBACK` and restart. This does not clear
-a claim already held by the kernel. See [panel troubleshooting](display.md#troubleshoot-panel-status).
+Restart `postcardscene-runtime.service` after changing config, approval or
+groups. Update, remove/reinstall and same-host restore leave local approval
+in place. Backups preserve the exact config but exclude the approval file.
+A clean replacement host can start the restored runtime without claiming a
+CEC address. Verify its route and approve it locally before enabling provisioning
+there. Do not copy the approval file from another host.
+
+To stop provisioning, remove the local approval and restart. You can also
+remove `CEC_PROVISION_PLAYBACK` from the config. Neither action clears a claim
+already held by the kernel. See [panel troubleshooting](display.md#troubleshoot-panel-status).
 
 ### Install failures and evidence
 
@@ -678,6 +688,8 @@ After commit, services are enabled/started in managed order. The timer is enable
 the shared lock released, and the timer started/required active **even when restored
 backup policy is disabled**. A replacement host's unavailable backup destination
 may remain advisory; restore does not rewrite that policy or require doctor `ready`.
+A clean replacement starts without [local CEC enrollment](#enroll-managed-hdmi-cec-221),
+even if the archived config requested provisioning on a connector of the same name.
 
 Failure results are fixed and omit private values:
 

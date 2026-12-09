@@ -30,7 +30,9 @@ CAP_CONNECTOR_INFO = 0x100
 DRM_CONNECTOR = 1
 PLAYBACK_ROLE = 3
 S_MODE = 0x40046109
-EXCLUSIVE_INITIATOR = Struct("=I").pack(2)
+CEC_MODE_EXCL_INITIATOR = 0x02
+CEC_MODE_EXCL_FOLLOWER = 0x20
+CLAIM_MODE = Struct("=I").pack(CEC_MODE_EXCL_INITIATOR | CEC_MODE_EXCL_FOLLOWER)
 _CAPS = Struct("=64xIII")
 _CONNECTOR = Struct("=III56x")
 _PHYS = Struct("=H")
@@ -185,9 +187,9 @@ def _maintain(adapter, connector, selector, action):
         and adapter.slots >= 1
     ):
         return "unavailable"
-    # Guard the final check against concurrent userspace CEC configuration.
-    # This filehandle-only mode ends on close, including on cancellation.
-    ioctl(adapter.fd, S_MODE, EXCLUSIVE_INITIATOR)
+    # Either exclusive owner can set logical addresses. Reserve both modes
+    # atomically before the final check. Closing this handle releases both.
+    ioctl(adapter.fd, S_MODE, CLAIM_MODE)
     if _inspect(adapter.fd, adapter.name, adapter.identity) != adapter:
         return "unavailable"
     # Never clear a role, supply a logical address, or set a physical address.

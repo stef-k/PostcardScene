@@ -26,8 +26,8 @@ def _execute_config(path, source):
     return {key: value for key, value in namespace.items() if key.isupper()}
 
 
-def _managed_config(path):
-    # Pin every component so the bytes executed are from the file we checked.
+def _read_managed_file(path, limit):
+    # Pin every component so the bytes read are from the file we checked.
     directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
         for component in path.parts[1:-1]:
@@ -47,12 +47,12 @@ def _managed_config(path):
             _require_root_owned(info)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise ValueError("Invalid managed runtime configuration file.")
-            source = stream.read(65537)
-        if len(source) > 65536:
+            source = stream.read(limit + 1)
+        if len(source) > limit:
             raise ValueError("Managed runtime configuration is too large.")
     finally:
         os.close(directory)
-    return _execute_config(path, source)
+    return source
 
 
 def _require_root_owned(info):
@@ -60,11 +60,25 @@ def _require_root_owned(info):
         raise ValueError("Managed runtime configuration must be root-controlled.")
 
 
+def _cec_enrolled_here(connector):
+    # Restore copies config.py exactly, but this approval belongs to the target.
+    approval = MANAGED_CONFIG.with_name("cec-playback")
+    expected = (connector + "\n").encode("ascii")
+    try:
+        return _read_managed_file(approval, len(expected)) == expected
+    except (OSError, ValueError):
+        return False
+
+
 def load_runtime_config():
     managed = os.environ.get("POSTCARDSCENE_MANAGED_RUNTIME") == "1" and os.environ.get(
         "POSTCARDSCENE_CONFIG"
     ) == str(MANAGED_CONFIG)
-    config = _managed_config(MANAGED_CONFIG) if managed else load_operator_config()
+    config = (
+        _execute_config(MANAGED_CONFIG, _read_managed_file(MANAGED_CONFIG, 65536))
+        if managed
+        else load_operator_config()
+    )
     enabled = config.get("PANEL_POWER_RUNTIME_ENABLED", False)
     cec = config.get("CEC_DEVICE")
     ddc = config.get("DDC_DISPLAY")
@@ -94,7 +108,7 @@ def load_runtime_config():
     return {
         "PANEL_POWER_RUNTIME_ENABLED": enabled,
         "CEC_DEVICE": cec,
-        "CEC_PROVISION_PLAYBACK": provision,
+        "CEC_PROVISION_PLAYBACK": provision and _cec_enrolled_here(connector),
         "DDC_DISPLAY": ddc,
         "DISPLAY_CONNECTOR": connector,
         "VIDEO_HDMI_OUTPUT": audio_output,

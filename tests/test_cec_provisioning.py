@@ -23,7 +23,7 @@ def kernel(tmp_path, monkeypatch):
     cec.mkdir()
     (drm / "card5-HDMI-A-2").mkdir()
     (drm / "card5-HDMI-A-2" / "connector_id").write_text("56\n")
-    adapters, writes = {}, []
+    adapters, writes, reservations = {}, [], []
 
     def add(number, **changes):
         sysfs = cec / f"cec{number}"
@@ -37,6 +37,9 @@ def kernel(tmp_path, monkeypatch):
             "mask": 0,
             "address": 0xFF,
             "role": 0,
+            "mode": 0,
+            "competing_mode": 0,
+            "after_last_read": None,
             "on_exclusive": {},
             "after": {},
         }
@@ -62,9 +65,19 @@ def kernel(tmp_path, monkeypatch):
                 "=B3xHBB", state, 0, adapter.address, adapter.mask, 5, adapter.count
             )
             state[35] = adapter.role
+            if adapter.mode and adapter.after_last_read:
+                adapter.after_last_read()
+                adapter.after_last_read = None
             return state
         if request == 0x40046109:
-            assert payload == struct.pack("=I", 2)
+            (mode,) = struct.unpack("=I", payload)
+            reservations.append(mode)
+            assert mode and not mode & ~0x22  # No passthrough modes.
+            if mode & adapter.competing_mode:
+                if adapter.after_last_read:
+                    adapter.after_last_read()
+                raise OSError(errno.EBUSY, "Another handle owns this mode.")
+            adapter.mode = mode
             vars(adapter).update(adapter.on_exclusive)
             return payload
         assert request == 0xC05C6104
@@ -75,14 +88,19 @@ def kernel(tmp_path, monkeypatch):
         writes.append(fd)
         if adapter.after is None:
             raise OSError(errno.EBUSY, "Another owner configured it.")
-        vars(adapter).update(adapter.after)
+        if adapter.physical == 0xFFFF:
+            # With HPD lost, S_LOG_ADDRS stores the role without configuring
+            # an address. The kernel busy check does not reject a pending role.
+            adapter.count, adapter.role = payload[7], payload[35]
+        else:
+            vars(adapter).update(adapter.after)
         return payload
 
     monkeypatch.setattr(host, "DRM", drm)
     monkeypatch.setattr(host, "CEC", (cec,))
     monkeypatch.setattr(host, "_open_node", open_node)
     monkeypatch.setattr(host, "ioctl", ioctl)
-    return SimpleNamespace(add=add, writes=writes, drm=drm)
+    return SimpleNamespace(add=add, writes=writes, reservations=reservations, drm=drm)
 
 
 def dispatch(action="claim", *, selector="-", stamp="-"):
@@ -144,10 +162,45 @@ def test_does_not_replace_a_defined_role_or_retry_busy_ioctl(
     assert kernel.writes == [7]
 
 
-def test_rechecks_unclaimed_state_under_exclusive_initiator_guard(kernel):
+def test_rechecks_unclaimed_state_under_exclusive_guard(kernel):
     kernel.add(7, on_exclusive={"count": 1, "role": 3})
     assert dispatch() == "unavailable"
     assert not kernel.writes
+
+
+@pytest.mark.parametrize("competing_mode", [0x20, 0x02], ids=["follower", "initiator"])
+def test_competing_owner_can_define_pending_audio_role_after_route_read(
+    kernel, monkeypatch, capsys, competing_mode
+):
+    adapter = kernel.add(7, competing_mode=competing_mode)
+
+    def foreign_role_after_hpd_loss():
+        # The competing handle owns its exclusive mode independently. During
+        # HPD loss its role write succeeds without allocating an address.
+        adapter.physical = 0xFFFF
+        adapter.count, adapter.role = 1, 4  # CEC_LOG_ADDR_TYPE_AUDIOSYSTEM
+
+    adapter.after_last_read = foreign_role_after_hpd_loss
+    monkeypatch.setattr(sys, "argv", ["helper", "HDMI-A-2", "-", "claim", "-"])
+    monkeypatch.setattr(host.pwd, "getpwnam", lambda user: SimpleNamespace(pw_uid=1001))
+    monkeypatch.setattr(host.os, "geteuid", lambda: 1001)
+    assert host.main() == 0
+    assert capsys.readouterr().out == "managed-cec unavailable\n"
+    assert (adapter.physical, adapter.mask, adapter.count, adapter.role) == (
+        0xFFFF,
+        0,
+        1,
+        4,
+    )
+    assert not kernel.writes
+
+    # When HDMI comes back, the foreign role may already be legitimately
+    # claimed. The helper should accept this route without a reservation.
+    adapter.physical, adapter.address, adapter.mask = 0x3000, 5, 1 << 5
+    assert dispatch() == "ready"
+    assert adapter.role == 4
+    assert not kernel.writes
+    assert kernel.reservations == [0x22]
 
 
 def test_message_reopens_the_pinned_route_only_with_fresh_matching_evidence(
