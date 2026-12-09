@@ -1,11 +1,37 @@
 """The two process entrypoints share operator-owned filesystem authority."""
 
+import os
+import stat
+from types import SimpleNamespace
+
 import pytest
 
+from postcardscene import configuration
 from postcardscene.configuration import load_runtime_config
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.runtime import cli
 from postcardscene.web import create_app
+
+ENROLLED_CEC = (
+    "PANEL_POWER_RUNTIME_ENABLED = True\n"
+    "DISPLAY_CONNECTOR = 'HDMI-A-2'\n"
+    "CEC_PROVISION_PLAYBACK = True\n"
+)
+
+
+def managed_config_at(monkeypatch, path):
+    """Keep the real file checks, except for the disposable /tmp ancestor."""
+    tmp = os.stat("/tmp")
+    root_owned = configuration._require_root_owned
+
+    def check(info):
+        if (info.st_dev, info.st_ino) != (tmp.st_dev, tmp.st_ino):
+            root_owned(info)
+
+    monkeypatch.setattr(configuration, "_require_root_owned", check)
+    monkeypatch.setattr(configuration, "MANAGED_CONFIG", path)
+    monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(path))
+    monkeypatch.setenv("POSTCARDSCENE_MANAGED_RUNTIME", "1")
 
 
 def test_web_runtime_share_trusted_roots_and_database(tmp_path, monkeypatch):
@@ -82,6 +108,8 @@ def test_runtime_rejects_invalid_roots_before_host_start(tmp_path, monkeypatch, 
         "PANEL_POWER_RUNTIME_ENABLED = True\nDDC_DISPLAY = True",
         "PANEL_POWER_RUNTIME_ENABLED = True\nDDC_DISPLAY = 10000",
         "PANEL_POWER_RUNTIME_ENABLED = True\nDISPLAY_CONNECTOR = 'DP-1'",
+        "PANEL_POWER_RUNTIME_ENABLED = True\nDISPLAY_CONNECTOR = 'HDMI-A-1'\n"
+        "CEC_PROVISION_PLAYBACK = True",
     ],
 )
 def test_invalid_panel_configuration_fails_before_start(tmp_path, monkeypatch, setting):
@@ -104,6 +132,7 @@ def test_valid_panel_configuration(tmp_path, monkeypatch):
     result = load_runtime_config()
     assert result["PANEL_POWER_RUNTIME_ENABLED"] is True
     assert result["CEC_DEVICE"] == "/dev/cec0"
+    assert result["CEC_PROVISION_PLAYBACK"] is False
     assert result["DDC_DISPLAY"] == 2
     assert result["DISPLAY_CONNECTOR"] == "HDMI-A-1"
 
@@ -115,3 +144,52 @@ def test_graphics_connector_independent_of_panel_enablement(tmp_path, monkeypatc
     result = load_runtime_config()
     assert result["PANEL_POWER_RUNTIME_ENABLED"] is False
     assert result["DISPLAY_CONNECTOR"] == "HDMI-A-2"
+
+
+def test_cec_enrollment_requires_protected_managed_config(tmp_path, monkeypatch):
+    config = tmp_path / "config.py"
+    monkeypatch.setattr(configuration, "MANAGED_CONFIG", config)
+    monkeypatch.setenv("POSTCARDSCENE_CONFIG", str(config))
+    monkeypatch.setenv("POSTCARDSCENE_MANAGED_RUNTIME", "1")
+    fstat = os.fstat
+    owner = 0
+
+    def installed_metadata(fd):
+        info = fstat(fd)
+        if stat.S_ISDIR(info.st_mode):
+            return SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o750)
+        return SimpleNamespace(
+            st_uid=owner, st_mode=info.st_mode, st_nlink=info.st_nlink
+        )
+
+    monkeypatch.setattr(configuration.os, "fstat", installed_metadata)
+    enabled = "PANEL_POWER_RUNTIME_ENABLED = True\nCEC_PROVISION_PLAYBACK = True\n"
+    config.write_text(enabled)
+    config.chmod(0o640)
+    with pytest.raises(ValueError, match="HDMI authority"):
+        load_runtime_config()
+    config.write_text(enabled + "DISPLAY_CONNECTOR = 'HDMI-A-2'\n")
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
+    approval = tmp_path / "cec-playback"
+    approval.write_text("HDMI-A-1\n")
+    approval.chmod(0o640)
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
+    approval.write_text("HDMI-A-2\n")
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is True
+    approval.chmod(0o660)
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
+    approval.chmod(0o640)
+    approval.rename(tmp_path / "indirect-approval")
+    approval.symlink_to(tmp_path / "indirect-approval")
+    assert load_runtime_config()["CEC_PROVISION_PLAYBACK"] is False
+    owner = 1001
+    with pytest.raises(ValueError, match="root-controlled"):
+        load_runtime_config()
+    owner = 0
+    config.chmod(0o660)
+    with pytest.raises(ValueError, match="root-controlled"):
+        load_runtime_config()
+    config.rename(tmp_path / "indirect.py")
+    config.symlink_to(tmp_path / "indirect.py")
+    with pytest.raises(OSError):
+        load_runtime_config()

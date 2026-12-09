@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 
 from ._backend import Backend
+from ._cec_managed import MESSAGES, ManagedCec, tv_args
 from ._command import Cancelled
 from ._types import Kind, PowerError, PowerResult, Reason, State, Transmission
 
@@ -20,14 +21,33 @@ _TX_COMPLETION = re.compile(
 
 
 class CecBackend(Backend):
-    def __init__(self, device: str | None = None):
+    def __init__(self, device: str | None = None, *, managed_connector=None):
         super().__init__(Kind.CEC)
         if device is not None and (
             not isinstance(device, str) or not DEVICE.fullmatch(device)
         ):
             raise ValueError("Invalid trusted CEC selector.")
         self._device = device
+        self._managed = (
+            ManagedCec(self._command, managed_connector, device)
+            if managed_connector is not None
+            else None
+        )
         self._route_established = False
+
+    @property
+    def provisioning_enabled(self) -> bool:
+        return self._managed is not None
+
+    def reconcile_claim(self, cancelled: Cancelled) -> PowerResult:
+        """One due provisioning pass. A claim is never a power observation."""
+        try:
+            self._check(cancelled)
+            if self._managed is not None:
+                self._managed.maintain(cancelled)
+        except PowerError as error:
+            return self._failed(None, error)
+        return self._observed(None, State.UNKNOWN)
 
     @property
     def route_established(self) -> bool:
@@ -40,9 +60,7 @@ class CecBackend(Backend):
             self._check(cancelled)
             args, address, name = self._route(cancelled)
             transmission = Transmission.UNCERTAIN
-            raw = self._command.run(
-                [*args, "--verbose", "--image-view-on"], {}, cancelled
-            )
+            raw = self._message("wake", args, cancelled)
             transmission = _wake_transmission(raw, address, name)
             if transmission == Transmission.FAILED:
                 raise PowerError(Reason.TOOL_FAILED)
@@ -58,14 +76,17 @@ class CecBackend(Backend):
     def _operate(self, requested, cancelled):
         args, address, _ = self._route(cancelled)
         if requested == State.OFF:
-            self._command.run([*args, "--standby"], {}, cancelled)
+            self._message("sleep", args, cancelled)
         return self._readback(args, address, cancelled)
 
     def _route(self, cancelled):
-        if self._device is None:
-            raise PowerError(Reason.NOT_CONFIGURED)
-        args = ["--device", self._device]
-        info = self._command.run(args, {}, cancelled)
+        if self._managed is not None:
+            route, info = self._managed.route(cancelled)
+        else:
+            if self._device is None:
+                raise PowerError(Reason.NOT_CONFIGURED)
+            route = ["--device", self._device]
+            info = self._command.run(route, {}, cancelled)
         # cec-ctl opens exactly the configured adapter and reports kernel caps.
         caps = re.findall(rb"(?m)^\s*Capabilities\s*: 0x([0-9a-fA-F]{8})\s*$", info)
         addresses = re.findall(
@@ -81,23 +102,22 @@ class CecBackend(Backend):
         address = int(number)
         if not 1 <= address <= 14:
             raise PowerError(Reason.UNAVAILABLE)
+        if self._managed is not None and not route.endswith(f":{address}"):
+            raise PowerError(Reason.UNAVAILABLE)
         # Remember prior authority to attempt wake, but revalidate before every
         # message. A standby TV may stop answering without losing the adapter.
         self._route_established = True
-        args += [
-            "--skip-info",
-            "--show-raw",
-            "--from",
-            str(address),
-            "--to",
-            "0",
-            "--timeout",
-            "1000",
-        ]
-        return args, address, name
+        if self._managed is None:
+            route += tv_args(address)
+        return route, address, name
+
+    def _message(self, action, route, cancelled):
+        if self._managed is not None:
+            return self._managed.message(action, route, cancelled)
+        return self._command.run([*route, *MESSAGES[action]], {}, cancelled)
 
     def _readback(self, args, address, cancelled):
-        raw = self._command.run([*args, "--give-device-power-status"], {}, cancelled)
+        raw = self._message("status", args, cancelled)
         # Require the actual three-byte TV Report Power Status reply, not a
         # echoed request, a successful exit, or another adapter's traffic.
         replies = re.findall(

@@ -365,6 +365,48 @@ remote HTTP is not enabled. No provider credentials are written. Trusted roots
 must be real directories; existing files are never overwritten and unknown trees
 are never recursively chowned/chmodded.
 
+### Enroll managed HDMI CEC (#221)
+
+Enrollment is off by default. In root-owned `/etc/postcardscene/config.py`
+(`root:postcardscene`, mode `0640`), set these values using the actual HDMI
+connector selected for the appliance:
+
+```python
+PANEL_POWER_RUNTIME_ENABLED = True
+DISPLAY_CONNECTOR = "HDMI-A-2"
+CEC_PROVISION_PLAYBACK = True
+```
+
+Verify the HDMI route on **this host**. Use
+`sudoedit /etc/postcardscene/cec-playback` to approve it locally. Put only the
+exact connector name (for example `HDMI-A-2`) on one newline-terminated line.
+Set the file to `root:postcardscene`, mode `0640`. It must be a regular file,
+not a symlink. Missing, invalid or mismatched approval leaves CEC unavailable
+when managed provisioning is requested. An archived `CEC_DEVICE` does not
+become a legacy route.
+
+Omit `CEC_DEVICE` to let the runtime follow kernel connector identity across
+CEC device renumbering. If set, it is an additional assertion of the exact node.
+The existing `postcardscene` service user needs read/write access to the CEC
+character devices used for discovery. The installer admits the `video` group
+for root-owned CEC nodes with group read/write access. If that group was not
+present at initial install, verify the host device permissions and add only
+`postcardscene` to `video` (`sudo usermod -aG video postcardscene` on such hosts).
+Never add the web account or make the device world-writable.
+
+Restart `postcardscene-runtime.service` after changing config, approval or
+groups. Update, remove/reinstall and same-host restore leave local approval
+in place. Backups preserve the exact config but exclude the approval file.
+A clean replacement host can start the restored runtime without claiming a
+CEC address or sending CEC power commands. Verify its route, including any
+`CEC_DEVICE` assertion, and approve it locally before using managed CEC there.
+Do not copy the approval file from another host.
+
+To disable managed CEC, remove the local approval and restart. Removing
+`CEC_PROVISION_PLAYBACK` from the config instead restores legacy behavior if an
+explicit `CEC_DEVICE` remains. Neither action clears a claim already held by
+the kernel. See [panel troubleshooting](display.md#troubleshoot-panel-status).
+
 ### Install failures and evidence
 
 Failure exits nonzero and reports the failed phase. Before bootstrap begins,
@@ -650,6 +692,8 @@ After commit, services are enabled/started in managed order. The timer is enable
 the shared lock released, and the timer started/required active **even when restored
 backup policy is disabled**. A replacement host's unavailable backup destination
 may remain advisory; restore does not rewrite that policy or require doctor `ready`.
+A clean replacement starts without [local CEC enrollment](#enroll-managed-hdmi-cec-221),
+even if the archived config requested provisioning on a connector of the same name.
 
 Failure results are fixed and omit private values:
 

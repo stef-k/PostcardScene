@@ -531,15 +531,14 @@ of the running appliance. #113 constructs them when trusted host configuration
 enables the live panel group below. The schedule uses that owner through #104.
 Playback enforces static duration separately from panel power. See the [utility screensaver](#utility-screensaver-115).
 
-The future installation/doctor owner (#26) must provide the fixed trusted tools
+Managed installation provides the fixed trusted tools
 `/usr/bin/cec-ctl`, `/usr/bin/ddcutil` and `/usr/bin/wlopm`, with normal non-root
-device/group permissions. No package installation, device discovery provisioning,
-udev rules or root application requirement is introduced here.
+device/group permissions. No udev mutation or root application is needed.
 
-- CEC needs a trusted canonical `/dev/cecN` selector and an already-configured
-  adapter with transmit support and one non-TV logical address. Missing selection
-  is unavailable. PostcardScene never guesses an adapter. It uses directed
-  Image View On for wake and directed Standby for sleep. Wake requires a complete
+- Unenrolled CEC needs a trusted `/dev/cecN` with a preexisting non-TV address.
+  [Managed enrollment](installation.md#enroll-managed-hdmi-cec-221) can claim a
+  Playback address on a verified connector. Both paths use directed Image View On
+  for wake and directed Standby for sleep. Wake requires a complete
   successful transmit record matching the adapter's logical address, the TV
   destination, and the Image View On frame. Exit success alone is not enough.
   A matching power-status reply reports the TV's CEC On or Standby state, not
@@ -585,19 +584,17 @@ catalog refresh. Trusted `POSTCARDSCENE_CONFIG` accepts:
 | --- | --- |
 | `PANEL_POWER_RUNTIME_ENABLED` | Exact bool; default `False` |
 | `CEC_DEVICE` | Optional canonical `/dev/cecN`, N 0–9999 |
+| `CEC_PROVISION_PLAYBACK` | Exact bool, default `False`. Requires managed panel enablement, an explicit `DISPLAY_CONNECTOR` and matching [host-local approval](installation.md#enroll-managed-hdmi-cec-221) |
 | `DDC_DISPLAY` | Optional integer 1–9999, never bool |
 | `DISPLAY_CONNECTOR` | Optional exact `HDMI-A-N`, N 1–9999, using #63 rules |
 
 `DISPLAY_CONNECTOR` is graphics authority and is valid without panel enablement.
 The output monitor and enabled signal backend receive the same validated value.
-CEC/DDC selectors without explicit panel enablement fail configuration.
-Enabled hosts may omit
-selectors: CEC is then unavailable, DDC requires one unambiguous display, and
-signal uses #63's unambiguous HDMI selection. Invalid values fail before workers
-start. These inputs never come from SQLite or web requests. The existing
-`/run/postcardscene-wayland` remains graphics authority. Managed installation #26
-must configure/enable panel power on supported appliances; default disabled keeps
-source-checkout catalog work usable and reports panel capability unavailable.
+CEC/DDC selectors require panel enablement. Without selectors or enrollment,
+CEC is unavailable, DDC requires one unambiguous display, and Signal requires
+unambiguous #63 HDMI selection. Invalid values fail before workers start.
+These inputs never come from SQLite or web requests. The existing
+`/run/postcardscene-wayland` remains graphics authority. Panel power is off by default.
 
 The host directory `/run/postcardscene` must already exist, owned by the non-root
 runtime user, mode 0700 or 0750, under trusted ancestors. Application code creates
@@ -724,12 +721,12 @@ for qualified signal behavior and the remaining physical standby gate.
 
 Use **Refresh live status** after the runtime has had time to reevaluate.
 If the runtime is unavailable, check the installed runtime service first.
-If the selected backend is unknown or degraded, check the intended HDMI
-connection and trusted selector. CEC needs a configured non-TV logical
-address on that connector and non-root access to its CEC device. Check the
-TV's CEC settings if available. DDC/CI needs I2C access and a display that
-responds to VCP D6. Verify standby at the panel. Neither a CEC power reply nor
-a command acknowledgment proves it.
+If CEC is unknown or degraded, check the HDMI connection, TV CEC settings,
+trusted connector and runtime device permissions. Enrolled hosts let the kernel
+reclaim first after loss, then retry only an unclaimed route with backoff capped
+at 60 seconds. A zero address mask is not a wake attempt. Do not
+manually set a role while the runtime owns CEC. DDC/CI needs I2C access and VCP D6.
+Verify standby at the panel. A claim, CEC reply or ACK does not prove it.
 
 The LG 32LE5300 ignored directed CEC Standby in the managed test. In the
 one-minute **Signal only** cycle, HDMI returned before the TV entered standby.
