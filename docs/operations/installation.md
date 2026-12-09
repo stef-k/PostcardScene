@@ -365,6 +365,34 @@ remote HTTP is not enabled. No provider credentials are written. Trusted roots
 must be real directories; existing files are never overwritten and unknown trees
 are never recursively chowned/chmodded.
 
+### Enroll managed HDMI CEC (#221)
+
+Enrollment is off by default. In root-owned `/etc/postcardscene/config.py`
+(`root:postcardscene`, mode `0640`), set these values using the actual HDMI
+connector selected for the appliance:
+
+```python
+PANEL_POWER_RUNTIME_ENABLED = True
+DISPLAY_CONNECTOR = "HDMI-A-2"
+CEC_PROVISION_PLAYBACK = True
+```
+
+Omit `CEC_DEVICE` to let the runtime follow kernel connector identity across
+CEC device renumbering. If set, it is an additional assertion of the exact node.
+The existing `postcardscene` service user needs read/write access to the CEC
+character devices used for discovery. The installer admits the `video` group
+for root-owned CEC nodes with group read/write access. If that group was not
+present at initial install, verify the host device permissions and add only
+`postcardscene` to `video` (`sudo usermod -aG video postcardscene` on such hosts).
+Never add the web account or make the device world-writable.
+
+Restart `postcardscene-runtime.service` after editing configuration or groups.
+Update and remove/reinstall preserve this configuration and service identity.
+Backups include the config, so verify the connector or disable enrollment before
+starting the runtime with restored config on a replacement host. To stop
+provisioning, remove `CEC_PROVISION_PLAYBACK` and restart. This does not clear
+a claim already held by the kernel. See [panel troubleshooting](display.md#troubleshoot-panel-status).
+
 ### Install failures and evidence
 
 Failure exits nonzero and reports the failed phase. Before bootstrap begins,

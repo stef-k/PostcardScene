@@ -85,7 +85,14 @@ class RuntimeHost:
             self.panel_coordinator = PanelCoordinator(
                 database,
                 self.stop_event,
-                cec=CecBackend(config.get("CEC_DEVICE")),
+                cec=CecBackend(
+                    config.get("CEC_DEVICE"),
+                    managed_connector=(
+                        config.get("DISPLAY_CONNECTOR")
+                        if config.get("CEC_PROVISION_PLAYBACK")
+                        else None
+                    ),
+                ),
                 ddc=DdcBackend(config.get("DDC_DISPLAY")),
                 signal=SignalBackend(
                     session,

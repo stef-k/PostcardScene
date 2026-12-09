@@ -387,10 +387,10 @@ with no internal retries.
 No DB transaction, selection loop, worker, RuntimeHost/UI or playback integration
 is introduced.
 
-CEC accepts only an optional trusted `/dev/cecN` (0–9999, canonical decimal) and
-never discovers adapters. Kernel capability information must report transmit
-support (`CEC_CAP_TRANSMIT`, `0x04`) and exactly one allocated non-TV logical address.
-Installation owns adapter configuration. Wake sends Image View On first and
+Without managed enrollment, CEC only accepts an optional trusted `/dev/cecN`
+(0–9999, canonical decimal), never discovers adapters and requires a preexisting
+claim. A usable adapter must support transmit (`CEC_CAP_TRANSMIT`, `0x04`) and
+have exactly one allocated non-TV logical address. Wake sends Image View On first and
 requires one complete, newline-terminated verbose `cec-ctl` transmit record,
 matching the claimed initiator, TV destination, Image View On opcode and raw
 frame, followed by a valid sequence and transmit status. The exit code alone
@@ -403,7 +403,7 @@ reply budget. Only a matching three-byte Report Power Status reply establishes
 the TV-reported state. Neither it nor a transmit ACK is independent proof of
 physical On or standby.
 Transitional, absent, malformed or lost-HPD authority remains unknown. No Active
-Source, adapter reconfiguration or arbitrary CEC messages are added. Parsing
+Source or arbitrary CEC messages are added. Parsing
 follows [upstream cec-ctl](https://github.com/gjasny/v4l-utils/blob/master/utils/cec-ctl/cec-ctl.cpp).
 
 DDC accepts an optional trusted positive display number (1–9999); otherwise only
@@ -438,6 +438,34 @@ through the shared mutation guard below.
 prerequisites and evidence limits. #26 owns provisioning; #112/#113 own convergence
 and live ownership; #116 owns real panel validation. Software tests make no
 Pi/display compatibility, actual standby or non-root permission claims.
+
+### Managed CEC Playback role (#221)
+
+The [managed installation](../operations/installation.md#enroll-managed-hdmi-cec-221)
+may enroll one HDMI connector. The panel coordinator checks the route on its
+existing passes, even before the first operating intent and independently of
+backend choice. One bounded child matches the DRM card and connector ID against
+kernel CEC connector information. No unique match, device access or valid
+physical address means no claim. If supplied, `CEC_DEVICE` must match.
+
+On the verified device the child uses nonblocking
+[`CEC_ADAP_S_LOG_ADDRS`](https://docs.kernel.org/userspace-api/media/cec/cec-ioc-adap-g-log-addrs.html)
+to request one kernel-selected Playback address, without remote-control
+passthrough or unregistered fallback. It never sets the physical address,
+clears a role or replaces an existing claim. A filehandle-scoped exclusive
+initiator guard protects the final unclaimed check against another userspace
+initiator and ends when the child closes that handle. Address-allocation polling and
+kernel CEC announcements are not application power messages. Ownership and the
+physical address are checked again after the request. A power command or
+readback revalidates the route, retains a device descriptor to prevent minor
+reuse and uses the existing directed `cec-ctl` protocol in that same child.
+
+After a usable route disappears, one read-only pass gives kernel reclamation
+time before an unclaimed route can be provisioned again. Failed provisioning
+passes back off from 15 to 60 seconds. Auto may briefly defer fallback while
+its own valid allocation is pending, then follows existing selection and
+ownership rules. Allocation alone changes neither readiness nor wake history.
+Uncertain child cleanup still stops the owner without issuing another command.
 
 ### Single panel coordinator (#112)
 

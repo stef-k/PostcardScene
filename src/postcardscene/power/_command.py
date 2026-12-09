@@ -29,7 +29,12 @@ class Command:
         self.cleanup_failed = False
 
     def run(
-        self, arguments: list[str], environment: dict[str, str], cancelled: Cancelled
+        self,
+        arguments: list[str],
+        environment: dict[str, str],
+        cancelled: Cancelled,
+        *,
+        program: tuple[str, ...] | None = None,
     ) -> bytes:
         if self.cleanup_failed:
             raise PowerError(Reason.CLEANUP_FAILED, cleanup_failed=True)
@@ -41,10 +46,11 @@ class Command:
         environment = {**environment, "LC_ALL": "C"}
         if trace:
             environment["WAYLAND_DEBUG"] = "client"
-        executable = TOOLS[self.kind]
+        program = program or (TOOLS[self.kind],)
+        executable = program[0]
         try:
             self.process = subprocess.Popen(
-                [executable, *arguments],
+                [*program, *arguments],
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,

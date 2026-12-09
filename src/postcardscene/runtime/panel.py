@@ -8,7 +8,15 @@ from threading import Event, Lock, Thread
 from time import monotonic
 from typing import Literal
 
-from postcardscene.power import Kind, PowerResult, Reason, State, Status, Transmission
+from postcardscene.power import (
+    CecBackend,
+    Kind,
+    PowerResult,
+    Reason,
+    State,
+    Status,
+    Transmission,
+)
 from postcardscene.settings import get_display_power_settings
 
 POLL_SECONDS = 15.0
@@ -69,6 +77,9 @@ class PanelCoordinator:
         self.database = database
         self.stop_event = stop_event
         self._backends = (cec, ddc, signal)
+        self._provisioning = (
+            cec if isinstance(cec, CecBackend) and cec.provisioning_enabled else None
+        )
         self._clock = clock
         self._lock = Lock()
         self._changed = Event()
@@ -531,10 +542,16 @@ class PanelCoordinator:
         self._publish(configured_backend=settings.display_power_backend)
         with self._lock:
             generation, active = self._generation, self._status.operating_active
+        self._pass_generation = generation
+        if self._provisioning is not None:
+            self._call(self._provisioning, "reconcile_claim")
         if active is None:
             return
-        self._pass_generation = generation
-        ready = self._reconcile(active, settings)
+        ready = (
+            None
+            if self._provisioning is not None and self._cancelled()
+            else self._reconcile(active, settings)
+        )
         if self._cancelled():
             if self._clock() >= self._deadline:
                 self._publish(
