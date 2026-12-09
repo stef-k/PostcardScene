@@ -168,6 +168,28 @@ def test_rechecks_unclaimed_state_under_exclusive_guard(kernel):
     assert not kernel.writes
 
 
+@pytest.mark.parametrize("new_match", ["connector", "adapter"])
+def test_rechecks_unique_route_under_exclusive_guard(kernel, monkeypatch, new_match):
+    kernel.add(7)
+    ioctl = host.ioctl
+
+    def topology_changes_on_reservation(fd, request, payload):
+        result = ioctl(fd, request, payload)
+        if request == host.S_MODE:
+            if new_match == "connector":
+                duplicate = kernel.drm / "card6-HDMI-A-2"
+                duplicate.mkdir()
+                (duplicate / "connector_id").write_text("57\n")
+            else:
+                kernel.add(8)
+        return result
+
+    monkeypatch.setattr(host, "ioctl", topology_changes_on_reservation)
+    assert dispatch() == "unavailable"
+    assert kernel.reservations == [0x22]
+    assert not kernel.writes
+
+
 @pytest.mark.parametrize("competing_mode", [0x20, 0x02], ids=["follower", "initiator"])
 def test_competing_owner_can_define_pending_audio_role_after_route_read(
     kernel, monkeypatch, capsys, competing_mode

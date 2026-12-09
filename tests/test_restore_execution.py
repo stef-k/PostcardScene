@@ -18,6 +18,7 @@ from test_backup_restore import (
 )
 from test_cec_provisioning import kernel as kernel
 from test_configuration import ENROLLED_CEC, managed_config_at
+from test_power_backends import CEC_ACK, CEC_INFO, cec_reply
 
 from postcardscene import configuration
 from postcardscene.backup import capture, operation, restore
@@ -30,6 +31,7 @@ from postcardscene.power import _cec_host
 from postcardscene.power._command import Command
 from postcardscene.runtime import RuntimeHost, cli
 from postcardscene.schema import upgrade_database
+from postcardscene.settings import set_display_power_settings
 
 
 @pytest.fixture
@@ -108,6 +110,17 @@ def test_corrupt_current_restored_without_destination(managed, restorable):
     assert len(files.file_set(ids)) == 3
 
 
+def initialize_replacement(ids):
+    """The clean target already has its own initialized, compatible database and key."""
+    for path, *_ in files.file_set(ids):
+        if path not in (capture.CONFIG, capture.KEY):
+            path.unlink()
+    upgrade_database(capture.DATABASE)
+    os.chown(capture.DATABASE, ids[0], ids[2])
+    capture.DATABASE.chmod(0o660)
+    capture.KEY.write_bytes(b"n" * 32)
+
+
 @pytest.mark.parametrize("same_host", [False, True], ids=["replacement", "same-host"])
 def test_restored_cec_config_requires_local_enrollment_at_service_start(
     managed, restorable, kernel, monkeypatch, same_host
@@ -126,14 +139,7 @@ def test_restored_cec_config_requires_local_enrollment_at_service_start(
     if same_host:
         authorize()
     else:
-        # A clean target has its own initialized, compatible database and key.
-        for path, *_ in files.file_set(ids):
-            if path not in (config, capture.KEY):
-                path.unlink()
-        upgrade_database(capture.DATABASE)
-        os.chown(capture.DATABASE, ids[0], ids[2])
-        capture.DATABASE.chmod(0o660)
-        capture.KEY.write_bytes(b"n" * 32)
+        initialize_replacement(ids)
 
     card, conn, node = (5, 56, 7) if same_host else (3, 92, 1)
     (kernel.drm / "card5-HDMI-A-2").rename(kernel.drm / f"card{card}-HDMI-A-2")
@@ -171,6 +177,71 @@ def test_restored_cec_config_requires_local_enrollment_at_service_start(
         authorize()
         assert cli.main() == 0
     assert kernel.writes == [node] and adapter.role == 3
+    assert config.read_bytes() == archived
+
+
+@pytest.mark.parametrize("active", [True, False], ids=["active", "sleep"])
+def test_replacement_restore_never_uses_archived_cec_selector_on_other_connector(
+    managed, restorable, kernel, monkeypatch, active
+):
+    ids, _, _ = managed
+    initialize_replacement(ids)
+    config = capture.CONFIG
+    config.write_text("# Fresh installation defaults\n")
+    managed_config_at(monkeypatch, config)
+    monkeypatch.setattr(configuration, "DEFAULT_DATABASE_PATH", capture.DATABASE)
+
+    target = kernel.add(1)  # HDMI-A-2, correctly matched but not yet claimed.
+    other_connector = kernel.drm / "card5-HDMI-A-1"
+    other_connector.mkdir()
+    (other_connector / "connector_id").write_text("57\n")
+    kernel.add(7, identity=(1, 5, 57), address=4, mask=1 << 4, count=1, role=3)
+    archived = (ENROLLED_CEC + "CEC_DEVICE = '/dev/cec7'\n").encode()
+    replace_member(restorable, "config.py", archived)
+
+    messages = []
+
+    def command(self, args, environment, cancelled, *, program=None):
+        if program:
+            with pytest.raises(_cec_host.Unavailable, match="^unavailable$"):
+                _cec_host._dispatch(*args)
+            return b"managed-cec unavailable\n"
+        assert args[:2] == ["--device", "/dev/cec7"]
+        if "--image-view-on" in args or "--standby" in args:
+            messages.append(args)
+            return CEC_ACK
+        if "--give-device-power-status" in args:
+            return cec_reply(int(active))  # The wrong panel needs a power change.
+        return CEC_INFO
+
+    def first_pass(runtime):
+        panel = runtime.panel_coordinator
+        set_display_power_settings(panel.database, "cec", 0, 1800)
+        panel.apply_operating(active)
+        panel._tick()
+
+    monkeypatch.setattr(Command, "run", command)
+    monkeypatch.setattr(RuntimeHost, "run", first_pass)
+    monkeypatch.setattr(
+        _cec_host.os, "execv", lambda *_: pytest.fail("Managed CEC tool launched")
+    )
+    services = host.activate_services
+
+    def start_services():
+        services()
+        assert cli.main() == 0
+
+    monkeypatch.setattr(host, "activate_services", start_services)
+    marker = config.with_name("cec-playback")
+    assert engine.restore_archive(restorable) == {"result": "restore_complete"}
+    assert not marker.exists()
+    assert not messages and not kernel.writes and target.role == 0
+
+    # Local approval still cannot turn a mismatched selector into a route.
+    marker.write_text("HDMI-A-2\n")
+    marker.chmod(0o640)
+    assert cli.main() == 0
+    assert not messages and not kernel.writes and target.role == 0
     assert config.read_bytes() == archived
 
 

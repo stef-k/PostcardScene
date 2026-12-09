@@ -105,10 +105,14 @@ def load_runtime_config():
         type(audio_output) is not str or audio_output not in HDMI_CARDS
     ):
         raise ValueError("Invalid trusted HDMI audio output.")
+    approved = provision and _cec_enrolled_here(connector)
+    # An archived managed selector is an assertion, not a legacy route.
+    if provision and not approved:
+        cec = None
     return {
         "PANEL_POWER_RUNTIME_ENABLED": enabled,
         "CEC_DEVICE": cec,
-        "CEC_PROVISION_PLAYBACK": provision and _cec_enrolled_here(connector),
+        "CEC_PROVISION_PLAYBACK": approved,
         "DDC_DISPLAY": ddc,
         "DISPLAY_CONNECTOR": connector,
         "VIDEO_HDMI_OUTPUT": audio_output,

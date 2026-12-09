@@ -190,6 +190,12 @@ def _maintain(adapter, connector, selector, action):
     # Either exclusive owner can set logical addresses. Reserve both modes
     # atomically before the final check. Closing this handle releases both.
     ioctl(adapter.fd, S_MODE, CLAIM_MODE)
+    try:
+        with _route(connector, selector) as fresh:
+            if (fresh.name, fresh.identity) != (adapter.name, adapter.identity):
+                return "unavailable"
+    except Unavailable:
+        return "unavailable"
     if _inspect(adapter.fd, adapter.name, adapter.identity) != adapter:
         return "unavailable"
     # Never clear a role, supply a logical address, or set a physical address.

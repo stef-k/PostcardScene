@@ -381,7 +381,9 @@ Verify the HDMI route on **this host**. Use
 `sudoedit /etc/postcardscene/cec-playback` to approve it locally. Put only the
 exact connector name (for example `HDMI-A-2`) on one newline-terminated line.
 Set the file to `root:postcardscene`, mode `0640`. It must be a regular file,
-not a symlink. Missing, invalid or mismatched approval leaves provisioning off.
+not a symlink. Missing, invalid or mismatched approval leaves CEC unavailable
+when managed provisioning is requested. An archived `CEC_DEVICE` does not
+become a legacy route.
 
 Omit `CEC_DEVICE` to let the runtime follow kernel connector identity across
 CEC device renumbering. If set, it is an additional assertion of the exact node.
@@ -396,12 +398,14 @@ Restart `postcardscene-runtime.service` after changing config, approval or
 groups. Update, remove/reinstall and same-host restore leave local approval
 in place. Backups preserve the exact config but exclude the approval file.
 A clean replacement host can start the restored runtime without claiming a
-CEC address. Verify its route and approve it locally before enabling provisioning
-there. Do not copy the approval file from another host.
+CEC address or sending CEC power commands. Verify its route, including any
+`CEC_DEVICE` assertion, and approve it locally before using managed CEC there.
+Do not copy the approval file from another host.
 
-To stop provisioning, remove the local approval and restart. You can also
-remove `CEC_PROVISION_PLAYBACK` from the config. Neither action clears a claim
-already held by the kernel. See [panel troubleshooting](display.md#troubleshoot-panel-status).
+To disable managed CEC, remove the local approval and restart. Removing
+`CEC_PROVISION_PLAYBACK` from the config instead restores legacy behavior if an
+explicit `CEC_DEVICE` remains. Neither action clears a claim already held by
+the kernel. See [panel troubleshooting](display.md#troubleshoot-panel-status).
 
 ### Install failures and evidence
 
