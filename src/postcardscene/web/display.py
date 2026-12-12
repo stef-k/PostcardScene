@@ -12,7 +12,7 @@ from flask import (
 from flask_login import login_required
 from flask_wtf import FlaskForm
 from sqlalchemy.exc import SQLAlchemyError
-from wtforms import IntegerField, SelectField
+from wtforms import IntegerField, RadioField
 from wtforms.validators import InputRequired, NumberRange
 
 from postcardscene import panel_client
@@ -26,13 +26,15 @@ display = Blueprint("display", __name__)
 
 
 class DisplayForm(FlaskForm):
-    display_power_backend = SelectField(
-        "Backend",
+    display_power_backend = RadioField(
+        "Draft power mode",
+        validators=[InputRequired()],
         choices=[
             ("auto", "Automatic"),
             ("cec", "HDMI-CEC"),
             ("ddc", "DDC/CI"),
-            ("signal", "Signal only"),
+            ("signal", "HDMI signal only"),
+            ("signal_cec", "HDMI signal + CEC wake"),
         ],
     )
     display_wake_delay_seconds = IntegerField(

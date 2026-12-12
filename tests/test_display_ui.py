@@ -86,6 +86,7 @@ def test_policy_roundtrip_unavailable_and_atomic_validation(display_ui, monkeypa
         ("cec", 0, 300),
         ("ddc", 30, 14400),
         ("signal", 5, 1800),
+        ("signal_cec", 10, 900),
         ("auto", 7, 600),
     ):
         data = dict(
@@ -103,6 +104,9 @@ def test_policy_roundtrip_unavailable_and_atomic_validation(display_ui, monkeypa
         page = client.get("/display").text
         assert f'value="{backend}"' in page and f'value="{wake}"' in page
         assert f"Configured maximum static dwell: {dwell} seconds" in page
+    assert page.count('type="radio"') == 5
+    assert 'aria-live="polite"' in page and "#troubleshoot-panel-status" in page
+    assert 'data-mode="signal_cec"' in page and "managed CEC" in page
     before = get_display_power_settings(db)
     for changes in (
         {"display_power_backend": "disabled"},
@@ -202,7 +206,23 @@ def test_physical_signal_and_degraded_status(display_ui, panel_peer):
         state="degraded", evidence="none", signal="unknown", reason="tool_missing"
     )
     assert "Unknown/degraded" in exchange(lambda: client.get("/display")).text
-    assert requests == [{"version": 3, "action": "status"}] * 6
+    status.update(
+        active_backend="signal_cec",
+        configured_backend="ddc",
+        evidence="cec_report",
+        signal="on",
+        physical="off",
+        reason="state_mismatch",
+    )
+    page = exchange(lambda: client.get("/display")).text
+    assert "Saved power mode: <strong>Automatic" in page
+    assert re.search(r"Last policy read by runtime</dt><dd[^>]*>DDC/CI", page)
+    assert re.search(r"selected backend</dt><dd[^>]*>HDMI signal \+ CEC wake", page)
+    assert "HDMI signal: on. CEC-reported power state: off." in page
+    assert (
+        "Physical panel state unknown" in page and "degraded / state mismatch" in page
+    )
+    assert requests == [{"version": 3, "action": "status"}] * 7
 
 
 def test_v2_runtime_status_is_unavailable_without_blocking_settings(

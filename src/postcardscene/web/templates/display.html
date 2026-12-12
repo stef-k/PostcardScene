@@ -10,12 +10,32 @@
   {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
   <section class="card mt-4" aria-labelledby="policy-title"><div class="card-body p-4 p-md-5">
     <h2 id="policy-title" class="h4">Panel power policy</h2>
-    <p>Automatic tries usable capabilities in fixed priority: HDMI-CEC → DDC/CI → signal. Explicit backend selection is strict and does not silently fall through.</p>
-    <p>Signal only can confirm output signal power, but may not prove physical TV or monitor standby.</p>
+    {% set modes = form.display_power_backend %}
+    {% set backends = dict(modes.choices) %}
+    {% if policy %}<p>Saved power mode: <strong>{{ backends[policy.display_power_backend] }}</strong>. Changes apply only after Save.</p>{% endif %}
+    <p>Explicit modes are strict and have no automatic fallback.</p>
     <p>Wake delay applies after an actual wake transition before presentation release. Saving sends no runtime command; the runtime reads policy on its bounded reconciliation cadence.</p>
     <form method="post" action="{{ url_for('display.index') }}">
       {{ form.hidden_tag() }}
-      {{ field(form.display_power_backend) }}
+      <fieldset id="power-mode" class="mb-4">
+        <legend class="h5">{{ modes.label.text }}</legend>
+        {% for option in modes %}
+          <div class="form-check">
+            {{ option(class="form-check-input", aria_describedby="power-help power-error", aria_invalid="true" if modes.errors else "false") }}
+            {{ option.label(class="form-check-label") }}
+            {% if option.data == 'auto' %} (recommended default){% endif %}
+          </div>
+        {% endfor %}
+        <div id="power-error" class="text-danger-emphasis" role="alert">{% for message in modes.errors %}{{ message }}{% endfor %}</div>
+        <div id="power-help" class="mt-3" aria-live="polite" aria-atomic="true">
+          <p data-mode="auto">Automatic tries HDMI-CEC → DDC/CI → signal. A detected capability does not guarantee standby.</p>
+          <p data-mode="cec">HDMI-CEC asks the TV to enter standby and wake. Some TVs ignore standby or report On while asleep.</p>
+          <p data-mode="ddc">DDC/CI needs a monitor that supports power control and readback over VCP D6.</p>
+          <p data-mode="signal">HDMI signal only disables the output. The display may stay on or fail to wake when the signal returns.</p>
+          <p data-mode="signal_cec">HDMI signal + CEC wake is for TVs that ignore standby. Sleep removes HDMI immediately. The TV decides whether and when to enter standby. Wake requires managed CEC. After restart in Active, playback waits for a new Sleep then Active cycle.</p>
+        </div>
+        <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/display.md#troubleshoot-panel-status" rel="noreferrer">Check display compatibility and troubleshoot wake</a>
+      </fieldset>
       {{ field(form.display_wake_delay_seconds) }}
       {{ field(form.maximum_static_dwell_seconds) }}
       <p>Maximum static dwell is a separate setting from Scene playback duration. It accepts 300–14400 seconds and cannot be disabled. Playback uses it to limit unchanged photos, web pages and paused video.</p>
@@ -30,8 +50,11 @@
       <p role="status">Runtime panel status unavailable</p>
       {% if live.outcome == 'cleanup_failed' %}<p>Runtime panel failure; runtime recovery is required.</p>{% endif %}
     {% else %}
-      {% set is_cec = s.active_backend == 'cec' %}
-      {% if s.evidence == 'physical' and s.physical != 'unknown' %}
+      {% set is_cec = s.active_backend in ('cec', 'signal_cec') %}
+      {% if s.active_backend == 'signal_cec' %}
+        <p>HDMI signal: {{ s.signal }}. CEC-reported power state: {{ s.physical }}. Physical panel state unknown.</p>
+        {% if s.reason == 'awaiting_sleep' %}<p>Playback release requires a verified Sleep followed by Active. Check Schedule.</p>{% endif %}
+      {% elif s.evidence == 'physical' and s.physical != 'unknown' %}
         {% if is_cec %}
           <p class="fw-semibold">CEC-reported power state: {{ s.physical }}</p>
         {% else %}
@@ -40,10 +63,9 @@
       {% elif s.evidence == 'signal_only' %}
         <p class="fw-semibold">Signal output {{ s.signal }}; physical panel unknown</p>
       {% else %}<p class="fw-semibold">Unknown/degraded — physical panel state cannot be established.</p>{% endif %}
-      {% set backends = {'auto': 'Automatic', 'cec': 'HDMI-CEC', 'ddc': 'DDC/CI', 'signal': 'Signal only', none: 'None'} %}
       <dl class="row mb-0">
-        <dt class="col-sm-5">Runtime configured backend</dt><dd class="col-sm-7">{{ backends[s.configured_backend] }}</dd>
-        <dt class="col-sm-5">Currently selected backend</dt><dd class="col-sm-7">{{ backends[s.active_backend] }}</dd>
+        <dt class="col-sm-5">Last policy read by runtime</dt><dd class="col-sm-7">{{ backends[s.configured_backend] }}</dd>
+        <dt class="col-sm-5">Applied mode / selected backend</dt><dd class="col-sm-7">{{ backends.get(s.active_backend, 'Unknown') }}</dd>
         <dt class="col-sm-5">Operating intent</dt>
         <dd class="col-sm-7">
           {% if s.operating_active is not none %}{{ 'Active' if s.operating_active else 'Sleep' }}
@@ -51,8 +73,8 @@
         </dd>
         <dt class="col-sm-5">{{ 'CEC-reported state' if is_cec else 'Observed physical state' }}</dt><dd class="col-sm-7">{{ s.physical }}</dd>
         <dt class="col-sm-5">Signal state</dt><dd class="col-sm-7">{{ s.signal }}</dd>
-        <dt class="col-sm-5">Evidence</dt><dd class="col-sm-7">{{ 'CEC report' if is_cec and s.evidence == 'physical' else s.evidence|replace('_', ' ') }}</dd>
-        <dt class="col-sm-5">Lifecycle / reason</dt><dd class="col-sm-7">{{ s.state }} / {{ s.reason|replace('_', ' ') }}</dd>
+        <dt class="col-sm-5">Evidence</dt><dd class="col-sm-7">{{ 'CEC report' if is_cec and s.evidence in ('physical', 'cec_report') else s.evidence|replace('_', ' ') }}</dd>
+        <dt class="col-sm-5">Readiness / reason</dt><dd class="col-sm-7">{{ s.state }} / {{ s.reason|replace('_', ' ') }}</dd>
       </dl>
     {% endif %}
     <a class="btn btn-theme mt-3" href="{{ url_for('display.index') }}">Refresh live status</a>
