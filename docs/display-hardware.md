@@ -75,14 +75,13 @@ scheduled standby and wake. DDC/CI VCP D6 did not respond. These observations
 apply to the tested unit, not other LG models or HDMI adapters. The historical
 #215 Automatic-discovery defect was fixed and physically retested in
 [PR #219](https://github.com/stef-k/PostcardScene/pull/219).
-Generic CEC wake corrections are tracked in [#217](https://github.com/stef-k/PostcardScene/issues/217).
 
-[Two managed-route feasibility trials](https://github.com/stef-k/PostcardScene/issues/218#issuecomment-7649100472)
-verified HDMI restoration followed by directed Image View On before and after
-TV-owned standby. In the longer trial HDMI alone left the screen dark. Fresh
-CEC On arrived about seven seconds after wake despite temporary route loss.
-These observations cover the Pi 5 and this LG only. The [opt-in mode](operations/display.md#compatibility-wake)
-still needs integrated schedule and playback qualification under #116.
+The [integrated schedule trials](evidence/116-pi-panel-and-saver.md#integrated-schedule-and-wake)
+passed on this Pi 5 and LG with [HDMI signal + CEC wake](operations/display.md#compatibility-wake)
+and an eight-second wake delay. The TV entered its own standby after about
+15 minutes. Directed Image View On worked both before and after standby
+without Active Source. Automatic remains the default and does not select
+this combination.
 
 ## Image-display qualities
 

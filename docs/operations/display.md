@@ -717,7 +717,7 @@ Use the existing [Schedule overrides](runtime.md#weekly-schedule-and-temporary-o
 **Sleep** or **Keep active**. They obey the same playback and power ordering as
 the weekly schedule. **Keep active** does not change what playback presents.
 Display has no transient test actions. See the [Pi 5 / LG panel record](../evidence/116-pi-panel-and-saver.md)
-for qualified signal behavior and the remaining physical standby gate.
+for the tested modes, timing and installation permissions.
 
 ### Compatibility wake
 
@@ -777,7 +777,11 @@ backend can replace unavailable Signal directly.
 Restoring a backup keeps any outstanding hold recorded in it. An older
 backup cannot account for commands sent after capture. Check the actual TV
 and the host's local enrollment before resuming scheduled operation.
-Integrated hardware qualification remains #116.
+
+On the [tested Pi 5 / LG 32LE5300](../evidence/116-pi-panel-and-saver.md#integrated-schedule-and-wake),
+**HDMI signal + CEC wake** worked with an eight-second delay. Allow about
+15 minutes for this TV to enter its own standby. Automatic remains the
+default and never selects this combination.
 
 ## Utility screensaver (#115)
 
