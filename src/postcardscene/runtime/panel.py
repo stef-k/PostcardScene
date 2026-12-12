@@ -223,7 +223,7 @@ class PanelCoordinator:
             or now >= self._deadline
         )
 
-    def _call(self, backend, method):
+    def _call(self, backend, method, *, selecting=None):
         if self._cancelled():
             return PowerResult(
                 backend.kind,
@@ -231,6 +231,13 @@ class PanelCoordinator:
                 Reason.CANCELLED,
                 transmission=Transmission.NOT_SENT,
             )
+        # A probe belongs to the candidate. Every later Signal call, including
+        # the final post-CEC read, belongs to the selected owner.
+        if (
+            backend.kind == Kind.SIGNAL
+            and (selecting or self._selection_choice) == "signal_cec"
+        ):
+            self._change_handoff(True)
         result = getattr(backend, method)(self._cancelled)
         if result.cleanup_failed or result.status == Status.CLEANUP_FAILED:
             self._fatal("cleanup_failed")
@@ -281,16 +288,14 @@ class PanelCoordinator:
             raise _HandoffUnavailable from error
         self._policy = replace(self._policy, compatibility_handoff=int(pending))
 
-    def _select(self, choice, active):
+    def _select(self, choice):
         candidates = self._backends
         if choice == "signal_cec":
-            if not active:
-                self._change_handoff(True)
             candidates = (self._backends[2],)
         elif choice != "auto":
             candidates = (self._backends[("cec", "ddc", "signal").index(choice)],)
         for backend in candidates:
-            result = self._call(backend, "probe")
+            result = self._call(backend, "probe", selecting=choice)
             # Unknown capability is not permission to probe another owner.
             candidate = result.status != Status.UNAVAILABLE or choice != "auto"
             with self._lock:
@@ -329,7 +334,8 @@ class PanelCoordinator:
             self._mark_pending(kind)
         self._hold_signal_for_sleep()
 
-    def _can_replace(self, choice, result, active):
+    def _can_replace(self, settings, result, active):
+        choice = settings.display_power_backend
         with self._lock:
             if (
                 self._pass_cancelled(self._clock())
@@ -337,7 +343,9 @@ class PanelCoordinator:
                 or self._status.signal_sleep_owned
             ):
                 return False
-            if self._policy.compatibility_handoff:
+            if settings.compatibility_handoff or (
+                not active and self._selection_choice == "signal_cec"
+            ):
                 return False
             if result.backend == Kind.SIGNAL:
                 return self._wake.can_replace_signal(
@@ -417,16 +425,14 @@ class PanelCoordinator:
             wake = self._wake.for_pass(active, self._selection_choice, settings)
             if settings.compatibility_handoff:
                 self._wake.handoff = "wake"
-        if not active and self._selection_choice == "signal_cec":
-            self._change_handoff(True)
         if settings.compatibility_handoff and self._selection_choice != "signal_cec":
             # Also covers a lost commit acknowledgement while changing owners.
-            result = self._select("signal_cec", active)
+            result = self._select("signal_cec")
             wake = None
         elif wake is not None and self._selection_choice != "signal_cec":
             if choice in {"ddc", "signal", "signal_cec"} and not self._command_issued:
                 # Explicit replacement is still possible before any power command.
-                result = self._select(choice, active)
+                result = self._select(choice)
                 wake = None
             else:
                 result = self._reconcile_cec_wake(wake)
@@ -434,11 +440,12 @@ class PanelCoordinator:
                     result, active, settings.display_wake_delay_seconds
                 )
         elif self._selected is None:
-            result = self._select(choice, active)
+            result = self._select(choice)
         else:
             result = self._call(self._selected, "observe")
-            if self._can_replace(choice, result, active):
-                result = self._select(choice, active)
+            if self._can_replace(settings, result, active):
+                self._change_handoff(False)
+                result = self._select(choice)
         if (
             not active
             and self._selected is not None
@@ -449,17 +456,19 @@ class PanelCoordinator:
             self._publish(signal_sleep_owned=True)
         with self._lock:
             cancelled = self._observation_cancelled(result, active, self._clock())
-            # Retain a discovered hold even if SQLite is busy. No replacement or
-            # hardware command can overtake the next attempt to make it durable.
-            retain = (
-                active
-                and self._selection_choice == "signal_cec"
-                and self._wake.handoff == "wake"
-            )
-        if retain:
-            self._change_handoff(True)
+            provisional = self._wake.handoff != "wake"
         if cancelled:
             return False
+        if (
+            active
+            and self._selection_choice == "signal_cec"
+            and wake is None
+            and provisional
+            and (matches(result, True) or result.status == Status.UNAVAILABLE)
+        ):
+            # A provisional probe established no responsibility. Only this
+            # pass's reservation may be returned without a verified wake.
+            self._change_handoff(False)
         if result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}:
             self._usable = True
         if (
@@ -469,8 +478,6 @@ class PanelCoordinator:
             and not (active and self._selection_choice == "signal_cec" and wake is None)
             and result.status != Status.CANCELLED
         ):
-            if self._selection_choice == "signal_cec":
-                self._change_handoff(True)
             result = self._request_power(active)
         if active and self._selection_choice == "signal_cec":
             result = self._signal_wake(result, wake)

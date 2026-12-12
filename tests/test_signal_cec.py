@@ -1,5 +1,6 @@
 """One Signal owner and the managed CEC command boundary on a scheduled edge."""
 
+from multiprocessing import get_context
 from threading import Event
 
 import pytest
@@ -12,6 +13,7 @@ from postcardscene.runtime import panel
 from postcardscene.runtime.panel import Outcome, PanelCoordinator
 from postcardscene.schema import upgrade_database
 from postcardscene.settings import (
+    ApplicationSettings,
     get_display_power_settings,
     set_display_power_settings,
 )
@@ -278,15 +280,71 @@ def test_restart_at_commit_or_delay(rig, monkeypatch, boundary):
     assert calls.count("wake") == (0 if boundary == "acquire" else 1)
 
 
-def test_off_discovered_during_busy_startup_is_not_provisional(rig):
-    start, signal, calls, _, _ = rig
-    signal.state = State.OFF
+def _active_process(path, pipe):
+    db = Database(path)
+    cec = Backend(Kind.CEC)
+    signal = Backend(Kind.SIGNAL, State.OFF)
+    worker = PanelCoordinator(db, Event(), cec=cec, ddc=None, signal=signal)
+    result = apply(worker, True)
+    pipe.send(
+        (
+            result.result(0),
+            signal.calls,
+            cec.calls,
+            worker.release_if_ready(result, lambda: None),
+        )
+    )
+
+
+def reopen_active(path):
+    context = get_context("spawn")
+    reader, writer = context.Pipe(duplex=False)
+    child = context.Process(target=_active_process, args=(path, writer))
+    child.start()
+    child.join(10)
+    if child.is_alive():
+        child.kill()
+        child.join()
+    assert child.exitcode == 0
+    return reader.recv()
+
+
+def test_busy_startup_exits_before_display_save_commits(rig):
+    start, *_ = rig
+    db = start().database
+    with db.transaction(write=True) as session:
+        session.get(ApplicationSettings, 1).display_power_backend = "cec"
+        session.flush()
+        busy = reopen_active(db.path)
+    restarted = reopen_active(db.path)
+    assert busy == (Outcome.DEGRADED, [], [], False), restarted
+    assert restarted == (Outcome.READY, [], ["probe"], True)
+
+
+def test_final_signal_off_after_completed_wake_survives_restart(rig):
+    start, signal, calls, _, now = rig
     worker = start()
-    with worker.database.transaction(write=True):
-        assert apply(worker, True).result(0) == Outcome.DEGRADED
-    signal.failure = Status.UNAVAILABLE
+    assert apply(worker, False).result(0) == Outcome.READY
+    active = apply(worker, True)
+    now[0] = 2
+    worker._tick()
+    assert active.result(0) == Outcome.READY
+    assert not get_display_power_settings(worker.database).compatibility_handoff
+
+    calls.clear()
+
+    def drop_after_cec(method, cancelled):
+        if "status" in calls:
+            signal.state = State.OFF
+
+    signal.hook = drop_after_cec
+    worker._tick()
+    assert worker.status.signal == State.OFF and worker.status.physical == State.ON
+    assert not worker.release_if_ready(active, lambda: pytest.fail("stale"))
     set_display_power_settings(worker.database, "cec", 2, 1800)
-    assert apply(worker, True).result(0) == Outcome.DEGRADED
-    assert (
-        not calls and get_display_power_settings(worker.database).compatibility_handoff
+    assert reopen_active(worker.database.path) == (
+        Outcome.DEGRADED,
+        ["probe"],
+        [],
+        False,
     )

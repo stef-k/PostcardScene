@@ -571,12 +571,16 @@ the intent lock. Pause survives. A saved replacement waits through handoff.
 
 The #218 restart amendment adds one runtime-owned SQLite flag,
 `application_settings.compatibility_handoff` (0 or 1, initially 0). Display
-saves preserve it. Before taking a combined Sleep, including an already-Off
-output, commit the flag before probing or commanding Signal. An Active startup
-probe is read-only. Off or degraded evidence requires retaining responsibility.
-A provisional owner with no Sleep, Off, uncertainty or command can accept
-another explicit backend even when Signal is unavailable. The replacement
-must establish its own readiness.
+saves preserve it. Commit the flag before any combined Signal I/O, including
+the Active startup probe and both reads of each subsequent Active poll.
+A busy writer prevents the observation. Keep the reservation through commands,
+Off, uncertain evidence and the final post-CEC read. A crash during a poll can
+therefore require a fresh Sleep cycle even if the output stayed On.
+
+An Active probe without an inherited hold, Sleep, uncertainty or command can
+return its own reservation on verified On or definitive unavailability.
+A safe change of backend also releases the current poll's reservation before
+probing the replacement. The replacement must establish its own readiness.
 
 A set flag overrides the saved preference through process and host restart.
 It conveys no edge, attempt, route, timing or positive evidence. Initial Active

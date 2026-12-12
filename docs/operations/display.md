@@ -762,7 +762,8 @@ A recovering route can take several polls. An uncertain wake cannot be repeated
 in the same Active interval. **Awaiting sleep** means the runtime lacks a new
 transition, including after restart in Active. Use Schedule to enter Sleep,
 verify Signal Off and ready, then return to Active. Restarting or refreshing
-cannot supply missing wake evidence.
+cannot supply missing wake evidence. An interruption during an HDMI status
+check can also leave this hold in place, even if HDMI stayed On.
 
 To leave this mode without managed CEC, save **HDMI signal only**. If the
 runtime already took responsibility for Sleep or wake, use Schedule to enter

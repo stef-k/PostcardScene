@@ -163,7 +163,8 @@ with the #131 entry point and identity, bounded supervision and restricted files
 device authority. #26 retains installation and provisioning ownership. #124 connects one shared
 output monitor with [serialized signal-power coordination](architecture/graphics-and-panel.md#shared-display-mutation-124);
 physical graphics validation is recorded in #66. For [compatibility wake](architecture/graphics-and-panel.md#compatibility-mode-218),
-the panel coordinator persists unresolved responsibility across restart. Only
+the panel coordinator reserves durable responsibility before every combined
+Signal observation or command. Only
 the live owner can establish a fresh wake edge and readiness. Managed Ubuntu playback is
 opt-in and uses signed Google Chrome Stable ARM64.
 

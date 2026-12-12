@@ -128,8 +128,8 @@ def update_drill(
     pairs = {p: p.read_bytes() for p in destination.iterdir()}
     invoke(target, destination)
     upgraded = json.loads(expected)
-    # 0013 appends the revision without changing any predecessor data.
-    upgraded["application_settings"][0].append(0)
+    # 0013 appends the override revision and 0014 the compatibility guard.
+    upgraded["application_settings"][0].extend((0, 0))
     assert json.loads(state("snapshot")) == upgraded
     assert all(p.read_bytes() == data for p, data in preserved.items())
     assert all(p.read_bytes() == data for p, data in pairs.items())
