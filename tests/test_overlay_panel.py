@@ -56,7 +56,7 @@ class Widget:
         return self
 
     def sync(self):
-        pass
+        raise AssertionError("paint must not wait for compositor I/O")
 
     def get_default_seat(self):
         return self
@@ -127,7 +127,17 @@ def make_panel():
         },
     )
     events = []
-    panel = Panel(gtk, gdk, layer, events.append)
+
+    def queue(callback):
+        panel.hotspot.done = callback
+
+    panel = Panel(
+        gtk,
+        gdk,
+        layer,
+        events.append,
+        SimpleNamespace(request=queue, cancel=lambda: None),
+    )
     return panel, events, settings, css
 
 
@@ -182,6 +192,10 @@ def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():
 
     old.pointer_window = None
     old.signals["after-paint"](old)
+    # One dispatch batch. The barrier runs before Wayland focus changes,
+    # then GTK delivers the queued enter with the pointer already inside.
+    old.done()
+    old.pointer_window = old
     input_from(old, "enter-notify-event", "enter")
     input_from(old, "motion-notify-event", "motion")
     input_from(old, "motion-notify-event", "motion", x=5)
@@ -198,8 +212,10 @@ def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():
     panel.update(ControlState(enabled=True), "remap")
     edge = panel.hotspot
     events.clear()
-    edge.pointer_window = edge
     edge.signals["after-paint"](edge)
+    # Opposite wire order in the same batch. Mapping acquired focus.
+    edge.pointer_window = edge
+    edge.done()
     input_from(edge, "enter-notify-event", "enter")
     input_from(edge, "motion-notify-event", "motion")
     input_from(edge, "enter-notify-event", "enter")
@@ -210,3 +226,23 @@ def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():
     input_from(edge, "enter-notify-event", "enter", x=5)
     input_from(old, "button-press-event", "press")
     assert events[-2:] == ["remap pointer_enter", "first activity"]
+
+
+def test_mapping_with_early_gtk_entry_or_unavailable_pointer():
+    panel, events, _, _ = make_panel()
+    enter = SimpleNamespace(type="enter", x=4, y=1)
+    panel.update(ControlState(enabled=True), "parked")
+    edge = panel.hotspot
+    edge.signals["after-paint"](edge)
+    edge.pointer_window = edge
+    edge.signals["enter-notify-event"](edge, enter)
+    edge.done()
+    assert events == []
+
+    panel.update(ControlState(enabled=True), "new")
+    edge = panel.hotspot
+    edge.signals["after-paint"](edge)
+    edge.get_pointer = lambda: None
+    edge.done()
+    edge.signals["enter-notify-event"](edge, enter)
+    assert events == ["new pointer_enter"]

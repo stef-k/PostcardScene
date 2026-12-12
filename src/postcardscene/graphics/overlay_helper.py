@@ -1,5 +1,6 @@
 """System-Python GTK3 layer-shell controls; no application secrets or GI in uv."""
 
+import ctypes
 import os
 import signal
 import sys
@@ -29,8 +30,67 @@ else:
     )
 
 
+class MappingSync:
+    """One cancellable wl_display.sync on GTK's own Wayland event queue."""
+
+    def __init__(self, display, quit_main):
+        self.quit_main = quit_main
+        # GTK3 GI exposes only blocking sync. Use the same native display so
+        # pointer events and callback.done dispatch in wire order.
+        ptr = ctypes.c_void_p
+        capsule = ctypes.pythonapi.PyCapsule_GetPointer
+        capsule.argtypes = (ctypes.py_object, ctypes.c_char_p)
+        capsule.restype = ptr
+        gdk = ctypes.CDLL("libgdk-3.so.0")
+        native = gdk.gdk_wayland_display_get_wl_display
+        native.argtypes = (ptr,)
+        native.restype = ptr
+        self.display = native(capsule(display.__gpointer__, None))
+        if not self.display:
+            raise RuntimeError("Wayland display unavailable")
+        client = ctypes.CDLL("libwayland-client.so.0")
+        self.interface = ctypes.addressof(
+            ctypes.c_char.in_dll(client, "wl_callback_interface")
+        )
+        self.marshal = client.wl_proxy_marshal_constructor
+        self.marshal.argtypes = (ptr, ctypes.c_uint32, ptr)
+        self.marshal.restype = ptr
+        self.listen = client.wl_proxy_add_listener
+        self.listen.argtypes = (ptr, ptr, ptr)
+        self.listen.restype = ctypes.c_int
+        self.destroy = client.wl_proxy_destroy
+        self.destroy.argtypes = (ptr,)
+        self.destroy.restype = None
+        # libwayland borrows the listener until proxy destruction.
+        done = ctypes.CFUNCTYPE(None, ptr, ptr, ctypes.c_uint32)
+        self.listener = (done * 1)(done(self._done))
+        self.proxy = None
+
+    def request(self, callback):
+        # wl_display.sync is opcode 0 with one new_id placeholder.
+        self.proxy = self.marshal(self.display, 0, self.interface, None)
+        if not self.proxy or self.listen(self.proxy, self.listener, None):
+            self.cancel()
+            # GTK signal exceptions do not terminate the helper. Let the
+            # existing supervisor retire it on a failed native request.
+            self.quit_main()
+            return
+        self.callback = callback
+
+    def _done(self, _data, _proxy, _serial):
+        callback = self.callback
+        self.cancel()
+        callback()
+
+    def cancel(self):
+        if self.proxy:
+            self.destroy(self.proxy)
+            self.proxy = self.callback = None
+
+
 class Panel:
-    def __init__(self, Gtk, Gdk, layer, emit):
+    def __init__(self, Gtk, Gdk, layer, emit, mapping_sync):
+        self.mapping_sync = mapping_sync
         self.Gtk, self.Gdk, self.layer = Gtk, Gdk, layer
         self.emit = emit
         self.state = ControlState()
@@ -122,9 +182,10 @@ class Panel:
             self.panel.show_all()
         elif state.enabled:
             self.hotspot.show_all()
-            self.edge.observe_mapping(self.hotspot)
+            self.edge.observe_mapping(self.hotspot, self.mapping_sync)
 
     def destroy(self):
+        self.mapping_sync.cancel()
         self.panel.destroy()
         self.hotspot.destroy()
 
@@ -135,30 +196,38 @@ class Hotspot:
     def __init__(self, Gdk, emit):
         self.types, self.emit = Gdk.EventType, emit
         self.origin = None
+        self.initial = True
 
-    def observe_mapping(self, widget):
-        # Wayland assigns pointer focus when the first buffer is committed,
-        # after show_all. Sample that focus before GTK delivers the queued enter.
+    def observe_mapping(self, widget, mapping_sync):
+        def focused():
+            # A split read may have delivered the initial GTK enter already.
+            if not self.initial:
+                return
+            self.initial = False
+            pointer = widget.get_display().get_default_seat().get_pointer()
+            if pointer is not None:
+                window, x, y = pointer.get_window_at_position_double()
+                if window == widget.get_window():
+                    self.origin = x, y
+
         def painted(clock):
             clock.disconnect(handler)
-            display = widget.get_display()
-            display.sync()
-            pointer = display.get_default_seat().get_pointer()
-            if pointer is None:
-                return
-            window, x, y = pointer.get_window_at_position_double()
-            if window == widget.get_window():
-                self.origin = x, y
+            # Queue immediately after the first buffer commit. Sampling after
+            # dispatch returns would include later enters in the same read.
+            if widget.get_window() is not None:
+                mapping_sync.request(focused)
 
         handler = widget.get_frame_clock().connect("after-paint", painted)
 
     def receive(self, _widget, event):
         kind = event.type
         if kind == self.types.ENTER_NOTIFY:
-            if self.origin is None:
+            if not self.initial and self.origin is None:
                 self.emit(POINTER_ENTER)
+            self.initial = False
             self.origin = event.x, event.y
         elif kind == self.types.LEAVE_NOTIFY:
+            self.initial = False
             self.origin = None
         elif kind == self.types.MOTION_NOTIFY:
             position = event.x, event.y
@@ -236,8 +305,9 @@ def run():
         except OSError:
             Gtk.main_quit()
 
-    panel = Panel(Gtk, Gdk, GtkLayerShell, emit)
-    sync = Gdk.Display.get_default().sync
+    display = Gdk.Display.get_default()
+    panel = Panel(Gtk, Gdk, GtkLayerShell, emit, MappingSync(display, Gtk.main_quit))
+    sync = display.sync
     commands = Commands(panel, sync, emit)
 
     def command(_fd, condition):
