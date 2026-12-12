@@ -276,3 +276,17 @@ def test_restart_at_commit_or_delay(rig, monkeypatch, boundary):
     expected = Outcome.READY if boundary == "clear" else Outcome.DEGRADED
     assert apply(worker, True).result(0) == expected
     assert calls.count("wake") == (0 if boundary == "acquire" else 1)
+
+
+def test_off_discovered_during_busy_startup_is_not_provisional(rig):
+    start, signal, calls, _, _ = rig
+    signal.state = State.OFF
+    worker = start()
+    with worker.database.transaction(write=True):
+        assert apply(worker, True).result(0) == Outcome.DEGRADED
+    signal.failure = Status.UNAVAILABLE
+    set_display_power_settings(worker.database, "cec", 2, 1800)
+    assert apply(worker, True).result(0) == Outcome.DEGRADED
+    assert (
+        not calls and get_display_power_settings(worker.database).compatibility_handoff
+    )

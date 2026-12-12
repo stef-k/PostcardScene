@@ -360,13 +360,21 @@ class PanelCoordinator:
         cancelled = self._pass_cancelled(now)
         if not active or cancelled or not matches(result, True):
             self._wake.verified_at = None
-            if active and result.backend == Kind.SIGNAL:
+            if (
+                active
+                and result.backend == Kind.SIGNAL
+                and result.reason != Reason.AWAITING_SLEEP
+            ):
                 # Definitive unavailability alone does not acquire wake authority.
-                if matches(result, False) or (
+                uncertain = (
+                    self._selection_choice == "signal_cec"
+                    and result.status == Status.DEGRADED
+                )
+                startup = (
                     self._wake.handoff == "startup"
                     and result.status != Status.UNAVAILABLE
-                    and result.reason != Reason.AWAITING_SLEEP
-                ):
+                )
+                if matches(result, False) or uncertain or startup:
                     self._wake.handoff = "wake"
         return cancelled
 
@@ -432,13 +440,6 @@ class PanelCoordinator:
             if self._can_replace(choice, result, active):
                 result = self._select(choice, active)
         if (
-            active
-            and self._selection_choice == "signal_cec"
-            and (matches(result, False) or result.status == Status.DEGRADED)
-        ):
-            # A read-only startup probe may discover an existing Signal hold.
-            self._change_handoff(True)
-        if (
             not active
             and self._selected is not None
             and self._selected.kind == Kind.SIGNAL
@@ -447,8 +448,18 @@ class PanelCoordinator:
             # Observing an already-off output establishes sleep ownership too.
             self._publish(signal_sleep_owned=True)
         with self._lock:
-            if self._observation_cancelled(result, active, self._clock()):
-                return False
+            cancelled = self._observation_cancelled(result, active, self._clock())
+            # Retain a discovered hold even if SQLite is busy. No replacement or
+            # hardware command can overtake the next attempt to make it durable.
+            retain = (
+                active
+                and self._selection_choice == "signal_cec"
+                and self._wake.handoff == "wake"
+            )
+        if retain:
+            self._change_handoff(True)
+        if cancelled:
+            return False
         if result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}:
             self._usable = True
         if (
