@@ -214,15 +214,18 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 
-@pytest.mark.parametrize("ddc_ready", [True, False])
+@pytest.mark.parametrize(
+    "ddc_ready,mode", [(True, "signal"), (False, "signal"), (False, "signal_cec")]
+)
 def test_joined_active_startup_replaces_missing_signal(
-    joined_signal, monkeypatch, ddc_ready
+    joined_signal, monkeypatch, ddc_ready, mode
 ):
     host, db, now, _, (_, enabled, _, commands) = joined_signal
     panel, monitor = host.panel_coordinator, host.output_monitor
     worker, playback = host.schedule_worker, host.playback_worker
     enabled[0] = True
     replace_operating_schedule(db, False, ())
+    set_display_power_settings(db, mode, 30, 1800)
     signal_queries, ddc_calls = [], []
 
     def missing_tool(args, environment, cancelled):
@@ -246,7 +249,7 @@ def test_joined_active_startup_replaces_missing_signal(
     monkeypatch.setattr(panel._backends[1], "probe", probe_ddc)
     monkeypatch.setattr(panel._backends[1], "observe", lambda _: physical_on)
     worker._tick(lambda: 15)
-    assert panel.status.active_backend == Kind.SIGNAL
+    assert panel.status.active_backend == mode
     assert panel.status.reason == Reason.TOOL_MISSING and len(signal_queries) == 1
     assert panel.status.operating_active is True
     assert panel.status.signal == State.UNKNOWN and not panel.status.signal_sleep_owned

@@ -8,9 +8,13 @@ from test_power_backends import CEC_ACK, CEC_INFO, cec_reply
 
 from postcardscene.persistence import Database
 from postcardscene.power import CecBackend, Kind, State, Status
+from postcardscene.runtime import panel
 from postcardscene.runtime.panel import Outcome, PanelCoordinator
 from postcardscene.schema import upgrade_database
-from postcardscene.settings import set_display_power_settings
+from postcardscene.settings import (
+    get_display_power_settings,
+    set_display_power_settings,
+)
 
 
 @pytest.fixture
@@ -35,8 +39,11 @@ def rig(tmp_path, monkeypatch):
         assert signal.state == State.ON
         return replies[action]
 
-    def start():
-        cec = CecBackend(managed_connector="HDMI-A-2")
+    def start(*, enrolled=True):
+        nonlocal db
+        db.engine.dispose()
+        db = Database(db.path)
+        cec = CecBackend(managed_connector="HDMI-A-2" if enrolled else None)
         monkeypatch.setattr(cec._command, "run", run)
         return PanelCoordinator(
             db,
@@ -95,29 +102,45 @@ def test_recovery_delay_and_current_evidence(rig):
     assert calls.count("wake") == 1
 
 
-def test_ambiguous_dispatch_restart_and_new_transition(rig):
+@pytest.mark.parametrize(
+    "saved,reply", [("signal_cec", 0), ("cec", 0), ("auto", 0), ("cec", 1), ("auto", 1)]
+)
+def test_ambiguous_dispatch_restart_and_new_transition(rig, saved, reply):
     start, signal, calls, replies, now = rig
     worker = start()
     assert apply(worker, True).result() == Outcome.DEGRADED
     assert not calls
     apply(worker, False)
+    set_display_power_settings(worker.database, saved, 2, 1800)
     replies["wake"] = b""
     apply(worker, True)
     replies["wake"] = CEC_ACK
     now[0] = 30
     assert apply(worker, True).result() == Outcome.DEGRADED
     assert worker.status.physical == State.ON
+    replies["status"] = cec_reply(reply)
     worker = start()
-    assert apply(worker, True).result() == Outcome.DEGRADED
+    held = apply(worker, True)
+    assert held.result(0) == Outcome.DEGRADED
+    assert not worker.release_if_ready(held, lambda: pytest.fail("released on restart"))
+    assert worker.status.active_backend == "signal_cec"
+    assert worker.status.configured_backend == saved
     assert calls.count("wake") == 1
+    replies["status"] = cec_reply(0)
     apply(worker, False)
     current = apply(worker, True)
     now[0] += 2
     worker._tick()
     assert current.result() == Outcome.READY
-    replies["status"] = cec_reply(1)
-    worker._tick()
-    assert not worker.release_if_ready(current, lambda: pytest.fail("lost readiness"))
+    assert not get_display_power_settings(worker.database).compatibility_handoff
+    assert worker.release_if_ready(current, lambda: None)
+    if saved == "signal_cec":
+        replies["status"] = cec_reply(1)
+        worker._tick()
+        assert not worker.release_if_ready(current, lambda: pytest.fail("lost readiness"))
+    else:
+        worker._tick()
+        assert worker.status.active_backend == Kind.CEC
     assert calls.count("wake") == 2
 
 
@@ -163,3 +186,91 @@ def test_cancel_after_dispatch_and_lose_route_during_handshake(rig, monkeypatch)
     worker._tick()
     assert current.result() == Outcome.READY
     assert calls.count("wake") == 1
+
+
+def test_unenrolled_exit_requires_new_sleep_and_full_signal_delay(rig):
+    start, signal, calls, _, now = rig
+    worker = start(enrolled=False)
+    assert apply(worker, False).result(0) == Outcome.READY
+    assert apply(worker, True).result(0) == Outcome.DEGRADED
+    assert worker.status.reason == "not_configured"
+    set_display_power_settings(worker.database, "signal", 2, 1800)
+    assert apply(worker, True).result(0) == Outcome.DEGRADED
+    worker = start(enrolled=False)
+    assert apply(worker, True).result(0) == Outcome.DEGRADED
+    assert apply(worker, False).result(0) == Outcome.READY
+    active = apply(worker, True)
+    assert not active.done() and signal.state == State.ON
+    assert get_display_power_settings(worker.database).compatibility_handoff
+    now[0] = 2
+    worker._tick()
+    assert active.result(0) == Outcome.READY and not calls
+    assert worker.status.active_backend == Kind.SIGNAL
+    assert worker.status.physical == State.UNKNOWN
+    assert not get_display_power_settings(worker.database).compatibility_handoff
+
+
+def test_busy_acquisition_and_racing_display_save_at_discharge(rig):
+    start, signal, calls, _, now = rig
+    worker = start()
+    db = worker.database
+    with db.transaction(write=True):
+        assert apply(worker, False).result(0) == Outcome.DEGRADED
+    assert not signal.calls
+    assert apply(worker, False).result(0) == Outcome.READY
+    current = apply(worker, True)
+    assert not current.done()
+    now[0] = 2
+
+    def save(method, _):
+        signal.hook = None
+        set_display_power_settings(db, "cec", 5, 600)
+
+    signal.hook = save
+    worker._tick()
+    assert current.result(0) == Outcome.DEGRADED
+    assert get_display_power_settings(db).compatibility_handoff
+    retry = apply(worker, True)
+    assert not retry.done()
+    now[0] += 5
+    worker._tick()
+    assert retry.result(0) == Outcome.READY and calls.count("wake") == 1
+    policy = get_display_power_settings(db)
+    assert not policy.compatibility_handoff and policy.display_power_backend == "cec"
+    assert (
+        policy.display_wake_delay_seconds == 5
+        and policy.maximum_static_dwell_seconds == 600
+    )
+
+
+@pytest.mark.parametrize("boundary", ["acquire", "delay", "clear"])
+def test_restart_at_commit_or_delay(rig, monkeypatch, boundary):
+    start, signal, calls, _, now = rig
+    worker = start()
+    commit = panel.set_compatibility_handoff
+
+    def interrupt(db, policy, pending):
+        commit(db, policy, pending)
+        if boundary == "acquire" and pending:
+            raise OSError("commit acknowledgement lost")
+        if boundary == "clear" and not pending:
+            worker.apply_operating(False)
+
+    monkeypatch.setattr(panel, "set_compatibility_handoff", interrupt)
+    sleep = apply(worker, False)
+    set_display_power_settings(worker.database, "cec", 2, 1800)
+    if boundary == "acquire":
+        assert sleep.result(0) == Outcome.DEGRADED and not signal.calls
+    else:
+        assert sleep.result(0) == Outcome.READY
+        active = apply(worker, True)
+        assert not active.done()
+        if boundary == "clear":
+            now[0] = 2
+            worker._tick()
+            assert active.result(0) == Outcome.SUPERSEDED
+            assert not worker.release_if_ready(active, lambda: pytest.fail("stale"))
+    worker = start()
+    expected = Outcome.READY if boundary == "clear" else Outcome.DEGRADED
+    assert apply(worker, True).result(0) == expected
+    assert calls.count("wake") == (0 if boundary == "acquire" else 1)
