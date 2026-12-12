@@ -103,12 +103,13 @@ HEVC and native 4K source video.
 
 Display power management is separate from graphics rendering. With playback and
 panel power enabled, the operating schedule silences playback before requesting
-panel standby. Playback resumes only after panel wake is ready, and stays paused
+the selected sleep action. Playback resumes only after panel wake is ready, and stays paused
 if you had paused it. The panel coordinator can use:
 
 1. HDMI-CEC for compatible TVs.
 2. DDC/CI for compatible monitors.
-3. HDMI/DRM signal shutdown as a fallback.
+3. HDMI signal shutdown as a fallback.
+4. [HDMI signal + CEC wake](docs/operations/display.md#compatibility-wake) by explicit selection only. The TV controls standby timing.
 
 The host remains running while the panel sleeps so the web interface, scheduler, media catalog reconciliation, and later integrations can continue.
 

@@ -521,8 +521,9 @@ unknown-head, post-activation failure, partial retirement and timer/final cleanu
 coverage. No extra CI lane or historical release matrix is introduced.
 
 The frozen predecessor has schema `0012_backup_policy`. The current pair exercises
-a real forward migration to `0013_override_revision`, including preservation of
-the prior override and initialization of its revision. A separate installed-target
+a forward migration through `0013_override_revision` to `0014_signal_cec`, preserving
+the prior override and initializing its revision. #218 widens the checked
+display choice without changing any saved values or storing wake state. A separate installed-target
 fixture upgrades from recognized `0011_display_power_settings`. Future real releases should use the immediately
 previous supported release when available. The x86 preflight/graphics substitutions
 prove software authority only, never ARM64/Pi/HDMI/4K/acceleration/audio capability.

@@ -333,7 +333,7 @@ snapshots and database-only getters/setters in `postcardscene.settings` validate
 complete replacements before mutation, use short transactions, and report damaged
 persisted values as `DatabaseError` rather than substituting defaults.
 
-- `display_power_backend`: closed `auto|cec|ddc|signal`, default `auto`.
+- `display_power_backend`: closed `auto|cec|ddc|signal|signal_cec`, default `auto`.
   Automatic selection uses the first usable capability in CEC -> DDC/CI -> signal
   order. Explicit selection is strict, with no fallback. Automatic selection does
   not authorize stacking commands after an uncertain operation. There is no
@@ -550,6 +550,30 @@ the same. A replacement must establish readiness from its own evidence.
 Signal-only readiness always retains unknown physical state. No selector, tool
 output or exception text is exposed and no physical hardware support is claimed.
 
+### Compatibility mode (#218)
+
+Only explicit `signal_cec` selects this sequence. Signal retains the output
+handoff. After scheduled playback, audio and saver retirement and revocation of
+input admission, the coordinator waits within its pass for the controls owner
+to acknowledge disabled chrome or clean retirement. Disable only the selected
+output and verify Off. The TV owns any later standby. Never send Standby here.
+
+Verified Off during this continuous Sleep arms one subsequent Active edge,
+even if HPD disappears later. Restore and verify Signal On first. Use only
+the #221 managed route on that connector. The #217 directed wake revalidates
+authority before sending. Pending claims and definitely unsent attempts can
+recover on bounded passes. A possible dispatch consumes the attempt even
+across repeated Active submissions or cancellation. Require verified transmit,
+fresh post-send CEC On and a second current Signal On observation. Recheck
+both reports after the delay. Loss withdraws readiness and restarts timing
+without replay. Release still requires the current Active generation under
+the intent lock. Pause survives. A saved replacement waits through handoff.
+
+Only the coordinator remembers the attempt. Initial Active, restart or adoption
+without a verified Sleep edge cannot authorize wake or playback release.
+Report degraded until a new verified Sleep then Active. No checkpoint, timer,
+model-specific behavior or automatic selection is involved.
+
 ### Live panel ownership (#113)
 
 Enabled RuntimeHost owns exactly one #112 coordinator, its #111 capabilities and
@@ -572,7 +596,7 @@ holds the same ownership as an attempted off. A sleep intent holds the handoff
 even if neither OFF nor a command was established. Failed readback cannot release
 it. A configured backend change cannot replace a selected Signal owner while
 this handoff is unresolved. CEC/DDC physical ON is not evidence that the Wayland
-output is awake. After verified Signal ON and the full readiness delay, the new
+output is awake. After verified Signal ON and the full policy handshake, the new
 backend can be selected normally. With the
 #104 join the gate also holds before the first schedule decision and through its
 initial reconciliation while signal is a possible backend. Definitive Signal

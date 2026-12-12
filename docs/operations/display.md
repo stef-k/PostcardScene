@@ -675,11 +675,13 @@ Open authenticated **Display** to save the backend, wake delay (0–30 seconds),
 maximum static dwell (300–14400 seconds) together. Invalid input preserves the
 previous complete policy. Runtime/socket unavailability does not prevent saving.
 Automatic tries usable CEC -> DDC/CI -> signal capabilities in fixed order;
-explicit HDMI-CEC, DDC/CI or Signal only selection is strict with no silent fallback.
+all explicit choices are strict. Radio changes only preview a draft. Save the
+complete policy and compare the saved mode with the last policy read and the
+applied mode. Automatic shows the actual capability selected when available.
 Uncertain command authority never permits stacking another backend. Device selectors
 and permissions remain trusted host provisioning, outside this form.
 
-On a Sleep → Active transition with an established CEC route, PostcardScene
+For direct HDMI-CEC, on a Sleep → Active transition with an established route, PostcardScene
 attempts directed Image View On before querying power, even after an On reply
 or no reply. Only a definitely unsent wake can retry on the same validated route
 in a later bounded pass. Failed or uncertain transmission keeps wake degraded
@@ -717,6 +719,20 @@ the weekly schedule. **Keep active** does not change what playback presents.
 Display has no transient test actions. See the [Pi 5 / LG panel record](../evidence/116-pi-panel-and-saver.md)
 for qualified signal behavior and the remaining physical standby gate.
 
+### Compatibility wake
+
+Choose **HDMI signal + CEC wake** only if your TV ignores direct standby, sleeps
+after losing signal and needs directed wake. First [enroll managed CEC](installation.md#enroll-managed-hdmi-cec-221)
+on the selected HDMI connector. Sleep retires playback, sound and controls,
+then turns off HDMI. Expect No Signal. The TV may stay lit indefinitely.
+PostcardScene sends no Standby and sets no timer.
+
+Active restores HDMI before one directed Image View On. Playback release
+requires verified transmission, fresh CEC On, current HDMI On and the wake
+delay. Pause remains in effect. The signal and CEC readings are separate.
+Neither confirms what you see. Changing the saved mode during Sleep leaves
+the applied mode responsible through wake.
+
 ### Troubleshoot panel status
 
 Use **Refresh live status** after the runtime has had time to reevaluate.
@@ -740,8 +756,12 @@ Automatic from reaching Signal. [#215](https://github.com/stef-k/PostcardScene/i
 fixed that parser defect and physically retested Automatic startup in Sleep.
 The generic CEC wake correction in [#217](https://github.com/stef-k/PostcardScene/issues/217)
 does not qualify managed physical standby or wake on this LG.
-The combined signal sleep and CEC wake mode proposed in
-[#218](https://github.com/stef-k/PostcardScene/issues/218) is not implemented or qualified.
+For **HDMI signal + CEC wake**, check enrollment if status says **not configured**.
+A recovering route can take several polls. An uncertain wake cannot be repeated
+in the same Active interval. **Awaiting sleep** means the runtime lacks a new
+transition, including after restart in Active. Use Schedule to enter Sleep,
+verify Signal Off and ready, then return to Active. Restarting or refreshing
+cannot supply missing wake evidence. Integrated hardware qualification remains #116.
 
 ## Utility screensaver (#115)
 

@@ -183,7 +183,9 @@ See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md).
 The [utility screensaver (#115)](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
 is a system-owned presentation in the same trusted SceneCanvas, not another
 Scene, renderer or panel intent. #115 Unit A makes scheduled operation the sole
-intent for panel standby and wake. Physical qualification remains #116. Static
+intent for panel sleep and wake. [#218](architecture/graphics-and-panel.md#compatibility-mode-218)
+adds explicit signal sleep with directed CEC wake inside that same owner.
+Automatic selection stays unchanged. Physical qualification remains #116. Static
 protection reduces exposure but cannot guarantee panel safety.
 The [local input contract](architecture/runtime-and-scheduling.md#local-action-admission)
 separates chrome reveal from deliberate saver activation. The
