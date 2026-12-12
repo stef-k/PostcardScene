@@ -370,6 +370,8 @@ runtime, web and backup timer were active, login returned 200, HDMI-A-2
 was on at 1080p60, both PCMs closed, no Chrome owner and CEC mask 0x0000.
 The temporary override, monitor and staging were removed. Both Idle captures
 matched the [original hash](#restoration-and-10-assessment).
+The maintainer saw black with the mouse pointer on the restored LG.
+No automatic standby is inferred.
 
 ## Acceptance audit for #116 and #10
 
