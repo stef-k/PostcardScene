@@ -75,18 +75,20 @@ class Panel:
         self.hotspot.set_size_request(1, 8)
         self.hotspot.add_events(
             Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
             | Gdk.EventMask.BUTTON_PRESS_MASK
             | Gdk.EventMask.TOUCH_MASK
         )
-        edge = Hotspot(Gdk, emit)
+        self.edge = Hotspot(Gdk, emit)
         for event in (
             "enter-notify-event",
+            "leave-notify-event",
             "motion-notify-event",
             "button-press-event",
             "touch-event",
         ):
-            self.hotspot.connect(event, edge.receive)
+            self.hotspot.connect(event, self.edge.receive)
         for window in (self.panel, self.hotspot):
             # GTK paints the CSS background; app-paintable would skip that scrim.
             visual = window.get_screen().get_rgba_visual()
@@ -120,6 +122,7 @@ class Panel:
             self.panel.show_all()
         elif state.enabled:
             self.hotspot.show_all()
+            self.edge.observe_mapping(self.hotspot)
 
     def destroy(self):
         self.panel.destroy()
@@ -133,11 +136,30 @@ class Hotspot:
         self.types, self.emit = Gdk.EventType, emit
         self.origin = None
 
+    def observe_mapping(self, widget):
+        # Wayland assigns pointer focus when the first buffer is committed,
+        # after show_all. Sample that focus before GTK delivers the queued enter.
+        def painted(clock):
+            clock.disconnect(handler)
+            display = widget.get_display()
+            display.sync()
+            pointer = display.get_default_seat().get_pointer()
+            if pointer is None:
+                return
+            window, x, y = pointer.get_window_at_position_double()
+            if window == widget.get_window():
+                self.origin = x, y
+
+        handler = widget.get_frame_clock().connect("after-paint", painted)
+
     def receive(self, _widget, event):
         kind = event.type
         if kind == self.types.ENTER_NOTIFY:
+            if self.origin is None:
+                self.emit(POINTER_ENTER)
             self.origin = event.x, event.y
-            self.emit(POINTER_ENTER)
+        elif kind == self.types.LEAVE_NOTIFY:
+            self.origin = None
         elif kind == self.types.MOTION_NOTIFY:
             position = event.x, event.y
             if self.origin is not None and position != self.origin:

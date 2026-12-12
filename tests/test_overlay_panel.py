@@ -17,6 +17,7 @@ class Widget:
 
     def connect(self, event, callback):
         self.signals[event] = callback
+        return event
 
     def add(self, child):
         self.children.append(child)
@@ -42,6 +43,30 @@ class Widget:
     def set_label(self, value):
         self.label = value
 
+    def get_frame_clock(self):
+        return self
+
+    def disconnect(self, signal):
+        del self.signals[signal]
+
+    def get_window(self):
+        return self
+
+    def get_display(self):
+        return self
+
+    def sync(self):
+        pass
+
+    def get_default_seat(self):
+        return self
+
+    def get_pointer(self):
+        return self
+
+    def get_window_at_position_double(self):
+        return self.pointer_window, 4, 1
+
     def get_screen(self):
         return SimpleNamespace(get_rgba_visual=lambda: "rgba")
 
@@ -52,7 +77,7 @@ class Widget:
         raise AttributeError(name)
 
 
-def test_native_panel_buttons_and_exclusive_edge_input_geometry():
+def make_panel():
     css = []
     gtk = SimpleNamespace(
         Window=Widget,
@@ -66,12 +91,14 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
     gdk = SimpleNamespace(
         EventMask=SimpleNamespace(
             ENTER_NOTIFY_MASK=1,
+            LEAVE_NOTIFY_MASK=16,
             BUTTON_PRESS_MASK=2,
             TOUCH_MASK=4,
             POINTER_MOTION_MASK=8,
         ),
         EventType=SimpleNamespace(
             ENTER_NOTIFY="enter",
+            LEAVE_NOTIFY="leave",
             MOTION_NOTIFY="motion",
             BUTTON_PRESS="press",
             TOUCH_BEGIN="touch",
@@ -101,6 +128,11 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
     )
     events = []
     panel = Panel(gtk, gdk, layer, events.append)
+    return panel, events, settings, css
+
+
+def test_native_panel_buttons_and_exclusive_edge_input_geometry():
+    panel, events, settings, css = make_panel()
     assert not panel.panel.visible and not panel.hotspot.visible
     assert panel.hotspot.properties["set_size_request"] == (1, 8)
     assert settings[panel.hotspot]["set_anchor"] == [
@@ -119,24 +151,6 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
     assert panel.hotspot.visible and not panel.panel.visible
     old = panel.hotspot
 
-    def input_from(window, signal, kind, x=4, *, emulated=False):
-        event = SimpleNamespace(
-            type=kind, x=x, y=1, button=1, get_pointer_emulated=lambda: emulated
-        )
-        assert window.signals[signal](window, event) is True
-
-    input_from(old, "enter-notify-event", "enter")
-    input_from(old, "motion-notify-event", "motion")
-    input_from(old, "motion-notify-event", "motion", x=5)
-    input_from(old, "button-press-event", "press")
-    input_from(old, "touch-event", "touch")
-    input_from(old, "button-press-event", "press", emulated=True)
-    assert events == [
-        "first pointer_enter",
-        "first pointer_move",
-        "first activity",
-        "first activity",
-    ]
     panel.update(ControlState(enabled=True, visible=True, paused=True), "second")
     assert old is not panel.hotspot and "destroy" in old.properties
     assert not panel.hotspot.visible and panel.panel.visible
@@ -151,10 +165,48 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
         assert button.visible
         button.signals["clicked"](button)
     assert events == [f"third {action.value}" for action in panel.controls]
-    panel.update(ControlState(enabled=True), "remap")
-    input_from(panel.hotspot, "enter-notify-event", "enter")
-    input_from(panel.hotspot, "motion-notify-event", "motion")
-    input_from(old, "button-press-event", "press")
-    assert events[-2:] == ["remap pointer_enter", "first activity"]
     panel.update(ControlState(), "disabled")
     assert not panel.panel.visible and not panel.hotspot.visible
+
+
+def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():
+    panel, events, _, _ = make_panel()
+    panel.update(ControlState(enabled=True), "first")
+    old = panel.hotspot
+
+    def input_from(window, signal, kind, x=4, *, emulated=False):
+        event = SimpleNamespace(
+            type=kind, x=x, y=1, button=1, get_pointer_emulated=lambda: emulated
+        )
+        assert window.signals[signal](window, event) is True
+
+    old.pointer_window = None
+    old.signals["after-paint"](old)
+    input_from(old, "enter-notify-event", "enter")
+    input_from(old, "motion-notify-event", "motion")
+    input_from(old, "motion-notify-event", "motion", x=5)
+    input_from(old, "button-press-event", "press")
+    input_from(old, "touch-event", "touch")
+    input_from(old, "button-press-event", "press", emulated=True)
+    assert events == [
+        "first pointer_enter",
+        "first pointer_move",
+        "first activity",
+        "first activity",
+    ]
+    panel.update(ControlState(enabled=True, visible=True), "shown")
+    panel.update(ControlState(enabled=True), "remap")
+    edge = panel.hotspot
+    events.clear()
+    edge.pointer_window = edge
+    edge.signals["after-paint"](edge)
+    input_from(edge, "enter-notify-event", "enter")
+    input_from(edge, "motion-notify-event", "motion")
+    input_from(edge, "enter-notify-event", "enter")
+    assert events == []
+    input_from(edge, "motion-notify-event", "motion", x=5)
+    assert events == ["remap pointer_move"]
+    input_from(edge, "leave-notify-event", "leave")
+    input_from(edge, "enter-notify-event", "enter", x=5)
+    input_from(old, "button-press-event", "press")
+    assert events[-2:] == ["remap pointer_enter", "first activity"]
