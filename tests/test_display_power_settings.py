@@ -81,6 +81,7 @@ def test_invalid_bounds_preserve_complete_policy(database, wake, dwell):
 @pytest.mark.parametrize(
     "assignment",
     [
+        "compatibility_handoff=2",
         "display_power_backend='disabled'",
         "display_power_backend=NULL",
         "display_wake_delay_seconds=-1",
@@ -103,6 +104,7 @@ def test_database_constraints(database, assignment):
 @pytest.mark.parametrize(
     "assignment",
     [
+        "compatibility_handoff=2",
         "display_power_backend='disabled'",
         "display_wake_delay_seconds=0.5",
         "maximum_static_dwell_seconds=0",

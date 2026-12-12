@@ -9,6 +9,18 @@ down_revision = "0013_override_revision"
 
 def upgrade():
     with op.batch_alter_table("application_settings") as batch:
+        batch.add_column(
+            sa.Column(
+                "compatibility_handoff",
+                sa.Integer(),
+                nullable=False,
+                server_default="0",
+            )
+        )
+        batch.create_check_constraint(
+            "compatibility_handoff_bool",
+            "typeof(compatibility_handoff) = 'integer' AND compatibility_handoff IN (0, 1)",
+        )
         batch.drop_constraint("display_power_backend_choice", type_="check")
         batch.alter_column("display_power_backend", type_=sa.String(10))
         batch.create_check_constraint(
