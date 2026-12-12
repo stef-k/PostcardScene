@@ -409,8 +409,10 @@ reserve the old playback keys with `None`. The disposable W-F12 emitter probe
 continues to test transport, not production input authority.
 
 The compact dark control panel unmaps on hide. Its separate 8-logical-pixel
-hotspot maps only while enabled and hidden. Ordinary pointer entry reveals
-chrome. On the utility saver, only movement within the mapped hotspot reveals
+hotspot maps only while enabled and hidden. During ordinary playback, moving
+into or within the hotspot reveals controls. Leaving the pointer parked at the
+edge lets the controls hide and stay hidden, even while paused.
+On the utility saver, only movement within the mapped hotspot reveals
 chrome, while a fresh click or touch can request held-content reveal. There is
 no full-screen interceptor. Suppression disables both surfaces.
 

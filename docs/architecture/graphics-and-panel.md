@@ -256,7 +256,13 @@ hide. A separate transparent **8 logical-pixel bottom-edge** surface enables
 pointer/touch reveal only while controls are hidden and output is not suppressed.
 There is no full-screen hidden interceptor or global pointer observation.
 In the [#115 input contract](runtime-and-scheduling.md#local-action-admission),
-ordinary pointer-enter still shows chrome. A saver hotspot remap or focus
+entering an already mapped hotspot during ordinary playback shows chrome.
+Immediately after the first buffer commit the helper queues a nonblocking
+Wayland sync on GTK’s connection. It samples focus at callback dispatch,
+before later pointer events even in the same socket read. An initial GTK
+enter delivered earlier already established the position. A hotspot
+mapped under a parked pointer establishes its initial position without showing
+chrome or restarting the inactivity interval. A saver hotspot remap or focus
 change under an already positioned pointer is not activation. Use the same
 hotspot and acknowledged input paint for a fresh click or touch to request
 held-content reveal. Local motion on the saver hotspot is chrome-only.
