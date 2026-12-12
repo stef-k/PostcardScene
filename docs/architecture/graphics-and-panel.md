@@ -569,10 +569,35 @@ both reports after the delay. Loss withdraws readiness and restarts timing
 without replay. Release still requires the current Active generation under
 the intent lock. Pause survives. A saved replacement waits through handoff.
 
-Only the coordinator remembers the attempt. Initial Active, restart or adoption
-without a verified Sleep edge cannot authorize wake or playback release.
-Report degraded until a new verified Sleep then Active. No checkpoint, timer,
-model-specific behavior or automatic selection is involved.
+The #218 restart amendment adds one runtime-owned SQLite flag,
+`application_settings.compatibility_handoff` (0 or 1, initially 0). Display
+saves preserve it. Before taking a combined Sleep, including an already-Off
+output, commit the flag before probing or commanding Signal. An Active startup
+probe is read-only. Off or degraded evidence requires retaining responsibility.
+A provisional owner with no Sleep, Off, uncertainty or command can accept
+another explicit backend even when Signal is unavailable. The replacement
+must establish its own readiness.
+
+A set flag overrides the saved preference through process and host restart.
+It conveys no edge, attempt, route, timing or positive evidence. Initial Active
+without a verified edge holds playback and issues no wake. A new owner must
+observe Off in current Sleep before a subsequent Active can wake. Neither a
+CEC report nor elapsed time authorizes replay.
+
+The explicit Signal-only exit uses that same verified edge. Elect it at the
+first Active reconciliation with Signal only saved. Keep Signal selected,
+require current On and the full delay, and issue no CEC power command.
+Physical power remains unknown. A save after a possible dispatch cannot
+convert the current attempt into this exit. Reversing the exit choice before
+completion requires another edge or restoring the Signal-only choice.
+
+Clear the flag after the full applicable handshake and before publishing
+readiness. Use short transactions outside the intent lock and hardware calls.
+Compare the settings snapshot inside the write transaction. A racing save,
+database failure or uncertain commit withholds admission until reconciliation
+reads durable authority again. Recheck generation after commit and at actual
+release. A crash before clearance can require another Sleep cycle. After
+clearance the next owner can follow the saved policy normally.
 
 ### Live panel ownership (#113)
 

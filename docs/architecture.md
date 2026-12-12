@@ -162,7 +162,9 @@ logging; see the [installed service contract](operations/runtime.md#installed-ru
 with the #131 entry point and identity, bounded supervision and restricted filesystem/
 device authority. #26 retains installation and provisioning ownership. #124 connects one shared
 output monitor with [serialized signal-power coordination](architecture/graphics-and-panel.md#shared-display-mutation-124);
-physical graphics validation is recorded in #66. Managed Ubuntu playback is
+physical graphics validation is recorded in #66. For [compatibility wake](architecture/graphics-and-panel.md#compatibility-mode-218),
+the panel coordinator persists unresolved responsibility across restart. Only
+the live owner can establish a fresh wake edge and readiness. Managed Ubuntu playback is
 opt-in and uses signed Google Chrome Stable ARM64.
 
 A Chromium, cataloging, source, or media failure must be recoverable without losing access to the web administration interface. Restarting the control plane should not unnecessarily destroy the active display session.

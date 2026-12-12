@@ -54,6 +54,9 @@
       {% if s.active_backend == 'signal_cec' %}
         <p>HDMI signal: {{ s.signal }}. CEC-reported power state: {{ s.physical }}. Physical panel state unknown.</p>
         {% if s.reason == 'awaiting_sleep' %}<p>Playback release requires a verified Sleep followed by Active. Check Schedule.</p>{% endif %}
+        {% if s.state == 'degraded' %}
+          <p>To leave this mode without managed CEC, save HDMI signal only. Use Schedule to enter Sleep, verify Signal Off and ready, then return to Active. You may need the TV remote.</p>
+        {% endif %}
       {% elif s.evidence == 'physical' and s.physical != 'unknown' %}
         {% if is_cec %}
           <p class="fw-semibold">CEC-reported power state: {{ s.physical }}</p>

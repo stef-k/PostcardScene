@@ -137,7 +137,9 @@ def test_ambiguous_dispatch_restart_and_new_transition(rig, saved, reply):
     if saved == "signal_cec":
         replies["status"] = cec_reply(1)
         worker._tick()
-        assert not worker.release_if_ready(current, lambda: pytest.fail("lost readiness"))
+        assert not worker.release_if_ready(
+            current, lambda: pytest.fail("lost readiness")
+        )
     else:
         worker._tick()
         assert worker.status.active_backend == Kind.CEC

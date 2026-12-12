@@ -731,7 +731,8 @@ Active restores HDMI before one directed Image View On. Playback release
 requires verified transmission, fresh CEC On, current HDMI On and the wake
 delay. Pause remains in effect. The signal and CEC readings are separate.
 Neither confirms what you see. Changing the saved mode during Sleep leaves
-the applied mode responsible through wake.
+the applied mode responsible through wake, even after a runtime restart or
+host reboot. The saved mode can differ from the applied mode during recovery.
 
 ### Troubleshoot panel status
 
@@ -761,7 +762,21 @@ A recovering route can take several polls. An uncertain wake cannot be repeated
 in the same Active interval. **Awaiting sleep** means the runtime lacks a new
 transition, including after restart in Active. Use Schedule to enter Sleep,
 verify Signal Off and ready, then return to Active. Restarting or refreshing
-cannot supply missing wake evidence. Integrated hardware qualification remains #116.
+cannot supply missing wake evidence.
+
+To leave this mode without managed CEC, save **HDMI signal only**. If the
+runtime already took responsibility for Sleep or wake, use Schedule to enter
+Sleep, refresh status until Signal is Off and ready, then return to Active.
+Leave Signal only selected through the wake delay. This restores HDMI without
+sending CEC power commands. The TV may still need its remote. If Signal
+cannot be verified, repair the output first. Saving Automatic, CEC or DDC/CI
+cannot bypass this hold. Before any such responsibility, an explicit working
+backend can replace unavailable Signal directly.
+
+Restoring a backup keeps any outstanding hold recorded in it. An older
+backup cannot account for commands sent after capture. Check the actual TV
+and the host's local enrollment before resuming scheduled operation.
+Integrated hardware qualification remains #116.
 
 ## Utility screensaver (#115)
 
