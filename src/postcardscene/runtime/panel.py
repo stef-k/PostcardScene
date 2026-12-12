@@ -5,7 +5,6 @@ from concurrent.futures import Future
 from dataclasses import replace
 from threading import Event, Lock, Thread
 from time import monotonic
-from typing import Literal
 
 from postcardscene.power import (
     CecBackend,
@@ -59,7 +58,7 @@ class PanelCoordinator:
         self.database = database
         self._policy = None  # Detached snapshot owned by the reconciliation thread.
         self._controls = controls
-        self._wake = WakeState()
+        self._wake = WakeState(handoff="startup" if wait_for_operating else None)
         self.stop_event = stop_event
         self._backends = (cec, ddc, signal)
         self._provisioning = (
@@ -70,9 +69,6 @@ class PanelCoordinator:
         self._changed = Event()
         self._status = PanelStatus(
             operating_active=None if wait_for_operating else True
-        )
-        self._signal_handoff: Literal["startup", "wake"] | None = (
-            "startup" if wait_for_operating else None
         )
         self._failure = None
         self._generation = 0
@@ -118,7 +114,7 @@ class PanelCoordinator:
         """Yield #63 output mutation to the panel through a signal sleep/wake."""
         with self._lock:
             s = self._status
-            return s.signal_sleep_owned or self._signal_handoff is not None
+            return s.signal_sleep_owned or self._wake.handoff is not None
 
     def _hold_signal_for_sleep(self):
         # Called under the intent lock, so a reversal cannot open a gap
@@ -127,7 +123,7 @@ class PanelCoordinator:
         if s.operating_active is False:
             self._wake.verified_at = None
             if s.active_backend in {None, Kind.SIGNAL, "signal_cec"}:
-                self._signal_handoff = "wake"
+                self._wake.handoff = "wake"
 
     @property
     def failure(self):
@@ -301,7 +297,7 @@ class PanelCoordinator:
                 cancelled = self._pass_cancelled(self._clock())
                 # A cancelled first Signal probe cannot release a held output.
                 held_signal = (
-                    backend.kind == Kind.SIGNAL and self._signal_handoff is not None
+                    backend.kind == Kind.SIGNAL and self._wake.handoff is not None
                 )
                 if candidate and (
                     not cancelled or (held_signal and not self.stop_event.is_set())
@@ -324,7 +320,7 @@ class PanelCoordinator:
         self._selection_choice = choice
         kind = backend.kind if backend is not None else None
         if kind in {Kind.CEC, Kind.DDC}:
-            self._signal_handoff = None
+            self._wake.handoff = None
         if choice == "signal_cec":
             kind = choice
         if replacing or kind != self._status.active_backend:
@@ -343,27 +339,10 @@ class PanelCoordinator:
                 return False
             if self._policy.compatibility_handoff:
                 return False
-            if self._selection_choice == "signal_cec" and self._wake.cec:
-                if not self._wake.cec.completed:
-                    return False
-            if self._selection_choice == "signal_cec" and self._wake.cec is None:
-                return (
-                    active
-                    and not self._command_issued
-                    and self._signal_handoff != "wake"
-                    and (result.status == Status.UNAVAILABLE or matches(result, True))
-                    and choice in {"cec", "ddc", "signal"}
-                )
             if result.backend == Kind.SIGNAL:
-                if self._signal_handoff == "wake" or matches(result, False):
-                    return False
-                if self._signal_handoff == "startup":
-                    return (
-                        active
-                        and not self._command_issued
-                        and result.status == Status.UNAVAILABLE
-                        and choice not in {"auto", self._selection_choice}
-                    )
+                return self._wake.can_replace_signal(
+                    self._selection_choice, choice, result, active, self._command_issued
+                )
             return (
                 not self._command_issued or (active and matches(result, True))
             ) and (
@@ -384,11 +363,11 @@ class PanelCoordinator:
             if active and result.backend == Kind.SIGNAL:
                 # Definitive unavailability alone does not acquire wake authority.
                 if matches(result, False) or (
-                    self._signal_handoff == "startup"
+                    self._wake.handoff == "startup"
                     and result.status != Status.UNAVAILABLE
                     and result.reason != Reason.AWAITING_SLEEP
                 ):
-                    self._signal_handoff = "wake"
+                    self._wake.handoff = "wake"
         return cancelled
 
     def _request_cec_wake(self, wake=None):
@@ -427,17 +406,16 @@ class PanelCoordinator:
             else settings.display_power_backend
         )
         with self._lock:
-            wake = self._wake.cec if active else None
-            if (
-                wake
-                and self._selection_choice == "signal_cec"
-                and wake.signal_only is None
-            ):
-                # Only a new verified Sleep edge can elect the Signal-only exit.
-                wake.signal_only = settings.display_power_backend == "signal"
+            wake = self._wake.for_pass(active, self._selection_choice, settings)
+            if settings.compatibility_handoff:
+                self._wake.handoff = "wake"
         if not active and self._selection_choice == "signal_cec":
             self._change_handoff(True)
-        if wake is not None and self._selection_choice != "signal_cec":
+        if settings.compatibility_handoff and self._selection_choice != "signal_cec":
+            # Also covers a lost commit acknowledgement while changing owners.
+            result = self._select("signal_cec", active)
+            wake = None
+        elif wake is not None and self._selection_choice != "signal_cec":
             if choice in {"ddc", "signal", "signal_cec"} and not self._command_issued:
                 # Explicit replacement is still possible before any power command.
                 result = self._select(choice, active)
@@ -492,7 +470,13 @@ class PanelCoordinator:
         # check is part of every managed request and subsequent observation.
         if wake is None and signal.status == Status.SIGNAL_ONLY:
             return replace(signal, status=Status.DEGRADED, reason=Reason.AWAITING_SLEEP)
-        if not matches(signal, True) or wake.signal_only:
+        if not matches(signal, True):
+            return signal
+        if wake.signal_only:
+            if self._policy.display_power_backend != "signal":
+                return replace(
+                    signal, status=Status.DEGRADED, reason=Reason.AWAITING_SLEEP
+                )
             return signal
         if self._provisioning is None:
             return replace(signal, status=Status.DEGRADED, reason=Reason.NOT_CONFIGURED)
@@ -509,11 +493,12 @@ class PanelCoordinator:
             return self._request_cec_wake()
         if self._selected.kind == Kind.SIGNAL:
             with self._lock:
-                self._signal_handoff = "wake"
+                self._wake.handoff = "wake"
                 if not active:
                     self._status = replace(self._status, signal_sleep_owned=True)
-        self._command_issued = True
-        self._wake.pending = active
+        with self._lock:
+            self._command_issued = True
+            self._wake.pending = active
         return self._call(self._selected, "request_on" if active else "request_off")
 
     def _readiness(self, result, active, wake_delay):
@@ -525,9 +510,9 @@ class PanelCoordinator:
                 return False
             self._status = self._status.observed(result)
             signal_owned = self._status.signal_sleep_owned
-            if self._wake.waiting(
-                self._status, matched, self._signal_handoff, now, wake_delay
-            ):
+            if active and matched and self._wake.cec is not None:
+                self._usable = True
+            if self._wake.waiting(self._status, matched, now, wake_delay):
                 self._status = replace(
                     self._status, state="starting", reason="wake_delay"
                 )
@@ -541,13 +526,11 @@ class PanelCoordinator:
                 self._wake.verified_at = None
                 return False
             if active and matched:
-                if self._wake.cec is not None:
-                    self._usable = True
                 if self._wake.complete(signal):
                     self._selection_choice = "signal"
                     self._status = replace(self._status, active_backend=Kind.SIGNAL)
             if signal and active and matched:
-                self._signal_handoff = None
+                self._wake.handoff = None
                 signal_owned = False
             self._status = replace(
                 self._status,

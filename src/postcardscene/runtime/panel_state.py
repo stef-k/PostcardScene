@@ -92,6 +92,7 @@ class CecWake:
 class WakeState:
     """Continuous-owner transition evidence, changed under the panel intent lock."""
 
+    handoff: Literal["startup", "wake"] | None = None
     verified_sleep: bool = False
     pending: bool = False
     verified_at: float | None = None
@@ -106,7 +107,36 @@ class WakeState:
         self.cec = CecWake() if active and armed else None
         self.verified_sleep = False
 
-    def waiting(self, status, matched, handoff, now, delay):
+    def for_pass(self, active, applied, settings):
+        """Elect Signal-only recovery once, before the edge can dispatch CEC."""
+        if not active:
+            return None
+        if self.cec and applied == "signal_cec" and self.cec.signal_only is None:
+            self.cec.signal_only = settings.display_power_backend == "signal"
+        return self.cec
+
+    def can_replace_signal(self, applied, choice, result, active, issued):
+        """Evaluate Signal selection only after excluding durable and pending holds."""
+        if self.handoff == "wake" or matches(result, False):
+            return False
+        if applied == "signal_cec":
+            if self.cec is None:
+                return (
+                    active
+                    and not issued
+                    and choice in {"cec", "ddc", "signal"}
+                    and (result.status == Status.UNAVAILABLE or matches(result, True))
+                )
+            if not self.cec.completed:
+                return False
+        unavailable = not issued and result.status == Status.UNAVAILABLE
+        if self.handoff == "startup":
+            return active and unavailable and choice not in {"auto", applied}
+        if choice == applied:
+            return choice == "auto" and unavailable
+        return not issued or (active and matches(result, True))
+
+    def waiting(self, status, matched, now, delay):
         if not status.operating_active:
             # HPD loss after verified Off does not erase the continuous Sleep edge.
             if status.active_backend == "signal_cec" and matched:
@@ -117,7 +147,7 @@ class WakeState:
         if not matched or not (
             self.pending
             or (self.cec and not self.cec.completed)
-            or (signal and (status.signal_sleep_owned or handoff == "wake"))
+            or (signal and (status.signal_sleep_owned or self.handoff == "wake"))
         ):
             return False
         if signal:
