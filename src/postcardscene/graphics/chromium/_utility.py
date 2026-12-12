@@ -9,7 +9,7 @@ html, body { margin: 0; width: 100%; height: 100%; background: black; overflow: 
 main { position: absolute; inset: 7%; }
 section {
     position: absolute; width: max-content; max-width: 100%; text-align: center;
-    overflow-wrap: anywhere; font: clamp(14px, 2vmin, 38px)/1.35 system-ui, sans-serif;
+    overflow-wrap: anywhere; font: clamp(16px, 2.4vmin, 46px)/1.35 system-ui, sans-serif;
     color: #777; animation: drift 256s linear infinite;
 }
 section[hidden] { display: none; }

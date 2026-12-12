@@ -797,9 +797,14 @@ a limit, not a disable switch.
 
 When eligible static content has stayed unchanged for the configured duration,
 running playback tries to show different content first. If it cannot, or if
-playback is paused at expiry, the existing SceneCanvas shows a small, slowly
-moving local clock, date and weekday on black. Repeating the same content does
+playback is paused at expiry, the existing SceneCanvas shows a dim clock, date and
+weekday moving slowly on black. Repeating the same content does
 not restart its age. Healthy running video keeps its normal playback behavior.
+
+The clock and date use the application timezone, including daylight saving
+changes. Text scales with the display and stays inside a 7% margin. V0 has
+no language or region preference, so the saver always uses British English
+(`en-GB`) and a 24-hour clock, even when the host uses a different locale.
 
 While a web page's static interval is active, automatic progression and
 Previous/Next skip candidates with the same configured URL, even before the
