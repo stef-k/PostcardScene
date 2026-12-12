@@ -348,6 +348,10 @@ class PanelCoordinator:
                 or self._status.signal_sleep_owned
             ):
                 return False
+            if self._selection_choice == "signal_cec" and active:
+                # A signal observation alone cannot authorize a policy handoff.
+                if self._cec_wake is None or not self._cec_wake.completed:
+                    return False
             if result.backend == Kind.SIGNAL:
                 if self._signal_handoff == "wake" or matches(result, False):
                     return False
@@ -355,10 +359,7 @@ class PanelCoordinator:
                     return (
                         active
                         and not self._command_issued
-                        and (
-                            result.status == Status.UNAVAILABLE
-                            or self._selection_choice == "signal_cec"
-                        )
+                        and result.status == Status.UNAVAILABLE
                         and choice not in {"auto", self._selection_choice}
                     )
             return (
@@ -383,7 +384,6 @@ class PanelCoordinator:
                 if matches(result, False) or (
                     self._signal_handoff == "startup"
                     and result.status != Status.UNAVAILABLE
-                    and result.reason != Reason.AWAITING_SLEEP
                 ):
                     self._signal_handoff = "wake"
         return cancelled
@@ -510,9 +510,10 @@ class PanelCoordinator:
             self._status = self._status.observed(result)
             signal_owned = self._status.signal_sleep_owned
             if not active:
-                self._verified_sleep = (
-                    self._selection_choice == "signal_cec" and matched
-                )
+                # HPD can disappear after verified Off. That does not erase
+                # this owner's Sleep edge or supply any future On evidence.
+                if self._selection_choice == "signal_cec" and matched:
+                    self._verified_sleep = True
                 self._wake_pending = False
             elif matched and (
                 self._wake_pending
@@ -577,6 +578,8 @@ class PanelCoordinator:
         )
         if self._cancelled():
             if self._clock() >= self._deadline:
+                with self._lock:
+                    self._wake_verified_at = None
                 self._publish(
                     generation=generation,
                     state="degraded",

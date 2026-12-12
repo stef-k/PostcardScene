@@ -64,6 +64,9 @@ def test_recovery_delay_and_current_evidence(rig):
     assert apply(worker, False).result() == Outcome.READY
     assert signal.state == State.OFF and not calls
     set_display_power_settings(worker.database, "ddc", 2, 1800)
+    signal.failure = Status.UNAVAILABLE
+    worker._tick()  # Loss after verified Sleep, before the schedule reverses.
+    signal.failure = None
     info = replies["info"]
     replies["info"] = b"managed-cec pending\n"
     assert apply(worker, True).result() == Outcome.DEGRADED
@@ -128,3 +131,35 @@ def test_superseded_signal_restore_cannot_dispatch(rig):
     assert apply(worker, True).result() == Outcome.SUPERSEDED
     worker._tick()
     assert signal.state == State.OFF and not calls
+
+
+def test_cancel_after_dispatch_and_lose_route_during_handshake(rig, monkeypatch):
+    start, signal, calls, replies, now = rig
+    worker = start()
+    apply(worker, False)
+    cec = worker._provisioning
+    send = cec.request_on
+    retry = []
+
+    def supersede(cancelled):
+        result = send(cancelled)
+        retry.append(worker.apply_operating(True))
+        return result
+
+    monkeypatch.setattr(cec, "request_on", supersede)
+    assert apply(worker, True).result() == Outcome.SUPERSEDED
+    worker._tick()
+    assert worker.status.reason == "wake_delay"
+    now[0] = 2
+    info = replies.pop("info")
+    replies["info"] = b"managed-cec unavailable\n"
+    worker._tick()
+    assert retry[0].result() == Outcome.DEGRADED
+    assert worker.status.physical == State.UNKNOWN
+    replies["info"] = info
+    current = apply(worker, True)
+    assert not current.done()
+    now[0] = 4
+    worker._tick()
+    assert current.result() == Outcome.READY
+    assert calls.count("wake") == 1
