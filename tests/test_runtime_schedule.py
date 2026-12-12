@@ -9,6 +9,7 @@ from test_graphics_output import display as display
 from test_output_monitor import joined_signal as joined_signal
 from test_output_monitor import signal_output as signal_output
 from test_panel_coordinator import Backend
+from test_power_backends import CEC_ACK, CEC_INFO, cec_reply
 from test_runtime_playback import _web_scenes, wait_for
 from test_runtime_playback import configured as configured
 from test_runtime_playback import endpoints as endpoints
@@ -31,7 +32,9 @@ from postcardscene.settings import set_display_power_settings, set_timezone
 
 
 @pytest.fixture
-def scheduled_host(catalog, managed_configuration, endpoints, tmp_path, monkeypatch):
+def scheduled_host(
+    catalog, managed_configuration, endpoints, tmp_path, monkeypatch, request
+):
     database, _, _, policy = catalog
     _, ready = managed_configuration
     ready.set()
@@ -42,12 +45,31 @@ def scheduled_host(catalog, managed_configuration, endpoints, tmp_path, monkeypa
         "postcardscene.runtime.PanelControl",
         lambda panel, stop: PanelControl(panel, stop, tmp_path / "panel.sock"),
     )
-    set_display_power_settings(database, "signal", 0, 1800)
+    mode = getattr(request, "param", "signal")
+    config = {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True}
+    if mode == "signal_cec":
+        config.update(CEC_PROVISION_PLAYBACK=True, DISPLAY_CONNECTOR="HDMI-A-2")
+    set_display_power_settings(database, mode, 0, 1800)
     host = RuntimeHost(
         database,
         policy,
-        {"PLAYBACK_LAUNCH": "managed", "PANEL_POWER_RUNTIME_ENABLED": True},
+        config,
     )
+    if mode == "signal_cec":
+
+        def run(args, env, cancelled, *, program):
+            if args[2] == "wake":
+                assert signal.state == State.ON
+                signal.calls.append("wake")
+            return {
+                "claim": b"managed-cec ready\n",
+                "check": b"managed-cec ready\n",
+                "info": b"route cec7:5:56:12288:4\n" + CEC_INFO,
+                "wake": CEC_ACK,
+                "status": cec_reply(0),
+            }[args[2]]
+
+        monkeypatch.setattr(host.panel_coordinator._provisioning._command, "run", run)
     # Keep WAL open without a transaction. These tests exercise owner ordering,
     # while the schedule worker tests cover contention during connection setup.
     with database.engine.connect():
@@ -106,6 +128,7 @@ def test_unreadable_startup_schedule_holds_media_and_panel(
     assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 
+@pytest.mark.parametrize("scheduled_host", ["signal", "signal_cec"], indirect=True)
 def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     scheduled_host, endpoints, monkeypatch
 ):
@@ -118,7 +141,8 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     monkeypatch.setattr(
         host.controls.overlay, "update", lambda state, **_: overlay_states.append(state)
     )
-    set_display_power_settings(db, "signal", 1, 1800)
+    combined = panel._provisioning is not None
+    set_display_power_settings(db, "signal_cec" if combined else "signal", 1, 1800)
     set_timezone(db, "UTC")
     replace_operating_schedule(db, True, (WeeklyWindow(0, 600, 660),))
     start = datetime(2026, 1, 5, 9, 59, tzinfo=UTC)
@@ -162,7 +186,8 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         web = endpoints.browsers[BrowserContext.UNTRUSTED_WEB]
         signal.hook = lambda method, _: (
             pytest.fail("panel slept before presentation retirement")
-            if method == "off" and web.url
+            if method == "off"
+            and (web.url or (combined and overlay_states[-1].enabled))
             else None
         )
 
@@ -182,6 +207,7 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         tick(False)
         transitions = [c for c in signal.calls if c in {"on", "off"}]
         assert transitions == ["on", "off", "on", "off"]
+        assert signal.calls.count("wake") == (2 if combined else 0)
     finally:
         host.request_shutdown()
         owner.join(8)

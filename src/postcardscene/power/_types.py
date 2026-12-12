@@ -11,6 +11,7 @@ class State(StrEnum):
 
 
 class Reason(StrEnum):
+    AWAITING_SLEEP = "awaiting_sleep"
     CONFIRMED = "confirmed"
     SIGNAL_ONLY = "signal_only"
     NOT_CONFIGURED = "not_configured"
