@@ -99,6 +99,27 @@ class WakeState:
     verified_at: float | None = None
     cec: CecWake | None = None
 
+    def unused_probe(self, applied, issued):
+        return (
+            applied == "signal_cec"
+            and self.handoff != "wake"
+            and self.cec is None
+            and not issued
+        )
+
+    def consume_discharge(self, wake, applied, issued, retry):
+        """Consume this Active pass's definitive probe or verified wake evidence."""
+        if wake is None:
+            if not self.unused_probe(applied, issued) or (
+                retry and not self.unused_reservation
+            ):
+                return False
+        elif self.cec is not wake or (not wake.completed and self.verified_at is None):
+            return False
+        self.unused_reservation = False
+        self.verified_at = None
+        return True
+
     def hold_signal_for_sleep(self, status):
         # Called under the intent lock, so a reversal cannot open a gap
         # between a sleep intent and the panel's next readback.

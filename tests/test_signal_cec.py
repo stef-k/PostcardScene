@@ -1,11 +1,14 @@
 """One Signal owner and the managed CEC command boundary on a scheduled edge."""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import get_context
 from threading import Event
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from test_panel_coordinator import Backend
 from test_power_backends import CEC_ACK, CEC_INFO, cec_reply
 
@@ -249,15 +252,17 @@ def test_busy_acquisition_and_racing_display_save_at_discharge(rig):
     )
 
 
-@pytest.mark.parametrize("boundary", ["acquire", "delay", "clear"])
+@pytest.mark.parametrize("boundary", ["acquire", "delay", "clear", "lost_clear"])
 def test_restart_at_commit_or_delay(rig, monkeypatch, boundary):
     start, signal, calls, _, now = rig
     worker = start()
     commit = panel.set_compatibility_handoff
 
-    def interrupt(db, policy, pending):
-        commit(db, policy, pending)
-        if boundary == "acquire" and pending:
+    def interrupt(db, policy, pending, **kwargs):
+        commit(db, policy, pending, **kwargs)
+        if (boundary == "acquire" and pending) or (
+            boundary == "lost_clear" and not pending
+        ):
             raise OSError("commit acknowledgement lost")
         if boundary == "clear" and not pending:
             worker.apply_operating(False)
@@ -271,13 +276,16 @@ def test_restart_at_commit_or_delay(rig, monkeypatch, boundary):
         assert sleep.result(0) == Outcome.READY
         active = apply(worker, True)
         assert not active.done()
-        if boundary == "clear":
+        if boundary != "delay":
             now[0] = 2
             worker._tick()
-            assert active.result(0) == Outcome.SUPERSEDED
+            expected = Outcome.SUPERSEDED if boundary == "clear" else Outcome.DEGRADED
+            assert active.result(0) == expected
             assert not worker.release_if_ready(active, lambda: pytest.fail("stale"))
     worker = start()
-    expected = Outcome.READY if boundary == "clear" else Outcome.DEGRADED
+    expected = (
+        Outcome.READY if boundary in {"clear", "lost_clear"} else Outcome.DEGRADED
+    )
     assert apply(worker, True).result(0) == expected
     assert calls.count("wake") == (0 if boundary == "acquire" else 1)
 
@@ -412,3 +420,63 @@ def test_unused_startup_reservation(rig, race):
     worker._tick()
     assert worker.status.active_backend == replacement.kind
     assert worker.release_if_ready(active, lambda: None)
+
+
+@pytest.mark.parametrize("stage", ["initial", "retry", "handshake"])
+@pytest.mark.parametrize("order", ["sleep", "sleep_active", "authorized"])
+def test_sleep_orders_guard_discharge_across_restart(rig, stage, order):
+    start, signal, calls, _, now = rig
+    worker = start()
+    other = Database(worker.database.path)
+    if stage == "handshake":
+        assert apply(worker, False).result(0) == Outcome.READY
+        active = apply(worker, True)
+        now[0] = 2
+    else:
+        signal.failure = Status.UNAVAILABLE
+        active = worker.apply_operating(True)
+        if stage == "retry":
+            signal.hook = lambda *_: set_display_power_settings(other, "cec", 7, 700)
+            worker._tick()
+            signal.hook = None
+            assert worker.status.reason == "settings_unavailable"
+
+    paused, resume = Event(), Event()
+
+    def barrier(connection, cursor, statement, *args):
+        if paused.is_set() or not signal.calls:
+            return
+        if order == "authorized":
+            if not statement.startswith("UPDATE application_settings"):
+                return
+        elif statement != "BEGIN IMMEDIATE":
+            return
+        paused.set()
+        assert resume.wait(5)
+
+    event.listen(Engine, "before_cursor_execute", barrier)
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            tick = pool.submit(worker._tick)
+            try:
+                assert paused.wait(5)
+                worker.apply_operating(False)
+                assert worker.intentional_signal_sleep
+                if order == "sleep_active":
+                    worker.apply_operating(True)
+                assert get_display_power_settings(other).compatibility_handoff
+            finally:
+                resume.set()
+            tick.result(5)
+    finally:
+        event.remove(Engine, "before_cursor_execute", barrier)
+    assert not worker.release_if_ready(active, lambda: pytest.fail("stale"))
+    assert calls.count("wake") == int(stage == "handshake")
+    set_display_power_settings(other, "cec", 7, 700)
+    assert get_display_power_settings(other).compatibility_handoff == (
+        order != "authorized"
+    )
+    if order == "authorized":
+        assert reopen_active(other.path) == (Outcome.READY, [], ["probe"], True)
+    else:
+        assert reopen_active(other.path) == (Outcome.DEGRADED, ["probe"], [], False)

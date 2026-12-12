@@ -1,5 +1,6 @@
 """Typed appliance settings, owned by explicit short database transactions."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -235,11 +236,17 @@ def set_display_power_settings(
 
 
 def set_compatibility_handoff(
-    database: Database, expected: DisplayPowerSettings, pending: bool
+    database: Database,
+    expected: DisplayPowerSettings,
+    pending: bool,
+    *,
+    authorize_clear: Callable[[], bool] | None = None,
 ) -> None:
-    """Panel owner only. Reconcile again if a Display save raced the handshake."""
+    """Only the panel owner may clear, via an in-memory decision under the writer."""
     with database.transaction(write=True, nowait=True) as session:
         current = read_display_power_settings(session)
         if current != expected:
             raise DatabaseError("Display policy changed during handoff.")
+        if not pending and (authorize_clear is None or not authorize_clear()):
+            raise DatabaseError("Panel handoff discharge superseded.")
         session.get(ApplicationSettings, 1).compatibility_handoff = int(pending)

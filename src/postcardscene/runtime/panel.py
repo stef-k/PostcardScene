@@ -215,20 +215,18 @@ class PanelCoordinator:
         )
 
     def _call(self, backend, method, *, selecting=None):
-        if self._cancelled():
+        # A probe belongs to the candidate. Later reads use the selected owner.
+        combined = (
+            backend.kind == Kind.SIGNAL
+            and (selecting or self._selection_choice) == "signal_cec"
+        )
+        if self._cancelled() or (combined and not self._change_handoff(True)):
             return PowerResult(
                 backend.kind,
                 Status.CANCELLED,
                 Reason.CANCELLED,
                 transmission=Transmission.NOT_SENT,
             )
-        # A probe belongs to the candidate. Every later Signal call, including
-        # the final post-CEC read, belongs to the selected owner.
-        if (
-            backend.kind == Kind.SIGNAL
-            and (selecting or self._selection_choice) == "signal_cec"
-        ):
-            self._change_handoff(True)
         result = getattr(backend, method)(self._cancelled)
         if result.cleanup_failed or result.status == Status.CLEANUP_FAILED:
             self._fatal("cleanup_failed")
@@ -270,29 +268,35 @@ class PanelCoordinator:
             evidence="none",
         )
 
-    def _change_handoff(self, pending):
+    def _change_handoff(self, pending, wake=None, *, retry=False):
         if self._policy.compatibility_handoff == pending:
-            return
+            return True
+
+        def authorize():
+            # The writer has validated the snapshot. Later Sleep owns a new
+            # obligation even if this transaction has yet to commit.
+            with self._lock:
+                return (
+                    not self._pass_cancelled(self._clock())
+                    and self._status.operating_active
+                    and self._wake.consume_discharge(
+                        wake, self._selection_choice, self._command_issued, retry
+                    )
+                )
+
         try:
-            set_compatibility_handoff(self.database, self._policy, pending)
+            set_compatibility_handoff(
+                self.database, self._policy, pending, authorize_clear=authorize
+            )
         except Exception as error:
+            if not pending and wake is None:
+                with self._lock:
+                    self._wake.unused_reservation = self._wake.unused_probe(
+                        self._selection_choice, self._command_issued
+                    )
             raise _HandoffUnavailable from error
         self._policy = replace(self._policy, compatibility_handoff=int(pending))
-
-    def _return_reservation(self):
-        # Both provisional return and replacement follow a definitive read.
-        # Only a failed return before any responsibility can skip renewed evidence.
-        try:
-            self._change_handoff(False)
-        except _HandoffUnavailable:
-            with self._lock:
-                self._wake.unused_reservation = (
-                    self._selection_choice == "signal_cec"
-                    and self._wake.handoff != "wake"
-                    and self._wake.cec is None
-                    and not self._command_issued
-                )
-            raise
+        return not self._cancelled()
 
     def _select(self, choice):
         candidates = self._backends
@@ -431,7 +435,8 @@ class PanelCoordinator:
         else:
             result = self._call(self._selected, "observe")
             if self._can_replace(settings, result, active):
-                self._return_reservation()
+                if not self._change_handoff(False, wake):
+                    return False
                 result = self._select(choice)
         if (
             not active
@@ -442,18 +447,16 @@ class PanelCoordinator:
             # Observing an already-off output establishes sleep ownership too.
             self._publish(signal_sleep_owned=True)
         with self._lock:
-            cancelled = self._observation_cancelled(result, active, self._clock())
-            provisional = self._wake.handoff != "wake"
-        if cancelled:
-            return False
-        if (
-            active
-            and self._selection_choice == "signal_cec"
-            and wake is None
-            and provisional
-            and (matches(result, True) or result.status == Status.UNAVAILABLE)
+            if self._observation_cancelled(result, active, self._clock()):
+                return False
+            provisional = active and self._wake.unused_probe(
+                self._selection_choice, self._command_issued
+            )
+        if provisional and (
+            matches(result, True) or result.status == Status.UNAVAILABLE
         ):
-            self._return_reservation()
+            if not self._change_handoff(False):
+                return False
         if result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}:
             self._usable = True
         if (
@@ -513,7 +516,8 @@ class PanelCoordinator:
                 return False
             self._status = self._status.observed(result)
             signal_owned = self._status.signal_sleep_owned
-            if active and matched and self._wake.cec is not None:
+            wake = self._wake.cec
+            if active and matched and wake is not None:
                 self._usable = True
             if self._wake.waiting(self._status, matched, now, wake_delay):
                 self._status = replace(
@@ -521,9 +525,7 @@ class PanelCoordinator:
                 )
                 return None
         if signal and active and matched and self._policy.compatibility_handoff:
-            # Only negative responsibility survives a crash. Never hold the intent
-            # lock across SQLite work, or publish readiness before commit.
-            self._change_handoff(False)
+            self._change_handoff(False, wake)
         with self._lock:
             if self._pass_cancelled(self._clock()):
                 self._wake.verified_at = None
@@ -563,18 +565,16 @@ class PanelCoordinator:
         self._publish(configured_backend=settings.display_power_backend)
         with self._lock:
             generation, active = self._generation, self._status.operating_active
+            if not settings.compatibility_handoff:
+                # A previous return may have committed without acknowledgement.
+                self._wake.unused_reservation = False
             retry = self._wake.unused_reservation
         self._pass_generation = generation
         try:
             if retry:
-                # The single owner must settle this reservation against the
-                # fresh snapshot before any further observation or command.
-                if self._cancelled():
+                if not self._change_handoff(False, retry=True):
                     return
-                self._change_handoff(False)
                 settings = self._policy
-                with self._lock:
-                    self._wake.unused_reservation = False
             if self._provisioning is not None:
                 self._call(self._provisioning, "reconcile_claim")
             if active is None:
