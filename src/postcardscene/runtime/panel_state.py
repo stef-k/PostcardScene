@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Literal
 
-from postcardscene.power import Kind, Reason, State, Status
+from postcardscene.power import Kind, PowerResult, Reason, State, Status, Transmission
 
 
 class Outcome(StrEnum):
@@ -67,3 +67,72 @@ def signal_readiness(signal, report):
     else:
         status, reason = Status.SIGNAL_ONLY, Reason.CONFIRMED
     return replace(signal, status=status, reason=reason, physical=report.physical)
+
+
+@dataclass
+class CecWake:
+    # Identity stays fixed across repeated Active submissions, but not Sleep.
+    # No attempt is retained until the send could have reached the bus.
+    attempt: PowerResult | None = None
+    completed: bool = False
+    signal_only: bool | None = None
+
+    def evidence(self, result):
+        """A later On report cannot repair failed or uncertain transmission."""
+        if (
+            self.attempt is not None
+            and self.attempt.transmission != Transmission.SENT
+            and result.status not in {Status.CANCELLED, Status.CLEANUP_FAILED}
+        ):
+            return replace(result, status=Status.DEGRADED, reason=self.attempt.reason)
+        return result
+
+
+@dataclass
+class WakeState:
+    """Continuous-owner transition evidence, changed under the panel intent lock."""
+
+    verified_sleep: bool = False
+    pending: bool = False
+    verified_at: float | None = None
+    cec: CecWake | None = None
+
+    def transition(self, active, selected):
+        armed = self.verified_sleep or (
+            selected is not None
+            and selected.kind == Kind.CEC
+            and selected.route_established
+        )
+        self.cec = CecWake() if active and armed else None
+        self.verified_sleep = False
+
+    def waiting(self, status, matched, handoff, now, delay):
+        if not status.operating_active:
+            # HPD loss after verified Off does not erase the continuous Sleep edge.
+            if status.active_backend == "signal_cec" and matched:
+                self.verified_sleep = True
+            self.pending = False
+            return False
+        signal = status.active_backend in {Kind.SIGNAL, "signal_cec"}
+        if not matched or not (
+            self.pending
+            or (self.cec and not self.cec.completed)
+            or (signal and (status.signal_sleep_owned or handoff == "wake"))
+        ):
+            return False
+        if signal:
+            self.pending = True
+        if self.verified_at is None:
+            self.verified_at = now
+        return now < self.verified_at + delay
+
+    def complete(self, signal):
+        """Retain combined send evidence until Sleep. Return whether Signal took over."""
+        self.verified_at = None
+        self.pending = False
+        if signal and self.cec and not self.cec.signal_only:
+            self.cec.completed = True
+            return False
+        signal_exit = signal and self.cec is not None
+        self.cec = None
+        return signal_exit
