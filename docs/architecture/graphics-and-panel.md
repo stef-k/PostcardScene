@@ -581,7 +581,6 @@ An Active probe without an inherited hold, Sleep, uncertainty or command can
 return its own reservation on verified On or definitive unavailability.
 If clearance fails, only this continuous owner can retry that unused
 reservation against fresh settings before any further probe or command.
-Accepting Sleep cancels the retry, even if Active immediately supersedes it.
 A safe change of backend also releases the current poll's reservation before
 probing the replacement. The replacement must establish its own readiness.
 
@@ -598,13 +597,25 @@ Physical power remains unknown. A save after a possible dispatch cannot
 convert the current attempt into this exit. Reversing the exit choice before
 completion requires another edge or restoring the Signal-only choice.
 
-Clear the flag after the full applicable handshake and before publishing
-readiness. Use short transactions outside the intent lock and hardware calls.
-Compare the settings snapshot inside the write transaction. A racing save,
-database failure or uncertain commit withholds admission until reconciliation
-reads durable authority again. Recheck generation after commit and at actual
-release. A crash before clearance can require another Sleep cycle. After
-clearance the next owner can follow the saved policy normally.
+Every discharge (unused probe, retry, replacement or completed handshake)
+takes the short zero-timeout SQLite writer and compares the complete Display
+snapshot including the flag. Only then, under the intent lock, the owner
+checks the current Active generation, cancellation and corresponding live
+probe or wake evidence. Consuming that authority orders discharge against
+intent changes. Sleep accepted first invalidates the return even if Active
+immediately supersedes it. Sleep accepted later starts a new live obligation
+and requires a committed reservation before further combined Signal I/O.
+
+Release the intent lock before updating or committing. Keep hardware outside
+the transaction. A racing Save that changes the snapshot, database failure
+or uncertain commit withholds admission until fresh durable reconciliation.
+Recheck generation before continuing after commit and again at actual release.
+
+Process or host restart follows the committed flag. Before commit even an
+authorized discharge leaves the old hold intact. After commit the saved
+policy applies until a new reservation commits. A later Sleep intent alone
+is live only. Startup evaluates the current schedule with playback held,
+without replaying an interrupted intent or inferring a wake edge.
 
 ### Live panel ownership (#113)
 
