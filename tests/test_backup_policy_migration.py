@@ -47,7 +47,9 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
         with db.engine.connect() as connection:
             for table, rows in before.items():
                 if table == "application_settings":
-                    rows = [(*row, 0) for row in rows]  # 0013 adds the revision.
+                    rows = [
+                        (*row, 0, 0) for row in rows
+                    ]  # Override revision and handoff.
                 assert (
                     connection.exec_driver_sql(f'SELECT * FROM "{table}"').all() == rows
                 )

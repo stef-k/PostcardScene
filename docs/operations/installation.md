@@ -971,7 +971,7 @@ then runs uninterrupted and SIGKILL-resumed public updates at staging, prepared,
 migrating and committed boundaries. Systemd/runtime/web, locks, backup/reverify,
 database commands and doctor installation checks are real; x86 ARM64/package
 preflight and graphics activation/observation are substituted. Upgrade/check
-migrate the frozen `0012_backup_policy` predecessor to `0013_override_revision`
+migrate the frozen `0012_backup_policy` predecessor to `0014_signal_cec`
 without changing the saved override or other predecessor data. A separate
 installed-target ancestor fixture and root contracts retain their earlier coverage.
 

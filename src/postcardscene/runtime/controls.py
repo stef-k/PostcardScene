@@ -84,6 +84,8 @@ class Controls:
         self.playback, self.overlay, self.channel = playback, overlay, channel
         self.stop_event = stop_event
         self.clock = clock
+        self.hidden = Event()
+        self.hidden.set()
         self._stop = Event()
         self._lock = Lock()
         self._status = CapabilityStatus(False, "stopped")
@@ -178,6 +180,9 @@ class Controls:
             self._feedback = outcome
 
     def refresh(self):
+        # Clear before sampling so an in-flight paint cannot overtake the
+        # panel's wait after playback revokes local admission.
+        self.hidden.clear()
         snapshot, video_ticket, scope, _ = self.playback.local_snapshot()
         state = control_state(snapshot)
         change_scope = scope is not self._painted_scope
@@ -204,6 +209,8 @@ class Controls:
             self._sent = sent
             self._painted_video = painted_video
             self._painted_scope = scope
+        if not sent.enabled:
+            self.hidden.set()
         if self._pending is not None and self._pending.done():
             with self._lock:
                 self._feedback = self._pending.result()
@@ -236,6 +243,8 @@ class Controls:
                 else None,
             )
             reason, fatal = self._retire(primary)
+            if not fatal:
+                self.hidden.set()
             if not fatal and reason == "cancelled":
                 reason = "stopped"
             self._report(reason, fatal=fatal)

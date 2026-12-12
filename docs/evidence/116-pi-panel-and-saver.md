@@ -252,7 +252,6 @@ restored HDMI before standby. After overnight Sleep, HDMI signal can return
 while the TV stays dark. The TV-owned timeout is not direct scheduled standby,
 and the probe is not managed wake qualification.
 
-Generic CEC transmit/wake corrections remain under [#217](https://github.com/stef-k/PostcardScene/issues/217),
-and the opt-in signal sleep plus directed CEC wake mode proposed in
-[#218](https://github.com/stef-k/PostcardScene/issues/218) is not implemented or
-qualified. #116 and #10 remain open.
+This candidate predates [#217](https://github.com/stef-k/PostcardScene/issues/217)
+and the [#218 feasibility trials](https://github.com/stef-k/PostcardScene/issues/218#issuecomment-7649100472).
+The integrated compatibility mode still requires physical qualification. #116 and #10 remain open.

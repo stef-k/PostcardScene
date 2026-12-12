@@ -262,7 +262,9 @@ def test_message_reopens_the_pinned_route_only_with_fresh_matching_evidence(
 
 def coordinator(monkeypatch, cec, clock, *, choice="cec"):
     settings = SimpleNamespace(
-        display_power_backend=choice, display_wake_delay_seconds=0
+        display_power_backend=choice,
+        display_wake_delay_seconds=0,
+        compatibility_handoff=0,
     )
     monkeypatch.setattr(panel, "get_display_power_settings", lambda db: settings)
     cec._managed._clock = clock

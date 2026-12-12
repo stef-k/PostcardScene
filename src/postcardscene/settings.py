@@ -1,5 +1,6 @@
 """Typed appliance settings, owned by explicit short database transactions."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -15,7 +16,11 @@ class ApplicationSettings(Base):
     __table_args__ = (
         CheckConstraint("id = 1", name="single_settings"),
         CheckConstraint(
-            "display_power_backend IN ('auto', 'cec', 'ddc', 'signal')",
+            "typeof(compatibility_handoff) = 'integer' AND compatibility_handoff IN (0, 1)",
+            name="compatibility_handoff_bool",
+        ),
+        CheckConstraint(
+            "display_power_backend IN ('auto', 'cec', 'ddc', 'signal', 'signal_cec')",
             name="display_power_backend_choice",
         ),
         CheckConstraint(
@@ -56,8 +61,9 @@ class ApplicationSettings(Base):
         ),
     )
 
+    compatibility_handoff: Mapped[int] = mapped_column(server_default="0")
     display_power_backend: Mapped[str] = mapped_column(
-        String(6), default="auto", server_default="auto"
+        String(10), default="auto", server_default="auto"
     )
     display_wake_delay_seconds: Mapped[int] = mapped_column(
         default=5, server_default="5"
@@ -157,8 +163,13 @@ class DisplayPowerSettings:
     display_power_backend: str
     display_wake_delay_seconds: int
     maximum_static_dwell_seconds: int
+    compatibility_handoff: int = 0
 
     def __post_init__(self):
+        if type(
+            self.compatibility_handoff
+        ) is not int or self.compatibility_handoff not in (0, 1):
+            raise ValueError("Invalid compatibility handoff.")
         if type(
             self.display_power_backend
         ) is not str or self.display_power_backend not in (
@@ -166,8 +177,9 @@ class DisplayPowerSettings:
             "cec",
             "ddc",
             "signal",
+            "signal_cec",
         ):
-            raise ValueError("Display power backend must be auto, cec, ddc or signal.")
+            raise ValueError("Invalid display power backend.")
         if (
             type(self.display_wake_delay_seconds) is not int
             or not 0 <= self.display_wake_delay_seconds <= 30
@@ -192,6 +204,7 @@ def read_display_power_settings(session) -> DisplayPowerSettings:
             row.display_power_backend,
             row.display_wake_delay_seconds,
             row.maximum_static_dwell_seconds,
+            row.compatibility_handoff,
         )
     except ValueError as error:
         raise DatabaseError(
@@ -220,3 +233,20 @@ def set_display_power_settings(
         row.display_power_backend = policy.display_power_backend
         row.display_wake_delay_seconds = policy.display_wake_delay_seconds
         row.maximum_static_dwell_seconds = policy.maximum_static_dwell_seconds
+
+
+def set_compatibility_handoff(
+    database: Database,
+    expected: DisplayPowerSettings,
+    pending: bool,
+    *,
+    authorize_clear: Callable[[], bool] | None = None,
+) -> None:
+    """Only the panel owner may clear, via an in-memory decision under the writer."""
+    with database.transaction(write=True, nowait=True) as session:
+        current = read_display_power_settings(session)
+        if current != expected:
+            raise DatabaseError("Display policy changed during handoff.")
+        if not pending and (authorize_clear is None or not authorize_clear()):
+            raise DatabaseError("Panel handoff discharge superseded.")
+        session.get(ApplicationSettings, 1).compatibility_handoff = int(pending)

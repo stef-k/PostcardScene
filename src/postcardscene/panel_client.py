@@ -12,11 +12,11 @@ TIMEOUT = 0.1
 # Closed wire vocabulary: never pass arbitrary runtime strings to the control UI.
 VOCABULARY = {
     "state": ("starting", "ready", "degraded", "stopping", "stopped", "error"),
-    "configured_backend": ("auto", "cec", "ddc", "signal"),
-    "active_backend": (None, "cec", "ddc", "signal"),
+    "configured_backend": ("auto", "cec", "ddc", "signal", "signal_cec"),
+    "active_backend": (None, "cec", "ddc", "signal", "signal_cec"),
     "physical": ("on", "off", "unknown"),
     "signal": ("on", "off", "unknown"),
-    "evidence": ("physical", "signal_only", "none"),
+    "evidence": ("physical", "signal_only", "cec_report", "none"),
     "reason": (
         "confirmed",
         "signal_only",
@@ -34,6 +34,7 @@ VOCABULARY = {
         "cleanup_failed",
         "settings_unavailable",
         "wake_delay",
+        "awaiting_sleep",
     ),
 }
 BOOL_FIELDS = (
@@ -99,7 +100,10 @@ def _decode(raw: bytes) -> PanelResponse:
         status["desired_active"] is not active
     ):
         raise ValueError
-    if status["evidence"] != "physical" and status["physical"] != "unknown":
+    if status["evidence"] == "cec_report":
+        if status["active_backend"] != "signal_cec" or status["physical"] == "unknown":
+            raise ValueError
+    elif status["evidence"] != "physical" and status["physical"] != "unknown":
         raise ValueError
     return PanelResponse(response["outcome"], status)
 

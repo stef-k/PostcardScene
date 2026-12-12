@@ -29,6 +29,7 @@ def test_defaults_detached_snapshot_and_complete_updates(database):
         ("cec", 0, 300),
         ("ddc", 30, 14400),
         ("signal", 5, 1800),
+        ("signal_cec", 10, 900),
         ("auto", 7, 600),
     ):
         set_display_power_settings(database, backend, wake, dwell)
@@ -80,6 +81,7 @@ def test_invalid_bounds_preserve_complete_policy(database, wake, dwell):
 @pytest.mark.parametrize(
     "assignment",
     [
+        "compatibility_handoff=2",
         "display_power_backend='disabled'",
         "display_power_backend=NULL",
         "display_wake_delay_seconds=-1",
@@ -102,6 +104,7 @@ def test_database_constraints(database, assignment):
 @pytest.mark.parametrize(
     "assignment",
     [
+        "compatibility_handoff=2",
         "display_power_backend='disabled'",
         "display_wake_delay_seconds=0.5",
         "maximum_static_dwell_seconds=0",

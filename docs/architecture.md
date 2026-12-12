@@ -162,7 +162,11 @@ logging; see the [installed service contract](operations/runtime.md#installed-ru
 with the #131 entry point and identity, bounded supervision and restricted filesystem/
 device authority. #26 retains installation and provisioning ownership. #124 connects one shared
 output monitor with [serialized signal-power coordination](architecture/graphics-and-panel.md#shared-display-mutation-124);
-physical graphics validation is recorded in #66. Managed Ubuntu playback is
+physical graphics validation is recorded in #66. For [compatibility wake](architecture/graphics-and-panel.md#compatibility-mode-218),
+the panel coordinator reserves durable responsibility before every combined
+Signal observation or command. Under the SQLite writer, the intent lock
+orders discharge against Sleep before the database update. Restart follows
+the committed flag. Only the live owner can establish a fresh wake edge and readiness. Managed Ubuntu playback is
 opt-in and uses signed Google Chrome Stable ARM64.
 
 A Chromium, cataloging, source, or media failure must be recoverable without losing access to the web administration interface. Restarting the control plane should not unnecessarily destroy the active display session.
@@ -183,7 +187,9 @@ See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md).
 The [utility screensaver (#115)](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
 is a system-owned presentation in the same trusted SceneCanvas, not another
 Scene, renderer or panel intent. #115 Unit A makes scheduled operation the sole
-intent for panel standby and wake. Physical qualification remains #116. Static
+intent for panel sleep and wake. [#218](architecture/graphics-and-panel.md#compatibility-mode-218)
+adds explicit signal sleep with directed CEC wake inside that same owner.
+Automatic selection stays unchanged. Physical qualification remains #116. Static
 protection reduces exposure but cannot guarantee panel safety.
 The [local input contract](architecture/runtime-and-scheduling.md#local-action-admission)
 separates chrome reveal from deliberate saver activation. The

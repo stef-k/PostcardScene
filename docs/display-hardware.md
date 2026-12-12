@@ -76,8 +76,13 @@ apply to the tested unit, not other LG models or HDMI adapters. The historical
 #215 Automatic-discovery defect was fixed and physically retested in
 [PR #219](https://github.com/stef-k/PostcardScene/pull/219).
 Generic CEC wake corrections are tracked in [#217](https://github.com/stef-k/PostcardScene/issues/217).
-The opt-in combined mode proposed in [#218](https://github.com/stef-k/PostcardScene/issues/218)
-is not implemented or qualified.
+
+[Two managed-route feasibility trials](https://github.com/stef-k/PostcardScene/issues/218#issuecomment-7649100472)
+verified HDMI restoration followed by directed Image View On before and after
+TV-owned standby. In the longer trial HDMI alone left the screen dark. Fresh
+CEC On arrived about seven seconds after wake despite temporary route loss.
+These observations cover the Pi 5 and this LG only. The [opt-in mode](operations/display.md#compatibility-wake)
+still needs integrated schedule and playback qualification under #116.
 
 ## Image-display qualities
 

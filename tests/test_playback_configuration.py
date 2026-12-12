@@ -261,6 +261,7 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
             if revision == "0010_operating_schedule"
             else None,
             "schedule_override_revision": 0,
+            "compatibility_handoff": 0,
             "display_power_backend": "auto",
             "display_wake_delay_seconds": 5,
             "maximum_static_dwell_seconds": 1800,

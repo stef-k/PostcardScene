@@ -177,10 +177,11 @@ manual operating controls. Physical standby/wake remains #116.
 
 ### Display power and static-content protection
 
-#110 persists the backend choice (`auto|cec|ddc|signal`, automatic CEC -> DDC
+#218 extends #110 with an opt-in HDMI signal + CEC wake mode.
+The saved choice (`auto|cec|ddc|signal|signal_cec`, automatic CEC -> DDC
 -> signal priority and strict explicit selection), wake delay (0–30 seconds,
 default 5), and maximum static duration (300–14400
-seconds, default 1800). #111–#114 supply bounded hardware owners, verified
+seconds, default 1800) persist together. #111–#114 supply bounded hardware owners, verified
 physical or signal-only status, readiness, local status and Display settings.
 #104 removed transient diagnostic Wake/Sleep and moved the local socket to
 status-only access. #115 Unit A removes dormant protection-power infrastructure

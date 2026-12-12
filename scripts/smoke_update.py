@@ -128,8 +128,8 @@ def update_drill(
     pairs = {p: p.read_bytes() for p in destination.iterdir()}
     invoke(target, destination)
     upgraded = json.loads(expected)
-    # 0013 appends the revision without changing any predecessor data.
-    upgraded["application_settings"][0].append(0)
+    # 0013 appends the override revision and 0014 the compatibility guard.
+    upgraded["application_settings"][0].extend((0, 0))
     assert json.loads(state("snapshot")) == upgraded
     assert all(p.read_bytes() == data for p, data in preserved.items())
     assert all(p.read_bytes() == data for p, data in pairs.items())
@@ -169,7 +169,7 @@ def main():
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
         assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
-        assert candidate["schema"]["alembic_head"] == "0013_override_revision"
+        assert candidate["schema"]["alembic_head"] == "0014_signal_cec"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.

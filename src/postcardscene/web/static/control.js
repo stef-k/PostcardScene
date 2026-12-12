@@ -28,3 +28,17 @@ toggle.addEventListener("click", () => {
     // Persistence is optional; applying the theme does not require server state.
   }
 });
+
+const powerMode = document.querySelector("#power-mode");
+if (powerMode) {
+  function explainSelection() {
+    const selected = powerMode.querySelector("input:checked");
+    for (const explanation of powerMode.querySelectorAll("[data-mode]")) {
+      explanation.hidden = !!selected && explanation.dataset.mode !== selected.value;
+    }
+  }
+
+  powerMode.addEventListener("change", explainSelection);
+  window.addEventListener("pageshow", explainSelection);
+  explainSelection();
+}

@@ -147,6 +147,11 @@ code never creates/chowns the parent or deletes a foreign/stale socket. Clients
 have 100 ms I/O bounds and the single listener joins within five seconds.
 
 #114 provides authenticated **Display** with atomic #110 policy replacement.
+#218 adds a radio draft with contextual guidance and explicit Save, separate
+from saved policy, the runtime's last read and its applied selection. The v3
+vocabulary adds `signal_cec`, `awaiting_sleep` and `cec_report`. For this mode
+`signal` describes HDMI and `physical` carries only the TV's CEC report when
+available. Neither proves physical state. No action or field is added.
 The ordinary-Python `panel_client` uses the fixed path/version and status action, one connection/packet per
 request, 1024-byte receive bound and 100 ms connect/read/write timeouts without
 retries. Invalid responses and socket failures become sanitized unavailable

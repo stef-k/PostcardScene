@@ -101,6 +101,7 @@ class RuntimeHost:
                     stop_event=self.stop_event,
                 ),
                 wait_for_operating=self.playback_worker is not None,
+                controls=self.controls,
             )
             self.panel_control = PanelControl(self.panel_coordinator, self.stop_event)
             if self.playback_worker is not None:

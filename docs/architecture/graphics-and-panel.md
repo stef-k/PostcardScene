@@ -333,7 +333,7 @@ snapshots and database-only getters/setters in `postcardscene.settings` validate
 complete replacements before mutation, use short transactions, and report damaged
 persisted values as `DatabaseError` rather than substituting defaults.
 
-- `display_power_backend`: closed `auto|cec|ddc|signal`, default `auto`.
+- `display_power_backend`: closed `auto|cec|ddc|signal|signal_cec`, default `auto`.
   Automatic selection uses the first usable capability in CEC -> DDC/CI -> signal
   order. Explicit selection is strict, with no fallback. Automatic selection does
   not authorize stacking commands after an uncertain operation. There is no
@@ -550,6 +550,73 @@ the same. A replacement must establish readiness from its own evidence.
 Signal-only readiness always retains unknown physical state. No selector, tool
 output or exception text is exposed and no physical hardware support is claimed.
 
+### Compatibility mode (#218)
+
+Only explicit `signal_cec` selects this sequence. Signal retains the output
+handoff. After scheduled playback, audio and saver retirement and revocation of
+input admission, the coordinator waits within its pass for the controls owner
+to acknowledge disabled chrome or clean retirement. Disable only the selected
+output and verify Off. The TV owns any later standby. Never send Standby here.
+
+Verified Off during this continuous Sleep arms one subsequent Active edge,
+even if HPD disappears later. Restore and verify Signal On first. Use only
+the #221 managed route on that connector. The #217 directed wake revalidates
+authority before sending. Pending claims and definitely unsent attempts can
+recover on bounded passes. A possible dispatch consumes the attempt even
+across repeated Active submissions or cancellation. Require verified transmit,
+fresh post-send CEC On and a second current Signal On observation. Recheck
+both reports after the delay. Loss withdraws readiness and restarts timing
+without replay. Release still requires the current Active generation under
+the intent lock. Pause survives. A saved replacement waits through handoff.
+
+The #218 restart amendment adds one runtime-owned SQLite flag,
+`application_settings.compatibility_handoff` (0 or 1, initially 0). Display
+saves preserve it. Commit the flag before any combined Signal I/O, including
+the Active startup probe and both reads of each subsequent Active poll.
+A busy writer prevents the observation. Keep the reservation through commands,
+Off, uncertain evidence and the final post-CEC read. A crash during a poll can
+therefore require a fresh Sleep cycle even if the output stayed On.
+
+An Active probe without an inherited hold, Sleep, uncertainty or command can
+return its own reservation on verified On or definitive unavailability.
+If clearance fails, only this continuous owner can retry that unused
+reservation against fresh settings before any further probe or command.
+A safe change of backend also releases the current poll's reservation before
+probing the replacement. The replacement must establish its own readiness.
+
+A set flag overrides the saved preference through process and host restart.
+It conveys no edge, attempt, route, timing or positive evidence. Initial Active
+without a verified edge holds playback and issues no wake. A new owner must
+observe Off in current Sleep before a subsequent Active can wake. Neither a
+CEC report nor elapsed time authorizes replay.
+
+The explicit Signal-only exit uses that same verified edge. Elect it at the
+first Active reconciliation with Signal only saved. Keep Signal selected,
+require current On and the full delay, and issue no CEC power command.
+Physical power remains unknown. A save after a possible dispatch cannot
+convert the current attempt into this exit. Reversing the exit choice before
+completion requires another edge or restoring the Signal-only choice.
+
+Every discharge (unused probe, retry, replacement or completed handshake)
+takes the short zero-timeout SQLite writer and compares the complete Display
+snapshot including the flag. Only then, under the intent lock, the owner
+checks the current Active generation, cancellation and corresponding live
+probe or wake evidence. Consuming that authority orders discharge against
+intent changes. Sleep accepted first invalidates the return even if Active
+immediately supersedes it. Sleep accepted later starts a new live obligation
+and requires a committed reservation before further combined Signal I/O.
+
+Release the intent lock before updating or committing. Keep hardware outside
+the transaction. A racing Save that changes the snapshot, database failure
+or uncertain commit withholds admission until fresh durable reconciliation.
+Recheck generation before continuing after commit and again at actual release.
+
+Process or host restart follows the committed flag. Before commit even an
+authorized discharge leaves the old hold intact. After commit the saved
+policy applies until a new reservation commits. A later Sleep intent alone
+is live only. Startup evaluates the current schedule with playback held,
+without replaying an interrupted intent or inferring a wake edge.
+
 ### Live panel ownership (#113)
 
 Enabled RuntimeHost owns exactly one #112 coordinator, its #111 capabilities and
@@ -572,7 +639,7 @@ holds the same ownership as an attempted off. A sleep intent holds the handoff
 even if neither OFF nor a command was established. Failed readback cannot release
 it. A configured backend change cannot replace a selected Signal owner while
 this handoff is unresolved. CEC/DDC physical ON is not evidence that the Wayland
-output is awake. After verified Signal ON and the full readiness delay, the new
+output is awake. After verified Signal ON and the full policy handshake, the new
 backend can be selected normally. With the
 #104 join the gate also holds before the first schedule decision and through its
 initial reconciliation while signal is a possible backend. Definitive Signal

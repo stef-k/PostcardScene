@@ -521,8 +521,10 @@ unknown-head, post-activation failure, partial retirement and timer/final cleanu
 coverage. No extra CI lane or historical release matrix is introduced.
 
 The frozen predecessor has schema `0012_backup_policy`. The current pair exercises
-a real forward migration to `0013_override_revision`, including preservation of
-the prior override and initialization of its revision. A separate installed-target
+a forward migration through `0013_override_revision` to `0014_signal_cec`, preserving
+the prior override and initializing its revision. #218 widens the checked
+display choice, preserves saved values and initializes the runtime-owned
+compatibility handoff flag to zero. A separate installed-target
 fixture upgrades from recognized `0011_display_power_settings`. Future real releases should use the immediately
 previous supported release when available. The x86 preflight/graphics substitutions
 prove software authority only, never ARM64/Pi/HDMI/4K/acceleration/audio capability.
@@ -723,7 +725,9 @@ current DB identity/integrity/Administrator checks and committed catalog
 invalidation. The catalog-owned bulk helper is equivalent to superseding each
 state with invalidation: delete MediaItems, advance/completely supersede generation,
 handle current requests, reset result to `never_scanned` and clear attempt/success
-freshness. All non-catalog durable rows remain. No scan is performed.
+freshness. All non-catalog durable rows remain. A restored compatibility handoff still
+blocks ordinary startup and carries no wake authority. A historical backup
+cannot describe later hardware operations. No scan is performed.
 
 After commit, activation failure retains valid recovered data and attempts full
 fail-stopped retirement. Successful activation enables/starts graphics/runtime/web,
