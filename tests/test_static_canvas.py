@@ -565,6 +565,7 @@ def test_clock_uses_offline_local_date_and_stays_inside_responsive_safe_regions(
     """
         },
     )
+    cdp(controller, "Emulation.setLocaleOverride", {"locale": "el_GR"})
     controller.show_utility("Europe/Athens", cancelled=lambda: False)
     labels = "[document.querySelector('time').textContent, document.querySelector('#date').textContent]"
     assert evaluate(controller, labels) == ["23:59", "Saturday, 28 March 2026"]
@@ -583,12 +584,22 @@ def test_clock_uses_offline_local_date_and_stays_inside_responsive_safe_regions(
         )
     controller.update_utility("UTC", cancelled=lambda: False)
     assert evaluate(controller, labels) == ["01:00", "Sunday, 25 October 2026"]
-    for width, height in ((1280, 720), (360, 640), (3840, 2160)):
+    assert evaluate(
+        controller,
+        f"window.testTime = Date.parse('2026-09-30T20:08:00Z'); refreshTestClock(); {labels}",
+    ) == ["20:08", "Wednesday, 30 September 2026"]
+    for width, height in ((1920, 1080), (1280, 720), (240, 320), (3840, 2160)):
         cdp(
             controller,
             "Emulation.setDeviceMetricsOverride",
             {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
         )
+        if width == 1920:
+            clock, date = evaluate(
+                controller,
+                "['time', '#date'].map(s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize))",
+            )
+            assert clock >= 42 and date >= 25
         positions = evaluate(
             controller,
             """(() => {
@@ -603,7 +614,8 @@ def test_clock_uses_offline_local_date_and_stays_inside_responsive_safe_regions(
         })()""",
         )
         assert all(
-            0 < left < right < width and 0 < top < bottom < height
+            width * 0.07 - 1 <= left < right <= width * 0.93 + 1
+            and height * 0.07 - 1 <= top < bottom <= height * 0.93 + 1
             for left, top, right, bottom in positions
         )
         assert len({tuple(position) for position in positions}) == len(positions)
