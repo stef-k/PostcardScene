@@ -717,7 +717,7 @@ Use the existing [Schedule overrides](runtime.md#weekly-schedule-and-temporary-o
 **Sleep** or **Keep active**. They obey the same playback and power ordering as
 the weekly schedule. **Keep active** does not change what playback presents.
 Display has no transient test actions. See the [Pi 5 / LG panel record](../evidence/116-pi-panel-and-saver.md)
-for qualified signal behavior and the remaining physical standby gate.
+for the tested modes, timing and installation permissions.
 
 ### Compatibility wake
 
@@ -755,8 +755,9 @@ See the [LG hardware guidance](../display-hardware.md#qualification-status).
 On the original 2026-12-06 Pi/LG candidate, a ddcutil discovery diagnostic blocked
 Automatic from reaching Signal. [#215](https://github.com/stef-k/PostcardScene/issues/215) / [PR #219](https://github.com/stef-k/PostcardScene/pull/219)
 fixed that parser defect and physically retested Automatic startup in Sleep.
-The generic CEC wake correction in [#217](https://github.com/stef-k/PostcardScene/issues/217)
-does not qualify managed physical standby or wake on this LG.
+On this LG, [#217](https://github.com/stef-k/PostcardScene/issues/217) demonstrated
+scheduled directed CEC wake. Direct CEC Standby failed, so CEC alone did not
+qualify the full sleep/wake cycle.
 For **HDMI signal + CEC wake**, check enrollment if status says **not configured**.
 A recovering route can take several polls. An uncertain wake cannot be repeated
 in the same Active interval. **Awaiting sleep** means the runtime lacks a new
@@ -777,7 +778,11 @@ backend can replace unavailable Signal directly.
 Restoring a backup keeps any outstanding hold recorded in it. An older
 backup cannot account for commands sent after capture. Check the actual TV
 and the host's local enrollment before resuming scheduled operation.
-Integrated hardware qualification remains #116.
+
+On the [tested Pi 5 / LG 32LE5300](../evidence/116-pi-panel-and-saver.md#integrated-schedule-and-wake),
+**HDMI signal + CEC wake** worked with an eight-second delay. Allow about
+15 minutes for this TV to enter its own standby. Automatic remains the
+default and never selects this combination.
 
 ## Utility screensaver (#115)
 
@@ -829,5 +834,6 @@ Scheduled Sleep still retires visible output and silences media before
 requesting panel sleep. The saver never requests power; working power status is not a
 prerequisite for the saver while standalone playback is active. The
 [reference native 1080p run](../evidence/116-pi-panel-and-saver.md#native-static-presentation)
-confirmed readable dim text, motion, local exit and Pause retention.
+confirmed local exit and Pause retention. The [full motion check](../evidence/116-pi-panel-and-saver.md#native-motion-check)
+confirmed readable time, weekday and date moving smoothly within the screen margins.
 
