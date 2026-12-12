@@ -833,5 +833,6 @@ Scheduled Sleep still retires visible output and silences media before
 requesting panel sleep. The saver never requests power; working power status is not a
 prerequisite for the saver while standalone playback is active. The
 [reference native 1080p run](../evidence/116-pi-panel-and-saver.md#native-static-presentation)
-confirmed readable dim text, motion, local exit and Pause retention.
+confirmed local exit and Pause retention. The [full motion check](../evidence/116-pi-panel-and-saver.md#native-motion-check)
+confirmed readable time, weekday and date moving smoothly within the screen margins.
 

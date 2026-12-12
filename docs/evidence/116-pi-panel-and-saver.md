@@ -329,3 +329,69 @@ cleanup. Services and backup timer were active, login returned 200, signal
 was 1080p60, audio closed, Chrome absent and CEC unclaimed. The maintainer
 saw black with a pointer and manually turned off the LG. This supersedes
 the pending visual check in the receipt.
+
+## Native motion check
+
+On 2026-12-12 the merged tree reproduced the wheel digest above. Only the
+runtime used a temporary service namespace, isolated schema 0014 database,
+configuration, media root and profiles. The existing labwc session drove
+HDMI-A-2 at 1920×1080/60, scale 1, with Chrome Stable ARM64 159.0.8154.58-1.
+An Active Sequence with a disabled image Source showed the normal unavailable
+saver. The isolated settings used Signal only, 300 s and Europe/Athens.
+The earlier real expiry trials cover timing. No Sleep or wake trial was repeated.
+
+The maintainer confirmed readable local time, weekday and date, smooth
+slow movement, no clipping and no fixed bright marks. Larger type remains
+a preference for #211. The bundled clock uses four 64-second legs.
+The live observation assesses smoothness. The native samples below check
+position, contrast and output state independently.
+
+From 16:07:50 to 16:12:31 UTC, 55 native captures with
+`grim -o HDMI-A-2` spanned a complete circuit. At 16:09:39 UTC the
+panel image read **18:09** and **Saturday, 12 December 2026**.
+
+| UTC capture | Non-black pixel bounds (right and bottom exclusive) |
+| --- | --- |
+| [16:08:37](116-160837.png) | (1454, 275)–(1772, 339) |
+| [16:09:39](116-160939.png) | (1201, 933)–(1519, 997) |
+| [16:10:42](116-161042.png) | (139, 785)–(457, 849) |
+| [16:11:49](116-161149.png) | (205, 93)–(522, 158) |
+
+All samples had black background and peak RGB (119,119,119). No pixel
+was lit in every sample. These are compositor values, not measured panel
+luminance. Each `wlopm` sample returned `HDMI-A-2 on`, DRM stayed enabled
+and both PCMs were closed. Passive `cec-ctl -d /dev/cec1 --monitor --wall-clock --show-raw`
+showed no power traffic from startup through restoration.
+
+At 16:12:45 UTC the pre/post inventory differed only in time and the
+runtime and child PIDs. Original dev4 payload, configuration, database,
+key, profiles, unit definitions and release target matched. Graphics,
+runtime, web and backup timer were active, login returned 200, HDMI-A-2
+was on at 1080p60, both PCMs closed, no Chrome owner and CEC mask 0x0000.
+The temporary override, monitor and staging were removed. Both Idle captures
+matched the [original hash](#restoration-and-10-assessment).
+
+## Acceptance audit for #116 and #10
+
+| Gate | Result on the reference rig |
+| --- | --- |
+| Scheduled panel path | PASS. Opt-in signal sleep and directed wake before and after TV-owned standby. |
+| Backend limits | PASS. Named signal readback, route loss, cold boot and reconnect recorded. Direct CEC Standby and DDC D6 are unsupported on this LG. |
+| Schedule, retirement and Pause | PASS. Weekly Sleep, both overrides, expiry, timezone change without replay, restart, audio retirement and current wake readiness. |
+| Utility and recovery | PASS. Running A to B, paused expiry, readable moving saver, local Next retaining Pause, automatic file return, input suppressed during Sleep and paused return. No saver power request. |
+| Authenticated diagnostics | PASS. Settings applied, control remained available, degraded and unavailable states surfaced, signal and CEC distinguished from physical state. |
+| Installation access | PASS. Runtime device permissions, labwc access and trusted connector approval documented for #26. |
+| Umbrella review | PASS for the technical scope. #104, #110–#115, #215, #217, #221 and #218 are closed. Accept the evidence and resolve #116 before closing #10. |
+
+The #115 planner, local action semantics and utility renderer are unchanged
+since the original run. The later controls change added retirement
+acknowledgement, exercised by #218. The earlier real-seat interaction and
+recovery results therefore still apply. The authenticated status conclusions
+use the updated #217/#218 behavior. The [#66 live unplug trials](66-pi-phase-b.md)
+complement the Sleep reconnect and #221 route recovery above.
+
+No separate preferred-backend failure was forced mid-command in Automatic.
+Cold boot exercised unavailable CEC and DDC before Signal selection.
+No mains fault, physical peripheral, other display, native 4K or burn-in
+lifetime was tested here. #224 concerns ordinary playback controls.
+No remaining #10 blocker was identified for this hardware.
