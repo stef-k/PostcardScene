@@ -755,8 +755,9 @@ See the [LG hardware guidance](../display-hardware.md#qualification-status).
 On the original 2026-12-06 Pi/LG candidate, a ddcutil discovery diagnostic blocked
 Automatic from reaching Signal. [#215](https://github.com/stef-k/PostcardScene/issues/215) / [PR #219](https://github.com/stef-k/PostcardScene/pull/219)
 fixed that parser defect and physically retested Automatic startup in Sleep.
-The generic CEC wake correction in [#217](https://github.com/stef-k/PostcardScene/issues/217)
-does not qualify managed physical standby or wake on this LG.
+On this LG, [#217](https://github.com/stef-k/PostcardScene/issues/217) demonstrated
+scheduled directed CEC wake. Direct CEC Standby failed, so CEC alone did not
+qualify the full sleep/wake cycle.
 For **HDMI signal + CEC wake**, check enrollment if status says **not configured**.
 A recovering route can take several polls. An uncertain wake cannot be repeated
 in the same Active interval. **Awaiting sleep** means the runtime lacks a new
