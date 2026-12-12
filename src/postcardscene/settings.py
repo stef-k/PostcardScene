@@ -15,7 +15,7 @@ class ApplicationSettings(Base):
     __table_args__ = (
         CheckConstraint("id = 1", name="single_settings"),
         CheckConstraint(
-            "display_power_backend IN ('auto', 'cec', 'ddc', 'signal')",
+            "display_power_backend IN ('auto', 'cec', 'ddc', 'signal', 'signal_cec')",
             name="display_power_backend_choice",
         ),
         CheckConstraint(
@@ -57,7 +57,7 @@ class ApplicationSettings(Base):
     )
 
     display_power_backend: Mapped[str] = mapped_column(
-        String(6), default="auto", server_default="auto"
+        String(10), default="auto", server_default="auto"
     )
     display_wake_delay_seconds: Mapped[int] = mapped_column(
         default=5, server_default="5"
@@ -166,8 +166,9 @@ class DisplayPowerSettings:
             "cec",
             "ddc",
             "signal",
+            "signal_cec",
         ):
-            raise ValueError("Display power backend must be auto, cec, ddc or signal.")
+            raise ValueError("Invalid display power backend.")
         if (
             type(self.display_wake_delay_seconds) is not int
             or not 0 <= self.display_wake_delay_seconds <= 30

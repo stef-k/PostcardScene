@@ -29,6 +29,7 @@ def test_defaults_detached_snapshot_and_complete_updates(database):
         ("cec", 0, 300),
         ("ddc", 30, 14400),
         ("signal", 5, 1800),
+        ("signal_cec", 10, 900),
         ("auto", 7, 600),
     ):
         set_display_power_settings(database, backend, wake, dwell)
