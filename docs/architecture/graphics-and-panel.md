@@ -579,6 +579,9 @@ therefore require a fresh Sleep cycle even if the output stayed On.
 
 An Active probe without an inherited hold, Sleep, uncertainty or command can
 return its own reservation on verified On or definitive unavailability.
+If clearance fails, only this continuous owner can retry that unused
+reservation against fresh settings before any further probe or command.
+Accepting Sleep cancels the retry, even if Active immediately supersedes it.
 A safe change of backend also releases the current poll's reservation before
 probing the replacement. The replacement must establish its own readiness.
 

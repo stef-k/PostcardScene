@@ -116,15 +116,6 @@ class PanelCoordinator:
             s = self._status
             return s.signal_sleep_owned or self._wake.handoff is not None
 
-    def _hold_signal_for_sleep(self):
-        # Called under the intent lock, so a reversal cannot open a gap
-        # between a sleep intent and the panel's next readback.
-        s = self._status
-        if s.operating_active is False:
-            self._wake.verified_at = None
-            if s.active_backend in {None, Kind.SIGNAL, "signal_cec"}:
-                self._wake.handoff = "wake"
-
     @property
     def failure(self):
         with self._lock:
@@ -146,7 +137,7 @@ class PanelCoordinator:
             status = replace(status, reason=Reason.UNAVAILABLE)
             self._wake.transition(active, self._selected)
         self._status = status
-        self._hold_signal_for_sleep()
+        self._wake.hold_signal_for_sleep(self._status)
         self._generation += 1
         self._settled = None
         previous, self._pending = self._pending, pending
@@ -288,6 +279,21 @@ class PanelCoordinator:
             raise _HandoffUnavailable from error
         self._policy = replace(self._policy, compatibility_handoff=int(pending))
 
+    def _return_reservation(self):
+        # Both provisional return and replacement follow a definitive read.
+        # Only a failed return before any responsibility can skip renewed evidence.
+        try:
+            self._change_handoff(False)
+        except _HandoffUnavailable:
+            with self._lock:
+                self._wake.unused_reservation = (
+                    self._selection_choice == "signal_cec"
+                    and self._wake.handoff != "wake"
+                    and self._wake.cec is None
+                    and not self._command_issued
+                )
+            raise
+
     def _select(self, choice):
         candidates = self._backends
         if choice == "signal_cec":
@@ -332,7 +338,7 @@ class PanelCoordinator:
             self._wake.verified_sleep = False
             self._wake.cec = None
             self._mark_pending(kind)
-        self._hold_signal_for_sleep()
+        self._wake.hold_signal_for_sleep(self._status)
 
     def _can_replace(self, settings, result, active):
         choice = settings.display_power_backend
@@ -363,27 +369,8 @@ class PanelCoordinator:
             )
 
     def _observation_cancelled(self, result, active, now):
-        # Invalidate timing evidence even when the pass can no longer publish.
-        # The handoff itself is not evidence and must survive the cancellation.
         cancelled = self._pass_cancelled(now)
-        if not active or cancelled or not matches(result, True):
-            self._wake.verified_at = None
-            if (
-                active
-                and result.backend == Kind.SIGNAL
-                and result.reason != Reason.AWAITING_SLEEP
-            ):
-                # Definitive unavailability alone does not acquire wake authority.
-                uncertain = (
-                    self._selection_choice == "signal_cec"
-                    and result.status == Status.DEGRADED
-                )
-                startup = (
-                    self._wake.handoff == "startup"
-                    and result.status != Status.UNAVAILABLE
-                )
-                if matches(result, False) or uncertain or startup:
-                    self._wake.handoff = "wake"
+        self._wake.observe(result, active, self._selection_choice, cancelled)
         return cancelled
 
     def _request_cec_wake(self, wake=None):
@@ -444,7 +431,7 @@ class PanelCoordinator:
         else:
             result = self._call(self._selected, "observe")
             if self._can_replace(settings, result, active):
-                self._change_handoff(False)
+                self._return_reservation()
                 result = self._select(choice)
         if (
             not active
@@ -466,9 +453,7 @@ class PanelCoordinator:
             and provisional
             and (matches(result, True) or result.status == Status.UNAVAILABLE)
         ):
-            # A provisional probe established no responsibility. Only this
-            # pass's reservation may be returned without a verified wake.
-            self._change_handoff(False)
+            self._return_reservation()
         if result.status in {Status.PHYSICAL, Status.SIGNAL_ONLY}:
             self._usable = True
         if (
@@ -578,12 +563,22 @@ class PanelCoordinator:
         self._publish(configured_backend=settings.display_power_backend)
         with self._lock:
             generation, active = self._generation, self._status.operating_active
+            retry = self._wake.unused_reservation
         self._pass_generation = generation
-        if self._provisioning is not None:
-            self._call(self._provisioning, "reconcile_claim")
-        if active is None:
-            return
         try:
+            if retry:
+                # The single owner must settle this reservation against the
+                # fresh snapshot before any further observation or command.
+                if self._cancelled():
+                    return
+                self._change_handoff(False)
+                settings = self._policy
+                with self._lock:
+                    self._wake.unused_reservation = False
+            if self._provisioning is not None:
+                self._call(self._provisioning, "reconcile_claim")
+            if active is None:
+                return
             ready = (
                 None
                 if self._provisioning is not None and self._cancelled()

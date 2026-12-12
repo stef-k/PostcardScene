@@ -1,14 +1,16 @@
 """One Signal owner and the managed CEC command boundary on a scheduled edge."""
 
+import sqlite3
 from multiprocessing import get_context
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from test_panel_coordinator import Backend
 from test_power_backends import CEC_ACK, CEC_INFO, cec_reply
 
 from postcardscene.persistence import Database
-from postcardscene.power import CecBackend, Kind, State, Status
+from postcardscene.power import CecBackend, Kind, SignalBackend, State, Status
 from postcardscene.runtime import panel
 from postcardscene.runtime.panel import Outcome, PanelCoordinator
 from postcardscene.schema import upgrade_database
@@ -348,3 +350,65 @@ def test_final_signal_off_after_completed_wake_survives_restart(rig):
         [],
         False,
     )
+
+
+@pytest.mark.parametrize("race", ["writer", "save", "restart", "sleep"])
+def test_unused_startup_reservation(rig, race):
+    start, *_ = rig
+    db = start().database
+    cec, ddc = Backend(Kind.CEC), Backend(Kind.DDC)
+    replacement = ddc if race == "writer" else cec
+    replacement.failure = Status.UNAVAILABLE
+    inspections = []
+
+    def inspect():
+        assert get_display_power_settings(db).compatibility_handoff
+        if not inspections:
+            if race == "writer":
+                writer.execute("BEGIN IMMEDIATE")
+            else:
+                set_display_power_settings(db, "cec", 5, 600)
+        inspections.append(True)
+        return SimpleNamespace(available=False)
+
+    worker = PanelCoordinator(
+        db,
+        Event(),
+        cec=cec,
+        ddc=ddc,
+        signal=SignalBackend(SimpleNamespace(inspect=inspect)),
+        wait_for_operating=True,
+    )
+    writer = sqlite3.connect(db.path)
+    try:
+        active = apply(worker, True)
+        assert active.result(0) == Outcome.DEGRADED
+        assert worker.status.reason == "settings_unavailable"
+        if race == "writer":
+            worker._tick()
+            worker._tick()
+        assert len(inspections) == 1 and not cec.calls and not ddc.calls
+        assert get_display_power_settings(db).compatibility_handoff
+        assert not worker.release_if_ready(active, lambda: pytest.fail("busy"))
+    finally:
+        writer.close()
+
+    if race == "restart":
+        assert reopen_active(db.path) == (Outcome.DEGRADED, ["probe"], [], False)
+        return
+    if race == "sleep":
+        worker.apply_operating(False)
+        assert apply(worker, True).result(0) == Outcome.DEGRADED
+        assert get_display_power_settings(db).compatibility_handoff
+        assert not replacement.calls
+        return
+    if race == "writer":
+        set_display_power_settings(db, "ddc", 5, 600)
+    worker._tick()
+    assert replacement.calls == ["probe"]
+    assert not get_display_power_settings(db).compatibility_handoff
+    assert not worker.release_if_ready(active, lambda: pytest.fail("unavailable"))
+    replacement.failure = None
+    worker._tick()
+    assert worker.status.active_backend == replacement.kind
+    assert worker.release_if_ready(active, lambda: None)

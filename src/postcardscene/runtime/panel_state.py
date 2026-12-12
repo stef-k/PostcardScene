@@ -93,10 +93,38 @@ class WakeState:
     """Continuous-owner transition evidence, changed under the panel intent lock."""
 
     handoff: Literal["startup", "wake"] | None = None
+    unused_reservation: bool = False
     verified_sleep: bool = False
     pending: bool = False
     verified_at: float | None = None
     cec: CecWake | None = None
+
+    def hold_signal_for_sleep(self, status):
+        # Called under the intent lock, so a reversal cannot open a gap
+        # between a sleep intent and the panel's next readback.
+        if status.operating_active is False:
+            self.unused_reservation = False
+            self.verified_at = None
+            if status.active_backend in {None, Kind.SIGNAL, "signal_cec"}:
+                self.handoff = "wake"
+
+    def observe(self, result, active, applied, cancelled):
+        # Invalidate timing evidence even when the pass can no longer publish.
+        # The handoff itself is not evidence and must survive the cancellation.
+        if not active or cancelled or not matches(result, True):
+            self.verified_at = None
+            if (
+                active
+                and result.backend == Kind.SIGNAL
+                and result.reason != Reason.AWAITING_SLEEP
+            ):
+                # Definitive unavailability alone does not acquire wake authority.
+                uncertain = applied == "signal_cec" and result.status == Status.DEGRADED
+                startup = (
+                    self.handoff == "startup" and result.status != Status.UNAVAILABLE
+                )
+                if matches(result, False) or uncertain or startup:
+                    self.handoff = "wake"
 
     def transition(self, active, selected):
         armed = self.verified_sleep or (
