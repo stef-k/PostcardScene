@@ -2,6 +2,7 @@
 
 import json
 import socket
+from contextlib import closing, nullcontext
 from itertools import batched
 from time import monotonic
 
@@ -13,19 +14,22 @@ REPLY_LIMIT = 128 * 1024
 MAX_CHECK_REQUESTS = 128
 
 
-def photos(action, path, recursive=False, candidates=None, *, deadline=None):
+def photos(
+    action, path, recursive=False, candidates=None, *, deadline=None, client=None
+):
     """Share one client deadline across all batches of a saved selection."""
     if deadline is None:
         deadline = monotonic() + 5
-    if action != "check_picks":
-        return _request(action, path, recursive, candidates, deadline)
-    if not candidates or len(candidates) > MAX_CHECK_REQUESTS * CHECK_BATCH:
-        return {"error": "invalid"}
-    for batch in batched(candidates, CHECK_BATCH):
-        reply = _request(action, path, recursive, batch, deadline)
-        if reply.get("error") != "no_picks":
-            return reply
-    return {"error": "no_picks"}
+    with closing(PhotoClient()) if client is None else nullcontext(client) as client:
+        if action != "check_picks":
+            return _request(client, action, path, recursive, candidates, deadline)
+        if not candidates or len(candidates) > MAX_CHECK_REQUESTS * CHECK_BATCH:
+            return {"error": "invalid"}
+        for batch in batched(candidates, CHECK_BATCH):
+            reply = _request(client, action, path, recursive, batch, deadline)
+            if reply.get("error") != "no_picks":
+                return reply
+        return {"error": "no_picks"}
 
 
 def _remaining(deadline):
@@ -35,24 +39,39 @@ def _remaining(deadline):
     return seconds
 
 
-def _request(action, path, recursive, candidates, deadline):
+class PhotoClient:
+    """One lazy connection per operation, closed even on partial confirmation."""
+
+    def __init__(self):
+        self.connection = None
+
+    def close(self):
+        if self.connection is not None:
+            self.connection.close()
+
+    def exchange(self, packet, deadline):
+        if self.connection is None:
+            self.connection = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            self.connection.settimeout(_remaining(deadline))
+            self.connection.connect(SOCKET_PATH)
+        self.connection.settimeout(_remaining(deadline))
+        self.connection.sendall(packet)
+        self.connection.settimeout(_remaining(deadline))
+        return self.connection.recv(REPLY_LIMIT + 1)
+
+
+def _request(client, action, path, recursive, candidates, deadline):
     request = dict(action=action, path=path, recursive=recursive, candidates=candidates)
     packet = json.dumps(request, ensure_ascii=False).encode()
     if len(packet) > REQUEST_LIMIT:
         return {"error": "limit"}
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
-            client.settimeout(_remaining(deadline))
-            client.connect(SOCKET_PATH)
-            client.settimeout(_remaining(deadline))
-            client.sendall(packet)
-            client.settimeout(_remaining(deadline))
-            data = client.recv(REPLY_LIMIT + 1)
+        data = client.exchange(packet, deadline)
+        _remaining(deadline)
+        if len(data) <= REPLY_LIMIT:
+            reply = json.loads(data)
             _remaining(deadline)
-            if len(data) <= REPLY_LIMIT:
-                reply = json.loads(data)
-                _remaining(deadline)
-                return reply
+            return reply
     except TimeoutError:
         return {"error": "timeout"}
     except (OSError, ValueError, RecursionError):

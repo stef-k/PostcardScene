@@ -1,6 +1,8 @@
 """Authenticated, tab-local photo preparation and explicit selection."""
 
+from contextlib import closing
 from dataclasses import asdict
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
@@ -24,7 +26,7 @@ from wtforms.validators import InputRequired, Length, NumberRange
 from postcardscene import domain
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
-from postcardscene.photo_client import photos
+from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_picks import MAX_EDITOR_PICKS, validate_picks
 from postcardscene.presentations import (
     Choices,
@@ -110,10 +112,12 @@ def roots():
         return ()
 
 
-def read_photos(action, path, recursive=False, candidates=None, *, deadline=None):
+def read_photos(
+    action, path, recursive=False, candidates=None, *, deadline=None, client=None
+):
     if not path or not any(Path(path).is_relative_to(root) for root in roots()):
         return {"error": "invalid"}
-    return photos(action, path, recursive, candidates, deadline=deadline)
+    return photos(action, path, recursive, candidates, deadline=deadline, client=client)
 
 
 def saved_presentation(session, identity):
@@ -253,13 +257,21 @@ def editor_page(form, **context):
     )
 
 
-def check_local_batch(saved, batch, deadline):
+def activate_local(db, reviewed, *, deadline=None):
+    """Use one disposable runtime helper for the entire local confirmation."""
+    with closing(PhotoClient()) as client:
+        activate_review(
+            db, reviewed, partial(check_local_batch, client), deadline=deadline
+        )
+
+
+def check_local_batch(client, saved, batch, deadline):
     choices = saved.choices
     if saved.kind != "local_directory":
         raise ConfirmationError("invalid")
     action = "check" if choices.picks is None else "check_picks"
     result = read_photos(
-        action, choices.path, choices.recursive, batch, deadline=deadline
+        action, choices.path, choices.recursive, batch, deadline=deadline, client=client
     )
     if result.get("images"):
         return tuple(result["images"][0]["item"])
@@ -282,9 +294,7 @@ def review(identity):
             reason = CHANGED
         else:
             try:
-                activate_review(
-                    database(), reviewed, check_local_batch, deadline=deadline
-                )
+                activate_local(database(), reviewed, deadline=deadline)
             except ConfirmationError as error:
                 reason = ERRORS.get(str(error), CHANGED)
             else:

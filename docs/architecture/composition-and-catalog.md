@@ -142,13 +142,15 @@ listing, IPC, decoding and confirmation budgets.
 `review_saved` snapshots ordered occurrences, effective settings, Source
 scope, picks and active selection. Probe the unique
 Source/path index once per explicit Widget member, retaining missing names.
-Order the eligible matches by catalog ID for stable confirmation batches. Whole groups use
-an eight-photo sample. `activate_review` requires a ready catalog and one
-fresh matching path, size and mtime per group. Check batches of up to eight
+Order eligible matches by catalog ID for stable confirmation batches.
+Whole groups use an eight-photo sample. `activate_review` requires a ready
+catalog and one fresh matching path, size and mtime per group. Check batches of up to eight
 outside transactions under one five-second deadline starting before
-activation preparation. Reserve the final writer without waiting for a lock. Only definitive misses
-permit another batch. Recheck the reviewed snapshot before checks and in
-the final selection transaction. Failure, timeout or stale evidence leaves
+activation preparation. The [local reader](control-plane-and-security.md#remote-photo-setup-235)
+shares a disposable process across batches. Reserve the final writer without
+waiting for a lock. Only definitive misses permit another batch. Recheck
+the reviewed snapshot before checks and in the final selection transaction.
+Failure, timeout or stale evidence leaves
 the selection untouched. Mounted confirmation requires a trusted reader
 adapter. #244 exercises that boundary only with catalog and service tests.
 

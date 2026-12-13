@@ -8,16 +8,26 @@ from time import monotonic
 from postcardscene.photo_client import REPLY_LIMIT, REQUEST_LIMIT, SOCKET_PATH
 from postcardscene.runtime.private_listener import PrivateListener
 
+# 2,048 exact names in eights plus one partial or whole batch per group.
+MAX_PACKETS = 272
 
-def _worker(connection, policy, packet):
+
+def _worker(connection, policy):
     import resource
 
     from postcardscene.photo_sample import inspect_folder
 
     resource.setrlimit(resource.RLIMIT_AS, (768 << 20, 768 << 20))
     with connection:
-        reply = json.dumps(inspect_folder(policy, packet), ensure_ascii=False).encode()
-        connection.sendall(reply if len(reply) <= REPLY_LIMIT else b'{"error":"limit"}')
+        for index in range(MAX_PACKETS):
+            packet = connection.recv(REQUEST_LIMIT + 1)
+            if not packet or len(packet) > REQUEST_LIMIT:
+                return
+            result = inspect_folder(policy, packet, checks_only=index > 0)
+            reply = json.dumps(result, ensure_ascii=False).encode()
+            connection.sendall(
+                reply if len(reply) <= REPLY_LIMIT else b'{"error":"limit"}'
+            )
 
 
 class PhotoListener(PrivateListener):
@@ -50,15 +60,16 @@ class PhotoListener(PrivateListener):
                 return
             parent, child = socket.socketpair(type=socket.SOCK_SEQPACKET)
             with parent, child:
-                client.sendall(self._sample(parent, child, packet))
+                self._sample(client, parent, child, packet)
         except (OSError, RuntimeError):
             return
 
-    def _sample(self, parent, child, packet):
+    def _sample(self, client, parent, child, packet):
         if self.child is not None and self.child.is_alive():
-            return b'{"error":"runtime"}'
+            client.sendall(b'{"error":"runtime"}')
+            return
         process = get_context("spawn").Process(
-            target=_worker, args=(child, self.policy, packet), daemon=True
+            target=_worker, args=(child, self.policy), daemon=True
         )
         process.start()
         self.child = process
@@ -66,19 +77,37 @@ class PhotoListener(PrivateListener):
         deadline = monotonic() + 4
         try:
             parent.settimeout(0.1)
-            while not self.stop_event.is_set() and not self._closed.is_set():
+            for _ in range(MAX_PACKETS):
                 if monotonic() >= deadline:
-                    return b'{"error":"timeout"}'
-                try:
-                    return parent.recv(REPLY_LIMIT) or b'{"error":"runtime"}'
-                except TimeoutError:
-                    continue
-            return b'{"error":"runtime"}'
+                    client.sendall(b'{"error":"timeout"}')
+                    break
+                parent.sendall(packet)
+                reply = self._reply(parent, deadline)
+                client.sendall(reply)
+                if self.stop_event.is_set() or self._closed.is_set():
+                    break
+                packet = client.recv(REQUEST_LIMIT + 1)
+                if not packet or len(packet) > REQUEST_LIMIT:
+                    break
         finally:
+            parent.close()
             process.join(0.1)
             if process.is_alive():
                 process.kill()
                 process.join(0.4)
+
+    def _reply(self, parent, deadline):
+        while not self.stop_event.is_set() and not self._closed.is_set():
+            if monotonic() >= deadline:
+                return b'{"error":"timeout"}'
+            try:
+                reply = parent.recv(REPLY_LIMIT)
+            except TimeoutError:
+                continue
+            if monotonic() >= deadline:
+                return b'{"error":"timeout"}'
+            return reply or b'{"error":"runtime"}'
+        return b'{"error":"runtime"}'
 
     def join(self):
         self.stop()

@@ -120,7 +120,7 @@ def test_final_pick_batch_timeout(monkeypatch, receive_seconds, decode_seconds, 
         return reply
 
     sockets = MagicMock()
-    sockets.socket.return_value.__enter__.return_value.recv.side_effect = receive
+    sockets.socket.return_value.recv.side_effect = receive
     monkeypatch.setattr(photo_client, "socket", sockets)
     monkeypatch.setattr(photo_client, "json", MagicMock(dumps=json.dumps, loads=decode))
     monkeypatch.setattr(photo_client, "monotonic", lambda: now)
@@ -128,3 +128,48 @@ def test_final_pick_batch_timeout(monkeypatch, receive_seconds, decode_seconds, 
     assert photos("check_picks", "/album", candidates=candidates) == {
         "error": "timeout"
     }
+
+
+@pytest.mark.parametrize("sizes", [(768,), (1,) * 16, (768, 768, 512)])
+def test_local_activation_capacity(catalog, listener, sizes):
+    from test_photo_groups import catalog_photo, review, save
+
+    from postcardscene import domain
+    from postcardscene.catalog import MediaCatalogState
+    from postcardscene.photo_groups import Group, approved_folder
+    from postcardscene.settings import read_playback_settings
+    from postcardscene.web import create_app
+    from postcardscene.web.presentations import activate_local
+
+    db, _, root, policy = catalog
+    app = create_app(
+        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
+    )
+    groups = []
+    with db.transaction(write=True) as session:
+        for i, size in enumerate(sizes):
+            folder = root / str(i)
+            folder.mkdir()
+            source = domain.create_source(
+                session,
+                name="Album",
+                kind="local_directory",
+                configuration=dict(path=str(folder), recursive=False),
+            )
+            session.add(MediaCatalogState(source_id=source.id, last_result="ready"))
+            names = tuple(f"{j:04}.png" for j in range(size))
+            groups.append(Group(approved_folder(session, source.id, policy), names))
+            # Only the last catalog candidate is still present on disk.
+            photo = folder / names[-1]
+            Image.new("RGB", (10, 10)).save(photo)
+            rows = [catalog_photo(source.id, name) for name in names]
+            rows[-1].size_bytes = photo.stat().st_size
+            rows[-1].mtime_ns = photo.stat().st_mtime_ns
+            session.add_all(rows)
+    target = save(db, policy, groups)
+    snapshot = review(db, target)
+    assert tuple(len(group.candidates) for group in snapshot.groups) == sizes
+    with app.app_context():
+        activate_local(db, snapshot)
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id == target

@@ -137,8 +137,14 @@ Keep over-limit drafts checked for correction. Browse, sample, save
 and confirmation use POST. The web UID never opens media. It asks RuntimeHost
 through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
-The panel protocol stays unchanged. One request and one reply per Linux
-seqpacket connection, UTF-8 JSON capped at 32 KiB in and 128 KiB out.
+The panel protocol stays unchanged. Each Linux seqpacket exchange carries
+one UTF-8 JSON request and reply capped at 32 KiB in and 128 KiB out.
+Browse and preview use one exchange. A local confirmation reuses one
+authenticated connection and one disposable helper across groups. Only
+checks may follow the first request. Revalidate roots, mount coverage and
+file freshness on each batch. At most 272 exchanges cover 2,048 names in
+eights plus a partial or whole-folder batch per group. Close on completion
+or failure. No helper is shared across connections.
 List child folders or direct photo candidates, sample photos or check a
 bounded catalog sample. For #236, list regular image-suffix names within the
 entry and packet budgets. Support exact lookup of one direct photo name
@@ -159,9 +165,9 @@ checkbox leaves an empty draft until the user picks again or explicitly
 switches to the whole folder.
 No arbitrary file fetch, display, mount, catalog or playback action.
 
-A serial runtime listener delegates each read to a disposable process with
-a four-second deadline, bounded kill/join and a 768 MiB address space limit. Runtime supplies
-its own allowed roots. Apply #22 validation and descriptor-relative no-follow
+A serial runtime listener delegates each connection to a disposable process with
+a shared four-second deadline, bounded kill/join and a 768 MiB address space
+limit. Runtime supplies its own allowed roots. Apply #22 validation and descriptor-relative no-follow
 directory traversal, excluding network mounts. As with playback, operators
 must keep local roots local and control mount topology. Inspect at most 512
 entries, 16 levels and eight image candidates, returning up to 32 child folders

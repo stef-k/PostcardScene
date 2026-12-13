@@ -246,7 +246,7 @@ class Folder:
             raise InvalidSource
 
 
-def inspect_folder(policy, packet):
+def inspect_folder(policy, packet, *, checks_only=False):
     try:
         request = decode_packet(packet)
         if type(request) is not dict or set(request) != {
@@ -255,6 +255,8 @@ def inspect_folder(policy, packet):
             "recursive",
             "candidates",
         }:
+            raise InvalidSource
+        if checks_only and request["action"] not in ("check", "check_picks"):
             raise InvalidSource
         config = validate_source(
             "local_directory",

@@ -321,3 +321,19 @@ def test_exact_writer_work_is_independent_of_unselected_rows(catalog, folders):
     after, ticks = writer_review()
     assert after == before and after.groups[0].unavailable == ("missing.png",)
     assert ticks <= baseline + 10
+
+
+def test_activation_preparation_spends_shared_deadline(catalog, folders, monkeypatch):
+    from postcardscene import presentations
+
+    db, _, _, policy = catalog
+    local, nas = folders
+    active = save(db, policy, [Group(local)])
+    set_active_sequence(db, active)
+    target = save(db, policy, [Group(nas, ("b.png",))])
+    saved = review(db, target)
+    clock = iter((0, 5))
+    monkeypatch.setattr(presentations, "monotonic", lambda: next(clock))
+    with pytest.raises(ConfirmationError, match="timeout"):
+        activate_review(db, saved, lambda *_: pytest.fail("Started an expired check"))
+    assert review(db, target).active == active
