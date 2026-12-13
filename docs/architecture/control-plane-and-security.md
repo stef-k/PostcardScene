@@ -192,9 +192,10 @@ bounds and runtime failure. Whole folders and exact picks share image-open
 error handling. An I/O failure means unavailable storage and a timeout stays
 a timeout. Neither establishes absence. If a listed child directory vanishes
 before recursive open, continue with siblings and report a limit if no photo
-qualifies. Loss of the source root remains unavailable.
-Missing photos and undecodable media
-permit later candidates. If no match survives, distinguish unsupported media
+qualifies. Before continuing and before returning a result, reopen the root
+without following links and compare it with the pinned directory. A missing
+or replaced root means unavailable, even after decoding a sample.
+Missing photos and undecodable media permit later candidates. If no match survives, distinguish unsupported media
 from an entirely missing selection. No durable preview, helper URL or original bytes.
 
 Save rechecks the sample before a short atomic write. Only an unchanged,

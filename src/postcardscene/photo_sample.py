@@ -5,7 +5,7 @@ import errno
 import io
 import os
 import stat
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from itertools import islice
 from pathlib import Path
 
@@ -287,6 +287,7 @@ class Folder:
                     try:
                         child = stack.enter_context(_open_directory(name, parent=fd))
                     except FileNotFoundError:
+                        self.recheck_root()
                         self.truncated = True
                         continue
                     self.verify(self.root / relative, child)
@@ -322,39 +323,51 @@ class Folder:
             return {"error": "no_picks", "missing": missing}
         return {"error": "unsupported" if self.has_files else "empty"}
 
-    def read(self, action, candidates):
+    @contextmanager
+    def open_root(self):
         self.mount(self.root)
         with ExitStack() as stack:
             fd = stack.enter_context(_open_directory("/"))
             for part in self.root.parts[1:]:
                 fd = stack.enter_context(_open_directory(part, parent=fd))
             self.verify(self.root, fd)
-            if action == "lookup":
-                return self.lookup(fd, candidates)
-            if action == "picks":
-                return self.picks(fd, candidates)
-            if action in ("check", "check_picks"):
-                if (
-                    type(candidates) is not list
-                    or not 1 <= len(candidates) <= CHECK_BATCH
-                ):
-                    raise InvalidSource
-                self.has_files = True
-                if action == "check_picks":
-                    paths = [name for name, _, _ in candidates]
-                    return self.picks(
-                        fd, paths, dict(zip(paths, candidates, strict=True))
-                    )
-                return self.sample(candidates)
-            if candidates is not None:
+            yield fd
+
+    def recheck_root(self):
+        # A renamed root can remain readable through the pinned descriptor.
+        with self.open_root() as current:
+            if not os.path.samestat(self.root_info, os.fstat(current)):
+                raise SourceUnavailable
+
+    def read(self, action, candidates):
+        with self.open_root() as fd:
+            self.root_info = os.fstat(fd)
+            result = self.dispatch(fd, action, candidates)
+            self.recheck_root()
+            return result
+
+    def dispatch(self, fd, action, candidates):
+        if action == "lookup":
+            return self.lookup(fd, candidates)
+        if action == "picks":
+            return self.picks(fd, candidates)
+        if action in ("check", "check_picks"):
+            if type(candidates) is not list or not 1 <= len(candidates) <= CHECK_BATCH:
                 raise InvalidSource
-            if action == "list_photos":
-                return self.list_photos(fd)
-            if action == "browse":
-                return self.browse(fd)
-            if action == "sample":
-                return self.sample(self.candidates(fd))
+            self.has_files = True
+            if action == "check_picks":
+                paths = [name for name, _, _ in candidates]
+                return self.picks(fd, paths, dict(zip(paths, candidates, strict=True)))
+            return self.sample(candidates)
+        if candidates is not None:
             raise InvalidSource
+        if action == "list_photos":
+            return self.list_photos(fd)
+        if action == "browse":
+            return self.browse(fd)
+        if action == "sample":
+            return self.sample(self.candidates(fd))
+        raise InvalidSource
 
 
 def inspect_folder(policy, packet, budget):

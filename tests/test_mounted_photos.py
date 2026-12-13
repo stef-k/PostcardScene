@@ -358,7 +358,7 @@ def test_image_open_failure(catalog, listener, monkeypatch, number, expected):
     } == dict.fromkeys(requests, expected)
 
 
-def disappearing_worker(connection, policy, *, entry, kind):
+def disappearing_worker(connection, policy, *, entry, kind, root_loss=None):
     share = policy.allowed_roots[0] / "share"
     original = os.open
     opened = False
@@ -370,6 +370,10 @@ def disappearing_worker(connection, policy, *, entry, kind):
                 (share / path).unlink()
             elif entry == "album" and flags & os.O_DIRECTORY:
                 os.rmdir(path, dir_fd=kwargs["dir_fd"])
+                if root_loss:
+                    share.rename(share.with_name("offline"))
+                    if root_loss == "replace":
+                        share.mkdir()
             elif entry == share.name and flags & os.O_DIRECTORY:
                 if opened:
                     share.rename(share.with_name("offline"))
@@ -412,6 +416,37 @@ def test_disappearing_entry(catalog, listener, monkeypatch, kind, entry):
     assert [sample["item"][0] for sample in reply.get("images", [])] == ["b.png"], reply
     (folder / "b.png").unlink()
     assert read() == {"error": "limit"}
+
+
+@pytest.mark.parametrize("kind", ["local_directory", "mounted_directory"])
+@pytest.mark.parametrize(
+    ("root_loss", "decoded"), [("remove", False), ("remove", True), ("replace", True)]
+)
+def test_root_loss_during_child_open(
+    catalog, listener, monkeypatch, kind, root_loss, decoded
+):
+    folder = catalog[2] / "share"
+    (folder / "album").mkdir(parents=True)
+    photo = folder / "0.png"
+    image = Image.new("RGB", (10, 10))
+    if decoded:
+        image.save(photo)
+    worker = partial(disappearing_worker, entry="album", kind=kind, root_loss=root_loss)
+    with monkeypatch.context() as patcher:
+        patcher.setattr(photo_listener, "_worker", worker)
+        reply = photos("sample", str(folder), True, kind=kind)
+    if root_loss == "replace":
+        folder.rmdir()
+    folder.with_name("offline").rename(folder)
+    assert not (folder / "album").exists()
+    assert reply == {"error": "unavailable"}
+    if not decoded:
+        image.save(photo)
+    if kind == "mounted_directory":
+        monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    item = [photo.name, photo.stat().st_size, photo.stat().st_mtime_ns]
+    result = photos("check", str(folder), True, candidates=[item], kind=kind)
+    assert result["images"][0]["item"] == item
 
 
 @pytest.mark.parametrize("action", ["check", "check_picks"])
