@@ -22,12 +22,16 @@ to display the selected content.
    prefixed with “Copy of”, folder, subfolder choice, fit, effective timing and
    order. Editing and cancelling leave the original and the frame alone.
 2. Browse an approved root or enter an absolute local path. Opening a folder
-   selects it. Choose whether to include subfolders. Use normal directories
-   without links. For a partial list, enter the full path directly.
+   selects it. Use normal directories without links. For the whole folder,
+   choose whether to include subfolders. Or select **Choose individual photos**
+   and check up to eight names in this folder. **Review picks** shows your
+   choices. Uncheck names to remove them or use **Browse photos** to add more.
+   The list covers up to 512 entries. Preview checks whether samples can open.
 3. Name the presentation, choose Fit (whole photo) or Fill (center crop),
    set 1–86400 seconds per photo and choose ordered or shuffled playback.
    **Preview photos** shows up to two oriented samples in a 16:9 frame here.
-   The display may have a different shape. The whole folder is selected.
+   The display may have a different shape. With individual photos, only
+   checked names can appear in the preview or on the frame.
 4. **Save inactive** creates a separate presentation. If preparation is
    pending, choose **Check again** after the runtime has indexed the folder.
    To return later, open **Review and show**. For changed files or a failed
@@ -36,6 +40,13 @@ to display the selected content.
    is separate from observed playback. Allow time for normal progression or
    the idle retry. There may be a brief black frame. Scheduled Sleep still
    applies and the selection does not resume paused playback.
+
+Whole folders include new eligible photos after refresh. Individual picks
+stay with their original folder and names, including in **Edit a copy**.
+A missing or renamed pick is skipped. If all are missing, the presentation
+has no eligible photos. Restore the original names and refresh the Source.
+Replacing a file at the same name replaces the photo shown. To switch folders
+in a copy, clear the picks first.
 
 This flow supports enabled local photo presentations with one ordinary image
 Widget in a single Scene occurring once. Use Advanced for other configurations.

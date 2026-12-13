@@ -725,7 +725,9 @@ current DB identity/integrity/Administrator checks and committed catalog
 invalidation. The catalog-owned bulk helper is equivalent to superseding each
 state with invalidation: delete MediaItems, advance/completely supersede generation,
 handle current requests, reset result to `never_scanned` and clear attempt/success
-freshness. All non-catalog durable rows remain. A restored compatibility handoff still
+freshness. All non-catalog durable rows remain, including Widget selection
+mode and exact photo paths from `0015_photo_picks`. Reconciliation restores
+eligibility only for matching paths. A restored compatibility handoff still
 blocks ordinary startup and carries no wake authority. A historical backup
 cannot describe later hardware operations. No scan is performed.
 

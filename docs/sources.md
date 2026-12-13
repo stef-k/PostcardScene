@@ -49,7 +49,9 @@ local directory is not a substitute for the configured network storage.
 Use **Edit** on a Source to change these fields. Renaming alone keeps its catalog
 and refresh history and does not queue another refresh. Changing kind, path or
 recursive behavior clears the old derived catalog and queues a fresh build if the
-Source is enabled. Original media files are not changed.
+Source is enabled. A Source with individual photo picks keeps its kind, path
+and recursion setting locked, even while disabled. Create another Source or
+presentation to use a different folder. Original media files are not changed.
 
 Clearing **Enabled** preserves catalog knowledge while making the Source inactive
 and superseding outstanding refresh work. Disabled Sources cannot be refreshed.

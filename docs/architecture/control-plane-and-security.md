@@ -137,7 +137,15 @@ through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
 The panel protocol stays unchanged. One request and one reply per Linux
 seqpacket connection, UTF-8 JSON capped at 32 KiB in and 128 KiB out.
-Only list child folders, sample photos or check a bounded catalog sample.
+List child folders or direct photo candidates, sample photos or check a
+bounded catalog sample. For #236, list regular image-suffix names within the
+entry and packet budgets. Explicit preview and save validate up to eight
+direct names independently of the listing. Stat without following links and
+decode only picks. At confirmation also require matching catalog size and
+mtime. Skip stale picks and require at least one successful sample. Preserve
+all selected names when saving, including missing members. Clearing the last
+checkbox leaves an empty draft until the user picks again or explicitly
+switches to the whole folder.
 No arbitrary file fetch, display, mount, catalog or playback action.
 
 A serial runtime listener delegates each read to a disposable process with
