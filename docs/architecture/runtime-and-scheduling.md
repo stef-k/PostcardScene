@@ -48,7 +48,8 @@ for exact values and installed path ownership. #26 installs/enables/provisions i
 
 #113 optionally constructs one `PanelCoordinator` and one panel-only local
 listener from validated trusted runtime configuration. The socket is reserved
-before panel startup so an existing endpoint prevents competing hardware work.
+before panel startup. A [verified stale socket](control-plane-and-security.md#local-panel-control-113)
+can be reclaimed after a crash. Live or uncertain ownership blocks startup.
 They share the host stop
 Event and Database; one `WaylandSession` uses #62's existing directory. Backend
 unavailability remains panel degradation without stopping catalog work. Fatal
