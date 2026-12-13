@@ -143,6 +143,56 @@ def test_fresh_final_url_and_paused_outage_never_reload_held_web(catalog, render
     assert not state.static.saver and state.paused and state.static.exposure.since == 60
 
 
+def test_running_web_crash_retries_held_page_without_renewing_age(
+    catalog, rendering, monkeypatch
+):
+    db, _, _, policy = catalog
+    url = "https://example.test/only"
+    web_sequence(db, (url,))
+    set_display_power_settings(db, "auto", 5, 300)
+    now = [0.0]
+    state = machine_at(db, policy, rendering.surfaces, now)
+    assert action(state, "next") == Outcome.OK
+    held = state.current
+    navigate = rendering.web.navigate
+
+    def unavailable(*args, **kwargs):
+        navigate(*args, **kwargs)
+        raise ChromiumError(Failure.NAVIGATION_FAILED)
+
+    rendering.web.dead = True
+    now[0] = 10
+    state.execute(state.check_static_owner, lambda: False)
+    monkeypatch.setattr(rendering.web, "navigate", unavailable)
+    state.execute(state.tick, lambda: False)
+    assert state.static.saver and state.retry_at == 15
+    assert targets(rendering) == [url] * 3  # Original plus one two-try show.
+    monkeypatch.setattr(rendering.web, "navigate", navigate)
+    now[0] = 14
+    state.execute(state.tick, lambda: False)
+    assert state.static.saver and len(targets(rendering)) == 3
+    now[0] = 15
+    state.execute(state.tick, lambda: False)
+    assert rendering.web.url == url and not state.static.saver
+    assert state.current is held and state.planner.history == (held,)
+    assert state.static.exposure.since == 0
+
+    rendering.web.dead = True
+    now[0] = 299
+    state.execute(state.check_static_owner, lambda: False)
+
+    def expire(*args, **kwargs):
+        navigate(*args, **kwargs)
+        now[0] = 300
+
+    monkeypatch.setattr(rendering.web, "navigate", expire)
+    state.execute(state.tick, lambda: False)
+    assert state.static.saver and rendering.web.url is None
+    now[0] = state.retry_at
+    state.execute(state.tick, lambda: False)
+    assert state.static.exposure.expired and len(targets(rendering)) == 5
+
+
 def test_running_outage_prefers_alternative_and_latches_expiry(catalog, rendering):
     db, _, _, policy = catalog
     url_a, url_b = "https://example.test/a", "https://example.test/b"

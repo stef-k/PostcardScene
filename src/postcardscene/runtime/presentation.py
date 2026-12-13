@@ -70,6 +70,7 @@ class StaticAttempt:
     authorize: Callable[[float], None]
     before_handover: Callable
     match: str = "either"
+    recover_web: bool = False
 
     def permits(self, key):
         same = key is not None and key == self.key
@@ -77,7 +78,7 @@ class StaticAttempt:
             return self.match != "held"
         return (
             self.match != "different"
-            and key[0] != "web_view"
+            and (key[0] != "web_view" or (self.match == "held" and self.recover_web))
             and self.deadline is not None
             and self.clock() < self.deadline
         )

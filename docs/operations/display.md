@@ -827,8 +827,11 @@ static limit. On recovery, running playback tries different eligible content
 first and falls back to the unexpired retained item only if no different item
 can be shown in that bounded pass. While paused, only the unexpired retained
 item is considered. The same cutoff applies to restoring retained media.
-Neither path automatically reloads the same web URL because the current kiosk
-could show it before confirming readiness. If new files are not indexed, request
+If the browser exits during running playback and no alternative succeeds,
+the player can reload the same eligible page before its original cutoff.
+The page may appear while loading. Failed loads return to the clock or safe
+black and retry with backoff. Paused playback never automatically reloads
+the same URL. If new files are not indexed, request
 [catalog refresh](../sources.md) as usual. **None / Idle** stays black by choice.
 
 On the saver, click or touch the bottom-edge hotspot to try to reveal the

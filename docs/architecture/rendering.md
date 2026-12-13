@@ -542,7 +542,8 @@ security gates remain separate.
 
 Trusted same-key media retaining its original
 interval requires guarded publication. A foreground web candidate matching
-the active exposure's configured URL is rejected before target navigation.
+the active exposure's configured URL is rejected before target navigation
+except for [running browser crash recovery](#isolated-web-preflight).
 A genuinely different URL may paint provisionally before authoritative
 readiness. Apply the [playback history rules](runtime-and-scheduling.md#expiry-aware-planning-and-history)
 independently of paint. A different ready static key, a successful authorized
@@ -629,7 +630,7 @@ paths. Inspect the paint boundary, not just the return value.
 The current `WebRenderer.show` blanks, then navigates the foreground kiosk;
 its main-document load milestone arrives after navigation starts and is not a
 visibility gate. The one-active-surface contract has no verified hidden load
-and reveal path for this kiosk. For #115, reject every foreground same-URL
+and reveal path for this kiosk. Outside the #127 exception below, reject every same-URL
 repeat before target navigation while the original static exposure remains
 active, regardless of estimated time remaining. This includes early ordinary
 Next and dwell rollover, forward history replay, Previous, and running or
@@ -640,13 +641,21 @@ that read changes a different target to the held URL, reject it at preflight
 as well. The exceptions above still apply, including another defined end to
 the old exposure.
 
-Do not reload the held page, publish the repeat or reset static age. A skip
+For a skipped candidate, do not reload the held page or reset static age. A skip
 preserves a still-authoritative page or confirmed saver where safe, otherwise
 use the established saver/verified-black fallback after retirement. Test
 preflight from healthy playback and from confirmed saver or verified black
 with a same-URL page that could paint before a delayed load. Verify zero
 target navigation and zero paint from the repeat, not just an unchanged
 history or a rejected result.
+
+After a confirmed exit of the running web browser and successful retirement,
+#127 allows only the [reserved held attempt](runtime-and-scheduling.md#running-recovery-after-unavailability)
+to reload the same URL. Require an exact match and an unexpired original
+exposure at inspection, before each target navigation and at commitment.
+Like a different URL, this foreground load can paint before readiness.
+Use the existing cancellation checks to interrupt a load at expiry and retire
+late or failed output. This provides no physical frame deadline guarantee.
 
 ### Different-URL foreground navigation
 

@@ -535,7 +535,7 @@ remains active. A fresh authority read that finds a trusted same-key match
 must honor the same gate.
 
 For foreground web, apply the [same-URL preflight](rendering.md#isolated-web-preflight)
-unconditionally while the original static exposure remains active. This
+while the original static exposure remains active. This
 includes ordinary Next and normal dwell rollover even early in healthy
 playback, forward history replay, Previous, and running or paused recovery.
 Do not classify an attempt by estimated time remaining. Privately resolve
@@ -544,7 +544,8 @@ and recheck equality at the final presentation authority read, including
 after verified cross-owner retirement. Keep these web candidates uncommitted
 through that check, even if initially different.
 Never store the URL in history or use occurrence, Scene or Widget identity as
-a proxy for equality. Reject a same-URL candidate at preflight, before target
+a proxy for equality. Except for the [#127 held recovery](#running-recovery-after-unavailability),
+reject a same-URL candidate at preflight, before target
 navigation or publication, including one that becomes a match at the final
 read. Keep the still-authoritative presentation or confirmed saver if safe;
 after retirement, use the existing saver/verified-black fallback. A skip
@@ -670,6 +671,13 @@ and return to the existing bounded recovery/backoff with the saver or safe
 black. Do not immediately retry the held step or rewind traversal. Cancellation
 does not spend a failed attempt or trigger a fallback. There is no separate
 retry budget, pending playback queue or change to scheduled wake revalidation.
+
+For #127, a confirmed browser exit during running web playback allows this
+held slot to restore that exact step and URL. Keep the exception through
+failed probes and backoff. Clear it on successful presentation, epoch change
+or suppression. Paused playback, ordinary repeats and expired content remain
+excluded. The foreground load follows the [web preflight](rendering.md#isolated-web-preflight)
+and never renews the original static age.
 
 Exercise a running outage of A with both A and the next eligible B available
 before A expires. B wins even if a forward replay of A comes first. If B fails,
