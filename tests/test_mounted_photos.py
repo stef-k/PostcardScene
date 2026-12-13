@@ -358,59 +358,81 @@ def test_image_open_failure(catalog, listener, monkeypatch, number, expected):
     } == dict.fromkeys(requests, expected)
 
 
-def disappearing_worker(connection, policy, *, entry):
+def disappearing_worker(connection, policy, *, entry, kind):
     share = policy.allowed_roots[0] / "share"
     original = os.open
     opened = False
 
     def disappear(path, flags, **kwargs):
         nonlocal opened
-        if entry and path == "a.png" and flags & os.O_PATH:
-            (share / path).unlink()
-        if not entry and path == share.name and flags & os.O_DIRECTORY:
-            if opened:
-                share.rename(share.with_name("offline"))
-            opened = True
+        if path == entry:
+            if entry == "a.png" and flags & os.O_PATH:
+                (share / path).unlink()
+            elif entry == "album" and flags & os.O_DIRECTORY:
+                os.rmdir(path, dir_fd=kwargs["dir_fd"])
+            elif entry == share.name and flags & os.O_DIRECTORY:
+                if opened:
+                    share.rename(share.with_name("offline"))
+                opened = True
         return original(path, flags, **kwargs)
 
     with patch.object(os, "open", disappear):
-        mounted_worker(connection, policy)
+        worker = mounted_worker if kind == "mounted_directory" else _worker
+        worker(connection, policy)
 
 
-def test_disappearing_entry(catalog, listener, monkeypatch):
+@pytest.mark.parametrize(
+    ("kind", "entry"),
+    [
+        ("mounted_directory", "a.png"),
+        ("mounted_directory", "album"),
+        ("local_directory", "album"),
+    ],
+)
+def test_disappearing_entry(catalog, listener, monkeypatch, kind, entry):
     folder = catalog[2] / "share"
     folder.mkdir()
     monkeypatch.setattr(
-        photo_listener, "_worker", partial(disappearing_worker, entry=True)
+        photo_listener, "_worker", partial(disappearing_worker, entry=entry, kind=kind)
     )
-    read = partial(photos, "sample", str(folder), kind="mounted_directory")
     image = Image.new("RGB", (10, 10))
-    image.save(folder / "a.png")
     image.save(folder / "b.png")
+
+    def read():
+        target = folder / entry
+        if entry == "album":
+            target.mkdir()
+        else:
+            image.save(target)
+        reply = photos("sample", str(folder), entry == "album", kind=kind)
+        assert not target.exists()
+        return reply
+
     reply = read()
     assert [sample["item"][0] for sample in reply.get("images", [])] == ["b.png"], reply
     (folder / "b.png").unlink()
-    image.save(folder / "a.png")
     assert read() == {"error": "limit"}
 
 
 @pytest.mark.parametrize("action", ["check", "check_picks"])
-def test_disappearing_root(catalog, listener, monkeypatch, action):
+@pytest.mark.parametrize("kind", ["local_directory", "mounted_directory"])
+def test_disappearing_root(catalog, listener, monkeypatch, action, kind):
     folder = catalog[2] / "share"
     folder.mkdir()
     photo = folder / "a.png"
     Image.new("RGB", (10, 10)).save(photo)
     item = [photo.name, photo.stat().st_size, photo.stat().st_mtime_ns]
-    read = partial(
-        photos, action, str(folder), candidates=[item], kind="mounted_directory"
-    )
+    read = partial(photos, action, str(folder), candidates=[item], kind=kind)
+    worker = mounted_worker if kind == "mounted_directory" else _worker
     monkeypatch.setattr(
-        photo_listener, "_worker", partial(disappearing_worker, entry=False)
+        photo_listener,
+        "_worker",
+        partial(disappearing_worker, entry=folder.name, kind=kind),
     )
     result = read()
     folder.with_name("offline").rename(folder)
     assert result == {"error": "unavailable"}
-    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    monkeypatch.setattr(photo_listener, "_worker", worker)
     assert read()["images"][0]["item"] == item
 
 

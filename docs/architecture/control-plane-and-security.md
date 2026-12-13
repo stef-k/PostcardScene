@@ -190,7 +190,10 @@ no-store admin response, with Fit/Fill in a representative 16:9 viewport.
 Distinguish invalid scope, unavailable storage, empty, unsupported, exceeded
 bounds and runtime failure. Whole folders and exact picks share image-open
 error handling. An I/O failure means unavailable storage and a timeout stays
-a timeout. Neither establishes absence. Missing photos and undecodable media
+a timeout. Neither establishes absence. If a listed child directory vanishes
+before recursive open, continue with siblings and report a limit if no photo
+qualifies. Loss of the source root remains unavailable.
+Missing photos and undecodable media
 permit later candidates. If no match survives, distinguish unsupported media
 from an entirely missing selection. No durable preview, helper URL or original bytes.
 

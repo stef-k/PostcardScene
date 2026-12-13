@@ -283,7 +283,12 @@ class Folder:
                 if len(relative.parts) > MAX_DIRECTORY_DEPTH or not self.remaining:
                     self.truncated = True
                     continue
-                with _open_directory(name, parent=fd) as child:
+                with ExitStack() as stack:
+                    try:
+                        child = stack.enter_context(_open_directory(name, parent=fd))
+                    except FileNotFoundError:
+                        self.truncated = True
+                        continue
                     self.verify(self.root / relative, child)
                     yield from self.candidates(child, relative)
 
