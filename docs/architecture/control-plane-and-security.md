@@ -146,9 +146,11 @@ outside the listing by the same runtime authority. Explicit preview and save
 validate up to 64 direct names independently of the listing. Stat without
 following links and attempt to decode at most eight picks for two samples.
 After a ready refresh, compare all picks with eligible catalog members for
-review, including when none remain. Send at most eight eligible candidates
-for confirmation and require matching catalog size and
-mtime. Skip stale picks and require at least one successful sample. Preserve
+review, including when none remain. Confirm eligible picks in batches of at most
+eight under one five-second client deadline. Require matching catalog size
+and mtime. Skip stale picks and stop on a successful sample. Continue only
+after a batch confirms no usable picks. Report no eligible picks only after
+exhaustion. Limits, timeouts and other errors leave the selection unchanged. Preserve
 all selected names when saving, including missing members. Clearing the last
 checkbox leaves an empty draft until the user picks again or explicitly
 switches to the whole folder.

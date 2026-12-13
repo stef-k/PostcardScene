@@ -316,3 +316,60 @@ def test_large_folder_exact_lookup_and_draft_retention(journey):
     review = client.get(saved.request.path).text
     assert "Some picks are missing" in review and "gone.png · Missing" in review
     assert all(f">{name}</li>" in review for name in picks)
+
+
+def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
+    client, post, db, _, _, a, b = journey
+    first = save(post, draft(a))
+    show(client, post, first.request.path)
+    active = int(first.request.path.split("/")[-1])
+
+    # Preview sorts by name. Catalog order is independent of that order.
+    good = b / "first.png"
+    png = (b / "yellow.png").read_bytes()  # Valid unselected neighbour.
+    good.write_bytes(png)
+    broken = [f"truncated-{i}.png" for i in range(8)]
+    for name in broken:
+        (b / name).write_bytes(png[: png.index(b"IDAT") + 4])
+    saved = save(post, draft(b, explicit="yes", pick=[good.name, *broken]))
+    assert "Saved inactive" in saved.text
+    url = saved.request.path
+    wait_for(lambda: "Show on frame" in client.get(url).text)
+    target = int(url.split("/")[-1])
+    source = snapshot(db, target)[0].source_id
+    with db.transaction(write=True) as session:
+        session.execute(
+            text(
+                "UPDATE media_item SET id=(SELECT max(id)+1 FROM media_item) "
+                "WHERE source_id=:source AND relative_path=:name"
+            ),
+            dict(source=source, name=good.name),
+        )
+    review = client.get(url)
+    assert "Missing or ineligible" not in review.text
+    token = field(review, "confirm")
+    moved = good.rename(b / "away")
+    assert "No eligible picks" in post(url, confirm=token).text
+    assert snapshot(db, active)[1].active_sequence_id == active
+    moved.rename(good)
+
+    # Exhaust the shared budget after the first real batch.
+    request = photo_client._request
+    with monkeypatch.context() as patch:
+
+        def slow_request(*args):
+            reply = request(*args)
+            patch.setattr(photo_client, "monotonic", lambda: monotonic() + 6)
+            return reply
+
+        patch.setattr(photo_client, "_request", slow_request)
+        failure = post(url, confirm=token)
+        assert (
+            "took too long" in failure.text and "No eligible picks" not in failure.text
+        )
+        assert snapshot(db, active)[1].active_sequence_id == active
+
+    response = post(url, confirm=token)
+    assert "No eligible picks" not in response.text
+    assert "Selection saved" in response.text
+    assert snapshot(db, target)[1].active_sequence_id == target

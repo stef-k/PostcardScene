@@ -127,8 +127,7 @@ def preparation(session, saved):
     return (
         None,
         tuple(
-            (item.relative_path, item.size_bytes, item.mtime_ns)
-            for item in selected[:MAX_CANDIDATES]
+            (item.relative_path, item.size_bytes, item.mtime_ns) for item in selected
         ),
         unavailable,
     )

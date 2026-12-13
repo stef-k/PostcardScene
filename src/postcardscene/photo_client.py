@@ -1,7 +1,11 @@
-"""One bounded read-only request to the runtime's private photo listener."""
+"""Bounded read-only requests to the runtime's private photo listener."""
 
 import json
 import socket
+from itertools import batched
+from time import monotonic
+
+from postcardscene.photo_picks import MAX_CANDIDATES, MAX_PICKS
 
 SOCKET_PATH = "/run/postcardscene/photos.sock"
 REQUEST_LIMIT = 32 * 1024
@@ -9,15 +13,38 @@ REPLY_LIMIT = 128 * 1024
 
 
 def photos(action, path, recursive=False, candidates=None):
+    """Share one client deadline across all batches of a saved selection."""
+    deadline = monotonic() + 5
+    if action != "check_picks":
+        return _request(action, path, recursive, candidates, deadline)
+    if not candidates or len(candidates) > MAX_PICKS:
+        return {"error": "invalid"}
+    for batch in batched(candidates, MAX_CANDIDATES):
+        reply = _request(action, path, recursive, batch, deadline)
+        if reply.get("error") != "no_picks":
+            return reply
+    return {"error": "no_picks"}
+
+
+def _remaining(deadline):
+    seconds = deadline - monotonic()
+    if seconds <= 0:
+        raise TimeoutError
+    return seconds
+
+
+def _request(action, path, recursive, candidates, deadline):
     request = dict(action=action, path=path, recursive=recursive, candidates=candidates)
     packet = json.dumps(request, ensure_ascii=False).encode()
     if len(packet) > REQUEST_LIMIT:
         return {"error": "limit"}
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
-            client.settimeout(5)
+            client.settimeout(_remaining(deadline))
             client.connect(SOCKET_PATH)
+            client.settimeout(_remaining(deadline))
             client.sendall(packet)
+            client.settimeout(_remaining(deadline))
             data = client.recv(REPLY_LIMIT + 1)
             if len(data) <= REPLY_LIMIT:
                 return json.loads(data)
