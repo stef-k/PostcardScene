@@ -169,56 +169,6 @@ def test_invalid_launch_group_fails_before_start(catalog, configured, change):
         RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": group})
 
 
-def test_managed_host_launches_with_private_native_caches(
-    catalog, configured, monkeypatch, tmp_path
-):
-    from postcardscene.graphics import chromium
-    from postcardscene.graphics.chromium import _launch, _managed
-
-    database, _, _, policy = catalog
-    _, ready, _ = configured
-    ready.set()
-    cache = tmp_path / "cache"
-    cache.mkdir(mode=0o700)
-    monkeypatch.setattr(_launch, "CACHE_ROOT", cache)
-    monkeypatch.setattr(_managed, "HOME", tmp_path)
-    monkeypatch.setattr(_managed, "LAUNCHER", sys.executable)
-    profiles = {
-        BrowserContext.TRUSTED_IMAGE: tmp_path / "trusted_profile",
-        BrowserContext.UNTRUSTED_WEB: tmp_path / "web_profile",
-    }
-    monkeypatch.setattr(_managed, "_managed_profile", profiles.__getitem__)
-    browsers = {}
-    calls = []
-
-    def controller(session, context, spec):
-        browsers[context] = chromium.ChromiumController(session, context, spec)
-        return browsers[context]
-
-    def record(argv, environment):
-        calls.append(argv)
-        raise ChromiumError(Failure.STARTUP_FAILED)
-
-    monkeypatch.setattr(launch, "ChromiumController", controller)
-    monkeypatch.setattr(chromium, "OwnedProcess", record)
-    RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": "managed"})
-    for context, size in (("trusted_image", 33554432), ("untrusted_web", 536870912)):
-        browser = browsers[context]
-        directory = cache / "chromium" / context
-        with pytest.raises(ChromiumError, match="startup_failed"):
-            browser.ensure_started()
-        assert [arg for arg in calls.pop() if "cache" in arg.split("=")[0]] == [
-            f"--disk-cache-dir={directory}",
-            f"--disk-cache-size={size}",
-        ]
-        assert directory.stat().st_mode & 0o777 == 0o700
-        directory.rename(directory.with_suffix(".original"))
-        directory.symlink_to(profiles[context])
-        with pytest.raises(ChromiumError, match="invalid_spec"):
-            browser.ensure_started()
-        assert not calls
-
-
 def test_runtime_reuses_local_controls_and_retires_lost_paused_owner(
     catalog, managed_configuration, endpoints
 ):

@@ -57,13 +57,13 @@ def test_packaged_runtime_service_contract():
     }
 
 
-def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+def managed_chrome(tmp_path, monkeypatch):
     from postcardscene.graphics import WaylandSession
     from postcardscene.graphics.chromium import _managed
 
-    session = object()
+    session = WaylandSession(tmp_path / "session")
+    session.runtime_directory.mkdir(mode=0o700)
     home = tmp_path / "postcardscene"
     launcher = tmp_path / "chrome"
     launcher.touch(mode=0o700)
@@ -99,6 +99,16 @@ def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
         marker.chmod(0o600)
         (root / "profile").mkdir(mode=0o700)
         (root / "profile/BrowserMetrics").mkdir(mode=0o700)
+    return session, home, launcher
+
+
+def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
+    managed_chrome, monkeypatch
+):
+    from postcardscene.graphics.chromium import _managed
+
+    session, home, launcher = managed_chrome
+    parent = home / "chrome"
     with pytest.raises(ChromiumError, match="invalid_spec"):
         ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
     monkeypatch.setattr(os, "statvfs", lambda _: SimpleNamespace(f_flag=os.ST_RDONLY))
@@ -117,6 +127,59 @@ def test_managed_contexts_use_pinned_session_and_guarded_chrome_profiles(
     )
     with pytest.raises(ChromiumError, match="invalid_spec"):
         ChromiumController.managed(BrowserContext.TRUSTED_IMAGE)
+
+
+def test_managed_host_launches_with_private_native_caches(
+    catalog, managed_chrome, monkeypatch, tmp_path
+):
+    from postcardscene.graphics import WaylandSession, chromium
+    from postcardscene.graphics.chromium import Failure, _launch
+    from postcardscene.runtime import launch
+
+    database, _, _, policy = catalog
+    monkeypatch.setattr(os, "statvfs", lambda _: SimpleNamespace(f_flag=os.ST_RDONLY))
+    monkeypatch.setattr(
+        WaylandSession, "inspect", lambda self: SimpleNamespace(available=True)
+    )
+    assert _launch.CACHE_ROOT == Path("/var/cache/postcardscene")
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(_launch, "CACHE_ROOT", cache)
+    browsers = {}
+    calls = []
+
+    def controller(session, context, spec):
+        browsers[context] = chromium.ChromiumController(session, context, spec)
+        return browsers[context]
+
+    def record(argv, environment):
+        calls.append(argv)
+        raise ChromiumError(Failure.STARTUP_FAILED)
+
+    monkeypatch.setattr(launch, "ChromiumController", controller)
+    monkeypatch.setattr(chromium, "OwnedProcess", record)
+    RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": "managed"})
+    with pytest.raises(ChromiumError, match="invalid_spec"):
+        browsers[BrowserContext.TRUSTED_IMAGE].ensure_started()
+    assert not calls and not cache.exists()
+    cache.mkdir(mode=0o700)
+    for context, size in (
+        ("trusted_image", 33_554_432),
+        ("untrusted_web", 536_870_912),
+    ):
+        browser = browsers[context]
+        directory = cache / "chromium" / context
+        with pytest.raises(ChromiumError, match="startup_failed"):
+            browser.ensure_started()
+        assert [arg for arg in calls.pop() if "cache" in arg.split("=")[0]] == [
+            f"--disk-cache-dir={directory}",
+            f"--disk-cache-size={size}",
+        ]
+        assert directory.stat().st_mode & 0o777 == 0o700
+        directory.rename(directory.with_suffix(".original"))
+        directory.symlink_to(browser.spec.profile_root)
+        with pytest.raises(ChromiumError, match="invalid_spec"):
+            browser.ensure_started()
+        assert not calls
 
 
 @pytest.mark.parametrize(
