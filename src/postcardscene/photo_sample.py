@@ -1,6 +1,7 @@
 """Disposable runtime helper. No database or browser state."""
 
 import base64
+import errno
 import io
 import os
 import stat
@@ -71,6 +72,23 @@ class SampleLimit(Exception):
 
 
 def _decode(folder, candidate):
+    try:
+        return _read_image(folder, candidate)
+    except (InvalidSource, SourceUnavailable) as error:
+        # The shared no-follow opener wraps OS errors. Keep unsafe paths
+        # invalid and distinguish a missing item from an unavailable root.
+        cause = error.__cause__
+        if isinstance(cause, TimeoutError):
+            raise cause
+        if isinstance(error, InvalidSource) and isinstance(cause, OSError):
+            if isinstance(cause, FileNotFoundError):
+                raise cause
+            if cause.errno not in (errno.ELOOP, errno.ENOTDIR):
+                raise SourceUnavailable from error
+        raise
+
+
+def _read_image(folder, candidate):
     relative, size, modified = candidate
     validate_relative_path(relative)
     if len(Path(relative).parent.parts) > MAX_DIRECTORY_DEPTH:
@@ -107,7 +125,7 @@ def _decode(folder, candidate):
                 result.paste(photo, mask=photo.getchannel("A"))
                 data = io.BytesIO()
                 result.save(data, format="JPEG", quality=65)
-        except (SampleLimit, MemoryError):
+        except (SampleLimit, MemoryError, TimeoutError):
             raise
         except Exception as error:
             # Pillow plug-ins also raise OSError for malformed images. Preserve
@@ -228,14 +246,7 @@ class Folder:
                     continue
                 attempts += 1
                 data = _decode(self, item)
-            except (FileNotFoundError, InvalidSource) as error:
-                # The shared opener wraps OS errors as invalid assets. A failed
-                # storage read cannot establish that an exact pick is gone.
-                cause = error.__cause__
-                if isinstance(cause, OSError) and not isinstance(
-                    cause, FileNotFoundError
-                ):
-                    raise SourceUnavailable from error
+            except (FileNotFoundError, InvalidSource):
                 missing.append(name)
                 continue
             except SampleLimit:
@@ -267,23 +278,32 @@ class Folder:
 
     def sample(self, candidates):
         images = []
+        missing = []
+        unsupported = False
         for index, candidate in enumerate(candidates):
             if index >= MAX_DECODE_ATTEMPTS:
                 self.truncated = True
                 break
             try:
                 data = _decode(self, candidate)
+            except FileNotFoundError:
+                missing.append(candidate[0])
+                continue
             except SampleLimit:
                 self.truncated = True
                 continue
-            if data:
-                images.append({"photo": data, "item": candidate})
-                if len(images) == 2:
-                    break
+            if not data:
+                unsupported = True
+                continue
+            images.append({"photo": data, "item": candidate})
+            if len(images) == 2:
+                break
         if images:
             return {"images": images}
         if self.truncated:
             return {"error": "limit"}
+        if missing and not unsupported:
+            return {"error": "no_picks", "missing": missing}
         return {"error": "unsupported" if self.has_files else "empty"}
 
     def read(self, action, candidates):

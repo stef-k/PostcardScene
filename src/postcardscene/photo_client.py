@@ -32,11 +32,13 @@ def photos(
             return _request(client, action, kind, path, recursive, candidates, deadline)
         if not candidates or len(candidates) > MAX_CHECK_REQUESTS * CHECK_BATCH:
             return {"error": "invalid"}
+        unsupported = False
         for batch in batched(candidates, CHECK_BATCH):
             reply = _request(client, action, kind, path, recursive, batch, deadline)
             if reply.get("error") != "no_picks":
                 return reply
-        return {"error": "no_picks"}
+            unsupported |= bool(reply.get("unsupported"))
+        return {"error": "unsupported" if unsupported else "no_picks"}
 
 
 def _remaining(deadline):

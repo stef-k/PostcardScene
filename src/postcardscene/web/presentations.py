@@ -30,6 +30,7 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS, validate_picks
 from postcardscene.presentations import (
+    UNSUPPORTED_BATCH,
     Choices,
     ConfirmationError,
     activate_review,
@@ -326,6 +327,8 @@ def check_batch(client, saved, batch, deadline):
     )
     if result.get("images"):
         return tuple(result["images"][0]["item"])
+    if result.get("error") == "unsupported":
+        return UNSUPPORTED_BATCH
     if result.get("error") == "no_picks":
         return None
     raise ConfirmationError(result["error"])

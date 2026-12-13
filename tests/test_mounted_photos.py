@@ -1,5 +1,6 @@
 """Simulate mount topology inside the spawned reader, retaining real Linux IPC."""
 
+import errno
 import fcntl
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -132,6 +133,8 @@ def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
     share = root / "share"
     share.mkdir()
     names = tuple(f"{i:04}.png" for i in range(768))
+    broken = share / names[0]
+    broken.write_bytes(b"bad")
     last = share / names[-1]
     Image.new("RGB", (20, 10)).save(last)
     with db.transaction(write=True) as session:
@@ -143,8 +146,9 @@ def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
         ).id
         session.add(MediaCatalogState(source_id=nas, last_result="ready"))
         rows = [catalog_photo(nas, name) for name in names]
-        rows[-1].size_bytes = last.stat().st_size
-        rows[-1].mtime_ns = last.stat().st_mtime_ns
+        for row, path in ((rows[0], broken), (rows[-1], last)):
+            row.size_bytes = path.stat().st_size
+            row.mtime_ns = path.stat().st_mtime_ns
         session.add_all(rows)
         groups = [
             Group(approved_folder(session, local, policy)),
@@ -305,3 +309,46 @@ def test_mount_continuity(catalog, listener, monkeypatch, change):
         )
         activate_photos(db, snapshot)
         assert review(db, target).active == target
+
+
+def failed_open_worker(connection, policy, *, number):
+    original = os.open
+
+    def fail_image(path, flags, **kwargs):
+        if path == "photo.png" and not flags & os.O_PATH:
+            raise OSError(number, "image open")
+        return original(path, flags, **kwargs)
+
+    with patch.object(os, "open", fail_image):
+        mounted_worker(connection, policy)
+
+
+@pytest.mark.parametrize(
+    ("number", "expected"),
+    [
+        (errno.EIO, "unavailable"),
+        (errno.ETIMEDOUT, "timeout"),
+        (errno.ENOENT, "no_picks"),
+    ],
+)
+def test_image_open_failure(catalog, listener, monkeypatch, number, expected):
+    folder = catalog[2] / "share"
+    folder.mkdir()
+    photo = folder / "photo.png"
+    Image.new("RGB", (10, 10)).save(photo)
+    item = [photo.name, photo.stat().st_size, photo.stat().st_mtime_ns]
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(failed_open_worker, number=number)
+    )
+    requests = {
+        "sample": None,
+        "check": [item],
+        "picks": [photo.name],
+        "check_picks": [item],
+    }
+    assert {
+        action: photos(action, str(folder), candidates=items, kind="mounted_directory")[
+            "error"
+        ]
+        for action, items in requests.items()
+    } == dict.fromkeys(requests, expected)

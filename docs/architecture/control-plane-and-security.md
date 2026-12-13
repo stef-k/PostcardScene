@@ -175,8 +175,9 @@ to the declared kind and the pinned directory, entry and image mount IDs.
 Mounted requests require NFS, NFS4 or CIFS. Before and after each batch,
 including the final local or mounted batch, compare the deepest mount records
 for paths already checked on this connection. Reject loss, replacement or
-changed authority even if the mount ID is reused. Ignore unrelated changes. Operators must keep local roots local and control
-mount topology. Never retry a failed mounted request as local.
+changed authority even if the mount ID is reused. Ignore unrelated changes.
+Operators must keep local roots local and control mount topology.
+Never retry a failed mounted request as local.
 
 Across one connection allow 8,192 directory entries and 512 MiB of image
 file sizes submitted for decoding. A limit without a match is inconclusive.
@@ -187,7 +188,11 @@ pinned regular file size/mtime checks and EXIF orientation. Restrict decoding
 to JPEG, PNG, WebP, AVIF, GIF and BMP up to 64 MiB and 48 megapixels. Deliver only re-encoded samples inline in the
 no-store admin response, with Fit/Fill in a representative 16:9 viewport.
 Distinguish invalid scope, unavailable storage, empty, unsupported, exceeded
-bounds and runtime failure. No durable preview, helper URL or original bytes.
+bounds and runtime failure. Whole folders and exact picks share image-open
+error handling. An I/O failure means unavailable storage and a timeout stays
+a timeout. Neither establishes absence. Missing photos and undecodable media
+permit later candidates. If no match survives, distinguish unsupported media
+from an entirely missing selection. No durable preview, helper URL or original bytes.
 
 Save rechecks the sample before a short atomic write. Only an unchanged,
 ready local Source may be shared. Queue new Sources through #52 in the same

@@ -302,6 +302,9 @@ def _compose(session, name, fit, dwell, mode, members):
     return d.create_sequence(session, name=name, mode=mode, memberships=occurrences).id
 
 
+UNSUPPORTED_BATCH = object()
+
+
 class ConfirmationError(ValueError):
     """An incomplete or failed external check. Never proceed to another batch."""
 
@@ -309,8 +312,9 @@ class ConfirmationError(ValueError):
 def activate_review(database, review, check_batch, *, deadline=None):
     """Require one fresh identity per group within a shared five-second budget.
 
-    The trusted storage adapter returns a matched triple, None for an exhausted
-    batch or raises ConfirmationError. It must enforce the supplied deadline.
+    The storage adapter returns a matched triple, None for missing candidates
+    or UNSUPPORTED_BATCH for undecodable media. Other failures must raise
+    ConfirmationError. The adapter must enforce the supplied deadline.
     """
     if deadline is None:
         deadline = monotonic() + 5
@@ -322,17 +326,21 @@ def activate_review(database, review, check_batch, *, deadline=None):
     if monotonic() >= deadline:
         raise ConfirmationError("timeout")
     for group in review.groups:
+        exhausted = "no_picks"
         for batch in batched(group.candidates, CHECK_BATCH):
             match = check_batch(group.saved, batch, deadline)
             if monotonic() >= deadline:
                 raise ConfirmationError("timeout")
+            if match is UNSUPPORTED_BATCH:
+                exhausted = "unsupported"
+                continue
             if match is None:
                 continue
             if match not in batch:
                 raise ConfirmationError("changed")
             break
         else:
-            raise ConfirmationError("no_picks")
+            raise ConfirmationError(exhausted)
     with database.transaction(write=True, nowait=True) as session:
         if review_saved(session, review.id) != review:
             raise ConfirmationError("changed")

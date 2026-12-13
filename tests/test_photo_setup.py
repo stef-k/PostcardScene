@@ -118,6 +118,12 @@ def test_exact_sample_skips_unavailable_members_only(catalog, listener):
     assert reply["unsupported"] == ["broken.jpg"]
     (sample,) = reply["images"]
     assert sample["item"][0] == "photo.png"
+    broken = root / "broken.jpg"
+    item = [broken.name, broken.stat().st_size, broken.stat().st_mtime_ns]
+    for action in ("check", "check_picks"):
+        assert photos(action, str(root), candidates=[item])["error"] == "unsupported"
+        missing = ["gone.jpg", 1, 2]
+        assert photos(action, str(root), candidates=[missing])["error"] == "no_picks"
     stale = ["before.png", 0, 0]
     checked = photos("check_picks", str(root), candidates=[stale, sample["item"]])
     assert checked["images"] == [sample]
