@@ -233,6 +233,43 @@ targets. Original images and pinned video (including ranges) remain
 `Cache-Control: no-store`. Keep XDG paths, profiles, existing in-profile caches
 and persistent website state unchanged. See the [storage limits and exclusions](../operations/runtime.md#chrome-disk-cache).
 
+RuntimeHost checks [#123 health](installation-recovery-and-operations.md#owned-storage-health-123)
+at startup, on verified retirement and every minute outside playback. Only
+warning or critical on the cache or on durable state verified on the same
+filesystem qualifies. Recheck both after an attempt and log fixed states and
+counts. Overview remains a separate read-only snapshot.
+
+A managed maintenance thread borrows the validated context marker with
+nonblocking exclusive flock. Require an inactive controller and no unresolved
+Chrome singleton or startup ownership evidence. Never clear profile metadata
+for cleanup. Accept DevToolsActivePort only when absent or unchanged in
+identity, change time and contents since the retired browser's verified CDP
+connection. Each launch discards the prior connection evidence.
+
+Launch intent interrupts that context's scan. If maintenance already holds
+or is acquiring the marker, keep the selection pending. The serialized
+playback owner services its mailbox and retries the selected presentation
+after release, without spending a failed attempt or advancing history.
+External lock contention remains a launch error.
+
+Under the marker, descend only through the two fixed cache paths
+above using no-follow directory descriptors. Require the runtime UID, private
+0700 directories, single-link 0600 regular files and the cache root's Linux
+mount ID, including across same-device binds. Unlink files only.
+
+The marker must exclude all writers to the context tree. Operators must stop
+the runtime before moving or replacing cache directories or mounts. Compare
+each opened directory with its observed identity and reopen the entire chain
+from the installed root before each unlink. Abort on identity changes. Linux
+does not make the last ancestry check and unlink atomic against a writer
+that ignores the marker.
+
+Share one pass per minute across both contexts. Rotate targets and resume
+bounded in-memory directory cursors after reopening and validating ancestry.
+Stop at eight descendant levels, 1,024 examined entries, 512 unlinks, shutdown
+or 100 ms of cooperative work. A syscall can outlast that budget. Neither
+retirement nor playback joins this work.
+
 ### Shared surfaces and transient overlay/input (#65)
 
 `MpvSurfaceProbe` below is the original software proof. Under #189 it is not

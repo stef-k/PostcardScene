@@ -255,13 +255,13 @@ checks even when another resource produces a worse overall state.
 
 Free space uses filesystem `f_bavail`, excluding blocks reserved for root, with
 fragment-size byte conversion (block size only when fragment size is zero).
-Invalid statistics become unavailable. Refresh Overview for a new current host
-snapshot; this is advisory, without automatic cleanup or background monitoring.
-For degradation, check the named installed root's host capacity and accessibility.
-No recursive sizing, mount discovery, deletion or database repair occurs. External
-media/NAS are unowned, backups belong to #27, and journal usage/retention remains
-host/systemd authority. #26 may reuse the seam for doctor and installation checks;
-#126 retains cache cleanup policy.
+Invalid statistics become unavailable. Refresh Overview to check current space.
+Opening the page only reads storage statistics. It cannot start cleanup or tell
+you whether cleanup ran. For an unavailable check, verify the installed path
+and service access. If warning or critical persists, **free space on the affected
+filesystem** and refresh. Check host usage and journal retention with the host
+administrator. [Chrome cache cleanup](#chrome-disk-cache) can recover only
+replaceable files on the cache filesystem.
 
 ## Playback worker capability (#89)
 
@@ -366,8 +366,23 @@ The combined 544 MiB target reserves no space and imposes no hard quota.
 Total browser storage can be larger. Profiles, legacy in-profile caches,
 cookies, preferences, local storage, IndexedDB, service workers, Cache Storage
 and GPU data remain outside this policy. Playback serves original images and
-video with `no-store`. This change neither migrates old caches nor deletes data
-under disk pressure.
+video with `no-store`.
+
+Managed playback checks [owned storage](#owned-storage-snapshot-123) at startup,
+after browser retirement and periodically. A cache warning or critical reading
+can trigger cleanup. A durable-state warning or critical reading qualifies only
+when it shares the cache filesystem. Runtime storage alone never triggers it.
+
+The runtime can remove files only inside `Default/Cache` and `Default/Code Cache`
+in the two directories above, while the corresponding browser is inactive.
+It leaves directories, profiles and website data intact. It never interrupts
+playback, resets profiles or deletes original media, application state, backups
+or logs. Busy or uncertain owners and unsafe files can prevent reclamation.
+At most once a minute, a pass can remove up to 512 files. Large caches can take
+several passes. Check `journalctl -u postcardscene-runtime.service` for examined
+and removed counts, blocked work, pass limits and fresh cache and durable-state
+readings. A removal count does not guarantee enough free space. If space stays
+low, free space on that filesystem even if the runtime removed some files.
 
 If managed Chrome cannot start, check that the installed cache root and its
 Chrome directories are writable private directories owned by `postcardscene`

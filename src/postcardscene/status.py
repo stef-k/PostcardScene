@@ -51,8 +51,11 @@ def storage_status() -> StatusRow:
     return StatusRow(
         "Owned storage",
         worst.capitalize(),
-        " ".join(details) + " Current host snapshot; check host storage when degraded. "
-        "No automatic cleanup.",
+        " ".join(details) + " Refreshing this page only checks storage. "
+        "When cache storage runs low, managed playback can clear HTTP and code caches "
+        "while the corresponding browser is inactive. It preserves profiles, website data, original media and durable state. "
+        "If space stays low, free space on the affected filesystem. "
+        "For unavailable checks, verify host storage access.",
     )
 
 

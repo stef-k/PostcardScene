@@ -166,6 +166,8 @@ def test_dashboard_real_database_health_and_unavailable_runtime(app, client):
         (("healthy", "healthy", "healthy"), "Healthy"),
         (("unavailable", "healthy", "healthy"), "Unavailable"),
         (("healthy", "unavailable", "warning"), "Warning"),
+        (("healthy", "warning", "healthy"), "Warning"),
+        (("unavailable", "critical", "healthy"), "Critical"),
         (("critical", "warning", "unavailable"), "Critical"),
         (("unavailable", "unavailable", "unavailable"), "Unavailable"),
     ],
@@ -189,17 +191,26 @@ def test_overview_owned_storage_is_safe_and_current(client, monkeypatch, states,
         )
 
     monkeypatch.setattr(health.os, "statvfs", stat)
-    for _ in range(2):
+    for expected in (worst, "Healthy"):
         response = client.get("/")
         assert response.status_code == 200
         assert (
-            f'Owned storage <span class="badge text-body border">{worst}</span>'
+            f'Owned storage <span class="badge text-body border">{expected}</span>'
             in response.text
         )
-        for label, state in zip(("Durable state", "Cache", "Runtime"), states):
+        for label, state in zip(("Durable state", "Cache", "Runtime"), values.values()):
             assert f"{label}: {state}" in response.text
         assert "Schema revision:" in response.text
+        assert "HTTP and code caches" in response.text
+        assert "browser is inactive" in response.text
+        assert (
+            "profiles, website data, original media and durable state" in response.text
+        )
+        assert "free space on the affected filesystem" in response.text
+        assert "Refreshing this page only checks storage" in response.text
+        assert "No automatic cleanup" not in response.text
         assert "injected-secret-error" not in response.text
+        values = dict.fromkeys(values, "healthy")
         for _, root in health.INSTALLED_ROOTS:
             assert str(root) not in response.text
     assert calls == [root for _, root in health.INSTALLED_ROOTS] * 2

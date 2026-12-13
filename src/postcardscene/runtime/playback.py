@@ -7,6 +7,7 @@ from threading import Condition, Event, Thread
 from time import monotonic
 
 from postcardscene.display_planner import DisplayPlanner
+from postcardscene.graphics.chromium import LaunchPending
 from postcardscene.runtime.playback_state import PlaybackState, valid_command
 from postcardscene.runtime.presentation import (
     Outcome,
@@ -16,6 +17,7 @@ from postcardscene.runtime.presentation import (
 from postcardscene.runtime.scene_presenter import ScenePresenter
 from postcardscene.runtime.static_protection import read_static_policy
 
+LAUNCH_RETRY_SECONDS = 0.01
 MAILBOX_LIMIT = 32
 JOIN_SECONDS = 5.0
 _VIDEO_COMMANDS = frozenset({"seek_relative", "mute", "unmute", "set_volume"})
@@ -79,6 +81,7 @@ class PlaybackWorker:
             stop_event.mailbox if isinstance(stop_event, RuntimeStop) else Condition()
         )
         self._commands = deque()
+        self._pending_launch = None
         self._executing_local = False
         self._check_static = False
         self._operation_cancel = Event()
@@ -291,6 +294,7 @@ class PlaybackWorker:
         except BaseException:
             self._fatal("worker_failed")
         finally:
+            self._cancel_launch()
             self._set_admission(None)
             self._machine.report("stopping", "stopping")
             try:
@@ -333,6 +337,41 @@ class PlaybackWorker:
             return command, None
         return None, None
 
+    def _cancel_launch(self):
+        if self._pending_launch is not None:
+            browser, _, result = self._pending_launch
+            self._pending_launch = None
+            browser.cancel_pending()
+            if result is not None:
+                result.set_result(Outcome.CANCELLED)
+
+    def _execute(self, operation, cancelled, result=None):
+        """Defer only the selected presentation, leaving the mailbox runnable."""
+        try:
+            outcome = self._machine.execute(operation, cancelled)
+        except LaunchPending as pending:
+            self._pending_launch = pending.browser, pending.retry, result
+            return LAUNCH_RETRY_SECONDS
+        except BaseException:
+            if result is not None:
+                result.set_result(Outcome.CLEANUP_FAILED)
+            raise
+        if result is not None:
+            result.set_result(outcome)
+            return 0.0
+        return 0.0 if isinstance(outcome, Outcome) else outcome
+
+    def _retry_launch(self, cancelled):
+        browser, retry, result = self._pending_launch
+        if browser.cleanup_active:
+            return LAUNCH_RETRY_SECONDS
+        self._pending_launch = None
+        try:
+            return self._execute(retry, cancelled, result)
+        finally:
+            if self._pending_launch is None:
+                browser.cancel_pending()
+
     def _loop(self):
         while not self.stop_event.is_set():
             with self._condition:
@@ -355,22 +394,24 @@ class PlaybackWorker:
                 continue
             if command is not None:
                 name, value, result, _, release_if_ready, _ = command
-                if outcome is None:
-                    try:
-                        outcome = self._machine.execute(
-                            lambda cancel: self._machine.command(
-                                name, value, cancel, release_if_ready=release_if_ready
-                            ),
-                            cancelled,
-                        )
-                    except BaseException:
-                        result.set_result(Outcome.CLEANUP_FAILED)
-                        raise
-                result.set_result(outcome)
+                if outcome is not None:
+                    result.set_result(outcome)
+                    continue
+                if name not in _VIDEO_COMMANDS:
+                    self._cancel_launch()
+                timeout = self._execute(
+                    lambda cancel: self._machine.command(
+                        name, value, cancel, release_if_ready=release_if_ready
+                    ),
+                    cancelled,
+                    result,
+                )
+            elif self._pending_launch is not None:
+                timeout = self._retry_launch(cancelled)
+            else:
+                timeout = self._execute(self._machine.tick, cancelled)
+            if command is not None and not timeout:
                 continue
-            timeout = self._machine.execute(self._machine.tick, cancelled)
-            if isinstance(timeout, Outcome):
-                timeout = 0.0
             with self._condition:
                 if (
                     not self._commands

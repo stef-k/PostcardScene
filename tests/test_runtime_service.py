@@ -157,7 +157,9 @@ def test_managed_host_launches_with_private_native_caches(
 
     monkeypatch.setattr(launch, "ChromiumController", controller)
     monkeypatch.setattr(chromium, "OwnedProcess", record)
-    RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": "managed"})
+    host = RuntimeHost(database, policy, {"PLAYBACK_LAUNCH": "managed"})
+    assert host.cache_cleanup.browsers == tuple(browsers.values())
+    assert host.cache_cleanup.stop is host.stop_event
     with pytest.raises(ChromiumError, match="invalid_spec"):
         browsers[BrowserContext.TRUSTED_IMAGE].ensure_started()
     assert not calls and not cache.exists()

@@ -1,6 +1,7 @@
 """Trusted launcher/profile authority and a pinned Linux process group."""
 
 import fcntl
+import hashlib
 import os
 import shutil
 import signal
@@ -99,21 +100,25 @@ def owned_file(path: Path, limit: int) -> bytes:
     """No symlinks, devices, blocking FIFO reads or foreign startup metadata."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        info = os.fstat(fd)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_mode & 0o022
-            or info.st_nlink != 1
-            or info.st_size > limit
-        ):
-            raise ChromiumError(Failure.INVALID_SPEC)
-        data = os.read(fd, limit + 1)
-        if len(data) > limit:
-            raise ChromiumError(Failure.INVALID_SPEC)
-        return data
+        return _read_owned(fd, limit)
     finally:
         os.close(fd)
+
+
+def _read_owned(fd, limit):
+    info = os.fstat(fd)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or info.st_mode & 0o022
+        or info.st_nlink != 1
+        or info.st_size > limit
+    ):
+        raise ChromiumError(Failure.INVALID_SPEC)
+    data = os.read(fd, limit + 1)
+    if len(data) > limit:
+        raise ChromiumError(Failure.INVALID_SPEC)
+    return data
 
 
 class Profile:
@@ -129,6 +134,7 @@ class Profile:
         self.context = context
         self.path = root / "profile"
         self.metadata = self.path / "DevToolsActivePort"
+        self.connected_metadata = None
         self._lock = None
         marker = root / ".postcardscene-chromium"
         try:
@@ -152,19 +158,61 @@ class Profile:
         except (OSError, ValueError):
             raise ChromiumError(Failure.INVALID_SPEC) from None
 
+    def lock_marker(self):
+        """Return a separate locked descriptor without changing profile state."""
+        private_directory(self.root)
+        private_directory(self.path)
+        marker = self.root / ".postcardscene-chromium"
+        fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if _read_owned(fd, 32) != self.context.value.encode(
+                "ascii"
+            ) or not os.path.samestat(os.fstat(fd), marker.lstat()):
+                raise ChromiumError(Failure.INVALID_SPEC)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
     def acquire(self):
         try:
-            private_directory(self.root)
-            private_directory(self.path)
-            marker = self.root / ".postcardscene-chromium"
-            if owned_file(marker, 32) != self.context.value.encode("ascii"):
-                raise ChromiumError(Failure.INVALID_SPEC)
-            self._lock = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW)
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self._lock = self.lock_marker()
+            self.connected_metadata = None
             self.clear_metadata()
         except (OSError, ChromiumError):
             self.release()
             raise ChromiumError(Failure.INVALID_SPEC) from None
+
+    def read_metadata(self):
+        """Bind the CDP record to the file actually read during connection."""
+        fd = os.open(self.metadata, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            data = _read_owned(fd, 512)
+            info = os.fstat(fd)
+            return data, (
+                info.st_dev,
+                info.st_ino,
+                info.st_ctime_ns,
+                hashlib.sha256(data).digest(),
+            )
+        finally:
+            os.close(fd)
+
+    def check_inactive_metadata(self):
+        """Only the last connected browser can leave a recognized record."""
+        try:
+            info = self.metadata.lstat()
+        except FileNotFoundError:
+            return
+        known = self.connected_metadata
+        if (
+            known is None
+            or not stat.S_ISREG(info.st_mode)
+            or (info.st_dev, info.st_ino, info.st_ctime_ns) != known[:3]
+            or self.read_metadata()[1] != known
+        ):
+            raise ChromiumError(Failure.INVALID_SPEC)
 
     def clear_metadata(self):
         try:

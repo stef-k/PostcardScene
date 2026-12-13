@@ -12,7 +12,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
 from ._errors import ChromiumError, Deadline, Failure
-from ._launch import BLACK_PAGE, OwnedProcess, Profile, owned_file
+from ._launch import BLACK_PAGE, OwnedProcess, Profile
 
 MESSAGE_LIMIT = 256 * 1024
 _LOGGER = logging.Logger("postcardscene.private_cdp")
@@ -67,7 +67,8 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
         if process.exited():
             raise ChromiumError(Failure.BROWSER_EXITED)
         try:
-            raw = owned_file(profile.metadata, 512).decode("ascii")
+            data, identity = profile.read_metadata()
+            raw = data.decode("ascii")
         except FileNotFoundError:
             time.sleep(pause)
             continue
@@ -110,6 +111,7 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
                 logger=_LOGGER,
                 create_connection=_CDPConnection,
             )
+            profile.connected_metadata = identity
             return connection
         except TimeoutError:
             # The installed browser can publish metadata and accept TCP

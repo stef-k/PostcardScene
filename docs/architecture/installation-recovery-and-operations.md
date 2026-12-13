@@ -165,10 +165,10 @@ One authenticated Owned storage row presents the worst state using
 critical > warning > unavailable > healthy, with durable state first in details
 and each unavailable resource still named. It exposes rounded free GiB and fixed
 states, never paths or exceptions. This is a current host snapshot and advisory
-only: no persistence, background monitor, recursive sizing, cleanup or mutation.
-External media/NAS and backup destinations (#27) are excluded. Journald remains
-host/systemd retention authority; #26 owns doctor/service/journal installation
-checks and #126 owns later cache cleanup.
+only. Requests never trigger cleanup. The managed runtime separately uses this
+policy for [cache reclamation](graphics-and-panel.md#managed-chrome-caches-126).
+External media/NAS and backup destinations are excluded. Journald retention
+remains with systemd. #26 owns doctor and service installation checks.
 
 ## Release, installation, and update boundary
 

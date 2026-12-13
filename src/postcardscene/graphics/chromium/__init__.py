@@ -4,7 +4,9 @@ The runtime owner serializes calls. Cancellation predicates may observe its
 existing shutdown Event; no controller thread, worker or retry loop is started.
 """
 
+import os
 from collections.abc import Callable
+from contextlib import contextmanager
 from math import isfinite
 from time import monotonic
 from urllib.parse import urlsplit
@@ -32,6 +34,7 @@ __all__ = [
     "ChromiumError",
     "ChromiumLaunchSpec",
     "Failure",
+    "LaunchPending",
     "VideoCommand",
 ]
 
@@ -65,6 +68,13 @@ def _validate_url(url: str, context: BrowserContext):
         raise ChromiumError(Failure.INVALID_URL) from None
 
 
+class LaunchPending(Exception):
+    """Retry on the serialized playback owner after maintenance yields."""
+
+    def __init__(self, browser):
+        self.browser = browser
+
+
 class ChromiumController:
     @classmethod
     def managed(cls, context: BrowserContext):
@@ -89,6 +99,76 @@ class ChromiumController:
         self._process = None
         self._control = None
         self._temp = None
+        self.retirements = 0
+        self._starting = False
+        self._cleaning = False
+        self._pending = False
+
+    @contextmanager
+    def launch_priority(self):
+        """Announce launch before checking the single maintenance borrower."""
+        if self._starting:
+            yield
+            return
+        self._starting = True
+        try:
+            self._pending = self._cleaning
+            if self._pending:
+                raise LaunchPending(self)
+            yield
+        finally:
+            self._starting = False
+
+    @property
+    def cleanup_active(self):
+        return self._cleaning
+
+    def cancel_pending(self):
+        self._pending = False
+
+    @property
+    def cache_busy(self):
+        return (
+            self._pending
+            or self._starting
+            or self._process is not None
+            or self._temp is not None
+        )
+
+    @contextmanager
+    def inactive_cache(self):
+        """Borrow only the marker. Never clear CDP or Chrome singleton state."""
+        if not self.spec.managed_cache or self.cache_busy:
+            raise ChromiumError(Failure.INVALID_SPEC)
+        self._cleaning = True
+        try:
+            if self.cache_busy:
+                raise ChromiumError(Failure.INVALID_SPEC)
+            with self._inactive_marker():
+                yield
+        finally:
+            self._cleaning = False
+
+    @contextmanager
+    def _inactive_marker(self):
+        fd = self._profile.lock_marker()
+        try:
+            if self.cache_busy:
+                raise ChromiumError(Failure.INVALID_SPEC)
+            paths = [
+                self._profile.path / name
+                for name in ("SingletonLock", "SingletonCookie", "SingletonSocket")
+            ]
+            self._profile.check_inactive_metadata()
+            for path in paths:
+                try:
+                    path.lstat()
+                except FileNotFoundError:
+                    continue
+                raise ChromiumError(Failure.INVALID_SPEC)
+            yield
+        finally:
+            os.close(fd)
 
     def ensure_started(
         self,
@@ -104,6 +184,10 @@ class ChromiumController:
             self._retire(error)
 
     def _start(self, deadline: Deadline):
+        with self.launch_priority():
+            self._start_browser(deadline)
+
+    def _start_browser(self, deadline: Deadline):
         deadline.check(Failure.CDP_STARTUP)
         if not self.session.inspect().available:
             raise ChromiumError(Failure.SESSION_UNAVAILABLE)
@@ -291,6 +375,7 @@ class ChromiumController:
 
     def stop(self):
         """Close CDP and TERM/KILL the pinned group, retaining failed authority."""
+        self.cancel_pending()
         failed = False
         if self._control is not None:
             try:
@@ -298,7 +383,8 @@ class ChromiumController:
             except ChromiumError:
                 failed = True
             self._control = None
-        if self._process is not None:
+        retiring = self._process is not None
+        if retiring:
             self._process.stop()
         self._process = None
         if self._temp is not None:
@@ -307,6 +393,8 @@ class ChromiumController:
         # CDP metadata belongs to the profile, not to retirement. Check and
         # clear it under the profile lock before ever starting a replacement.
         self._profile.release()
+        if retiring:
+            self.retirements += 1
         if failed:
             raise ChromiumError(Failure.CLEANUP_FAILED)
 
