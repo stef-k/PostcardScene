@@ -31,6 +31,8 @@ def mounted_worker(connection, policy, *, failure=None):
         nonlocal lost
         if path.parent == Path("/proc/self/fdinfo"):
             target = Path(os.readlink(f"/proc/self/fd/{path.name}"))
+            if failure == "fdinfo" and target.is_file():
+                raise FileNotFoundError
             remote = target.is_relative_to(root)
             if failure == "directory" or (
                 failure == "file"
@@ -87,7 +89,7 @@ def test_mounted_reads(catalog, listener, monkeypatch):
     Image.new("RGB", (20, 10)).save(photo)
     read = partial(photos, kind="mounted_directory")
     assert read("browse", str(share)) == {"error": "unavailable"}
-    for failure in ("directory", "file", "loss"):
+    for failure in ("directory", "file", "loss", "fdinfo"):
         monkeypatch.setattr(
             photo_listener, "_worker", partial(mounted_worker, failure=failure)
         )

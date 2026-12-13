@@ -25,6 +25,10 @@ class InvalidSource(FilesystemSourceError, ValueError):
     """Invalid configuration, identity, or path authority."""
 
 
+class StaleMediaItem(InvalidSource):
+    """The pinned regular file no longer matches the candidate metadata."""
+
+
 class SourceUnavailable(FilesystemSourceError):
     """Storage is missing, unreadable, or not currently a directory/file."""
 
@@ -379,7 +383,13 @@ def _open_media_item(
     with ExitStack() as stack:
         try:
             directory = stack.enter_context(_open_directory("/"))
-            for part in (*root.parts[1:], *parts[:-1]):
+            for part in root.parts[1:]:
+                directory = stack.enter_context(_open_directory(part, parent=directory))
+                progress()
+        except OSError as error:
+            raise SourceUnavailable("Source storage is unavailable.") from error
+        try:
+            for part in parts[:-1]:
                 directory = stack.enter_context(_open_directory(part, parent=directory))
                 progress()
             descriptor = os.open(
@@ -390,11 +400,10 @@ def _open_media_item(
             stack.callback(os.close, descriptor)
             progress()
             info = os.fstat(descriptor)
-            if not stat.S_ISREG(info.st_mode) or (info.st_size, info.st_mtime_ns) != (
-                size_bytes,
-                mtime_ns,
-            ):
-                raise InvalidSource("Image is unsafe or stale.")
+            if not stat.S_ISREG(info.st_mode):
+                raise InvalidSource("Media item must be a regular file.")
+            if (info.st_size, info.st_mtime_ns) != (size_bytes, mtime_ns):
+                raise StaleMediaItem("Media item is stale.")
             stream = stack.enter_context(
                 os.fdopen(descriptor, "rb", buffering=0, closefd=False)
             )

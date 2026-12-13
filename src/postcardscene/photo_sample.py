@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 from postcardscene.filesystem_source import (
     InvalidSource,
     SourceUnavailable,
+    StaleMediaItem,
     _open_directory,
     classify_media_candidate,
     open_image_item,
@@ -160,7 +161,12 @@ class Folder:
         return mount.identity
 
     def verify(self, path, fd):
-        if _descriptor_mount(fd) != self.mount(path):
+        try:
+            identity = _descriptor_mount(fd)
+        except FileNotFoundError as error:
+            # Missing fdinfo is a failed authority check, not a missing entry.
+            raise SourceUnavailable from error
+        if identity != self.mount(path):
             raise SourceUnavailable
 
     def info(self, fd, name, prefix=Path()):
@@ -188,7 +194,12 @@ class Folder:
             if self.kind == "local_directory" and mount and mount.network:
                 self.truncated = True
                 continue
-            yield name, self.info(fd, name, prefix)
+            try:
+                info = self.info(fd, name, prefix)
+            except FileNotFoundError:
+                self.truncated = True
+                continue
+            yield name, info
 
     def browse(self, fd):
         folders = []
@@ -286,7 +297,7 @@ class Folder:
                 break
             try:
                 data = _decode(self, candidate)
-            except FileNotFoundError:
+            except (FileNotFoundError, StaleMediaItem):
                 missing.append(candidate[0])
                 continue
             except SampleLimit:
