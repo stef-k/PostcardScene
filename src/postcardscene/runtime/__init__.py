@@ -68,7 +68,7 @@ class RuntimeHost:
         self.output_monitor = None
         mutation_guard = DisplayMutationGuard()
         session = WaylandSession.managed() if config is not None else None
-        self.playback_worker, self.controls = playback_components(
+        self.playback_worker, self.controls, self.cache_cleanup = playback_components(
             (config or {}).get("PLAYBACK_LAUNCH", False),
             session,
             database,
@@ -210,6 +210,7 @@ class RuntimeHost:
             self.playback_worker,
             self.controls,
             self.schedule_worker,
+            self.cache_cleanup,
         ):
             if self._shutdown_pending():
                 break

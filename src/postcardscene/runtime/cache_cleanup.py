@@ -1,0 +1,247 @@
+"""Low-space maintenance for the two managed Chromium contexts."""
+
+import logging
+import os
+import stat
+import time
+from collections import deque
+from contextlib import contextmanager
+from dataclasses import dataclass
+from threading import Thread
+
+from postcardscene.graphics.chromium import ChromiumError, _launch
+from postcardscene.resource_health import INSTALLED_ROOTS, inspect_resource
+
+DURABLE = dict(INSTALLED_ROOTS)["durable_state"]
+_LOG = logging.getLogger("postcardscene.runtime.lifecycle")
+_DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+
+
+class _Limit(Exception):
+    pass
+
+
+@dataclass
+class Pass:
+    deadline: float
+    examined: int = 0
+    removed: int = 0
+    blocked: bool = False
+    limited: bool = False
+
+    def check(self, stop, browser):
+        if stop.is_set() or time.monotonic() >= self.deadline:
+            raise _Limit
+        if browser.cache_busy:
+            raise OSError
+
+
+def _mount(fd):
+    # st_dev alone cannot detect a bind of another directory on the same volume.
+    with open(f"/proc/self/fdinfo/{fd}", "rb") as info:
+        for line in info:
+            if line.startswith(b"mnt_id:") and line[7:].strip().isdigit():
+                return int(line[7:])
+    raise OSError
+
+
+def _validate(fd, mode, mount):
+    info = os.fstat(fd)
+    if (
+        info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) != mode
+        or _mount(fd) != mount
+    ):
+        raise OSError
+    return info
+
+
+@contextmanager
+def _directory(parent, name, mount):
+    fd = os.open(name, _DIRECTORY, dir_fd=parent)
+    try:
+        _validate(fd, 0o700, mount)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _unlink(parent, name, mount, check):
+    # O_PATH inspects even special entries without opening them for I/O.
+    fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        check()
+        info = _validate(fd, 0o600, mount)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise OSError
+        check()
+        current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if not os.path.samestat(info, current) or current.st_nlink != 1:
+            raise OSError
+        check()
+        os.unlink(name, dir_fd=parent)
+    finally:
+        os.close(fd)
+
+
+class _Tree:
+    """Keep only one scandir cursor per level. Reopen authority on every pass."""
+
+    def __init__(self, browser, name):
+        self.browser = browser
+        self.name = name
+        self.stack = []
+
+    def close(self):
+        while self.stack:
+            self.stack.pop()[2].close()
+
+    def scan(self, root, mount, work, stop):
+        def check():
+            work.check(stop, self.browser)
+
+        check()
+        with self.browser.inactive_cache():
+            check()
+            with (
+                _directory(root, "chromium", mount) as parent,
+                _directory(parent, self.browser.context.value, mount) as context,
+                _directory(context, "Default", mount) as default,
+            ):
+                self._walk(default, self.name, 0, mount, work, check)
+
+    def _walk(self, parent, name, depth, mount, work, check):
+        check()
+        with _directory(parent, name, mount) as fd:
+            identity = os.fstat(fd)
+            if depth == len(self.stack):
+                self.stack.append((name, identity, os.scandir(fd)))
+            _, previous, entries = self.stack[depth]
+            if not os.path.samestat(previous, identity):
+                raise OSError
+            # Resume the interrupted child before advancing its parent.
+            if depth + 1 < len(self.stack):
+                self._walk(fd, self.stack[depth + 1][0], depth + 1, mount, work, check)
+            while True:
+                check()
+                if work.examined >= 1024 or work.removed >= 512:
+                    raise _Limit
+                entry = next(entries, None)
+                if entry is None:
+                    self.stack.pop()[2].close()
+                    return
+                work.examined += 1
+                try:
+                    check()
+                    if entry.is_dir(follow_symlinks=False):
+                        if depth >= 7:
+                            raise OSError
+                        self._walk(fd, entry.name, depth + 1, mount, work, check)
+                    else:
+                        _unlink(fd, entry.name, mount, check)
+                        work.removed += 1
+                except OSError:
+                    work.blocked = True
+                    while len(self.stack) > depth + 1:
+                        self.stack.pop()[2].close()
+
+
+def _health(root):
+    cache = inspect_resource("cache", root)
+    try:
+        durable = os.open(DURABLE, _DIRECTORY)
+        try:
+            state = inspect_resource("durable_state", durable)
+            shared = os.fstat(durable).st_dev == os.fstat(root).st_dev
+        finally:
+            os.close(durable)
+    except OSError:
+        state = inspect_resource("durable_state", DURABLE)
+        shared = False
+    low = ("warning", "critical")
+    return (
+        cache.state,
+        state.state,
+        cache.state in low or (shared and state.state in low),
+    )
+
+
+class CacheCleanup:
+    """One managed RuntimeHost worker. Retirement never waits for maintenance."""
+
+    def __init__(self, browsers, stop):
+        self.browsers = browsers
+        self.stop = stop
+        self.trees = deque(
+            _Tree(b, name) for name in ("Cache", "Code Cache") for b in browsers
+        )
+        self.thread = Thread(target=self._run, name="chrome-cache", daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def join(self):
+        self.thread.join(timeout=1)
+        if self.thread.is_alive():
+            _LOG.warning("Chrome cache cleanup shutdown pending.")
+
+    def _run(self):
+        due = allowed = 0
+        previous = None
+        try:
+            while not self.stop.is_set():
+                now = time.monotonic()
+                retired = tuple(b.retirements for b in self.browsers)
+                if now >= allowed and (now >= due or retired != previous):
+                    previous = retired
+                    due = now + 60
+                    if self.check() is not None:
+                        allowed = time.monotonic() + 60
+                self.stop.wait(1)
+        finally:
+            for tree in self.trees:
+                tree.close()
+
+    def check(self):
+        """Check pinned storage and report only measured states and safe counts."""
+        work = Pass(time.monotonic() + 0.1)
+        try:
+            _launch.private_directory(_launch.CACHE_ROOT)
+            root = os.open(_launch.CACHE_ROOT, _DIRECTORY)
+            try:
+                mount = _mount(root)
+                _validate(root, 0o700, mount)
+                if not _health(root)[2]:
+                    return None
+                self._reclaim(root, mount, work)
+                cache, durable, low = _health(root)
+            finally:
+                os.close(root)
+        except (OSError, ChromiumError):
+            _LOG.warning("Chrome cache cleanup blocked. Storage authority unavailable.")
+            work.blocked = True
+            return work
+        _LOG.log(
+            logging.WARNING if low or work.blocked else logging.INFO,
+            "Chrome cache examined=%d removed=%d blocked=%s limited=%s cache=%s durable_state=%s",
+            work.examined,
+            work.removed,
+            work.blocked,
+            work.limited,
+            cache,
+            durable,
+        )
+        return work
+
+    def _reclaim(self, root, mount, work):
+        for _ in range(len(self.trees)):
+            tree = self.trees[0]
+            self.trees.rotate(-1)
+            try:
+                tree.scan(root, mount, work, self.stop)
+            except _Limit:
+                work.limited = True
+                break
+            except (OSError, ChromiumError):
+                work.blocked = True
+                tree.close()

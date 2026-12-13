@@ -13,6 +13,7 @@ from postcardscene.graphics.hdmi_audio import HDMI_CARDS
 from postcardscene.graphics.local_input import InputChannel
 from postcardscene.graphics.overlay import Overlay
 from postcardscene.graphics.surfaces import ContentSurfaces
+from postcardscene.runtime.cache_cleanup import CacheCleanup
 from postcardscene.runtime.controls import Controls
 from postcardscene.runtime.playback import PlaybackWorker
 
@@ -41,7 +42,7 @@ def playback_components(
     group, session, database, policy, stop_event, *, audio_output=None
 ):
     if group is False:
-        return None, None
+        return None, None, None
     if database is None:
         raise ValueError("Playback requires Database.")
     if group == "managed":
@@ -66,4 +67,9 @@ def playback_components(
         database, policy, surfaces, stop_event, hdmi_card=trusted.hdmi_card
     )
     controls = Controls(worker, overlay, InputChannel(session), stop_event)
-    return worker, controls
+    cleanup = (
+        CacheCleanup(browsers, stop_event)
+        if trusted.managed_cache and web.managed_cache
+        else None
+    )
+    return worker, controls, cleanup

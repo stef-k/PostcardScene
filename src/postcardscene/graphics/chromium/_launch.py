@@ -99,21 +99,25 @@ def owned_file(path: Path, limit: int) -> bytes:
     """No symlinks, devices, blocking FIFO reads or foreign startup metadata."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        info = os.fstat(fd)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_mode & 0o022
-            or info.st_nlink != 1
-            or info.st_size > limit
-        ):
-            raise ChromiumError(Failure.INVALID_SPEC)
-        data = os.read(fd, limit + 1)
-        if len(data) > limit:
-            raise ChromiumError(Failure.INVALID_SPEC)
-        return data
+        return _read_owned(fd, limit)
     finally:
         os.close(fd)
+
+
+def _read_owned(fd, limit):
+    info = os.fstat(fd)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or info.st_mode & 0o022
+        or info.st_nlink != 1
+        or info.st_size > limit
+    ):
+        raise ChromiumError(Failure.INVALID_SPEC)
+    data = os.read(fd, limit + 1)
+    if len(data) > limit:
+        raise ChromiumError(Failure.INVALID_SPEC)
+    return data
 
 
 class Profile:
@@ -152,15 +156,26 @@ class Profile:
         except (OSError, ValueError):
             raise ChromiumError(Failure.INVALID_SPEC) from None
 
+    def lock_marker(self):
+        """Return a separate locked descriptor without changing profile state."""
+        private_directory(self.root)
+        private_directory(self.path)
+        marker = self.root / ".postcardscene-chromium"
+        fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if _read_owned(fd, 32) != self.context.value.encode(
+                "ascii"
+            ) or not os.path.samestat(os.fstat(fd), marker.lstat()):
+                raise ChromiumError(Failure.INVALID_SPEC)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
     def acquire(self):
         try:
-            private_directory(self.root)
-            private_directory(self.path)
-            marker = self.root / ".postcardscene-chromium"
-            if owned_file(marker, 32) != self.context.value.encode("ascii"):
-                raise ChromiumError(Failure.INVALID_SPEC)
-            self._lock = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW)
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self._lock = self.lock_marker()
             self.clear_metadata()
         except (OSError, ChromiumError):
             self.release()

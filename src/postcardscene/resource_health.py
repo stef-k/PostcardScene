@@ -54,7 +54,7 @@ def evaluate_space(kind: ResourceKind, capacity: int, free: int) -> ResourceHeal
     return ResourceHealth(kind, True, capacity, free, state, reason)
 
 
-def inspect_resource(kind: ResourceKind, root: Path) -> ResourceHealth:
+def inspect_resource(kind: ResourceKind, root: Path | int) -> ResourceHealth:
     """Stat this exact caller-owned root only; never discover or mutate storage."""
     try:
         stats = os.statvfs(root)
