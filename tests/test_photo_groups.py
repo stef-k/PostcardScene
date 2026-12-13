@@ -2,7 +2,7 @@
 
 import pytest
 from PIL import Image
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from test_display_planner import step
 
@@ -24,6 +24,21 @@ from postcardscene.presentations import (
 from postcardscene.settings import read_playback_settings, set_active_sequence
 
 
+def catalog_photo(source, name):
+    return MediaItem(
+        source_id=source,
+        relative_path=name,
+        media_type="image",
+        size_bytes=1,
+        mtime_ns=2,
+        seen_generation=1,
+        metadata_status="ready",
+        display_width=10,
+        display_height=10,
+        orientation="square",
+    )
+
+
 @pytest.fixture
 def folders(catalog):
     db, local, root, policy = catalog
@@ -39,20 +54,7 @@ def folders(catalog):
         ).id
         session.add(MediaCatalogState(source_id=nas, last_result="ready"))
         for name in ("a.png", "b.png", "other.png"):
-            session.add(
-                MediaItem(
-                    source_id=nas,
-                    relative_path=name,
-                    media_type="image",
-                    size_bytes=1,
-                    mtime_ns=2,
-                    seen_generation=1,
-                    metadata_status="ready",
-                    display_width=10,
-                    display_height=10,
-                    orientation="square",
-                )
-            )
+            session.add(catalog_photo(nas, name))
         return approved_folder(session, local, policy), approved_folder(
             session, nas, policy
         )
@@ -139,20 +141,7 @@ def test_large_group_late_match_and_capacity(catalog, folders):
     names = tuple(f"{i:04}.png" for i in range(130)) + ("b.png",)
     with db.transaction(write=True) as session:
         for name in names[:-1]:
-            session.add(
-                MediaItem(
-                    source_id=nas.source_id,
-                    relative_path=name,
-                    media_type="image",
-                    size_bytes=1,
-                    mtime_ns=2,
-                    seen_generation=1,
-                    metadata_status="ready",
-                    display_width=10,
-                    display_height=10,
-                    orientation="square",
-                )
-            )
+            session.add(catalog_photo(nas.source_id, name))
     target = save(db, policy, [Group(nas, names), Group(local, ("b.png",))])
     saved = review(db, target)
     assert len(saved.groups[0].candidates) == len(names)
@@ -173,9 +162,20 @@ def test_large_group_late_match_and_capacity(catalog, folders):
     activate_review(db, saved, late)
     assert len(seen) == 132
     assert step(DisplayPlanner(db)).media == ((nas.source_id, "0000.png"),)
+    with db.transaction(write=True) as session:
+        session.execute(
+            delete(MediaItem).where(
+                MediaItem.source_id == nas.source_id,
+                MediaItem.relative_path.in_(names[:-1]),
+            )
+        )
+    # Both unselected neighbours remain eligible in the Source.
+    assert step(DisplayPlanner(db)).media == ((nas.source_id, "b.png"),)
     too_many = tuple(f"{i}.png" for i in range(MAX_MEMBERS + 1))
     with pytest.raises(ValueError, match=str(MAX_MEMBERS)):
         save(db, policy, [Group(local), Group(nas, too_many)])
+    with pytest.raises(d.DomainError, match="2048"):
+        save(db, policy, [Group(nas, too_many[:-1])] * 3)
     with db.transaction() as session:
         assert len(d.list_sequences(session)) == 1
         assert (

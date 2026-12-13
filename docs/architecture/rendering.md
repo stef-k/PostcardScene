@@ -91,7 +91,9 @@ Source/type/orientation index supports three bounded orientation queries; mergin
 at most three pages avoids sorting a whole remaining Source catalog. Row IDs are
 only keyset continuation details, never media identity or playback ordering.
 For #236 the same context filters both lookup and paging by the Widget’s
-exact names before applying limits. Only whole-source mode omits this filter.
+exact names before applying limits. #244 uses a Widget-scoped SQL subquery
+over `widget_photo` so paging needs no per-name parameters and an empty
+explicit set never broadens playback. Only whole-source mode omits this filter.
 The presenter repeats the lookup for every member, including both halves of
 a historical pair, before accepting a frame.
 

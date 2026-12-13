@@ -143,11 +143,14 @@ List child folders or direct photo candidates, sample photos or check a
 bounded catalog sample. For #236, list regular image-suffix names within the
 entry and packet budgets. Support exact lookup of one direct photo name
 outside the listing by the same runtime authority. Explicit preview and save
-validate up to 64 direct names independently of the listing. Stat without
+validate up to 64 direct names independently of the listing. This local
+editor budget remains separate from [durable membership](composition-and-catalog.md#grouped-photo-presentations-244). Stat without
 following links and attempt to decode at most eight picks for two samples.
 After a ready refresh, compare all picks with eligible catalog members for
 review, including when none remain. Confirm eligible picks in batches of at most
-eight under one five-second client deadline. Require matching catalog size
+eight under one five-second client deadline. The confirmation marker binds
+the reviewed candidates, missing picks, occurrence identities, settings and
+active selection. The standalone client accepts at most 128 batches per call. Require matching catalog size
 and mtime. Skip stale picks and stop on a successful sample. Continue only
 after a batch confirms no usable picks. Report no eligible picks only after
 exhaustion. Limits, timeouts and other errors leave the selection unchanged. Preserve

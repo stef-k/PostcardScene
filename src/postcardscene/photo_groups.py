@@ -85,6 +85,8 @@ def _merge(groups):
             total += len(group.picks)
             if total > MAX_TOTAL_PICKS:
                 raise d.DomainError(f"Submit up to {MAX_TOTAL_PICKS} photo names.")
+            if any(type(name) is not str for name in group.picks):
+                raise d.DomainError("Choose direct photo names.")
             names.update(group.picks)
     return tuple(
         Group(folder, None if whole else validate_picks(tuple(names)))

@@ -7,7 +7,7 @@ from postcardscene.filesystem_source import (
 
 MAX_MEMBERS = 768
 MAX_EDITOR_PICKS = 64
-MAX_CANDIDATES = 8
+CHECK_BATCH = 8
 
 
 def validate_picks(paths, *, limit=MAX_MEMBERS):

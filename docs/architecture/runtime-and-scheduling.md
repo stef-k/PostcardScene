@@ -173,6 +173,10 @@ pass. SQLite's existing Source/path uniqueness index supports
 these queries. For #236, apply the image context’s exact path set before
 ordering, wrap, shuffle count, exclusions and ranking. The same selection
 applies to portrait lookahead, pending identities and replay.
+For [grouped photo presentations](composition-and-catalog.md#grouped-photo-presentations-244),
+ordered playback visits groups in first-addition order, advancing each
+Widget once per cycle. A missing group yields an ineligible occurrence.
+The next attempt advances normally. Confirmation batches add no turns.
 
 Media shuffle uses an injected random fraction generated outside transactions,
 then count plus ranked canonical selection in a short transaction. SQLite may

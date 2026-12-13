@@ -15,7 +15,7 @@ from postcardscene.image_selection import (
     validate_image_configuration,
 )
 from postcardscene.photo_groups import MAX_GROUPS, MAX_TOTAL_PICKS, ready, review_groups
-from postcardscene.photo_picks import MAX_CANDIDATES, MAX_EDITOR_PICKS
+from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS
 from postcardscene.playback_configuration import (
     Eligibility,
     _read_scene,
@@ -147,7 +147,7 @@ def review_saved(session, identity):
 
 def _candidates(session, saved):
     if saved.choices.picks is None:
-        return list_selected_images(session, saved.widget_id, limit=MAX_CANDIDATES)[0]
+        return list_selected_images(session, saved.widget_id, limit=CHECK_BATCH)[0]
     selected = []
     after = 0
     while len(selected) < len(saved.choices.picks):
@@ -312,7 +312,7 @@ def activate_review(database, review, check_batch):
             raise ConfirmationError("changed")
     deadline = monotonic() + 5
     for group in review.groups:
-        for batch in batched(group.candidates, MAX_CANDIDATES):
+        for batch in batched(group.candidates, CHECK_BATCH):
             match = check_batch(group.saved, batch, deadline)
             if monotonic() >= deadline:
                 raise ConfirmationError("timeout")
@@ -326,4 +326,6 @@ def activate_review(database, review, check_batch):
     with database.transaction(write=True) as session:
         if review_saved(session, review.id) != review:
             raise ConfirmationError("changed")
+        if monotonic() >= deadline:
+            raise ConfirmationError("timeout")
         select_sequence(session, review.id)
