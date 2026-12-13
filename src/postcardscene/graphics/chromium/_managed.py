@@ -42,4 +42,6 @@ def managed_spec(context: BrowserContext, *, hdmi_card=None) -> ChromiumLaunchSp
             raise ChromiumError(Failure.INVALID_SPEC)
     except (OSError, KeyError, ValueError):
         raise ChromiumError(Failure.INVALID_SPEC) from None
-    return ChromiumLaunchSpec((str(LAUNCHER),), profile, home=HOME, hdmi_card=hdmi_card)
+    return ChromiumLaunchSpec(
+        (str(LAUNCHER),), profile, home=HOME, hdmi_card=hdmi_card, managed_cache=True
+    )

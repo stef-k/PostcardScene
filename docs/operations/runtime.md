@@ -42,7 +42,7 @@ not completion of application startup checks.
 | `/etc/postcardscene/config.py` | Shared trusted operator configuration; #26 provisions/protects the file and parent. |
 | `/var/lib/postcardscene` | Shared durable SQLite state, group `postcardscene`; never automatically cleaned. |
 | `/var/lib/postcardscene-web` | Private durable web signing authority; web-owned 0700, key 0600. |
-| `/var/cache/postcardscene` | Replaceable/regenerable application caches; later children own bounded use/cleanup. |
+| `/var/cache/postcardscene` | Replaceable application caches, including the [Chrome disk cache](#chrome-disk-cache). |
 | `/run/postcardscene` | Transient state including panel-control socket; systemd/installer ownership, never durable or backed up. |
 | `/run/postcardscene-wayland` | Independent graphics-service input channel directory. |
 | `/run/user/<runtime-uid>/wayland-0` | Compositor socket in the dedicated PAM-owned runtime directory. |
@@ -351,6 +351,28 @@ Intentional Idle is normal; disabled/no eligible configuration is degraded and
 reevaluated boundedly. Public snapshots expose composition IDs and safe progress,
 never source paths or URLs. They describe the last worker update rather than a
 continuously refreshed clock. Restart discards Pause, current step, dwell and history.
+
+## Chrome disk cache
+
+Managed playback directs Chrome's HTTP and code caches to separate private
+directories. Chrome decides how much space to use.
+
+| Content | Directory | Advisory target |
+| --- | --- | ---: |
+| Images and pinned video | `/var/cache/postcardscene/chromium/trusted_image` | 32 MiB |
+| Isolated web pages | `/var/cache/postcardscene/chromium/untrusted_web` | 512 MiB |
+
+The combined 544 MiB target reserves no space and imposes no hard quota.
+Total browser storage can be larger. Profiles, legacy in-profile caches,
+cookies, preferences, local storage, IndexedDB, service workers, Cache Storage
+and GPU data remain outside this policy. Playback serves original images and
+video with `no-store`. This change neither migrates old caches nor deletes data
+under disk pressure.
+
+If managed Chrome cannot start, check that the installed cache root and its
+Chrome directories are writable private directories owned by `postcardscene`
+(mode `0700`), without symlinks. Invalid cache paths block launch. Preserve
+the browser profiles when correcting the installation.
 
 ## Weekly schedule and temporary overrides
 

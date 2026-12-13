@@ -19,6 +19,7 @@ from ..hdmi_audio import HDMI_CARDS
 from ._errors import ChromiumError, Deadline, Failure
 
 BLACK_PAGE = "data:text/html,%3Chtml%20style=%22background:black%22%3E%3C/html%3E"
+CACHE_ROOT = Path("/var/cache/postcardscene")
 ENVIRONMENT_KEYS = frozenset({"PATH", "LANG", "LC_ALL"})
 
 
@@ -41,6 +42,7 @@ class ChromiumLaunchSpec:
     environment: Mapping[str, str] = field(default_factory=dict)
     home: Path | None = None
     hdmi_card: str | None = None
+    managed_cache: bool = False
 
     def __post_init__(self):
         try:
@@ -57,6 +59,7 @@ class ChromiumLaunchSpec:
                 )
                 and Path(command[0]).is_absolute()
                 and all(not arg.startswith("-") for arg in command[1:])
+                and type(self.managed_cache) is bool
                 and root.is_absolute()
                 and ".." not in root.parts
                 and "\0" not in str(root)
@@ -184,11 +187,39 @@ def _audio_arguments(spec, context):
     return (f"--alsa-output-device=plughw:CARD={spec.hdmi_card},DEV=0",)
 
 
+def _cache_arguments(spec, context):
+    if not spec.managed_cache:
+        return ()
+    # Recheck on each launch under the profile lock. Only the installer owns
+    # creation of the top-level cache authority.
+    parent = CACHE_ROOT / "chromium"
+    directory = parent / context.value
+    default = directory / "Default"
+    try:
+        private_directory(CACHE_ROOT)
+        for path in (
+            parent,
+            directory,
+            default,
+            default / "Cache",
+            default / "Code Cache",
+        ):
+            path.mkdir(mode=0o700, exist_ok=True)
+            private_directory(path)
+            if not os.access(path, os.W_OK):
+                raise ChromiumError(Failure.INVALID_SPEC)
+    except OSError:
+        raise ChromiumError(Failure.INVALID_SPEC) from None
+    mib = 32 if context == BrowserContext.TRUSTED_IMAGE else 512
+    return (f"--disk-cache-dir={directory}", f"--disk-cache-size={mib * 1024**2}")
+
+
 def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
     return [
         *spec.command,
         "--ozone-platform=wayland",
         f"--user-data-dir={profile.path}",
+        *_cache_arguments(spec, profile.context),
         "--kiosk",
         "--no-first-run",
         "--no-default-browser-check",
