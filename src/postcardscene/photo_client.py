@@ -15,18 +15,25 @@ MAX_CHECK_REQUESTS = 128
 
 
 def photos(
-    action, path, recursive=False, candidates=None, *, deadline=None, client=None
+    action,
+    path,
+    recursive=False,
+    candidates=None,
+    *,
+    kind="local_directory",
+    deadline=None,
+    client=None,
 ):
     """Share one client deadline across all batches of a saved selection."""
     if deadline is None:
         deadline = monotonic() + 5
     with closing(PhotoClient()) if client is None else nullcontext(client) as client:
         if action != "check_picks":
-            return _request(client, action, path, recursive, candidates, deadline)
+            return _request(client, action, kind, path, recursive, candidates, deadline)
         if not candidates or len(candidates) > MAX_CHECK_REQUESTS * CHECK_BATCH:
             return {"error": "invalid"}
         for batch in batched(candidates, CHECK_BATCH):
-            reply = _request(client, action, path, recursive, batch, deadline)
+            reply = _request(client, action, kind, path, recursive, batch, deadline)
             if reply.get("error") != "no_picks":
                 return reply
         return {"error": "no_picks"}
@@ -60,8 +67,10 @@ class PhotoClient:
         return self.connection.recv(REPLY_LIMIT + 1)
 
 
-def _request(client, action, path, recursive, candidates, deadline):
-    request = dict(action=action, path=path, recursive=recursive, candidates=candidates)
+def _request(client, action, kind, path, recursive, candidates, deadline):
+    request = dict(
+        action=action, kind=kind, path=path, recursive=recursive, candidates=candidates
+    )
     packet = json.dumps(request, ensure_ascii=False).encode()
     if len(packet) > REQUEST_LIMIT:
         return {"error": "limit"}

@@ -26,9 +26,9 @@ _POLL_SECONDS = 0.02
 _CLEANUP_SECONDS = 0.1
 
 
-def _network_mount_covers(path: Path, mountinfo: str) -> bool:
-    """Select the deepest component-containing mount, including local overlays."""
-    covering = []
+def _mount_table(mountinfo: str) -> dict[Path, tuple[str, bool]]:
+    """Later entries replace an overmounted path. Parse once per snapshot."""
+    mounts = {}
     for line in mountinfo.splitlines():
         fields, separator, filesystem = line.partition(" - ")
         columns = fields.split()
@@ -41,13 +41,25 @@ def _network_mount_covers(path: Path, mountinfo: str) -> bool:
                 columns[4],
             )
         )
-        if path.is_relative_to(mountpoint):
-            covering.append((len(mountpoint.parts), filesystem.split()[0]))
-    if not covering:
-        return False
-    # Later equal-depth entries describe an overmount at the same path.
-    deepest = max(range(len(covering)), key=lambda i: (covering[i][0], i))
-    return covering[deepest][1] in {"nfs", "nfs4", "cifs"}
+        mounts[mountpoint] = (
+            columns[0],
+            filesystem.split()[0] in {"nfs", "nfs4", "cifs"},
+        )
+    return mounts
+
+
+def _covering_mount(path, mounts):
+    """Select the deepest component-containing mount, including local overlays."""
+    while path not in mounts:
+        if path.parent == path:
+            return None
+        path = path.parent
+    return mounts[path]
+
+
+def _network_mount_covers(path: Path, mountinfo: str) -> bool:
+    mount = _covering_mount(path, _mount_table(mountinfo))
+    return bool(mount and mount[1])
 
 
 def _mounted_directory(configuration: object, policy: PathPolicy) -> Path:
@@ -258,12 +270,17 @@ def inspect_mounted_images(
     )
 
 
+def _descriptor_mount(fd: int) -> str:
+    info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+    for line in info.splitlines():
+        if line.startswith("mnt_id:") and len(line.split()) == 2:
+            return line.split()[1]
+    raise SourceUnavailable("Missing mount identity.")
+
+
 def _check_open_mount(stream):
     """Also check the pinned file's mount, closing unmount/open fallthrough races."""
-    info = Path(f"/proc/self/fdinfo/{stream.fileno()}").read_text()
-    mount_id = next(
-        line.split()[1] for line in info.splitlines() if line.startswith("mnt_id:")
-    )
+    mount_id = _descriptor_mount(stream.fileno())
     mounts = Path("/proc/self/mountinfo").read_text()
     entry = next(
         (line for line in mounts.splitlines() if line.split()[0] == mount_id), ""

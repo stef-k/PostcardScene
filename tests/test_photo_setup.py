@@ -34,7 +34,11 @@ def test_terminal_check_retires_connection(catalog, listener, monkeypatch, failu
     root = str(catalog[2])
     candidates = [["missing.png", 1, 2]]
     request = dict(
-        path=root, recursive=False, action="check_picks", candidates=candidates
+        kind="local_directory",
+        path=root,
+        recursive=False,
+        action="check_picks",
+        candidates=candidates,
     )
     check = json.dumps(request).encode()
     deadline = monotonic() + 5
