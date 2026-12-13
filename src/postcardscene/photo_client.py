@@ -5,7 +5,7 @@ import socket
 from itertools import batched
 from time import monotonic
 
-from postcardscene.photo_picks import MAX_CANDIDATES, MAX_PICKS
+from postcardscene.photo_picks import MAX_CANDIDATES, MAX_MEMBERS
 
 SOCKET_PATH = "/run/postcardscene/photos.sock"
 REQUEST_LIMIT = 32 * 1024
@@ -17,7 +17,7 @@ def photos(action, path, recursive=False, candidates=None):
     deadline = monotonic() + 5
     if action != "check_picks":
         return _request(action, path, recursive, candidates, deadline)
-    if not candidates or len(candidates) > MAX_PICKS:
+    if not candidates or len(candidates) > MAX_MEMBERS:
         return {"error": "invalid"}
     for batch in batched(candidates, MAX_CANDIDATES):
         reply = _request(action, path, recursive, batch, deadline)

@@ -24,7 +24,7 @@ from postcardscene import domain
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import photos
-from postcardscene.photo_picks import MAX_PICKS, validate_picks
+from postcardscene.photo_picks import MAX_EDITOR_PICKS, validate_picks
 from postcardscene.presentations import (
     Choices,
     preparation,
@@ -185,11 +185,11 @@ def edit_picks(form, action):
     if not form.path.data or len(form.path.data) > 4096:
         return editor_page(form, error="invalid")
     try:
-        form.picks = validate_picks(form.picks)
+        form.picks = validate_picks(form.picks, limit=MAX_EDITOR_PICKS)
     except ValueError:
         return editor_page(
             form,
-            notice=f"Choose up to {MAX_PICKS} distinct photos from this folder. Uncheck unwanted names and try again.",
+            notice=f"Choose up to {MAX_EDITOR_PICKS} distinct photos from this folder. Uncheck unwanted names and try again.",
         )
     if action == "add":
         name = request.form.get("exact", "")
@@ -202,9 +202,9 @@ def edit_picks(form, action):
             )
         if name not in form.picks:
             form.picks = (*form.picks, name)
-        if len(form.picks) > MAX_PICKS:
+        if len(form.picks) > MAX_EDITOR_PICKS:
             return editor_page(
-                form, notice=f"Choose up to {MAX_PICKS} photos. Uncheck unwanted names."
+                form, notice=f"Choose up to {MAX_EDITOR_PICKS} photos. Uncheck unwanted names."
             )
         return editor_page(form)
     if action == "choose":
@@ -242,7 +242,7 @@ def editor_page(form, **context):
     return render_template(
         "presentation_edit.html",
         form=form,
-        max_picks=MAX_PICKS,
+        max_picks=MAX_EDITOR_PICKS,
         roots=roots(),
         errors=ERRORS,
         **context,

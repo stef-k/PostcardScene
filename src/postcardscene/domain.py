@@ -21,7 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from postcardscene.catalog import supersede_catalog
 from postcardscene.persistence import Base
-from postcardscene.photo_picks import validate_picks
+from postcardscene.photo_picks import MAX_MEMBERS, validate_picks
 
 SOURCE_KINDS = frozenset({"local_directory", "mounted_directory", "web_url"})
 WIDGET_KINDS = frozenset({"image", "portrait_image_pair", "video", "web_view"})
@@ -76,12 +76,15 @@ def set_photo_picks(session, widget_id, paths):
     widget = get_widget(session, widget_id)
     if widget.kind not in ("image", "portrait_image_pair") or not widget.source_id:
         raise DomainError("Choose an image Widget with a Source.")
-    if get_source(session, widget.source_id).kind != "local_directory":
-        raise DomainError("Choose a local folder.")
+    if get_source(session, widget.source_id).kind not in (
+        "local_directory",
+        "mounted_directory",
+    ):
+        raise DomainError("Choose a filesystem folder.")
     try:
         paths = validate_picks(paths)
     except ValueError as error:
-        raise DomainError("Invalid photo selection.") from error
+        raise DomainError(str(error)) from error
     widget.selection_mode = "explicit"
     session.execute(delete(WidgetPhoto).where(WidgetPhoto.widget_id == widget_id))
     session.add_all(
@@ -96,13 +99,17 @@ def photo_picks(session, widget):
         return None
     if widget.selection_mode != "explicit":
         raise DomainError("Unknown Widget selection mode.")
-    return tuple(
+    paths = tuple(
         session.scalars(
             select(WidgetPhoto.relative_path)
             .where(WidgetPhoto.widget_id == widget.id)
             .order_by(WidgetPhoto.relative_path)
+            .limit(MAX_MEMBERS + 1)
         )
     )
+    if len(paths) > MAX_MEMBERS:
+        raise DomainError("Saved photo membership exceeds capacity.")
+    return paths
 
 
 def _validate_json(value):

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 
 from postcardscene.catalog import ORIENTATIONS, MediaItem, validate_limit
-from postcardscene.domain import Source, Widget, photo_picks
+from postcardscene.domain import Source, Widget, WidgetPhoto
 from postcardscene.filesystem_source import validate_relative_path
 
 IMAGE_WIDGET_KINDS = frozenset({"image", "portrait_image_pair"})
@@ -36,12 +36,15 @@ class ImageSelectionContext:
     source_id: int
     widget_kind: str
     fit: str
-    picks: tuple[str, ...] | None
+    explicit_widget_id: int | None
 
     def eligible(self):
         query = _eligible_images(self.source_id)
-        if self.picks is not None:
-            query = query.where(MediaItem.relative_path.in_(self.picks))
+        if self.explicit_widget_id is not None:
+            paths = select(WidgetPhoto.relative_path).where(
+                WidgetPhoto.widget_id == self.explicit_widget_id
+            )
+            query = query.where(MediaItem.relative_path.in_(paths))
         return query
 
 
@@ -56,8 +59,13 @@ def resolve_image_context(session, widget_id):
         raise ImageSelectionError("Image Source is missing or disabled.")
     if source.kind not in ("local_directory", "mounted_directory"):
         raise ImageSelectionError("Image Source must be a filesystem Source.")
+    if widget.selection_mode not in ("explicit", "whole"):
+        raise ImageSelectionError("Unknown Widget selection mode.")
     return ImageSelectionContext(
-        source.id, widget.kind, configuration["fit"], photo_picks(session, widget)
+        source.id,
+        widget.kind,
+        configuration["fit"],
+        widget.id if widget.selection_mode == "explicit" else None,
     )
 
 

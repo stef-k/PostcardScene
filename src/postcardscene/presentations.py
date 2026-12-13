@@ -12,7 +12,7 @@ from postcardscene.image_selection import (
     list_selected_images,
     validate_image_configuration,
 )
-from postcardscene.photo_picks import MAX_CANDIDATES, MAX_PICKS
+from postcardscene.photo_picks import MAX_CANDIDATES, MAX_EDITOR_PICKS
 from postcardscene.playback_configuration import (
     Eligibility,
     _read_scene,
@@ -81,6 +81,8 @@ def presentation(session, sequence):
         sequence.mode,
         d.photo_picks(session, widget),
     )
+    if choices.picks and len(choices.picks) > MAX_EDITOR_PICKS:
+        return None
     return Presentation(sequence.id, source.id, widget.id, choices)
 
 
@@ -109,7 +111,7 @@ def preparation(session, saved):
             (),
         )
     picks = saved.choices.picks
-    limit = MAX_PICKS if picks is not None else MAX_CANDIDATES
+    limit = MAX_EDITOR_PICKS if picks is not None else MAX_CANDIDATES
     selected, _ = list_selected_images(session, saved.widget_id, limit=limit)
     unavailable = set(picks or ()) - {item.relative_path for item in selected}
     if not selected:

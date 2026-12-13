@@ -21,7 +21,7 @@ from postcardscene.filesystem_source import (
 )
 from postcardscene.mounted_source import _network_mount_covers
 from postcardscene.panel_client import decode_packet
-from postcardscene.photo_picks import MAX_CANDIDATES, validate_picks
+from postcardscene.photo_picks import MAX_CANDIDATES, MAX_EDITOR_PICKS, validate_picks
 
 MAX_DIRECTORY_DEPTH = 16
 
@@ -133,7 +133,7 @@ class Folder:
         return {"names": [name] if stat.S_ISREG(info.st_mode) else []}
 
     def picks(self, fd, paths, expected=None):
-        if not validate_picks(paths):
+        if not validate_picks(paths, limit=MAX_EDITOR_PICKS):
             raise InvalidSource
         images = []
         missing = []
