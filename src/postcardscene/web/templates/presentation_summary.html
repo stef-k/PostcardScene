@@ -1,5 +1,15 @@
-{% macro summary(choices) %}
+{% macro summary(choices, unavailable=()) %}
 <h2 class="h4">{{ choices.name }}</h2>
-<p>{{ choices.path }} · {{ 'Including subfolders' if choices.recursive else 'This folder only' }}<br>
+<p class="text-break">{{ choices.path }} · {{ 'Including subfolders' if choices.recursive else 'This folder only' }}<br>
 {{ 'Fit' if choices.fit == 'contain' else 'Fill' }} · {{ choices.dwell }} seconds per photo · {{ 'Shuffle' if choices.mode == 'shuffle' else 'In order' }}</p>
+{% if choices.picks is none %}
+<p>The whole folder is included.</p>
+{% else %}
+<p>Only these photos are included. Missing or renamed photos are skipped.</p>
+<ul>
+{% for name in choices.picks %}
+<li class="text-break">{{ name }}{% if name in unavailable %} · Missing or ineligible at last refresh{% endif %}</li>
+{% else %}<li>No photos selected</li>{% endfor %}
+</ul>
+{% endif %}
 {% endmacro %}

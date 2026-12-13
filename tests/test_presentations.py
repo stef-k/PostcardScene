@@ -243,3 +243,29 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     assert signal.calls.count("on") == wakes and signal.state == "off"
     assert host.playback_worker.status.output_suppressed
     assert not any(isinstance(asset, list) for _, asset in endpoints.calls)
+
+
+def test_pick_review_missing_and_confirmation(journey):
+    client, post, db, _, _, a, _ = journey
+    data = draft(a, explicit="yes")
+    listing = post(**draft(a), action="choose")
+    assert 'name="pick" value="red.png"' in listing.text
+    review = post(**data, pick=["red.png", "green.png"], action="review")
+    assert 'value="green.png" checked' in review.text
+    assert "at least one photo" in post(**data).text
+    assert "distinct photos" in post(**data, pick="../red.png").text
+    data["pick"] = ["red.png"]
+    preview = post(**data)
+    assert 'alt="Preview of red.png"' in preview.text
+    assert "green.png" not in preview.text and "blue.png" not in preview.text
+    url = post(**data, action="save", preview=field(preview, "preview")).request.path
+    wait_for(lambda: "Show on frame" in client.get(url).text)
+    assert 'value="red.png" checked' in client.get(url + "/copy").text
+    token = field(client.get(url), "confirm")
+    renamed = (a / "red.png").rename(a / "other.png")
+    assert "Missing, renamed" in post(**data).text
+    assert "Selection saved" not in post(url, confirm=token).text
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id is None
+    renamed.rename(a / "red.png")
+    show(client, post, url)

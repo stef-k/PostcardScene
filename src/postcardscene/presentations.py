@@ -28,6 +28,7 @@ class Choices:
     fit: str
     dwell: int
     mode: str
+    picks: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,13 @@ def presentation(session, sequence):
         or read_playback_settings(session).default_scene_dwell_seconds
     )
     choices = Choices(
-        sequence.name, config["path"], config["recursive"], fit, dwell, sequence.mode
+        sequence.name,
+        config["path"],
+        config["recursive"],
+        fit,
+        dwell,
+        sequence.mode,
+        d.photo_picks(session, widget),
     )
     return Presentation(sequence.id, source.id, widget.id, choices)
 
@@ -100,6 +107,11 @@ def preparation(session, saved):
         )
     selected, _ = list_selected_images(session, saved.widget_id, limit=8)
     if not selected:
+        if saved.choices.picks is not None:
+            return (
+                "No eligible picks. Restore missing or renamed photos at their original names and refresh under Advanced → Sources.",
+                (),
+            )
         return (
             "No eligible photos. Add supported images and refresh under Advanced → Sources.",
             (),
@@ -152,6 +164,8 @@ def save_inactive(database, choices, item):
             configuration={"fit": choices.fit},
             source_id=source_id,
         )
+        if choices.picks is not None:
+            d.set_photo_picks(session, widget.id, choices.picks)
         scene = d.create_scene(
             session,
             name=choices.name,

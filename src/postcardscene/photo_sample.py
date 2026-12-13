@@ -21,6 +21,7 @@ from postcardscene.filesystem_source import (
 )
 from postcardscene.mounted_source import _network_mount_covers
 from postcardscene.panel_client import decode_packet
+from postcardscene.photo_picks import validate_picks
 
 MAX_DIRECTORY_DEPTH = 16
 
@@ -105,6 +106,56 @@ class Folder:
             folders.append(name)
         return {"folders": folders, "partial": self.truncated}
 
+    def list_photos(self, fd):
+        names = []
+        for name, info in self.entries(fd):
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or classify_media_candidate(name) != "image"
+            ):
+                continue
+            if _network_mount_covers(self.root / name, self.mounts):
+                continue
+            if "\r" in name or "\n" in name:
+                self.truncated = True
+                continue
+            names.append(name)
+        return {"names": names, "partial": self.truncated}
+
+    def picks(self, fd, paths, expected=None):
+        if not validate_picks(paths):
+            raise InvalidSource
+        images = []
+        missing = []
+        unsupported = []
+        for name in paths:
+            if _network_mount_covers(self.root / name, self.mounts):
+                raise SourceUnavailable
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode):
+                    raise InvalidSource
+                item = [name, info.st_size, info.st_mtime_ns]
+                if expected is not None and item != expected[name]:
+                    raise InvalidSource
+                if len(images) == 2:
+                    continue
+                data = _decode(self.policy, self.config, item, self.mounts)
+            except (FileNotFoundError, InvalidSource):
+                missing.append(name)
+                continue
+            except SampleLimit:
+                self.truncated = True
+                data = None
+            if not data:
+                unsupported.append(name)
+            else:
+                images.append({"photo": data, "item": item})
+        result = {"missing": missing, "unsupported": unsupported}
+        if images:
+            return dict(result, images=images)
+        return dict(result, error="limit" if self.truncated else "no_picks")
+
     def candidates(self, fd, prefix=Path()):
         for name, info in self.entries(fd):
             relative = prefix / name
@@ -149,13 +200,22 @@ class Folder:
             fd = stack.enter_context(_open_directory("/"))
             for part in self.root.parts[1:]:
                 fd = stack.enter_context(_open_directory(part, parent=fd))
-            if action == "check":
+            if action == "picks":
+                return self.picks(fd, candidates)
+            if action in ("check", "check_picks"):
                 if type(candidates) is not list or not 1 <= len(candidates) <= 8:
                     raise InvalidSource
                 self.has_files = True
+                if action == "check_picks":
+                    paths = [name for name, _, _ in candidates]
+                    return self.picks(
+                        fd, paths, dict(zip(paths, candidates, strict=True))
+                    )
                 return self.sample(candidates)
             if candidates is not None:
                 raise InvalidSource
+            if action == "list_photos":
+                return self.list_photos(fd)
             if action == "browse":
                 return self.browse(fd)
             if action == "sample":

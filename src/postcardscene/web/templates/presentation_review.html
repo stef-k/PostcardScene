@@ -5,7 +5,7 @@
 <h1>Review presentation</h1>
 {% for message in get_flashed_messages() %}<p class="alert alert-success" role="status">{{ message }}</p>{% endfor %}
 <div class="card my-4"><div class="card-body p-4">
-  {{ summary(saved.choices) }}
+  {{ summary(saved.choices, unavailable) }}
   {% if active == saved.id %}
   <p>Selected for the frame. Actual playback is unverified.</p>
   {% elif reason %}

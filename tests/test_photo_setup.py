@@ -60,3 +60,22 @@ def test_setup_without_roots_or_runtime(sources_ui, source_post, monkeypatch, tm
     )
     app.config["MEDIA_ALLOWED_ROOTS"] = ()
     assert "No approved folders" in client.get("/presentations").text
+
+
+def test_exact_sample_skips_unavailable_members_only(catalog, listener):
+    root = catalog[2]
+    for name in ("before.png", "photo.png", "after.png"):
+        Image.new("RGB", (20, 10)).save(root / name)
+    (root / "link.png").symlink_to(root / "before.png")
+    (root / "broken.jpg").write_bytes(b"bad")
+    names = ["missing.png", "broken.jpg", "link.png", "photo.png"]
+    reply = photos("picks", str(root), candidates=names)
+    assert reply["missing"] == ["missing.png", "link.png"]
+    assert reply["unsupported"] == ["broken.jpg"]
+    (sample,) = reply["images"]
+    assert sample["item"][0] == "photo.png"
+    stale = ["before.png", 0, 0]
+    checked = photos("check_picks", str(root), candidates=[stale, sample["item"]])
+    assert checked["images"] == [sample]
+    for paths in ([], ["../photo.png"], ["movie.mp4"]):
+        assert photos("picks", str(root), candidates=paths)["error"] == "invalid"

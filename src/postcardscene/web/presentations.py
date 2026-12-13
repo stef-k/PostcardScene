@@ -24,6 +24,7 @@ from postcardscene import domain
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import photos
+from postcardscene.photo_picks import validate_picks
 from postcardscene.presentations import (
     Choices,
     preparation,
@@ -38,6 +39,7 @@ presentations.register_error_handler(DatabaseError, database_error)
 presentations.register_error_handler(SQLAlchemyError, database_error)
 
 ERRORS = {
+    "no_picks": "No eligible picks. Check for missing, renamed or unsupported photos. Restore the original names or change your choices.",
     "runtime": "Photo setup is unavailable. Check that the runtime is running with the same approved roots.",
     "invalid": "Check the approved folder path. Use a direct local path without links. For changed photos, refresh under Advanced → Sources.",
     "unavailable": "Folder unavailable. Check the path and runtime read permissions.",
@@ -84,6 +86,8 @@ class Editor(FlaskForm):
         validators=[InputRequired()],
     )
 
+    picks = None
+
     def choices(self):
         return Choices(
             self.name.data,
@@ -92,6 +96,7 @@ class Editor(FlaskForm):
             self.fit.data,
             self.dwell.data,
             self.mode.data,
+            self.picks,
         )
 
 
@@ -150,10 +155,20 @@ def edit(identity=None):
             )
     form = Editor(data=defaults)
     if request.method == "GET":
+        form.picks = defaults.get("picks")
         return editor_page(form)
+    return edit_folder(form)
+
+
+def edit_folder(form):
     form.path.data = request.form.get("browse") or form.path.data
     if form.path.data:
         form.path.data = str(Path(form.path.data))
+    action = request.form.get("action")
+    if action == "whole":
+        return editor_page(form)
+    if action == "choose" or "explicit" in request.form or "pick" in request.form:
+        return edit_picks(form, action)
     if "browse" in request.form:
         reply = read_photos("browse", form.path.data)
         if "folders" in reply:
@@ -161,10 +176,40 @@ def edit(identity=None):
             if any(parent.is_relative_to(r) for r in roots()):
                 reply["parent"] = parent
         return editor_page(form, **reply)
+    return preview(form)
+
+
+def edit_picks(form, action):
+    form.recursive.data = "no"
+    if not form.path.data or len(form.path.data) > 4096:
+        return editor_page(form, error="invalid")
+    form.picks = ()
+    try:
+        form.picks = validate_picks(request.form.getlist("pick"))
+    except ValueError:
+        return editor_page(
+            form,
+            notice="Choose up to eight distinct photos from this folder. Browse photos to try again.",
+        )
+    if action == "choose":
+        return editor_page(form, **read_photos("list_photos", form.path.data))
+    if not form.picks:
+        return editor_page(
+            form, notice="Choose at least one photo or switch to the whole folder."
+        )
+    if action == "review":
+        return editor_page(form)
+    return preview(form)
+
+
+def preview(form):
     if not form.validate_on_submit():
         return editor_page(form, notice="Check the highlighted fields.")
     choices = form.choices()
-    reply = read_photos("sample", choices.path, choices.recursive)
+    if choices.picks is None:
+        reply = read_photos("sample", choices.path, choices.recursive)
+    else:
+        reply = read_photos("picks", choices.path, False, choices.picks)
     if "error" in reply:
         return editor_page(form, **reply)
     marker = fingerprint(choices)
@@ -187,7 +232,8 @@ def activate(saved, active, candidates):
     if request.form.get("confirm") != fingerprint((saved, active)):
         return CHANGED
     choices = saved.choices
-    result = read_photos("check", choices.path, choices.recursive, candidates)
+    action = "check" if choices.picks is None else "check_picks"
+    result = read_photos(action, choices.path, choices.recursive, candidates)
     if not result.get("images"):
         return ERRORS[result["error"]]
     with database().transaction(write=True) as session:
@@ -219,5 +265,10 @@ def review(identity):
         saved=saved,
         active=active,
         reason=reason,
+        unavailable=(
+            set(saved.choices.picks) - {item[0] for item in candidates}
+            if saved.choices.picks and candidates
+            else ()
+        ),
         marker=fingerprint((saved, active)),
     )
