@@ -89,6 +89,7 @@ def test_migration_preserves_full_configuration(tmp_path):
             ).all()
             for table in tables
         }
+    before["widget"] = [(*row, "whole") for row in before["widget"]]
     assert upgrade_database(db.path).schema_revision == SCHEMA_REVISION
     with db.engine.connect() as connection:
         for table in tables:
@@ -400,7 +401,7 @@ def test_whole_catalog_invalidation_preserves_durable_tables(tmp_path):
     with database.transaction() as session:
         for statement in (
             "INSERT INTO source VALUES (2, 'Other', 'local_directory', '{}', 1)",
-            "INSERT INTO widget VALUES (1, 'Image', 'image', '{}', 0, 1)",
+            "INSERT INTO widget VALUES (1, 'Image', 'image', '{}', 0, 1, 'whole')",
             "INSERT INTO scene VALUES (1, 'Scene', 'single', 30, 0)",
             "INSERT INTO scene_placement VALUES (1, 1, 1, 0, 'main')",
             "INSERT INTO sequence VALUES (1, 'Sequence', 'ordered', 1)",

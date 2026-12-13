@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from postcardscene.catalog import supersede_catalog
 from postcardscene.persistence import Base
+from postcardscene.photo_picks import validate_picks
 
 SOURCE_KINDS = frozenset({"local_directory", "mounted_directory", "web_url"})
 WIDGET_KINDS = frozenset({"image", "portrait_image_pair", "video", "web_view"})
@@ -52,6 +53,55 @@ class Widget(Base):
     enabled: Mapped[bool] = mapped_column(Boolean)
     source_id: Mapped[int | None] = mapped_column(
         ForeignKey("source.id", ondelete="RESTRICT"), index=True
+    )
+
+    selection_mode: Mapped[str] = mapped_column(String(8), server_default="whole")
+
+
+class WidgetPhoto(Base):
+    __tablename__ = "widget_photo"
+
+    widget_id: Mapped[int] = mapped_column(
+        ForeignKey("widget.id", ondelete="CASCADE"), primary_key=True
+    )
+    relative_path: Mapped[str] = mapped_column(primary_key=True)
+
+
+class PhotoAuthorityError(DomainError):
+    """An edit would redirect exact photo identities."""
+
+
+def set_photo_picks(session, widget_id, paths):
+    """Replace exact membership. Even zero rows retain explicit mode."""
+    widget = get_widget(session, widget_id)
+    if widget.kind not in ("image", "portrait_image_pair") or not widget.source_id:
+        raise DomainError("Choose an image Widget with a Source.")
+    if get_source(session, widget.source_id).kind != "local_directory":
+        raise DomainError("Choose a local folder.")
+    try:
+        paths = validate_picks(paths)
+    except ValueError as error:
+        raise DomainError("Invalid photo selection.") from error
+    widget.selection_mode = "explicit"
+    session.execute(delete(WidgetPhoto).where(WidgetPhoto.widget_id == widget_id))
+    session.add_all(
+        WidgetPhoto(widget_id=widget_id, relative_path=path) for path in paths
+    )
+    session.flush()
+
+
+def photo_picks(session, widget):
+    """None alone selects the whole Source."""
+    if widget.selection_mode == "whole":
+        return None
+    if widget.selection_mode != "explicit":
+        raise DomainError("Unknown Widget selection mode.")
+    return tuple(
+        session.scalars(
+            select(WidgetPhoto.relative_path)
+            .where(WidgetPhoto.widget_id == widget.id)
+            .order_by(WidgetPhoto.relative_path)
+        )
     )
 
 
@@ -154,6 +204,18 @@ def update_source(session, source_id, *, name, kind, configuration, enabled):
         source.configuration.get(key) != fields["configuration"].get(key)
         for key in ("path", "recursive")
     )
+    if (
+        authority_changed
+        and session.scalar(
+            select(Widget.id)
+            .where(Widget.source_id == source_id, Widget.selection_mode == "explicit")
+            .limit(1)
+        )
+        is not None
+    ):
+        raise PhotoAuthorityError(
+            "This folder has saved photo picks. Create a separate Source to change the folder or subfolder setting."
+        )
     if authority_changed or (source.enabled and not enabled):
         supersede_catalog(session, source_id, invalidate=authority_changed)
     for key, value in fields.items():
@@ -175,6 +237,12 @@ def update_widget(session, widget_id, *, name, kind, configuration, enabled, sou
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
     _validate_source_id(session, source_id)
     widget = get_widget(session, widget_id)
+    if widget.selection_mode == "explicit" and (
+        source_id != widget.source_id or kind not in ("image", "portrait_image_pair")
+    ):
+        raise PhotoAuthorityError(
+            "This Widget has saved photo picks. Create a separate Widget to change Source or media type."
+        )
     for key, value in fields.items():
         setattr(widget, key, value)
     widget.source_id = source_id

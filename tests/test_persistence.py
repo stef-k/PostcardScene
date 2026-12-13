@@ -72,6 +72,7 @@ def test_cli_initialization_identity_and_idempotent_upgrade(tmp_path):
             ("operating_window",),
             ("source",),
             ("widget",),
+            ("widget_photo",),
             ("scene",),
             ("scene_placement",),
             ("sequence",),

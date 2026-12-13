@@ -22,6 +22,7 @@ from wtforms.validators import InputRequired, Length
 from postcardscene.catalog_requests import request_catalog_reconciliation
 from postcardscene.domain import (
     DomainError,
+    PhotoAuthorityError,
     Source,
     create_source,
     remove_source,
@@ -198,6 +199,8 @@ def edit(source_id=None, web=False):
             else:
                 try:
                     return save_source(form, configuration, source_id)
+                except PhotoAuthorityError as error:
+                    form.path.errors.append(str(error))
                 except DomainError:
                     form.name.errors.append(
                         "Source could not be saved. Check the name and configuration."

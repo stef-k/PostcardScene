@@ -12,7 +12,7 @@ def _selection(session, widget_id, kind):
         context = images.resolve_image_context(session, widget_id)
         if context.widget_kind != kind:
             raise images.ImageSelectionError("Widget kind changed during selection.")
-        return context, images._eligible_images(context.source_id), images._snapshot
+        return context, context.eligible(), images._snapshot
     if kind == "video":
         context = videos.resolve_video_context(session, widget_id)
         query = select(MediaItem).where(
