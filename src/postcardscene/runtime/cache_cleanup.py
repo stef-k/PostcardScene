@@ -57,26 +57,38 @@ def _validate(fd, mode, mount):
 
 
 @contextmanager
-def _directory(parent, name, mount):
+def _directory(parent, name, mount, check):
+    check()
     fd = os.open(name, _DIRECTORY, dir_fd=parent)
     try:
+        check()
         _validate(fd, 0o700, mount)
         yield fd
     finally:
         os.close(fd)
 
 
-def _unlink(parent, name, mount, check):
+def _unlink(parent, entry, mount, check):
+    name = entry.name
     # O_PATH inspects even special entries without opening them for I/O.
     fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
     try:
         check()
         info = _validate(fd, 0o600, mount)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or info.st_ino != entry.inode()
+        ):
             raise OSError
         check()
         current = os.stat(name, dir_fd=parent, follow_symlinks=False)
-        if not os.path.samestat(info, current) or current.st_nlink != 1:
+        if (
+            not os.path.samestat(info, current)
+            or current.st_nlink != 1
+            or current.st_mode != info.st_mode
+            or current.st_uid != info.st_uid
+        ):
             raise OSError
         check()
         os.unlink(name, dir_fd=parent)
@@ -104,15 +116,19 @@ class _Tree:
         with self.browser.inactive_cache():
             check()
             with (
-                _directory(root, "chromium", mount) as parent,
-                _directory(parent, self.browser.context.value, mount) as context,
-                _directory(context, "Default", mount) as default,
+                _directory(root, "chromium", mount, check) as parent,
+                _directory(parent, self.browser.context.value, mount, check) as context,
+                _directory(context, "Default", mount, check) as default,
             ):
-                self._walk(default, self.name, 0, mount, work, check)
+                try:
+                    self._walk(default, self.name, 0, mount, work, check)
+                except OSError:
+                    self.close()
+                    raise
 
     def _walk(self, parent, name, depth, mount, work, check):
         check()
-        with _directory(parent, name, mount) as fd:
+        with _directory(parent, name, mount, check) as fd:
             identity = os.fstat(fd)
             if depth == len(self.stack):
                 self.stack.append((name, identity, os.scandir(fd)))
@@ -133,12 +149,16 @@ class _Tree:
                 work.examined += 1
                 try:
                     check()
-                    if entry.is_dir(follow_symlinks=False):
+                    info = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
+                    if info.st_ino != entry.inode():
+                        raise OSError
+                    check()
+                    if stat.S_ISDIR(info.st_mode):
                         if depth >= 7:
                             raise OSError
                         self._walk(fd, entry.name, depth + 1, mount, work, check)
                     else:
-                        _unlink(fd, entry.name, mount, check)
+                        _unlink(fd, entry, mount, check)
                         work.removed += 1
                 except OSError:
                     work.blocked = True
@@ -244,4 +264,3 @@ class CacheCleanup:
                 break
             except (OSError, ChromiumError):
                 work.blocked = True
-                tree.close()

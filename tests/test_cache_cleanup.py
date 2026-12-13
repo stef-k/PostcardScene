@@ -72,17 +72,25 @@ def test_pressure_and_recheck(managed, monkeypatch, caplog):
 
 def test_ownership_and_preservation(managed, monkeypatch, caplog):
     worker, browsers, root = managed
-    browser, web = browsers
+    browser, _ = browsers
     profile = browser._profile
     target = put(root / "trusted_image/Default/Cache/item")
     code = put(root / "untrusted_web/Default/Code Cache/code")
     kept = [put(profile.path / "Cookies"), put(root / "trusted_image/Default/other")]
+    browser._process = object()
+    assert worker.check().blocked and target.exists()
+    browser._process = None
+    put(code)
     profile.acquire()
     try:
         assert worker.check().removed == 1
         assert target.exists() and not code.exists()
     finally:
         profile.release()
+    put(profile.metadata)
+    assert worker.check().blocked and profile.metadata.read_bytes() == b"private"
+    assert target.exists()
+    profile.metadata.unlink()
     stale = profile.path / "SingletonLock"
     stale.symlink_to("unknown-123")
     assert worker.check().blocked
@@ -99,3 +107,118 @@ def test_ownership_and_preservation(managed, monkeypatch, caplog):
     assert worker.check().removed == 1
     assert all(p.read_bytes() == b"private" for p in kept)
     assert "cache=critical durable_state=critical" in caplog.text
+
+
+def test_repeated_passes_cross_rejected_entries_and_rotate_targets(
+    managed, monkeypatch
+):
+    worker, _, root = managed
+    cache = root / "trusted_image/Default/Cache"
+    for i in range(1100):
+        (cache / str(i)).symlink_to("missing")
+    for folder in (cache, root / "untrusted_web/Default/Code Cache"):
+        child = folder / "data"
+        child.mkdir(mode=0o700)
+        for i in range(1200):
+            put(child / str(i))
+    monkeypatch.setattr(cleanup.time, "monotonic", lambda: 0)
+    removed = 0
+    for _ in range(10):
+        result = worker.check()
+        assert result.examined <= 1024 and result.removed <= 512
+        removed += result.removed
+        if removed == 2400:
+            break
+    assert removed == 2400
+    assert len(list(cache.iterdir())) == 1101
+
+
+def test_rejected_entries_mount_and_depth(managed, monkeypatch):
+    worker, _, root = managed
+    cache = root / "trusted_image/Default/Cache"
+    external = put(root.parent.parent / "media")
+    (cache / "link").symlink_to(external.parent)
+    (cache / "alias").hardlink_to(external)
+    os.mkfifo(cache / "fifo")
+    unsafe = put(cache / "unsafe")
+    unsafe.chmod(0o666)
+    mounted = cache / "bound"
+    mounted.mkdir(mode=0o700)
+    kept = put(mounted / "private")
+    mount = cleanup._mount
+    monkeypatch.setattr(
+        cleanup,
+        "_mount",
+        lambda fd: -1 if os.path.samestat(os.fstat(fd), mounted.stat()) else mount(fd),
+    )
+    folder = cache
+    for i in range(7):
+        folder = folder / str(i)
+        folder.mkdir(mode=0o700)
+    big = put(folder / "large")
+    os.truncate(big, 2**32)
+    deep = folder / "deep"
+    deep.mkdir(mode=0o700)
+    below = put(deep / "item")
+    result = worker.check()
+    assert result.blocked and result.removed == 1
+    assert not big.exists()
+    assert all(
+        p.exists()
+        for p in (external, cache / "alias", cache / "fifo", unsafe, kept, below)
+    )
+
+
+def test_deadline_and_shutdown_before_unlink(managed, monkeypatch):
+    worker, _, root = managed
+    item = put(root / "trusted_image/Default/Cache/item")
+    now = 0
+    original = cleanup._mount
+
+    def mount(fd):
+        nonlocal now
+        if os.path.samestat(os.fstat(fd), item.stat()):
+            now += 0.1
+        return original(fd)
+
+    monkeypatch.setattr(cleanup.time, "monotonic", lambda: now)
+    monkeypatch.setattr(cleanup, "_mount", mount)
+    assert worker.check().limited and item.exists()
+    worker.stop.set()
+    assert worker.check().limited and item.exists()
+
+
+def test_startup_retirement_and_host_cooldown(managed, monkeypatch):
+    worker, browsers, root = managed
+    browser = browsers[0]
+    target = put(root / "trusted_image/Default/Cache/item")
+    browser._process = type("Process", (), {"stop": lambda self: None})()
+    now = 0
+    calls = []
+
+    def inspect(kind, fd):
+        calls.append(now)
+        return health.evaluate_space(
+            kind, 10 * health.GIB, 2 * health.GIB if now == 0 else 0
+        )
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+        if now == 1:
+            browser.stop()
+        if now == 2:
+            assert not target.exists()
+            put(target)
+            browser.retirements += 1
+        if now == 61:
+            assert target.exists()
+        if now == 62:
+            worker.stop.set()
+
+    monkeypatch.setattr(cleanup, "inspect_resource", inspect)
+    monkeypatch.setattr(cleanup.time, "monotonic", lambda: now)
+    monkeypatch.setattr(worker.stop, "wait", advance)
+    worker._run()
+    assert calls == [0] * 2 + [1] * 4 + [61] * 4
+    assert not target.exists()
