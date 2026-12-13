@@ -7,6 +7,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from postcardscene.filesystem_source import (
     EnumerationFailed,
@@ -26,7 +27,13 @@ _POLL_SECONDS = 0.02
 _CLEANUP_SECONDS = 0.1
 
 
-def _mount_table(mountinfo: str) -> dict[Path, tuple[str, bool]]:
+class _Mount(NamedTuple):
+    identity: str
+    network: bool
+    record: str  # Include mount root, device, filesystem, export and options.
+
+
+def _mount_table(mountinfo: str) -> dict[Path, _Mount]:
     """Later entries replace an overmounted path. Parse once per snapshot."""
     mounts = {}
     for line in mountinfo.splitlines():
@@ -41,9 +48,10 @@ def _mount_table(mountinfo: str) -> dict[Path, tuple[str, bool]]:
                 columns[4],
             )
         )
-        mounts[mountpoint] = (
+        mounts[mountpoint] = _Mount(
             columns[0],
             filesystem.split()[0] in {"nfs", "nfs4", "cifs"},
+            line,
         )
     return mounts
 
@@ -59,7 +67,7 @@ def _covering_mount(path, mounts):
 
 def _network_mount_covers(path: Path, mountinfo: str) -> bool:
     mount = _covering_mount(path, _mount_table(mountinfo))
-    return bool(mount and mount[1])
+    return bool(mount and mount.network)
 
 
 def _mounted_directory(configuration: object, policy: PathPolicy) -> Path:

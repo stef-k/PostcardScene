@@ -9,6 +9,7 @@ from pathlib import Path
 from time import monotonic
 from unittest.mock import patch
 
+import pytest
 from PIL import Image
 from test_mounted_source import _mount_line
 from test_photo_setup import listener as listener
@@ -110,7 +111,6 @@ def test_mounted_reads(catalog, listener, monkeypatch):
 
 
 def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
-    import pytest
     from test_photo_groups import catalog_photo, review
 
     from postcardscene import domain
@@ -200,3 +200,108 @@ def test_preview_byte_limit_spans_locations(catalog, listener, monkeypatch):
             client=client,
         )
         assert reply == {"error": "limit", "missing": [], "unsupported": []}
+
+
+def changing_worker(connection, policy, *, change):
+    from postcardscene import photo_sample
+
+    root = policy.allowed_roots[0]
+    first = _mount_line(root / "first", "cifs", 2)
+    stable = _mount_line("/", "ext4") + _mount_line(root / "second", "nfs", 3)
+    inspect = photo_sample.inspect_folder
+    completed = 0
+    final_open = False
+
+    def batch(*args):
+        nonlocal completed
+        result = inspect(*args)
+        completed += 1
+        return result
+
+    def read(path):
+        nonlocal final_open
+        if path.parent == Path("/proc/self/fdinfo"):
+            target = Path(os.readlink(f"/proc/self/fd/{path.name}"))
+            if target == root / "local.png":
+                final_open = True
+            for name, identity in (("first", 2), ("second", 3)):
+                if target.is_relative_to(root / name):
+                    return f"mnt_id: {identity}\n"
+            return "mnt_id: 1\n"
+        assert path == Path("/proc/self/mountinfo")
+        if completed == 2:
+            if change == "lost" or (change == "during" and final_open):
+                return stable
+            if change == "replaced":
+                return stable + _mount_line(root / "first", "cifs", 4)
+            if change == "export":
+                return stable + first.replace("server:/export", "server:/other")
+            if change == "unrelated" and final_open:
+                return stable + first + _mount_line("/other", "nfs", 4)
+        return stable + first
+
+    with (
+        patch.object(Path, "read_text", read),
+        patch.object(photo_sample, "inspect_folder", batch),
+    ):
+        _worker(connection, policy)
+
+
+@pytest.mark.parametrize("change", ["lost", "replaced", "export", "during"])
+def test_mount_continuity(catalog, listener, monkeypatch, change):
+    from test_photo_groups import catalog_photo, review, save
+
+    from postcardscene import domain
+    from postcardscene.catalog import MediaCatalogState
+    from postcardscene.catalog_reconciliation import reconcile_filesystem_source
+    from postcardscene.photo_groups import Group, approved_folder
+    from postcardscene.presentations import ConfirmationError
+    from postcardscene.settings import set_active_sequence
+    from postcardscene.web import create_app
+    from postcardscene.web.presentations import activate_photos
+
+    db, local, root, policy = catalog
+    image = Image.new("RGB", (10, 10))
+    image.save(root / "local.png")
+    reconcile_filesystem_source(db, local, policy)
+    groups = []
+    with db.transaction(write=True) as session:
+        for name in ("first", "second"):
+            folder = root / name
+            folder.mkdir()
+            photo = folder / "photo.png"
+            image.save(photo)
+            source = domain.create_source(
+                session,
+                name=name,
+                kind="mounted_directory",
+                configuration=dict(path=str(folder), recursive=False),
+            )
+            session.add(MediaCatalogState(source_id=source.id, last_result="ready"))
+            row = catalog_photo(source.id, photo.name)
+            row.size_bytes, row.mtime_ns = (
+                photo.stat().st_size,
+                photo.stat().st_mtime_ns,
+            )
+            session.add(row)
+            groups.append(Group(approved_folder(session, source.id, policy)))
+        groups.append(Group(approved_folder(session, local, policy)))
+    active = save(db, policy, groups[-1:])
+    set_active_sequence(db, active)
+    target = save(db, policy, groups)
+    snapshot = review(db, target)
+    app = create_app(
+        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
+    )
+    with app.app_context():
+        monkeypatch.setattr(
+            photo_listener, "_worker", partial(changing_worker, change=change)
+        )
+        with pytest.raises(ConfirmationError, match="unavailable"):
+            activate_photos(db, snapshot)
+        assert review(db, target).active == active
+        monkeypatch.setattr(
+            photo_listener, "_worker", partial(changing_worker, change="unrelated")
+        )
+        activate_photos(db, snapshot)
+        assert review(db, target).active == target

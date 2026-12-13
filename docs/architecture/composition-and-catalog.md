@@ -159,6 +159,9 @@ sibling. `save_reviewed` repeats the live sample before calling `save_groups`.
 A later match never trims membership. `activate_photos` uses the reviewed
 Source kind for every catalog batch. Each of these operations gets one
 connection and deadline across locations. None reconciles the catalog.
+The last worker reply verifies mount continuity across all groups. Storage
+can still change after that observation and before commit. The SQLite writer
+rechecks only database state and performs no media or mount probes.
 The guided multi-folder editor remains #246.
 
 ### Scene

@@ -39,6 +39,21 @@ class ReadBudget:
         self.actions = None
         self.bytes_left = 512 << 20
         self.entries_left = 16 * 512
+        self.snapshot = None
+        self.mounts = {}
+        self.coverage = {}
+
+    def refresh_mounts(self):
+        """Recheck every observed path when the worker's mount table changes."""
+        snapshot = Path("/proc/self/mountinfo").read_text()
+        if snapshot == self.snapshot:
+            return
+        mounts = _mount_table(snapshot)
+        for path, original in self.coverage.items():
+            if _covering_mount(path, mounts) != original:
+                raise SourceUnavailable
+        self.snapshot = snapshot
+        self.mounts = mounts
 
     def accept(self, action):
         if self.actions is None:
@@ -113,17 +128,18 @@ class Folder:
         self.policy = policy
         self.config = config
         self.root = Path(config["path"])
-        self.snapshot = Path("/proc/self/mountinfo").read_text()
-        self.mounts = _mount_table(self.snapshot)
+        budget.refresh_mounts()
+        self.mounts = budget.mounts
         self.remaining = min(512, budget.entries_left)
         self.has_files = False
         self.truncated = False
 
     def mount(self, path):
         mount = _covering_mount(path, self.mounts)
-        if not mount or mount[1] != (self.kind == "mounted_directory"):
+        if not mount or mount.network != (self.kind == "mounted_directory"):
             raise SourceUnavailable
-        return mount[0]
+        self.budget.coverage[path] = mount
+        return mount.identity
 
     def verify(self, path, fd):
         if _descriptor_mount(fd) != self.mount(path):
@@ -151,7 +167,7 @@ class Folder:
         for name in sorted(names):
             name.encode()
             mount = _covering_mount(self.root / prefix / name, self.mounts)
-            if self.kind == "local_directory" and mount and mount[1]:
+            if self.kind == "local_directory" and mount and mount.network:
                 self.truncated = True
                 continue
             yield name, self.info(fd, name, prefix)
@@ -326,8 +342,7 @@ def inspect_folder(policy, packet, budget):
             raise InvalidSource
         folder = Folder(policy, request["kind"], config, budget)
         result = folder.read(request["action"], request["candidates"])
-        if folder.snapshot != Path("/proc/self/mountinfo").read_text():
-            raise SourceUnavailable
+        budget.refresh_mounts()
         return result
     except (ValueError, TypeError, RecursionError):
         return {"error": "invalid"}
