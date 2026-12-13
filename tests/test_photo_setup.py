@@ -3,7 +3,9 @@
 import base64
 import io
 import json
+from contextlib import closing
 from threading import Event
+from time import monotonic
 from unittest.mock import MagicMock
 
 import pytest
@@ -25,6 +27,42 @@ def listener(catalog, tmp_path, monkeypatch):
         yield server
     finally:
         server.join()
+
+
+@pytest.mark.parametrize("failure", ["malformed", "browse", "timeout"])
+def test_terminal_check_retires_connection(catalog, listener, monkeypatch, failure):
+    root = str(catalog[2])
+    candidates = [["missing.png", 1, 2]]
+    request = dict(
+        path=root, recursive=False, action="check_picks", candidates=candidates
+    )
+    check = json.dumps(request).encode()
+    deadline = monotonic() + 5
+    with closing(photo_client.PhotoClient()) as client:
+        assert json.loads(client.exchange(check, deadline))["error"] == "no_picks"
+        child = listener.child
+        packet = b"{"
+        if failure == "browse":
+            packet = json.dumps(
+                dict(request, action="browse", candidates=None)
+            ).encode()
+        elif failure == "timeout":
+            monkeypatch.setattr(photo_listener, "monotonic", lambda: monotonic() + 4)
+            packet = check
+        expected = "timeout" if failure == "timeout" else "invalid"
+        assert json.loads(client.exchange(packet, deadline)) == {"error": expected}
+        try:
+            assert client.exchange(check, deadline) == b""
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        assert client.connection.recv(1) == b""
+        assert not child.is_alive()
+
+    photo = catalog[2] / "fresh.png"
+    Image.new("RGB", (10, 10)).save(photo)
+    item = [photo.name, photo.stat().st_size, photo.stat().st_mtime_ns]
+    assert photos("check_picks", root, candidates=[item])["images"][0]["item"] == item
+    assert listener.child is not child
 
 
 def test_private_photo_reads(catalog, listener, tmp_path):
@@ -97,21 +135,24 @@ def test_exact_lookup_and_preview_limits(catalog, listener):
 
 
 @pytest.mark.parametrize(
-    ("receive_seconds", "decode_seconds", "final"),
+    ("receive_seconds", "decode_seconds", "match"),
     [
-        (3, 0, {"images": ["sample"]}),
-        (1, 2, {"images": ["sample"]}),
-        (3, 0, {"error": "no_picks"}),
+        (3, 0, True),
+        (1, 2, True),
+        (3, 0, False),
     ],
 )
-def test_final_pick_batch_timeout(monkeypatch, receive_seconds, decode_seconds, final):
+def test_final_pick_batch_timeout(
+    catalog, listener, monkeypatch, receive_seconds, decode_seconds, match
+):
     now = 0
-    replies = iter([b'{"error":"no_picks"}', json.dumps(final).encode()])
+    exchange = photo_client.PhotoClient.exchange
 
-    def receive(limit):
+    def receive(client, packet, deadline):
         nonlocal now
+        reply = exchange(client, packet, deadline)
         now += receive_seconds
-        return next(replies)
+        return reply
 
     def decode(data):
         nonlocal now
@@ -119,15 +160,18 @@ def test_final_pick_batch_timeout(monkeypatch, receive_seconds, decode_seconds, 
         now += decode_seconds
         return reply
 
-    sockets = MagicMock()
-    sockets.socket.return_value.recv.side_effect = receive
-    monkeypatch.setattr(photo_client, "socket", sockets)
+    monkeypatch.setattr(photo_client.PhotoClient, "exchange", receive)
     monkeypatch.setattr(photo_client, "json", MagicMock(dumps=json.dumps, loads=decode))
     monkeypatch.setattr(photo_client, "monotonic", lambda: now)
     candidates = [[f"{i}.png", 1, 1] for i in range(9)]
-    assert photos("check_picks", "/album", candidates=candidates) == {
+    if match:
+        photo = catalog[2] / "8.png"
+        Image.new("RGB", (10, 10)).save(photo)
+        candidates[-1] = [photo.name, photo.stat().st_size, photo.stat().st_mtime_ns]
+    assert photos("check_picks", str(catalog[2]), candidates=candidates) == {
         "error": "timeout"
     }
+    assert now == 6
 
 
 @pytest.mark.parametrize("sizes", [(768,), (1,) * 16, (768, 768, 512)])

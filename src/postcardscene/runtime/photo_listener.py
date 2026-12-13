@@ -84,6 +84,8 @@ class PhotoListener(PrivateListener):
                 parent.sendall(packet)
                 reply = self._reply(parent, deadline)
                 client.sendall(reply)
+                if json.loads(reply).get("error") not in (None, "no_picks"):
+                    break
                 if self.stop_event.is_set() or self._closed.is_set():
                     break
                 packet = client.recv(REQUEST_LIMIT + 1)
