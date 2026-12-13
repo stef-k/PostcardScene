@@ -68,3 +68,32 @@ modes in the guest and reran without changing service privileges.
 - The guest exercised Linux permissions and packaged code. It did not run
   systemd, the full installer or a physical display. No new Pi, HDMI, audio,
   mounted-storage or release-candidate qualification is claimed.
+
+## Mounted reader extension (#245)
+
+The private client and spawned listener ran against local files with simulated
+CIFS mount information and descriptor IDs in the child. See
+`tests/test_mounted_photos.py` for direct lookup outside a partial listing,
+recursion, link refusal, directory and image pin mismatches, disappearing
+coverage and the shared byte limit. A mixed review reached the last of 768
+exact names. Local decoys could satisfy neither save nor activation during
+an outage. Restoring simulated coverage allowed both. The local 2,048-name
+confirmation in `tests/test_photo_setup.py` took 1.13 seconds including fixture
+writes in one software run. This timing is machine-specific.
+
+`tests/test_presentations.py` substituted a blocking FIFO open for a mounted
+directory read. Scheduled software playback delivered another expected frame
+while the child was blocked. The request timed out, the child retired within
+six seconds of starting the request and a fresh browse succeeded.
+`tests/test_catalog_metadata.py` verifies retained rows across interruption
+and absent coverage, then recovery through the existing catalog owner.
+
+An offline Linux 6.14 x86-64 KVM guest used the unpacked Python 3.12 wheel
+(SHA-256 `41a3e025009b04fa16daa40be95323a8a59574b664ba9d849e2cf28944c44e02`).
+Runtime UID 1001 and web UID 1002 shared primary GID 1001 without supplementary
+groups. The listener refused a group-writable guest ancestor on first setup.
+With trusted ancestors, a runtime-owned 0750 directory and 0660 socket, web
+could not list the 0700 media root. Its private client browsed, sampled and
+confirmed a local image and received unavailable for the same path declared
+mounted. This exercised packaged IPC and Linux permissions only. No live NAS,
+installer, systemd or physical display qualification was performed.

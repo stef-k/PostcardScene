@@ -146,13 +146,20 @@ Order eligible matches by catalog ID for stable confirmation batches.
 Whole groups use an eight-photo sample. `activate_review` requires a ready
 catalog and one fresh matching path, size and mtime per group. Check batches of up to eight
 outside transactions under one five-second deadline starting before
-activation preparation. The [local reader](control-plane-and-security.md#remote-photo-setup-235)
+activation preparation. The [private photo reader](control-plane-and-security.md#remote-photo-setup-235)
 shares a disposable process across batches. Reserve the final writer without
 waiting for a lock. Only definitive misses permit another batch. Recheck
 the reviewed snapshot before checks and in the final selection transaction.
-Failure, timeout or stale evidence leaves
-the selection untouched. Mounted confirmation requires a trusted reader
-adapter. #244 exercises that boundary only with catalog and service tests.
+Failure, timeout or stale evidence leaves the selection untouched.
+
+For #245, `sample_groups` uses each reviewed kind, path and recursion setting.
+Take one representative from each group. Probe exact names in eights until a
+match or exhaustion, independent of listing order and without substituting a
+sibling. `save_reviewed` repeats the live sample before calling `save_groups`.
+A later match never trims membership. `activate_photos` uses the reviewed
+Source kind for every catalog batch. Each of these operations gets one
+connection and deadline across locations. None reconciles the catalog.
+The guided multi-folder editor remains #246.
 
 ### Scene
 

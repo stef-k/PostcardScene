@@ -139,10 +139,12 @@ through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
 The panel protocol stays unchanged. Each Linux seqpacket exchange carries
 one UTF-8 JSON request and reply capped at 32 KiB in and 128 KiB out.
-Browse and preview use one exchange. A local confirmation reuses one
-authenticated connection and one disposable helper across groups. Only
-checks may follow the first request. Revalidate roots, mount coverage and
-file freshness on each batch. At most 272 exchanges cover 2,048 names in
+Each request names the storage kind, absolute path and recursion choice.
+The existing editor sends local requests. Browse and single-folder preview
+use one exchange. Grouped preview, save recheck and confirmation each reuse
+one authenticated connection and disposable helper across locations. Only
+samples may follow a sample and only checks may follow a check. Revalidate
+roots, mount coverage and file freshness on each batch. At most 272 exchanges cover 2,048 names in
 eights plus a partial or whole-folder batch per group. Close on completion
 or failure. No helper is shared across connections.
 List child folders or direct photo candidates, sample photos or check a
@@ -167,10 +169,17 @@ No arbitrary file fetch, display, mount, catalog or playback action.
 
 A serial runtime listener delegates each connection to a disposable process with
 a shared four-second deadline, bounded kill/join and a 768 MiB address space
-limit. Runtime supplies its own allowed roots. Apply #22 validation and descriptor-relative no-follow
-directory traversal, excluding network mounts. As with playback, operators
-must keep local roots local and control mount topology. Inspect at most 512
-entries, 16 levels and eight image candidates, returning up to 32 child folders
+limit. Runtime supplies its own allowed roots. Apply #22 validation and
+descriptor-relative no-follow traversal. Match the deepest covering mount
+to the declared kind and the pinned directory, entry and image mount IDs.
+Mounted requests require NFS, NFS4 or CIFS. Reject a changed mount table
+before returning results. Operators must keep local roots local and control
+mount topology. Never retry a failed mounted request as local.
+
+Across one connection allow 8,192 directory entries and 512 MiB of image
+file sizes submitted for decoding. A limit without a match is inconclusive.
+Each batch inspects at most 512 entries, 16 levels and eight image
+candidates, returning up to 32 child folders
 or two JPEG samples at most 320 pixels per side. Use #23 suffix classification,
 pinned regular file size/mtime checks and EXIF orientation. Restrict decoding
 to JPEG, PNG, WebP, AVIF, GIF and BMP up to 64 MiB and 48 megapixels. Deliver only re-encoded samples inline in the

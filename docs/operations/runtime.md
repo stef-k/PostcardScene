@@ -106,7 +106,7 @@ a durable cache or an application log tree.
 both configured IP transport modes; no private network namespace is introduced.
 The runtime-owned 0750 `/run/postcardscene` remains visible and read-only: connecting
 to its 0660 sockets does not require directory writes. The shared primary GID
-satisfies SO_PEERCRED for panel status and the separate local photo picker.
+satisfies SO_PEERCRED for panel status and the separate photo reader.
 Web gets no device supplementary groups or hardware command authority.
 
 #26 provisions both identities, trusted config, shared DB/WAL/SHM permissions,
@@ -227,6 +227,15 @@ opens the separate [photo setup socket](../architecture/control-plane-and-securi
 when allowed roots are configured, including in catalog-only mode. If browsing
 is unavailable, check both services, their shared root configuration and the
 runtime directory. Grant media access to the runtime only.
+
+For mounted Sources, arrange the SMB/NFS mount on the host before use.
+Check that the runtime sees the expected mount at the configured path.
+Keep local roots separate from mountpoints and use literal paths without
+symlinks. The private reader supports mounted photos. The current guided
+editor still accepts local folders only. If a share disappears, restore
+the mount and refresh under **Advanced → Sources**. Never switch its kind
+to local to bypass a failed check. A timeout or sample limit leaves
+eligibility unresolved. Retry after checking storage or narrow the sample.
 
 Shared SQLite remains `/var/lib/postcardscene/postcardscene.sqlite3`, with shared
 application group access. #26 owns exact directory/file modes and umask, and

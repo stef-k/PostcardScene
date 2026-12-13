@@ -207,7 +207,8 @@ adds only the narrow local [panel status socket](architecture/control-plane-and-
 For guided setup #235 adds a separate [read-only photo socket](architecture/control-plane-and-security.md#remote-photo-setup-235).
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
 uses ordinary Sequence occurrences and existing Source authority. The setup
-socket remains local-folder only.
+socket supports approved local and already-mounted SMB/NFS folders (#245).
+The single-folder editor still offers local paths only.
 After a crash #127 permits reclaiming a verified abandoned endpoint before
 panel startup.
 
