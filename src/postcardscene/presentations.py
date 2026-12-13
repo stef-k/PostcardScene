@@ -1,6 +1,8 @@
-"""One-folder presentations over ordinary composition and playback settings."""
+"""Photo presentations over ordinary composition and playback settings."""
 
 from dataclasses import dataclass
+from itertools import batched
+from time import monotonic
 
 from sqlalchemy import select
 
@@ -12,13 +14,14 @@ from postcardscene.image_selection import (
     list_selected_images,
     validate_image_configuration,
 )
-from postcardscene.photo_picks import MAX_CANDIDATES, MAX_PICKS
+from postcardscene.photo_groups import MAX_GROUPS, MAX_TOTAL_PICKS, ready, review_groups
+from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS
 from postcardscene.playback_configuration import (
     Eligibility,
     _read_scene,
     _read_sequence,
 )
-from postcardscene.settings import read_playback_settings
+from postcardscene.settings import read_playback_settings, select_sequence
 
 
 @dataclass(frozen=True)
@@ -38,14 +41,27 @@ class Presentation:
     source_id: int
     widget_id: int
     choices: Choices
+    kind: str
+    membership_id: int
+    scene_id: int
 
 
 def presentation(session, sequence):
     """Copy the effective values of a supported enabled composition."""
-    status, snapshot = _read_sequence(session, sequence.id)
+    status, snapshot = _read_sequence(session, sequence.id, limit=2)
     if status != Eligibility.READY or len(snapshot.memberships) != 1:
         return None
-    member = snapshot.memberships[0]
+    saved = _read_group(session, sequence, snapshot.memberships[0])
+    if (
+        saved
+        and saved.kind == "local_directory"
+        and len(saved.choices.picks or ()) <= MAX_EDITOR_PICKS
+    ):
+        return saved
+    return None
+
+
+def _read_group(session, sequence, member):
     status, scene = _read_scene(session, member.scene_id)
     if status != Eligibility.READY:
         return None
@@ -53,7 +69,10 @@ def presentation(session, sequence):
     if not widget.enabled or widget.kind != "image" or not widget.source_id:
         return None
     source = d.get_source(session, widget.source_id)
-    if not source.enabled or source.kind != "local_directory":
+    if not source.enabled or source.kind not in (
+        "local_directory",
+        "mounted_directory",
+    ):
         return None
     config = source.configuration
     if (
@@ -81,16 +100,71 @@ def presentation(session, sequence):
         sequence.mode,
         d.photo_picks(session, widget),
     )
-    return Presentation(sequence.id, source.id, widget.id, choices)
-
-
-def _ready(state):
-    return (
-        state
-        and not state.refresh_pending
-        and not state.interrupted
-        and state.last_result == "ready"
+    return Presentation(
+        sequence.id, source.id, widget.id, choices, source.kind, member.id, scene.id
     )
+
+
+@dataclass(frozen=True)
+class Prepared:
+    saved: Presentation
+    reason: str | None
+    candidates: tuple[tuple[str, int, int], ...]
+    unavailable: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Review:
+    id: int
+    active: int | None
+    groups: tuple[Prepared, ...]
+
+    @property
+    def reason(self):
+        return next((g.reason for g in self.groups if g.reason), None)
+
+
+def review_saved(session, identity):
+    """Snapshot every occurrence and candidate, including missing choices."""
+    status, snapshot = _read_sequence(session, identity, limit=MAX_GROUPS + 1)
+    if status != Eligibility.READY or len(snapshot.memberships) > MAX_GROUPS:
+        return None
+    sequence = d.get_sequence(session, identity)
+    groups = []
+    total = 0
+    for member in snapshot.memberships:
+        saved = _read_group(session, sequence, member)
+        if saved is None:
+            return None
+        total += len(saved.choices.picks or ())
+        if total > MAX_TOTAL_PICKS:
+            return None
+        groups.append(Prepared(saved, *preparation(session, saved)))
+    return Review(
+        identity, read_playback_settings(session).active_sequence_id, tuple(groups)
+    )
+
+
+def _candidates(session, saved):
+    if saved.choices.picks is None:
+        return list_selected_images(session, saved.widget_id, limit=CHECK_BATCH)[0]
+    # Correlate one unique Source/path probe per pick. Paging the orientation
+    # index instead can scan the entire library for each missing member.
+    eligible_id = (
+        _eligible_images(saved.source_id)
+        .with_only_columns(MediaItem.id)
+        .where(MediaItem.relative_path == d.WidgetPhoto.relative_path)
+        .correlate(d.WidgetPhoto)
+        .scalar_subquery()
+    )
+    ids = (
+        select(eligible_id)
+        .select_from(d.WidgetPhoto)
+        .where(d.WidgetPhoto.widget_id == saved.widget_id)
+    )
+    return session.scalars(
+        select(MediaItem).where(MediaItem.id.in_(ids)).order_by(MediaItem.id)
+    ).all()
 
 
 def preparation(session, saved):
@@ -102,16 +176,16 @@ def preparation(session, saved):
             (),
             (),
         )
-    if not _ready(state):
+    if not ready(state):
         return (
             "Check folder access and refresh the folder under Advanced → Sources.",
             (),
             (),
         )
     picks = saved.choices.picks
-    limit = MAX_PICKS if picks is not None else MAX_CANDIDATES
-    selected, _ = list_selected_images(session, saved.widget_id, limit=limit)
-    unavailable = set(picks or ()) - {item.relative_path for item in selected}
+    selected = _candidates(session, saved)
+    eligible = {item.relative_path for item in selected}
+    unavailable = tuple(name for name in picks or () if name not in eligible)
     if not selected:
         if saved.choices.picks is not None:
             return (
@@ -149,7 +223,7 @@ def _folder(session, choices, item):
             or source.configuration["recursive"] is not choices.recursive
         ):
             continue
-        if not _ready(session.get(MediaCatalogState, source.id)):
+        if not ready(session.get(MediaCatalogState, source.id)):
             continue
         eligible = _eligible_images(source.id).where(
             MediaItem.relative_path == relative,
@@ -169,25 +243,99 @@ def save_inactive(database, choices, item):
     """Commit a complete copy and any required refresh as one unit."""
     with database.transaction(write=True) as session:
         source_id = _folder(session, choices, item)
+        return _compose(
+            session,
+            choices.name,
+            choices.fit,
+            choices.dwell,
+            choices.mode,
+            [(source_id, choices.picks)],
+        )
+
+
+def save_groups(database, selection, policy, *, name, fit, dwell, mode):
+    """Commit only the reviewed consolidation. Clone pending or stale Sources."""
+    with database.transaction(write=True) as session:
+        if review_groups(session, selection.submitted, policy) != selection:
+            raise d.DomainError("Folder coverage changed. Review the selection again.")
+        sources = {}
+        for group in selection.groups:
+            folder = group.folder
+            if folder in sources:
+                continue
+            identity = folder.source_id
+            if not ready(session.get(MediaCatalogState, identity)):
+                source = d.create_source(
+                    session,
+                    name=name,
+                    kind=folder.kind,
+                    configuration=dict(path=folder.path, recursive=folder.recursive),
+                )
+                identity = source.id
+                queue_catalog_refresh(session, identity)
+            sources[folder] = identity
+        members = [(sources[g.folder], g.picks) for g in selection.groups]
+        return _compose(session, name, fit, dwell, mode, members)
+
+
+def _compose(session, name, fit, dwell, mode, members):
+    configuration = validate_image_configuration("image", {"fit": fit})
+    occurrences = []
+    for source_id, picks in members:
         widget = d.create_widget(
             session,
-            name=choices.name,
+            name=name,
             kind="image",
-            configuration={"fit": choices.fit},
+            configuration=configuration,
             source_id=source_id,
         )
-        if choices.picks is not None:
-            d.set_photo_picks(session, widget.id, choices.picks)
+        if picks is not None:
+            d.set_photo_picks(session, widget.id, picks)
         scene = d.create_scene(
             session,
-            name=choices.name,
+            name=name,
             layout="single",
             placements=[("main", widget.id)],
-            duration_seconds=choices.dwell,
+            duration_seconds=dwell,
         )
-        return d.create_sequence(
-            session,
-            name=choices.name,
-            mode=choices.mode,
-            memberships=[(scene.id, None)],
-        ).id
+        occurrences.append((scene.id, None))
+    return d.create_sequence(session, name=name, mode=mode, memberships=occurrences).id
+
+
+class ConfirmationError(ValueError):
+    """An incomplete or failed external check. Never proceed to another batch."""
+
+
+def activate_review(database, review, check_batch, *, deadline=None):
+    """Require one fresh identity per group within a shared five-second budget.
+
+    The trusted storage adapter returns a matched triple, None for an exhausted
+    batch or raises ConfirmationError. It must enforce the supplied deadline.
+    """
+    if deadline is None:
+        deadline = monotonic() + 5
+    if review.reason or not review.groups:
+        raise ConfirmationError("invalid")
+    with database.transaction() as session:
+        if review_saved(session, review.id) != review:
+            raise ConfirmationError("changed")
+    if monotonic() >= deadline:
+        raise ConfirmationError("timeout")
+    for group in review.groups:
+        for batch in batched(group.candidates, CHECK_BATCH):
+            match = check_batch(group.saved, batch, deadline)
+            if monotonic() >= deadline:
+                raise ConfirmationError("timeout")
+            if match is None:
+                continue
+            if match not in batch:
+                raise ConfirmationError("changed")
+            break
+        else:
+            raise ConfirmationError("no_picks")
+    with database.transaction(write=True, nowait=True) as session:
+        if review_saved(session, review.id) != review:
+            raise ConfirmationError("changed")
+        if monotonic() >= deadline:
+            raise ConfirmationError("timeout")
+        select_sequence(session, review.id)

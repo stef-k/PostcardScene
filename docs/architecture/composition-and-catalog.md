@@ -93,19 +93,66 @@ No catalog is added here; #30 attaches filesystem MediaItems beneath Source IDs.
 ### Exact photo selection (#236)
 
 Migration `0015_photo_picks` defaults existing and new Widgets to
-`selection_mode = whole`. For local image and portrait pair Widgets,
+`selection_mode = whole`. For local and mounted directory image and portrait pair Widgets,
 `set_photo_picks` validates before replacing the set and switching to
 `explicit` in the same transaction. The `widget_photo` primary key is
 `(widget_id, relative_path)`. Widget deletion cascades to its picks.
 The Widget supplies Source identity. Catalog deletion has no effect on picks.
 An empty explicit set selects nothing.
 
-Allow up to 64 unique canonical direct-child image names, each at most
+Allow up to 768 unique canonical direct-child image names, each at most
 255 UTF-8 bytes. Preserve case and Unicode. Exclude CR and LF because browser
 forms normalize line breaks. Reject Source kind, path or recursion changes
 while referenced by an explicit Widget. Reject reassigning that Widget or
 converting it to another media type. Name and enable changes retain picks.
 Identity follows the path, so a replacement at that name can become eligible.
+
+### Grouped photo presentations (#244)
+
+Use `photo_groups.approved_folder` with existing enabled Sources admitted by
+#22 and the trusted host policy. Bind Source ID, kind, normalized path and
+recursion. Recheck lexical roots and configuration without storage access.
+A catalog match grants no file authority. Canonical and mount checks still
+belong to the isolated readers at use.
+
+`review_groups` merges repeated names within a scope and repeats of the same
+whole folder. Keep the first position of each group. Report exact names
+covered by a whole folder only within that same Source scope and only when
+eligible in its ready, uninterrupted catalog with no pending refresh.
+Keep missing or uncertain names explicit. Do not infer equivalence across
+Sources, ancestor folders or recursion settings. Show the proposed groups
+and covered names before calling `save_groups`, which repeats normalization
+and rejects changed coverage in the writer.
+
+One transaction creates new image Widgets, single Scenes and an inactive
+Sequence. Reuse unchanged ready Sources. For each other scope, copy the
+configuration once and enqueue #52 on the copy, leaving shared state alone.
+No filesystem work runs in the writer. Each group has one occurrence and
+its own Widget stream regardless of processing batch size.
+
+Bound a Widget to 768 names (at most 192 KiB of name bytes, with room for
+other parameters even under a 999-variable SQLite limit for overlap queries).
+Limit one submission to 2,048 names including repeats and 2,064 additions
+so individual additions and 16 folders fit. Limit the merged selection to
+16 groups before coverage review. This caps stored names below 512 KiB per
+presentation and bounds the Scene, Widget and refresh writes to 16 each.
+Reject excess before saving. These are service limits independent of editor,
+listing, IPC, decoding and confirmation budgets.
+
+`review_saved` snapshots ordered occurrences, effective settings, Source
+scope, picks and active selection. Probe the unique
+Source/path index once per explicit Widget member, retaining missing names.
+Order eligible matches by catalog ID for stable confirmation batches.
+Whole groups use an eight-photo sample. `activate_review` requires a ready
+catalog and one fresh matching path, size and mtime per group. Check batches of up to eight
+outside transactions under one five-second deadline starting before
+activation preparation. The [local reader](control-plane-and-security.md#remote-photo-setup-235)
+shares a disposable process across batches. Reserve the final writer without
+waiting for a lock. Only definitive misses permit another batch. Recheck
+the reviewed snapshot before checks and in the final selection transaction.
+Failure, timeout or stale evidence leaves
+the selection untouched. Mounted confirmation requires a trusted reader
+adapter. #244 exercises that boundary only with catalog and service tests.
 
 ### Scene
 

@@ -1,8 +1,11 @@
 """Authenticated, tab-local photo preparation and explicit selection."""
 
+from contextlib import closing
 from dataclasses import asdict
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 
 from flask import (
     Blueprint,
@@ -23,15 +26,17 @@ from wtforms.validators import InputRequired, Length, NumberRange
 from postcardscene import domain
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
-from postcardscene.photo_client import photos
-from postcardscene.photo_picks import MAX_PICKS, validate_picks
+from postcardscene.photo_client import PhotoClient, photos
+from postcardscene.photo_picks import MAX_EDITOR_PICKS, validate_picks
 from postcardscene.presentations import (
     Choices,
-    preparation,
+    ConfirmationError,
+    activate_review,
     presentation,
+    review_saved,
     save_inactive,
 )
-from postcardscene.settings import read_playback_settings, select_sequence
+from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import database, database_error
 
 presentations = Blueprint("presentations", __name__, url_prefix="/presentations")
@@ -107,10 +112,12 @@ def roots():
         return ()
 
 
-def read_photos(action, path, recursive=False, candidates=None):
+def read_photos(
+    action, path, recursive=False, candidates=None, *, deadline=None, client=None
+):
     if not path or not any(Path(path).is_relative_to(root) for root in roots()):
         return {"error": "invalid"}
-    return photos(action, path, recursive, candidates)
+    return photos(action, path, recursive, candidates, deadline=deadline, client=client)
 
 
 def saved_presentation(session, identity):
@@ -185,11 +192,11 @@ def edit_picks(form, action):
     if not form.path.data or len(form.path.data) > 4096:
         return editor_page(form, error="invalid")
     try:
-        form.picks = validate_picks(form.picks)
+        form.picks = validate_picks(form.picks, limit=MAX_EDITOR_PICKS)
     except ValueError:
         return editor_page(
             form,
-            notice=f"Choose up to {MAX_PICKS} distinct photos from this folder. Uncheck unwanted names and try again.",
+            notice=f"Choose up to {MAX_EDITOR_PICKS} distinct photos from this folder. Uncheck unwanted names and try again.",
         )
     if action == "add":
         name = request.form.get("exact", "")
@@ -202,9 +209,10 @@ def edit_picks(form, action):
             )
         if name not in form.picks:
             form.picks = (*form.picks, name)
-        if len(form.picks) > MAX_PICKS:
+        if len(form.picks) > MAX_EDITOR_PICKS:
             return editor_page(
-                form, notice=f"Choose up to {MAX_PICKS} photos. Uncheck unwanted names."
+                form,
+                notice=f"Choose up to {MAX_EDITOR_PICKS} photos. Uncheck unwanted names.",
             )
         return editor_page(form)
     if action == "choose":
@@ -242,50 +250,61 @@ def editor_page(form, **context):
     return render_template(
         "presentation_edit.html",
         form=form,
-        max_picks=MAX_PICKS,
+        max_picks=MAX_EDITOR_PICKS,
         roots=roots(),
         errors=ERRORS,
         **context,
     )
 
 
-def activate(saved, active, candidates, unavailable):
-    if request.form.get("confirm") != fingerprint((saved, active)):
-        return CHANGED
+def activate_local(db, reviewed, *, deadline=None):
+    """Use one disposable runtime helper for the entire local confirmation."""
+    with closing(PhotoClient()) as client:
+        activate_review(
+            db, reviewed, partial(check_local_batch, client), deadline=deadline
+        )
+
+
+def check_local_batch(client, saved, batch, deadline):
     choices = saved.choices
+    if saved.kind != "local_directory":
+        raise ConfirmationError("invalid")
     action = "check" if choices.picks is None else "check_picks"
-    result = read_photos(action, choices.path, choices.recursive, candidates)
-    if not result.get("images"):
-        return ERRORS[result["error"]]
-    with database().transaction(write=True) as session:
-        current = saved_presentation(session, saved.id)
-        if (
-            current != saved
-            or read_playback_settings(session).active_sequence_id != active
-            or preparation(session, current) != (None, candidates, unavailable)
-        ):
-            return CHANGED
-        select_sequence(session, saved.id)
-    return None
+    result = read_photos(
+        action, choices.path, choices.recursive, batch, deadline=deadline, client=client
+    )
+    if result.get("images"):
+        return tuple(result["images"][0]["item"])
+    if result.get("error") == "no_picks":
+        return None
+    raise ConfirmationError(result["error"])
 
 
 @presentations.route("/<int:identity>", methods=["GET", "POST"])
 @login_required
 def review(identity):
+    deadline = monotonic() + 5
     with database().transaction() as session:
         saved = saved_presentation(session, identity)
-        active = read_playback_settings(session).active_sequence_id
-        reason, candidates, unavailable = preparation(session, saved)
+        reviewed = review_saved(session, identity)
+    reason = reviewed.reason
+    marker = fingerprint(reviewed)
     if request.method == "POST" and not reason:
-        reason = activate(saved, active, candidates, unavailable)
-        if not reason:
-            flash("Selection saved. Playback has not been verified.")
-            return redirect(url_for(".review", identity=identity))
+        if request.form.get("confirm") != marker:
+            reason = CHANGED
+        else:
+            try:
+                activate_local(database(), reviewed, deadline=deadline)
+            except ConfirmationError as error:
+                reason = ERRORS.get(str(error), CHANGED)
+            else:
+                flash("Selection saved. Playback has not been verified.")
+                return redirect(url_for(".review", identity=identity))
     return render_template(
         "presentation_review.html",
         saved=saved,
-        active=active,
+        active=reviewed.active,
         reason=reason,
-        unavailable=unavailable,
-        marker=fingerprint((saved, active)),
+        unavailable=reviewed.groups[0].unavailable,
+        marker=marker,
     )

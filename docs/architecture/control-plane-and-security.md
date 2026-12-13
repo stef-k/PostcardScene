@@ -137,17 +137,26 @@ Keep over-limit drafts checked for correction. Browse, sample, save
 and confirmation use POST. The web UID never opens media. It asks RuntimeHost
 through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
-The panel protocol stays unchanged. One request and one reply per Linux
-seqpacket connection, UTF-8 JSON capped at 32 KiB in and 128 KiB out.
+The panel protocol stays unchanged. Each Linux seqpacket exchange carries
+one UTF-8 JSON request and reply capped at 32 KiB in and 128 KiB out.
+Browse and preview use one exchange. A local confirmation reuses one
+authenticated connection and one disposable helper across groups. Only
+checks may follow the first request. Revalidate roots, mount coverage and
+file freshness on each batch. At most 272 exchanges cover 2,048 names in
+eights plus a partial or whole-folder batch per group. Close on completion
+or failure. No helper is shared across connections.
 List child folders or direct photo candidates, sample photos or check a
 bounded catalog sample. For #236, list regular image-suffix names within the
 entry and packet budgets. Support exact lookup of one direct photo name
 outside the listing by the same runtime authority. Explicit preview and save
-validate up to 64 direct names independently of the listing. Stat without
+validate up to 64 direct names independently of the listing. This local
+editor budget remains separate from [durable membership](composition-and-catalog.md#grouped-photo-presentations-244). Stat without
 following links and attempt to decode at most eight picks for two samples.
 After a ready refresh, compare all picks with eligible catalog members for
 review, including when none remain. Confirm eligible picks in batches of at most
-eight under one five-second client deadline. Require matching catalog size
+eight under one five-second client deadline. The confirmation marker binds
+the reviewed candidates, missing picks, occurrence identities, settings and
+active selection. The standalone client accepts at most 128 batches per call. Require matching catalog size
 and mtime. Skip stale picks and stop on a successful sample. Continue only
 after a batch confirms no usable picks. Report no eligible picks only after
 exhaustion. Limits, timeouts and other errors leave the selection unchanged. Preserve
@@ -156,9 +165,9 @@ checkbox leaves an empty draft until the user picks again or explicitly
 switches to the whole folder.
 No arbitrary file fetch, display, mount, catalog or playback action.
 
-A serial runtime listener delegates each read to a disposable process with
-a four-second deadline, bounded kill/join and a 768 MiB address space limit. Runtime supplies
-its own allowed roots. Apply #22 validation and descriptor-relative no-follow
+A serial runtime listener delegates each connection to a disposable process with
+a shared four-second deadline, bounded kill/join and a 768 MiB address space
+limit. Runtime supplies its own allowed roots. Apply #22 validation and descriptor-relative no-follow
 directory traversal, excluding network mounts. As with playback, operators
 must keep local roots local and control mount topology. Inspect at most 512
 entries, 16 levels and eight image candidates, returning up to 32 child folders

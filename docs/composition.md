@@ -53,7 +53,13 @@ Replacing a file at the same name replaces the photo shown. To switch folders
 in a copy, clear the picks first.
 
 This flow supports enabled local photo presentations with one ordinary image
-Widget in a single Scene occurring once. Use Advanced for other configurations.
+Widget in a single Scene occurring once and up to 64 individual picks.
+The composition service can also save larger groups and combine approved
+local and mounted Sources. The guided editor cannot create or copy those
+presentations yet. Find their Sequences under Advanced. In ordered playback,
+two groups alternate, each advancing to its next eligible photo on its turn.
+Restore missing files under their original names and refresh the affected
+Source. A new review requires an eligible photo in each group to confirm.
 An unchanged folder may share a ready catalog. Manually refresh after library
 changes. Preview and confirmation check a limited sample, so try a smaller
 folder with supported photos if the check cannot establish eligibility.

@@ -5,14 +5,15 @@ from postcardscene.filesystem_source import (
     validate_relative_path,
 )
 
-MAX_PICKS = 64
-MAX_CANDIDATES = 8
+MAX_MEMBERS = 768
+MAX_EDITOR_PICKS = 64
+CHECK_BATCH = 8
 
 
-def validate_picks(paths):
+def validate_picks(paths, *, limit=MAX_MEMBERS):
     """Validate the complete membership independently of preview sampling."""
-    if type(paths) not in (tuple, list) or len(paths) > MAX_PICKS:
-        raise ValueError(f"Choose up to {MAX_PICKS} photos.")
+    if type(paths) not in (tuple, list) or len(paths) > limit:
+        raise ValueError(f"Choose up to {limit} photos.")
     for path in paths:
         if (
             "/" in validate_relative_path(path)

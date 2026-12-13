@@ -17,6 +17,7 @@ from postcardscene.catalog_reconciliation import reconcile_filesystem_source
 from postcardscene.filesystem_source import PathPolicy
 from postcardscene.image_selection import list_selected_images
 from postcardscene.persistence import Database
+from postcardscene.photo_picks import MAX_MEMBERS
 
 
 def test_photo_authority_cannot_be_reassigned(catalog):
@@ -29,7 +30,7 @@ def test_photo_authority_cannot_be_reassigned(catalog):
             ["a/b.jpg"],
             ["clip.mp4"],
             ["x.jpg"] * 2,
-            [f"{i}.jpg" for i in range(65)],
+            [f"{i}.jpg" for i in range(MAX_MEMBERS + 1)],
         ):
             with pytest.raises(d.DomainError):
                 d.set_photo_picks(session, widget.id, invalid)
@@ -116,3 +117,29 @@ def test_picks_survive_restart_absence_and_restore(source_db, tmp_path):
     renamed.rename(root / "chosen.png")
     assert selected(restored) == ["chosen.png"]
     restored.engine.dispose()
+
+
+def test_mounted_capacity_and_retargeting(catalog):
+    db, _, root, _ = catalog
+    names = tuple(f"{i:04}.png" for i in range(MAX_MEMBERS))
+    with db.transaction(write=True) as session:
+        config = dict(path=str(root), recursive=False)
+        source = d.create_source(
+            session, name="NAS", kind="mounted_directory", configuration=config
+        )
+        widget = d.create_widget(
+            session, name="Exact", kind="image", configuration={}, source_id=source.id
+        )
+        d.set_photo_picks(session, widget.id, names)
+        with pytest.raises(d.DomainError, match=str(MAX_MEMBERS)):
+            d.set_photo_picks(session, widget.id, (*names, "extra.png"))
+        with pytest.raises(d.PhotoAuthorityError):
+            d.update_source(
+                session,
+                source.id,
+                name="NAS",
+                kind="local_directory",
+                configuration=config,
+                enabled=True,
+            )
+        assert d.photo_picks(session, widget) == names

@@ -21,9 +21,11 @@ from postcardscene.filesystem_source import (
 )
 from postcardscene.mounted_source import _network_mount_covers
 from postcardscene.panel_client import decode_packet
-from postcardscene.photo_picks import MAX_CANDIDATES, validate_picks
+from postcardscene.photo_picks import CHECK_BATCH, validate_picks
 
 MAX_DIRECTORY_DEPTH = 16
+MAX_PREVIEW_NAMES = 64
+MAX_DECODE_ATTEMPTS = 8
 
 
 class SampleLimit(Exception):
@@ -133,7 +135,8 @@ class Folder:
         return {"names": [name] if stat.S_ISREG(info.st_mode) else []}
 
     def picks(self, fd, paths, expected=None):
-        if not validate_picks(paths):
+        limit = MAX_PREVIEW_NAMES if expected is None else CHECK_BATCH
+        if not validate_picks(paths, limit=limit):
             raise InvalidSource
         images = []
         missing = []
@@ -151,7 +154,7 @@ class Folder:
                     raise InvalidSource
                 if len(images) == 2:
                     continue
-                if attempts >= MAX_CANDIDATES:
+                if attempts >= MAX_DECODE_ATTEMPTS:
                     self.truncated = True
                     continue
                 attempts += 1
@@ -190,7 +193,7 @@ class Folder:
     def sample(self, candidates):
         images = []
         for index, candidate in enumerate(candidates):
-            if index >= MAX_CANDIDATES:
+            if index >= MAX_DECODE_ATTEMPTS:
                 self.truncated = True
                 break
             try:
@@ -222,7 +225,7 @@ class Folder:
             if action in ("check", "check_picks"):
                 if (
                     type(candidates) is not list
-                    or not 1 <= len(candidates) <= MAX_CANDIDATES
+                    or not 1 <= len(candidates) <= CHECK_BATCH
                 ):
                     raise InvalidSource
                 self.has_files = True
@@ -243,7 +246,7 @@ class Folder:
             raise InvalidSource
 
 
-def inspect_folder(policy, packet):
+def inspect_folder(policy, packet, *, checks_only=False):
     try:
         request = decode_packet(packet)
         if type(request) is not dict or set(request) != {
@@ -252,6 +255,8 @@ def inspect_folder(policy, packet):
             "recursive",
             "candidates",
         }:
+            raise InvalidSource
+        if checks_only and request["action"] not in ("check", "check_picks"):
             raise InvalidSource
         config = validate_source(
             "local_directory",
