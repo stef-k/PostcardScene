@@ -12,9 +12,10 @@ REQUEST_LIMIT = 32 * 1024
 REPLY_LIMIT = 128 * 1024
 
 
-def photos(action, path, recursive=False, candidates=None):
+def photos(action, path, recursive=False, candidates=None, *, deadline=None):
     """Share one client deadline across all batches of a saved selection."""
-    deadline = monotonic() + 5
+    if deadline is None:
+        deadline = monotonic() + 5
     if action != "check_picks":
         return _request(action, path, recursive, candidates, deadline)
     if not candidates or len(candidates) > MAX_MEMBERS:

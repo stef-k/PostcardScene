@@ -68,7 +68,7 @@ def _identity_valid(value):
     return type(value) is int and 1 <= value <= 2**63 - 1
 
 
-def _read_sequence(session, identity):
+def _read_sequence(session, identity, *, limit=None):
     row = session.get(Sequence, identity)
     if row is None:
         return Eligibility.SEQUENCE_MISSING, None
@@ -78,6 +78,7 @@ def _read_sequence(session, identity):
             select(SequenceMembership)
             .where(SequenceMembership.sequence_id == identity)
             .order_by(SequenceMembership.position)
+            .limit(limit)
         )
     )
     snapshot = SequenceSnapshot(row.id, row.mode, row.enabled, memberships)
