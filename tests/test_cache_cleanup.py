@@ -1,7 +1,7 @@
 """Managed cleanup through the real context lock and Linux cache directories."""
 
 import os
-from threading import Event
+from threading import Event, Thread
 from unittest.mock import Mock
 
 import pytest
@@ -15,7 +15,10 @@ from postcardscene.graphics.chromium import (
     ChromiumLaunchSpec,
     _launch,
 )
+from postcardscene.graphics.surfaces import ContentClass, ContentSurfaces
 from postcardscene.runtime import cache_cleanup as cleanup
+from postcardscene.runtime.playback import PlaybackWorker
+from postcardscene.runtime.presentation import Outcome
 
 
 @pytest.fixture
@@ -266,20 +269,23 @@ def test_changed_directory_stops_deletion(managed, monkeypatch, when):
 @pytest.fixture
 def launch(managed, monkeypatch):
     _, browsers, _ = managed
-    browser = browsers[0]
     session = Mock()
     for owner in browsers:
         owner.session = session
-    browser.session.client_environment.return_value = {}
+    session.client_environment.return_value = {}
     process = Mock()
     process.return_value.exited.return_value = False
     monkeypatch.setattr(chromium, "OwnedProcess", process)
     monkeypatch.setattr(chromium._cdp.socket, "create_connection", Mock())
     monkeypatch.setattr(chromium._cdp, "connect", Mock())
     monkeypatch.setattr(chromium._cdp, "PageControl", Mock())
-    metadata = browser._profile.metadata
 
-    def start(*args):
+    def start(argv, environment):
+        metadata = next(
+            owner._profile.metadata
+            for owner in browsers
+            if f"--user-data-dir={owner._profile.path}" in argv
+        )
         metadata.write_bytes(b"1234\n/devtools/browser/test")
         metadata.chmod(0o600)
         return process.return_value
@@ -309,3 +315,69 @@ def test_only_verified_retired_metadata_permits_cleanup(managed, launch, change)
     before = metadata.lstat()
     assert worker.check().blocked and target.exists()
     assert metadata.lstat() == before
+
+
+def test_selection_preempts_scan_and_reconciles_after_release(
+    managed, launch, monkeypatch
+):
+    worker, browsers, root = managed
+    surfaces = ContentSurfaces(*browsers)
+    target = put(root / "trusted_image/Default/Cache/item")
+    inspecting, release = Event(), Event()
+    original = cleanup._mount
+
+    def pause(fd):
+        if os.path.samestat(os.fstat(fd), target.stat()):
+            inspecting.set()
+            assert release.wait(3)
+        return original(fd)
+
+    monkeypatch.setattr(cleanup, "_mount", pause)
+    thread = Thread(target=worker.check)
+    thread.start()
+    try:
+        assert inspecting.wait(2)
+        surfaces.select(ContentClass.TRUSTED_IMAGE)
+        assert surfaces.reason == "launch_pending" and not launch.called
+    finally:
+        release.set()
+        thread.join(3)
+    try:
+        assert target.exists() and not thread.is_alive()
+        surfaces.reconcile()
+        assert surfaces.active == ContentClass.TRUSTED_IMAGE
+        assert surfaces.reason == "ready" and launch.call_count == 1
+    finally:
+        surfaces.stop()
+
+
+@pytest.mark.parametrize("suppress", [False, True])
+def test_pending_web_launch_retries_same_step_unless_suppressed(
+    managed, launch, catalog, suppress
+):
+    from test_scene_presenter import wait_for
+    from test_static_playback import web_sequence
+
+    db, _, _, policy = catalog
+    first = "https://example.test/first"
+    web_sequence(db, (first, "https://example.test/second"))
+    _, browsers, _ = managed
+    web = browsers[1]
+    control = chromium._cdp.PageControl.return_value
+    control.navigate.side_effect = lambda url, deadline: url
+    surfaces = ContentSurfaces(*browsers)
+    player = PlaybackWorker.for_surfaces(db, policy, surfaces, Event())
+    try:
+        with web.inactive_cache():
+            player.start()
+            wait_for(lambda: web.cache_busy)
+            if suppress:
+                assert player.set_output_suppressed(True).result(1) == Outcome.OK
+                assert not launch.called and player.status.output_suppressed
+                return
+            assert not launch.called
+        wait_for(lambda: player.status.state == "playing")
+        assert control.navigate.call_args.args[0] == first
+        assert launch.call_count == 1
+    finally:
+        player.join()

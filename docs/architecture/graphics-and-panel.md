@@ -242,7 +242,17 @@ counts. Overview remains a separate read-only snapshot.
 A managed maintenance thread borrows the validated context marker with
 nonblocking exclusive flock. Require an inactive controller and no unresolved
 Chrome singleton or startup ownership evidence. Never clear profile metadata
-for cleanup. Under that lock, descend only through the two fixed cache paths
+for cleanup. Accept DevToolsActivePort only when absent or unchanged in
+identity, change time and contents since the retired browser's verified CDP
+connection. Each launch discards the prior connection evidence.
+
+Launch intent interrupts that context's scan. If maintenance already holds
+or is acquiring the marker, keep the selection pending. The serialized
+playback owner services its mailbox and retries the selected presentation
+after release, without spending a failed attempt or advancing history.
+External lock contention remains a launch error.
+
+Under the marker, descend only through the two fixed cache paths
 above using no-follow directory descriptors. Require the runtime UID, private
 0700 directories, single-link 0600 regular files and the cache root's Linux
 mount ID, including across same-device binds. Unlink files only.

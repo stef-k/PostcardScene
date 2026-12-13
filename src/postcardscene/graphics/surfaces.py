@@ -1,10 +1,10 @@
 """Serialized content-class ownership, without Scene/Sequence decisions."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from enum import StrEnum
 
 from ._capability import CapabilityError, CapabilityStatus
-from .chromium import BrowserContext, ChromiumError
+from .chromium import BrowserContext, ChromiumError, LaunchPending
 
 
 class ContentClass(StrEnum):
@@ -64,6 +64,10 @@ class ContentSurfaces:
             owner.ensure_started(timeout_seconds=timeout_seconds, cancelled=cancelled)
             self.reason = "ready"
             self.capabilities[content] = CapabilityStatus(True, "ready")
+        except LaunchPending:
+            # Keep the requested class for reconcile, without claiming readiness.
+            self.reason = "launch_pending"
+            self.capabilities[content] = CapabilityStatus(False, self.reason)
         except (ChromiumError, CapabilityError):
             error = CapabilityError("content_unavailable")
             self.capabilities[content] = CapabilityStatus(False, error.reason)
@@ -73,6 +77,11 @@ class ContentSurfaces:
                 error.cleanup_failed = True
             self.reason = error.reason
             raise error from None
+
+    def launch_priority(self, content):
+        """Reserve the target before handover or acquiring delivery resources."""
+        reserve = getattr(self._owners[content], "launch_priority", None)
+        return reserve() if reserve is not None else nullcontext()
 
     @contextmanager
     def operation(self, content, *, retire_delivery=None):

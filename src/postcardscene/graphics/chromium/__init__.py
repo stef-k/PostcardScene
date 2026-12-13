@@ -34,6 +34,7 @@ __all__ = [
     "ChromiumError",
     "ChromiumLaunchSpec",
     "Failure",
+    "LaunchPending",
     "VideoCommand",
 ]
 
@@ -67,6 +68,13 @@ def _validate_url(url: str, context: BrowserContext):
         raise ChromiumError(Failure.INVALID_URL) from None
 
 
+class LaunchPending(Exception):
+    """Retry on the serialized playback owner after maintenance yields."""
+
+    def __init__(self, browser):
+        self.browser = browser
+
+
 class ChromiumController:
     @classmethod
     def managed(cls, context: BrowserContext):
@@ -93,16 +101,56 @@ class ChromiumController:
         self._temp = None
         self.retirements = 0
         self._starting = False
+        self._cleaning = False
+        self._pending = False
+
+    @contextmanager
+    def launch_priority(self):
+        """Announce launch before checking the single maintenance borrower."""
+        if self._starting:
+            yield
+            return
+        self._starting = True
+        try:
+            self._pending = self._cleaning
+            if self._pending:
+                raise LaunchPending(self)
+            yield
+        finally:
+            self._starting = False
+
+    @property
+    def cleanup_active(self):
+        return self._cleaning
+
+    def cancel_pending(self):
+        self._pending = False
 
     @property
     def cache_busy(self):
-        return self._starting or self._process is not None or self._temp is not None
+        return (
+            self._pending
+            or self._starting
+            or self._process is not None
+            or self._temp is not None
+        )
 
     @contextmanager
     def inactive_cache(self):
         """Borrow only the marker. Never clear CDP or Chrome singleton state."""
         if not self.spec.managed_cache or self.cache_busy:
             raise ChromiumError(Failure.INVALID_SPEC)
+        self._cleaning = True
+        try:
+            if self.cache_busy:
+                raise ChromiumError(Failure.INVALID_SPEC)
+            with self._inactive_marker():
+                yield
+        finally:
+            self._cleaning = False
+
+    @contextmanager
+    def _inactive_marker(self):
         fd = self._profile.lock_marker()
         try:
             if self.cache_busy:
@@ -130,15 +178,16 @@ class ChromiumController:
     ):
         """Browser/control readiness only; no physical display or image decoding."""
         deadline = Deadline(timeout_seconds, cancelled)
-        self._starting = True
         try:
             self._start(deadline)
         except ChromiumError as error:
             self._retire(error)
-        finally:
-            self._starting = False
 
     def _start(self, deadline: Deadline):
+        with self.launch_priority():
+            self._start_browser(deadline)
+
+    def _start_browser(self, deadline: Deadline):
         deadline.check(Failure.CDP_STARTUP)
         if not self.session.inspect().available:
             raise ChromiumError(Failure.SESSION_UNAVAILABLE)
@@ -326,6 +375,7 @@ class ChromiumController:
 
     def stop(self):
         """Close CDP and TERM/KILL the pinned group, retaining failed authority."""
+        self.cancel_pending()
         failed = False
         if self._control is not None:
             try:

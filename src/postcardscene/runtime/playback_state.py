@@ -6,6 +6,7 @@ from math import isfinite
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene.display_planner import PlanStatus
+from postcardscene.graphics.chromium import LaunchPending
 from postcardscene.persistence import DatabaseError
 from postcardscene.playback_configuration import Eligibility
 from postcardscene.runtime.presentation import (
@@ -308,6 +309,10 @@ class PlaybackState:
                 cancelled=cancelled,
                 observe_configuration=self.planner.observe_configuration,
             )
+        except LaunchPending as pending:
+            # The planner already moved. Retry the current step, never next().
+            pending.retry = self.present
+            raise
         except PresentationError as error:
             # The presenter may have observed a selection we cannot reread.
             # Reconcile before cancellation or ordinary failure can keep old state.

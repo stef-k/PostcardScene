@@ -1,10 +1,12 @@
 """Expiry and recovery decisions on the existing serialized playback owner."""
 
+from functools import partial
 from time import monotonic
 
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene.display_planner import PlanStatus
+from postcardscene.graphics.chromium import LaunchPending
 from postcardscene.persistence import DatabaseError
 from postcardscene.playback_configuration import Eligibility
 from postcardscene.runtime.presentation import Outcome, PresentationError, StaticAttempt
@@ -66,11 +68,21 @@ class StaticPlayback:
             owner.clear()
             owner.report("degraded", "unavailable")
             return
-        owner.presenter.show_saver(policy[1], cancelled=cancelled)
+        try:
+            owner.presenter.show_saver(policy[1], cancelled=cancelled)
+        except LaunchPending as pending:
+            pending.retry = partial(self._retry_saver, owner)
+            raise
         self.saver = True
         self.timezone = policy[1]
         owner.report("paused" if owner.paused else "playing", "ready")
         self.admission("saver")
+
+    def _retry_saver(self, owner, cancelled):
+        if not cancelled() and self.selection(owner):
+            self.show_saver(owner, cancelled)
+        # Resume normal fallback timing, including the next policy check.
+        return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
 
     def present(
         self, owner, step, cancelled, *, result=None, match="either", renew=False
@@ -165,6 +177,12 @@ class StaticPlayback:
                     owner.planner.commit(result, epoch)
                 self.forward = None
                 self.admission("ordinary")
+        except LaunchPending as pending:
+            # Keep the inspected candidate and uncommitted history position.
+            pending.retry = partial(
+                self.present, owner, step, result=result, match=match, renew=renew
+            )
+            raise
         except PresentationError as error:
             if error.outcome == Outcome.CLEANUP_FAILED:
                 raise

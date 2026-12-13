@@ -130,14 +130,22 @@ class ScenePresenter:
         self, step, *, start_paused, cancelled, observe_configuration=None, attempt=None
     ):
         self._require_usable()
+        _check_cancelled(cancelled)
+        content = (
+            ContentClass.UNTRUSTED_WEB
+            if step.kind == "web_view"
+            else ContentClass.TRUSTED_IMAGE
+        )
+        with self._surfaces.launch_priority(content):
+            return self._show(
+                step, content, start_paused, cancelled, observe_configuration, attempt
+            )
+
+    def _show(
+        self, step, content, start_paused, cancelled, observe_configuration, attempt
+    ):
         handed_over = False
         try:
-            _check_cancelled(cancelled)
-            content = (
-                ContentClass.UNTRUSTED_WEB
-                if step.kind == "web_view"
-                else ContentClass.TRUSTED_IMAGE
-            )
             retiring = (
                 step.kind == "video"
                 or self._video_active
@@ -255,11 +263,12 @@ class ScenePresenter:
     def show_saver(self, timezone, *, cancelled):
         self._require_usable()
         _check_cancelled(cancelled)
-        self._stop()
         try:
-            with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
-                browser.show_utility(timezone, cancelled=cancelled)
-            _check_cancelled(cancelled)
+            with self._surfaces.launch_priority(ContentClass.TRUSTED_IMAGE):
+                self._stop()
+                with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
+                    browser.show_utility(timezone, cancelled=cancelled)
+                _check_cancelled(cancelled)
         except (ChromiumError, CapabilityError) as error:
             self._presentation_failed(error)
         except PresentationError as error:
