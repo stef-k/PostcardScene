@@ -87,7 +87,9 @@ def test_original_bytes_page_and_browser_assertion(catalog, count, fit):
         assert headers["X-Content-Type-Options"] == "nosniff"
         assert "Access-Control-Allow-Origin" not in headers
         for index, expected in enumerate(originals):
-            assert request(handle, f"asset/{index}")[2] == expected
+            _, headers, data = request(handle, f"asset/{index}")
+            assert data == expected
+            assert headers["Cache-Control"] == "no-store"
         assert handle._process.is_alive()  # Byte delivery alone is not readiness.
         assert request(handle, "ready", "POST")[0] == 204
         handle.wait_ready()

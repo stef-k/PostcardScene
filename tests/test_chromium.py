@@ -340,6 +340,7 @@ def test_two_launch_specs_share_policy_and_isolate_authority(
         assert connections[0] is not connections[1]
         for controller, (argv, kwargs) in zip((browser, other), calls, strict=True):
             assert argv[: len(controller.spec.command)] == list(controller.spec.command)
+            assert not any(arg.startswith("--disk-cache-") for arg in argv)
             assert "--ozone-platform=wayland" in argv
             assert "--remote-debugging-address=127.0.0.1" in argv
             assert "--remote-debugging-port=0" in argv

@@ -89,6 +89,7 @@ def test_pinned_bytes_for_full_and_exact_ranges(delivery):
         status, response, data = request(delivery, "media", headers)
         assert status == (206 if value else 200)
         assert data == expected
+        assert response["Cache-Control"] == "no-store"
         assert response["Accept-Ranges"] == "bytes"
         assert response.get("Content-Range") == content_range
         assert int(response["Content-Length"]) == len(expected)
