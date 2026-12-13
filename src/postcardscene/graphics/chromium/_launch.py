@@ -1,6 +1,7 @@
 """Trusted launcher/profile authority and a pinned Linux process group."""
 
 import fcntl
+import hashlib
 import os
 import shutil
 import signal
@@ -133,6 +134,7 @@ class Profile:
         self.context = context
         self.path = root / "profile"
         self.metadata = self.path / "DevToolsActivePort"
+        self.connected_metadata = None
         self._lock = None
         marker = root / ".postcardscene-chromium"
         try:
@@ -176,10 +178,41 @@ class Profile:
     def acquire(self):
         try:
             self._lock = self.lock_marker()
+            self.connected_metadata = None
             self.clear_metadata()
         except (OSError, ChromiumError):
             self.release()
             raise ChromiumError(Failure.INVALID_SPEC) from None
+
+    def read_metadata(self):
+        """Bind the CDP record to the file actually read during connection."""
+        fd = os.open(self.metadata, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            data = _read_owned(fd, 512)
+            info = os.fstat(fd)
+            return data, (
+                info.st_dev,
+                info.st_ino,
+                info.st_ctime_ns,
+                hashlib.sha256(data).digest(),
+            )
+        finally:
+            os.close(fd)
+
+    def check_inactive_metadata(self):
+        """Only the last connected browser can leave a recognized record."""
+        try:
+            info = self.metadata.lstat()
+        except FileNotFoundError:
+            return
+        known = self.connected_metadata
+        if (
+            known is None
+            or not stat.S_ISREG(info.st_mode)
+            or (info.st_dev, info.st_ino, info.st_ctime_ns) != known[:3]
+            or self.read_metadata()[1] != known
+        ):
+            raise ChromiumError(Failure.INVALID_SPEC)
 
     def clear_metadata(self):
         try:

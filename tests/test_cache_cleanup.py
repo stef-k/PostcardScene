@@ -2,10 +2,12 @@
 
 import os
 from threading import Event
+from unittest.mock import Mock
 
 import pytest
 
 from postcardscene import resource_health as health
+from postcardscene.graphics import chromium
 from postcardscene.graphics.chromium import (
     BrowserContext,
     ChromiumController,
@@ -259,3 +261,51 @@ def test_changed_directory_stops_deletion(managed, monkeypatch, when):
     result = worker.check()
     assert result.blocked and result.removed == 0
     assert (child / "item").exists() and (outside / "item").exists()
+
+
+@pytest.fixture
+def launch(managed, monkeypatch):
+    _, browsers, _ = managed
+    browser = browsers[0]
+    session = Mock()
+    for owner in browsers:
+        owner.session = session
+    browser.session.client_environment.return_value = {}
+    process = Mock()
+    process.return_value.exited.return_value = False
+    monkeypatch.setattr(chromium, "OwnedProcess", process)
+    monkeypatch.setattr(chromium._cdp.socket, "create_connection", Mock())
+    monkeypatch.setattr(chromium._cdp, "connect", Mock())
+    monkeypatch.setattr(chromium._cdp, "PageControl", Mock())
+    metadata = browser._profile.metadata
+
+    def start(*args):
+        metadata.write_bytes(b"1234\n/devtools/browser/test")
+        metadata.chmod(0o600)
+        return process.return_value
+
+    process.side_effect = start
+    return process
+
+
+@pytest.mark.parametrize("change", ["symlink", "replace", "rewrite"])
+def test_only_verified_retired_metadata_permits_cleanup(managed, launch, change):
+    worker, browsers, root = managed
+    browser = browsers[0]
+    metadata = browser._profile.metadata
+    browser.ensure_started()
+    browser.stop()
+    target = put(root / "trusted_image/Default/Cache/item")
+    assert worker.check().removed == 1
+    put(target)
+    if change == "symlink":
+        metadata.unlink()
+        metadata.symlink_to("unknown")
+    elif change == "replace":
+        metadata.rename(metadata.with_suffix(".old"))
+        metadata.write_bytes(metadata.with_suffix(".old").read_bytes())
+    else:
+        metadata.write_bytes(b"4321\n/devtools/browser/test")
+    before = metadata.lstat()
+    assert worker.check().blocked and target.exists()
+    assert metadata.lstat() == before

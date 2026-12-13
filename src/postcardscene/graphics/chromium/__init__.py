@@ -111,9 +111,7 @@ class ChromiumController:
                 self._profile.path / name
                 for name in ("SingletonLock", "SingletonCookie", "SingletonSocket")
             ]
-            # At startup we have no verified group retirement for leftover CDP metadata.
-            if not self.retirements:
-                paths.append(self._profile.metadata)
+            self._profile.check_inactive_metadata()
             for path in paths:
                 try:
                     path.lstat()
