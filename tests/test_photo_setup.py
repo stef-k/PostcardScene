@@ -49,3 +49,14 @@ def test_private_photo_reads(catalog, listener, tmp_path):
     for i in range(513):
         (album / str(i)).touch()
     assert photos("sample", str(album))["error"] == "limit"
+
+
+def test_setup_without_roots_or_runtime(sources_ui, source_post, monkeypatch, tmp_path):
+    app, client, _, _, root = sources_ui
+    monkeypatch.setattr(photo_client, "SOCKET_PATH", str(tmp_path / "offline.sock"))
+    assert (
+        "Check that the runtime"
+        in source_post("/presentations/new", browse=str(root)).text
+    )
+    app.config["MEDIA_ALLOWED_ROOTS"] = ()
+    assert "No approved folders" in client.get("/presentations").text

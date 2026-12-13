@@ -13,13 +13,13 @@
       <div class="card"><div class="card-body p-4">
         <h2 class="h4">1. Choose a folder</h2>
         <p>Open an approved location or enter the full path on the frame. Opening a folder selects it.</p>
+        {{ field(form.path) }}
+        <button class="btn btn-theme mb-3" name="browse" value="" formnovalidate>Browse this path</button>
         {% for root in roots %}
         <button type="submit" class="btn btn-theme text-break mb-3" name="browse" value="{{ root }}" formnovalidate>Browse {{ root }}</button>
         {% else %}
         <p role="alert">Ask the installer to configure MEDIA_ALLOWED_ROOTS and restart both services.</p>
         {% endfor %}
-        {{ field(form.path) }}
-        <button class="btn btn-theme mb-3" name="browse" value="" formnovalidate>Browse this path</button>
         {% if folders is defined %}
         <div class="list-group mb-3">
           {% if parent %}<button class="list-group-item list-group-item-action" name="browse" value="{{ parent }}" formnovalidate>↑ Up one folder</button>{% endif %}

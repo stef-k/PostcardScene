@@ -12,6 +12,11 @@ from postcardscene.image_selection import (
     list_selected_images,
     validate_image_configuration,
 )
+from postcardscene.playback_configuration import (
+    Eligibility,
+    _read_scene,
+    _read_sequence,
+)
 from postcardscene.settings import read_playback_settings
 
 
@@ -35,20 +40,14 @@ class Presentation:
 
 def presentation(session, sequence):
     """Copy the effective values of a supported enabled composition."""
-    if not sequence.enabled or sequence.mode not in ("ordered", "shuffle"):
+    status, snapshot = _read_sequence(session, sequence.id)
+    if status != Eligibility.READY or len(snapshot.memberships) != 1:
         return None
-    members = d.list_sequence_memberships(session, sequence.id)
-    if len(members) != 1 or members[0].position != 0:
+    member = snapshot.memberships[0]
+    status, scene = _read_scene(session, member.scene_id)
+    if status != Eligibility.READY:
         return None
-    member = members[0]
-    scene = d.get_scene(session, member.scene_id)
-    placements = d.list_scene_placements(session, scene.id)
-    if not scene.enabled or scene.layout != "single" or len(placements) != 1:
-        return None
-    placement = placements[0]
-    if placement.region != "main" or placement.position != 0:
-        return None
-    widget = d.get_widget(session, placement.widget_id)
+    widget = d.get_widget(session, scene.widget_id)
     if not widget.enabled or widget.kind != "image" or not widget.source_id:
         return None
     source = d.get_source(session, widget.source_id)

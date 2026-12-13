@@ -107,6 +107,25 @@ def snapshot(db, identity):
         )
 
 
+def verify_rollback(db, post, data, preview):
+    """Fail the final composition insert after folder and catalog token creation."""
+    with db.engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TRIGGER reject BEFORE INSERT ON sequence BEGIN SELECT RAISE(ABORT,'reject'); END"
+            )
+        )
+    assert (
+        post(**data, action="save", preview=field(preview, "preview")).status_code
+        == 503
+    )
+    with db.engine.begin() as conn:
+        conn.execute(text("DROP TRIGGER reject"))
+        assert conn.scalar(text("SELECT count(*) FROM source WHERE name='B'")) == 0
+        assert conn.scalar(text("SELECT count(*) FROM widget WHERE name='B'")) == 0
+        assert conn.scalar(text("SELECT count(*) FROM scene WHERE name='B'")) == 0
+
+
 def test_remote_copy_during_normal_progression(journey, endpoints):
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, False, ())
@@ -150,24 +169,12 @@ def test_remote_copy_during_normal_progression(journey, endpoints):
     preview = post(**data)
     assert "object-fit-cover" in preview.text
     progress()
-    assert "Selected" in client.get("/presentations").text  # Cancel link
+    cancel = re.search(r'href="([^"]+)">Cancel</a>', preview.text)[1]
+    assert "Selected" in client.get(cancel).text
     progress()
     assert "highlighted" in post(**(data | {"dwell": 0})).text
     progress()
-    with db.engine.begin() as conn:
-        conn.execute(
-            text(
-                "CREATE TRIGGER reject BEFORE INSERT ON sequence BEGIN SELECT RAISE(ABORT,'reject'); END"
-            )
-        )
-    assert (
-        post(**data, action="save", preview=field(preview, "preview")).status_code
-        == 503
-    )
-    with db.engine.begin() as conn:
-        conn.execute(text("DROP TRIGGER reject"))
-        assert conn.scalar(text("SELECT count(*) FROM source WHERE name='B'")) == 0
-        assert conn.scalar(text("SELECT count(*) FROM widget WHERE name='B'")) == 0
+    verify_rollback(db, post, data, preview)
     progress()
     shared = save(post, draft(a, name="Also A", fit="cover", dwell=3))
     other = snapshot(db, int(shared.request.path.split("/")[-1]))[0]
@@ -208,8 +215,13 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
             first.request.path.split("/")[-1]
         )
     (b / "away").rename(photo)
-    before = signal.calls.copy()
+    # A stale review cannot select a different configuration, even with live files.
+    with db.transaction(write=True) as session:
+        saved = domain.get_sequence(session, int(url.split("/")[-1]))
+        saved.name = "Changed by another editor"
+    assert "changed. Review" in post(url, confirm=token).text
+    wakes = signal.calls.count("on")
     show(client, post, url)
-    assert signal.calls == before and signal.state == "off"
+    assert signal.calls.count("on") == wakes and signal.state == "off"
     assert host.playback_worker.status.output_suppressed
     assert not any(isinstance(asset, list) for _, asset in endpoints.calls)

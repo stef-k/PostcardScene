@@ -123,7 +123,11 @@ class Folder:
             if index >= 8:
                 self.truncated = True
                 break
-            data = _decode(self.policy, self.config, candidate, self.mounts)
+            try:
+                data = _decode(self.policy, self.config, candidate, self.mounts)
+            except SampleLimit:
+                self.truncated = True
+                continue
             if data:
                 images.append({"photo": data, "item": candidate})
                 if len(images) == 2:

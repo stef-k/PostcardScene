@@ -21,7 +21,7 @@ from wtforms import IntegerField, SelectField, StringField
 from wtforms.validators import InputRequired, Length, NumberRange
 
 from postcardscene import domain
-from postcardscene.filesystem_source import PathPolicy
+from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import photos
 from postcardscene.presentations import (
@@ -96,7 +96,10 @@ class Editor(FlaskForm):
 
 
 def roots():
-    return PathPolicy(current_app.config["MEDIA_ALLOWED_ROOTS"]).allowed_roots
+    try:
+        return PathPolicy(current_app.config["MEDIA_ALLOWED_ROOTS"]).allowed_roots
+    except InvalidSource:
+        return ()
 
 
 def read_photos(action, path, recursive=False, candidates=None):
@@ -148,8 +151,10 @@ def edit(identity=None):
     form = Editor(data=defaults)
     if request.method == "GET":
         return editor_page(form)
+    form.path.data = request.form.get("browse") or form.path.data
+    if form.path.data:
+        form.path.data = str(Path(form.path.data))
     if "browse" in request.form:
-        form.path.data = request.form["browse"] or form.path.data
         reply = read_photos("browse", form.path.data)
         if "folders" in reply:
             parent = Path(form.path.data).parent
