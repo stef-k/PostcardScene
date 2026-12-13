@@ -1,8 +1,9 @@
 # Unattended operation on Raspberry Pi 5 (#127)
 
-**Current verdict — BLOCK.** The [targeted retest](#targeted-retest-after-232)
-passed all three remaining ordinary recovery checks. Controlled abrupt-host
-recovery and independent review remain open. The original #231 record follows.
+**Current verdict — PASS for the targeted retest, pending independent
+review.** All three ordinary recovery checks passed. Sudden power-loss
+recovery was not qualified and is outside the revised #127/#11 closure
+scope. The original #231 record follows.
 
 ## Original verdict
 
@@ -182,7 +183,8 @@ violations. All three services and the backup timer were enabled and active.
 Login returned 200, the 1080p60 output matched black Idle and both PCMs
 were closed. The fixture, overrides and test files were removed.
 
-**BLOCK for #127 and #11.** On the sole advertised Ubuntu reference,
+**Closure audit, pending independent review.** On the sole advertised
+Ubuntu reference,
 #31/#66 and #93 supply the controlled session and real renderer baseline.
 #122–#126 are complete. The #232 changes concern panel endpoint recovery
 and held web playback. Reuse #231 for independent service lifetimes,
@@ -191,14 +193,8 @@ hotplug, scheduled Signal ownership, bounded startup failure, sanitized
 diagnostics and storage pressure. Together with the retest these cover
 ordinary recovery. No additional parent-only gap was identified.
 
-**Controlled abrupt host — NOT RUN.** Only the production SD was present.
-With separate approval and a disposable boot card, shut down cleanly,
-physically remove and retain the original card, then boot the isolated
-candidate on the spare with no production storage attached. Interrupt
-power once during active playback and catalog work. Boot the spare again
-and check service ownership, login, sockets, playback, schema, integrity,
-foreign keys, saved settings and interrupted catalog recovery before any
-repair. Record and block on corruption. This tests abrupt host and
-filesystem recovery on the spare only. Shut down, reinstall the original
-card and repeat the baseline checks above. Independent evidence review
-remains pending.
+**Controlled abrupt host — NOT RUN, out of scope for closure.** The
+maintainer chose not to perform a sudden power-cut trial. Reboot and
+process-crash results do not qualify sudden power-loss recovery. This
+limitation remains explicit and no follow-up trial is required for
+#127 or #11 closure.
