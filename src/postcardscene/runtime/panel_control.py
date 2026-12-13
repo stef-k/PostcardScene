@@ -1,5 +1,7 @@
 """Private panel-only AF_UNIX control; one packet and one response per connection."""
 
+import errno
+import fcntl
 import json
 import os
 import socket
@@ -33,8 +35,8 @@ class PanelControl:
     Parent ownership is runtime-user authority, mode 0700 or 0750. A 0750
     directory grants its group socket access (0660); only the owner can replace
     the endpoint. Provisioning chooses group membership, never a request field.
-    Existing endpoints are rejected, including stale sockets; only our inode is
-    removed. Ancestors must be trusted and cannot be writable by other users.
+    Only a verified abandoned panel socket can be reclaimed.
+    Ancestors must be trusted and cannot be writable by other users.
     """
 
     def __init__(self, coordinator, stop_event, path=SOCKET_PATH):
@@ -43,6 +45,7 @@ class PanelControl:
         self.path = Path(path)
         self._closed = Event()
         self._listener = None
+        self._directory = None
         self._identity = None
         self._group = None
         self.failure = None
@@ -70,11 +73,43 @@ class PanelControl:
                 raise ValueError("Invalid panel runtime ancestor authority.")
         self._group = info.st_gid if mode == 0o750 else None
 
+    def _reclaim_abandoned(self):
+        try:
+            fd = os.open(self.path, os.O_PATH | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return
+        try:
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISSOCK(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode)
+                != (0o660 if self._group is not None else 0o600)
+                or (self._group is not None and info.st_gid != self._group)
+            ):
+                raise FileExistsError("Unexpected panel endpoint.")
+            # A seqpacket connect can be refused between bind and listen.
+            # Linux rejects a datagram probe with EPROTOTYPE even in that
+            # window. Only ECONNREFUSED on the pinned inode proves it stale.
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as probe:
+                probe.setblocking(False)
+                if probe.connect_ex(f"/proc/self/fd/{fd}") != errno.ECONNREFUSED:
+                    raise FileExistsError("Panel endpoint may still be owned.")
+            if not os.path.samestat(info, self.path.lstat()):
+                raise FileExistsError("Panel endpoint changed.")
+            self.path.unlink()
+        finally:
+            os.close(fd)
+
     def start(self):
         self._validate_directory()
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self._listener = listener
         try:
+            self._directory = os.open(self.path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+            fcntl.flock(self._directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self._reclaim_abandoned()
             listener.bind(str(self.path))
             info = self.path.lstat()
             self._identity = (info.st_dev, info.st_ino)
@@ -86,7 +121,7 @@ class PanelControl:
             self.thread.start()
         except BaseException:
             listener.close()
-            self._remove_owned_path()
+            self._release_endpoint()
             raise
 
     def _authorized(self, client):
@@ -157,6 +192,14 @@ class PanelControl:
                 self.failure = "control_failed"
                 self.stop_event.set()
 
+    def _release_endpoint(self):
+        try:
+            self._remove_owned_path()
+        finally:
+            if self._directory is not None:
+                os.close(self._directory)
+                self._directory = None
+
     def _remove_owned_path(self):
         if self._identity is None:
             return
@@ -176,6 +219,6 @@ class PanelControl:
             self.thread.join(5)
             if self.thread.is_alive():
                 raise RuntimeError("Panel control shutdown failed.")
-        self._remove_owned_path()
+        self._release_endpoint()
         if self.failure is not None:
             raise RuntimeError("Panel control failed.")

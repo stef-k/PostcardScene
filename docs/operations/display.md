@@ -603,9 +603,10 @@ runtime user, mode 0700 or 0750, under trusted ancestors. Application code creat
 only `panel-control.sock`, mode 0600 or 0660 respectively; for 0750 it inherits
 the directory GID explicitly. A separate web user must have that group as its
 primary GID for SO_PEERCRED authorization. #26 provisions users/groups and tools;
-this change installs nothing. Existing endpoints (including stale sockets) fail
-startup and are never unlinked automatically. An operator must establish the old
-owner is stopped before removing a stale endpoint. Normal cleanup removes only
+this change installs nothing. After a crash the runtime automatically reclaims
+a [verified abandoned panel socket](../architecture/control-plane-and-security.md#local-panel-control-113).
+Live, unexpected or uncertain endpoints block startup. Establish ownership and
+verify the old owner has stopped before intervening. Normal cleanup removes only
 the socket inode this process created.
 
 Clients connect with Linux AF_UNIX `SOCK_SEQPACKET` and send exactly one UTF-8 JSON
@@ -826,8 +827,11 @@ static limit. On recovery, running playback tries different eligible content
 first and falls back to the unexpired retained item only if no different item
 can be shown in that bounded pass. While paused, only the unexpired retained
 item is considered. The same cutoff applies to restoring retained media.
-Neither path automatically reloads the same web URL because the current kiosk
-could show it before confirming readiness. If new files are not indexed, request
+If the browser exits during running playback and no alternative succeeds,
+the player can reload the same eligible page before its original cutoff.
+The page may appear while loading. Failed loads return to the clock or safe
+black and retry with backoff. Paused playback never automatically reloads
+the same URL. If new files are not indexed, request
 [catalog refresh](../sources.md) as usual. **None / Idle** stays black by choice.
 
 On the saver, click or touch the bottom-edge hotspot to try to reveal the

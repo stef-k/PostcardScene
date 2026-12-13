@@ -6,7 +6,7 @@ from math import isfinite
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene.display_planner import PlanStatus
-from postcardscene.graphics.chromium import LaunchPending
+from postcardscene.graphics.chromium import Failure, LaunchPending
 from postcardscene.persistence import DatabaseError
 from postcardscene.playback_configuration import Eligibility
 from postcardscene.runtime.presentation import (
@@ -176,6 +176,7 @@ class PlaybackState:
             # Selection invalidates logical steps, not physical exposure to the
             # same content under the replacement Sequence.
             self.static.forward = None
+            self.static.interrupted_web = None
         # Epoch ownership outlives reverse intent, including the final cooldown.
         self.epoch = self.planner.epoch
         self.retry_previous = False
@@ -189,6 +190,14 @@ class PlaybackState:
     def failed(self, error):
         if error.outcome == Outcome.CLEANUP_FAILED:
             raise error
+        if (
+            self.static
+            and self.content is not None
+            and not self.paused
+            and self.current.kind == "web_view"
+            and error.primary_reason == Failure.BROWSER_EXITED
+        ):
+            self.static.interrupted_web = self.current
         self.clear(primary_reason=error.primary_reason or error.outcome)
         if error.outcome == Outcome.CANCELLED:
             # Keep the current identity for a state command's re-presentation.
@@ -339,6 +348,7 @@ class PlaybackState:
         self.retry_at = 0.0
         self.retry_previous = False
         if self.static:
+            self.static.interrupted_web = None
             self.static.exposure.ready(presented.static_key, renew=renew)
         self.report("paused" if self.paused else "playing", "ready")
 

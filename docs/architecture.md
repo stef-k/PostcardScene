@@ -197,11 +197,15 @@ protection reduces exposure but cannot guarantee panel safety.
 The [local input contract](architecture/runtime-and-scheduling.md#local-action-admission)
 separates chrome reveal from deliberate saver activation. The
 [presentation contract](architecture/rendering.md#guarded-static-re-presentation-115)
-gates trusted same-key paint before expiry, skips same-URL web navigation
-and lets different URLs paint provisionally before playback commits them.
+gates trusted same-key paint before expiry and skips same-URL web repeats.
+After a confirmed browser exit, #127 allows running playback to restore the
+unexpired held page as a last resort. Both this recovery and different URLs
+can paint provisionally before playback commits them.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status socket](architecture/control-plane-and-security.md#local-panel-control-113).
+After a crash #127 permits reclaiming a verified abandoned endpoint before
+panel startup.
 
 ## Architecture map
 

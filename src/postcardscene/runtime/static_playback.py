@@ -17,16 +17,15 @@ class StaticPlayback:
     def __init__(self, read, clock, admission, mailbox):
         self.exposure = StaticExposure(read, clock)
         self.admission, self.mailbox = admission, mailbox
-        self.saver = False
         self.timezone = None
-        self.forward = None
-        self.waking = False
+        self.reset()
 
     def reset(self):
         self.exposure.reset()
         self.saver = False
         self.forward = None
         self.waking = False
+        self.interrupted_web = None
 
     def handover(self, owner):
         if self.saver:
@@ -137,19 +136,29 @@ class StaticPlayback:
             authorize,
             lambda: self.handover(owner),
             match,
+            recover_web=(
+                match == "held" and not owner.paused and step is self.interrupted_web
+            ),
         )
+
+        def presentation_cancelled():
+            # The foreground kiosk can paint before readiness. Stop a late
+            # recovery load and charge expiry as failure, not user cancellation.
+            return cancelled() or (attempt.recover_web and exposure.check())
+
         try:
             shown = owner.presenter.show(
                 step,
                 start_paused=owner.paused,
-                cancelled=cancelled,
+                cancelled=presentation_cancelled,
                 observe_configuration=owner.planner.observe_configuration,
                 attempt=attempt,
             )
-            # A different foreground URL can paint provisionally, but an
-            # epoch changed during that load has no authority to commit.
+            # Held web already observed the epoch and matched the navigation
+            # in shown.configuration's post-readiness snapshot. A sequence-only
+            # read here would miss intervening Source edits.
             try:
-                selected = self.selection(
+                selected = attempt.recover_web or self.selection(
                     owner,
                     reveal_cancelled=cancelled if reveal_end is not None else None,
                 )
@@ -166,7 +175,10 @@ class StaticPlayback:
                 )
             with self.mailbox:
                 require_current()
-                if (
+                if attempt.recover_web:
+                    if not attempt.permits(shown.static_key):
+                        raise PresentationError(Outcome.UNAVAILABLE)
+                elif (
                     attempt.key is not None
                     and shown.static_key == attempt.key
                     and not unexpired(reveal_end)
@@ -192,7 +204,11 @@ class StaticPlayback:
                     retire_owner=reveal_end is not None,
                 )
             owner.discard_stale_epoch()
-            return Outcome.CANCELLED if cancelled() else error.outcome
+            if cancelled():
+                return Outcome.CANCELLED
+            if attempt.recover_web and exposure.check():
+                return Outcome.UNAVAILABLE
+            return error.outcome
         return Outcome.OK
 
     def fallback(self, owner, cancelled):

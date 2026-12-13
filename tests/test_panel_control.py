@@ -405,6 +405,34 @@ def test_directory_and_existing_endpoint_authority(tmp_path):
     assert path.read_text() == "foreign"
 
 
+def test_restart_reclaims_only_abandoned_panel_socket(tmp_path):
+    tmp_path.chmod(0o750)
+    path = tmp_path / "panel.sock"
+    server = PanelControl(None, Event(), path)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as prior:
+        prior.bind(str(path))
+        path.chmod(0o660)
+        inode = path.stat().st_ino
+        for listening in (False, True):
+            if listening:
+                prior.listen()
+            with pytest.raises(OSError):
+                PanelControl(None, Event(), path).start()
+            assert path.stat().st_ino == inode
+    # Abrupt exit leaves the directory entry, with no bound kernel socket.
+    server.start()
+    try:
+        with pytest.raises(OSError):
+            PanelControl(None, Event(), path).start()
+        assert (
+            exchange(server, b'{"version":3,"action":"status"}')["outcome"]
+            == "unavailable"
+        )
+    finally:
+        server.stop()
+    assert not path.exists()
+
+
 def test_unavailable_status(tmp_path):
     tmp_path.chmod(0o700)
     server = PanelControl(None, Event(), tmp_path / "panel.sock")
