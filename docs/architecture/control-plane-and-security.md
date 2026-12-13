@@ -15,6 +15,7 @@ Expected areas include:
 
 ```text
 Dashboard
+Presentations
 Sources
 Scenes
 Sequences
@@ -140,14 +141,14 @@ Only list child folders, sample photos or check a bounded catalog sample.
 No arbitrary file fetch, display, mount, catalog or playback action.
 
 A serial runtime listener delegates each read to a disposable process with
-a four-second deadline, bounded kill/join and memory limit. Runtime supplies
+a four-second deadline, bounded kill/join and a 768 MiB address space limit. Runtime supplies
 its own allowed roots. Apply #22 validation and descriptor-relative no-follow
 directory traversal, excluding network mounts. As with playback, operators
 must keep local roots local and control mount topology. Inspect at most 512
 entries, 16 levels and eight image candidates, returning up to 32 child folders
 or two JPEG samples at most 320 pixels per side. Use #23 suffix classification,
 pinned regular file size/mtime checks and EXIF orientation. Restrict decoding
-to common browser photo formats. Deliver only re-encoded samples inline in the
+to JPEG, PNG, WebP, AVIF, GIF and BMP up to 64 MiB and 48 megapixels. Deliver only re-encoded samples inline in the
 no-store admin response, with Fit/Fill in a representative 16:9 viewport.
 Distinguish invalid scope, unavailable storage, empty, unsupported, exceeded
 bounds and runtime failure. No durable preview, helper URL or original bytes.
