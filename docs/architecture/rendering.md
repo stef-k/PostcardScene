@@ -653,6 +653,10 @@ After a confirmed exit of the running web browser and successful retirement,
 #127 allows only the [reserved held attempt](runtime-and-scheduling.md#running-recovery-after-unavailability)
 to reload the same URL. Require an exact match and an unexpired original
 exposure at inspection, before each target navigation and at commitment.
+After browser readiness, resolve the eligible member, Scene, Widget and
+Source again. If the read fails or the Source identity or configured URL
+differs from the successful navigation, retire the page and use the existing
+bounded fallback without renewing exposure or advancing history.
 Like a different URL, this foreground load can paint before readiness.
 Use the existing cancellation checks to interrupt a load at expiry and retire
 late or failed output. This provides no physical frame deadline guarantee.

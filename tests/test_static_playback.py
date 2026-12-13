@@ -193,6 +193,46 @@ def test_running_web_crash_retries_held_page_without_renewing_age(
     assert state.static.exposure.expired and len(targets(rendering)) == 5
 
 
+@pytest.mark.parametrize("edit", ["change_url", "disable"])
+def test_held_web_recovery_rechecks_source_after_navigation(
+    catalog, rendering, monkeypatch, edit
+):
+    db, _, _, policy = catalog
+    url = "https://example.test/a"
+    (source_id,) = web_sequence(db, (url,))
+    now = [0.0]
+    state = machine_at(db, policy, rendering.surfaces, now)
+    assert action(state, "next") == Outcome.OK
+    held = state.current
+    deadline = state.static.exposure.deadline
+    navigate = rendering.web.navigate
+
+    def edit_during_load(*args, **kwargs):
+        navigate(*args, **kwargs)
+        with db.transaction(write=True) as session:
+            domain.update_source(
+                session,
+                source_id,
+                name="Web 0",
+                kind="web_url",
+                configuration={
+                    "url": "https://example.test/b" if edit == "change_url" else url
+                },
+                enabled=edit != "disable",
+            )
+
+    rendering.web.dead = True
+    now[0] = 10
+    state.execute(state.check_static_owner, lambda: False)
+    monkeypatch.setattr(rendering.web, "navigate", edit_during_load)
+    state.execute(state.tick, lambda: False)
+    assert targets(rendering) == [url, url]
+    assert rendering.web.url is None and state.content is None
+    assert state.static.saver and state.retry_at == 15
+    assert state.current is held and state.planner.history == (held,)
+    assert state.static.exposure.deadline == deadline
+
+
 def test_running_outage_prefers_alternative_and_latches_expiry(catalog, rendering):
     db, _, _, policy = catalog
     url_a, url_b = "https://example.test/a", "https://example.test/b"

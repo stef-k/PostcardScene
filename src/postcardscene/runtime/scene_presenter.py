@@ -184,18 +184,22 @@ class ScenePresenter:
             if isinstance(target, WebTarget):
 
                 def authorize_web():
-                    nonlocal key
-                    latest = read_final_target()
-                    key = _static_key(step, latest, start_paused)
+                    nonlocal key, target
+                    target = read_final_target()
+                    key = _static_key(step, target, start_paused)
                     self._preflight(attempt, key, retained=False)
                     _check_cancelled(cancelled)
-                    return latest
+                    return target
 
                 self._web.show(
                     target,
                     cancelled=cancelled,
                     **({"authorize": authorize_web} if attempt is not None else {}),
                 )
+                if attempt is not None and attempt.recover_web:
+                    # Compare with the target authorized for the successful navigation.
+                    if read_final_target() != target:
+                        raise PresentationError(Outcome.UNAVAILABLE)
                 snapshot = ContentSnapshot()
             else:
                 publication = self._publication(attempt, key, target, read_final_target)
