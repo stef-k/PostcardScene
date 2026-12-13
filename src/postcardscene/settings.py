@@ -142,10 +142,15 @@ def set_active_sequence(database: Database, value: int | None) -> None:
     if value is not None and (type(value) is not int or not 1 <= value <= 2**63 - 1):
         raise ValueError("Sequence identity must be a positive SQLite integer or None.")
     with database.transaction(write=True) as session:
-        read_playback_settings(session)
-        if value is not None and session.get(Sequence, value) is None:
-            raise ValueError("Sequence does not exist.")
-        session.get(ApplicationSettings, 1).active_sequence_id = value
+        select_sequence(session, value)
+
+
+def select_sequence(session, value):
+    """Apply a selection in the same writer as the caller's eligibility check."""
+    read_playback_settings(session)
+    if value is not None and session.get(Sequence, value) is None:
+        raise ValueError("Sequence does not exist.")
+    session.get(ApplicationSettings, 1).active_sequence_id = value
 
 
 def set_default_scene_dwell(database: Database, value: int) -> None:

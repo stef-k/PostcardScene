@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Presentations{% endblock %}
+{% block content %}
+<h1>Presentations</h1>
+<p>Selected for the frame · <strong>{{ selected or 'None' }}</strong>. Actual playback is unverified.</p>
+{% if not roots %}
+<p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them.</p>
+{% else %}
+<p>Start with one local photo folder. You can try changes here while the frame keeps playing.</p>
+<a class="btn btn-primary mb-4" href="{{ url_for('.edit') }}">Create {{ 'a' if rows else 'your first' }} presentation</a>
+{% endif %}
+<div class="row g-3">
+{% for row in rows %}
+<section class="col-md-6"><div class="card h-100"><div class="card-body p-4">
+  <h2 class="h4">{{ row.choices.name }}</h2>
+  <p>{{ row.choices.path }} · {{ 'Selected' if row.id == active else 'Inactive' }}</p>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-theme" href="{{ url_for('.edit',identity=row.id) }}">Edit a copy</a>
+    <a class="btn btn-theme" href="{{ url_for('.review',identity=row.id) }}">Review{% if row.id != active %} and show{% endif %}</a>
+  </div>
+</div></div></section>
+{% endfor %}
+</div>
+<p class="mt-4 text-body-secondary">Only enabled single-folder photo presentations appear here. Find other configurations under Advanced.</p>
+{% endblock %}

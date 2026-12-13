@@ -1,0 +1,5 @@
+{% macro summary(choices) %}
+<h2 class="h4">{{ choices.name }}</h2>
+<p>{{ choices.path }} · {{ 'Including subfolders' if choices.recursive else 'This folder only' }}<br>
+{{ 'Fit' if choices.fit == 'contain' else 'Fill' }} · {{ choices.dwell }} seconds per photo · {{ 'Shuffle' if choices.mode == 'shuffle' else 'In order' }}</p>
+{% endmacro %}

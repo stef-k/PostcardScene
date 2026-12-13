@@ -10,16 +10,21 @@ def request_catalog_reconciliation(database, source_id):
     if type(source_id) is not int or source_id < 1:
         raise InvalidSource("Source identity must be a positive integer.")
     with database.transaction(write=True) as session:
-        source = session.get(Source, source_id)
-        if (
-            source is None
-            or not source.enabled
-            or source.kind not in ("local_directory", "mounted_directory")
-        ):
-            raise InvalidSource("An existing enabled filesystem Source is required.")
-        state = session.get(MediaCatalogState, source_id)
-        if state is None:
-            state = MediaCatalogState(source_id=source_id, requested_generation=0)
-            session.add(state)
-        state.requested_generation += 1
-        return state.requested_generation
+        return queue_catalog_refresh(session, source_id)
+
+
+def queue_catalog_refresh(session, source_id):
+    """Include the #52 request in a caller-owned write transaction."""
+    source = session.get(Source, source_id)
+    if (
+        source is None
+        or not source.enabled
+        or source.kind not in ("local_directory", "mounted_directory")
+    ):
+        raise InvalidSource("An existing enabled filesystem Source is required.")
+    state = session.get(MediaCatalogState, source_id)
+    if state is None:
+        state = MediaCatalogState(source_id=source_id, requested_generation=0)
+        session.add(state)
+    state.requested_generation += 1
+    return state.requested_generation

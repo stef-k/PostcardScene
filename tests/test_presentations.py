@@ -1,0 +1,215 @@
+"""Remote control against real scheduled playback with software endpoints."""
+
+import re
+from threading import Thread
+from time import monotonic, sleep
+
+import pytest
+from PIL import Image
+from sqlalchemy import text
+from test_runtime_schedule import (
+    configured as configured,
+)
+from test_runtime_schedule import (
+    endpoints as endpoints,
+)
+from test_runtime_schedule import (
+    managed_configuration as managed_configuration,
+)
+from test_runtime_schedule import (
+    scheduled_host as scheduled_host,
+)
+from test_runtime_schedule import (
+    wait_for,
+)
+
+from postcardscene import domain, photo_client
+from postcardscene.catalog import MediaCatalogState
+from postcardscene.operating_schedule import replace_operating_schedule
+from postcardscene.presentations import presentation
+from postcardscene.settings import read_playback_settings, set_active_sequence
+
+
+def field(page, name):
+    return re.search(f'name="{name}"[^>]*value="([^"]+)"', page.text)[1]
+
+
+@pytest.fixture
+def journey(scheduled_host, sources_ui, endpoints, monkeypatch):
+    app, client, db, _, root = sources_ui
+    host, signal = scheduled_host
+    monkeypatch.setattr(photo_client, "SOCKET_PATH", str(host.photos.path))
+    monkeypatch.setattr(
+        host.schedule_worker, "_wait", lambda seconds: host.stop_event.wait(0.5)
+    )
+    set_active_sequence(db, None)
+    a, b = root / "A", root / "B"
+    a.mkdir()
+    b.mkdir()
+    for folder, color in [(a, "red"), (a, "green"), (a, "blue"), (b, "yellow")]:
+        Image.new("RGB", (30, 20), color).save(folder / f"{color}.png")
+    owner = Thread(target=host.run)
+    owner.start()
+    try:
+        wait_for(lambda: host.photos.path.exists())
+        assert app.test_client().get("/presentations").status_code == 302
+        assert client.post("/presentations/new").status_code == 400
+        token = field(client.get("/presentations/new"), "csrf_token")
+
+        def post(url="/presentations/new", **data):
+            return client.post(
+                url, data=dict(csrf_token=token, **data), follow_redirects=True
+            )
+
+        yield client, post, db, host, signal, a, b
+    finally:
+        host.request_shutdown()
+        owner.join(8)
+        assert not owner.is_alive()
+
+
+def draft(path, **changes):
+    return (
+        dict(
+            name=path.name,
+            path=str(path),
+            recursive="no",
+            fit="contain",
+            dwell=1,
+            mode="ordered",
+        )
+        | changes
+    )
+
+
+def save(post, data):
+    preview = post(**data)
+    assert "data:image/jpeg;base64," in preview.text
+    assert preview.headers["Cache-Control"] == "no-store"
+    return post(**data, action="save", preview=field(preview, "preview"))
+
+
+def show(client, post, url):
+    wait_for(lambda: "Show on frame" in client.get(url).text)
+    response = post(url, confirm=field(client.get(url), "confirm"))
+    assert "Selection saved" in response.text
+
+
+def snapshot(db, identity):
+    with db.transaction() as session:
+        saved = presentation(session, domain.get_sequence(session, identity))
+        state = session.get(MediaCatalogState, saved.source_id)
+        return (
+            saved,
+            read_playback_settings(session),
+            state.requested_generation,
+            state.scan_generation,
+        )
+
+
+def test_remote_copy_during_normal_progression(journey, endpoints):
+    client, post, db, host, signal, a, b = journey
+    replace_operating_schedule(db, False, ())
+    assert "Create your first" in client.get("/presentations").text
+    assert f'value="{a}"' in post(browse=str(a.parent)).text
+    first = save(post, draft(a))
+    url = first.request.path
+    identity = int(url.split("/")[-1])
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id is None
+    show(client, post, url)
+    original = snapshot(db, identity)
+    frames = [p.read_bytes() for p in sorted(a.iterdir())]
+
+    def deliveries():
+        return [assets[0] for _, assets in endpoints.calls if isinstance(assets, list)]
+
+    def progress():
+        start = len(deliveries())
+        wait_for(lambda: len(deliveries()) > start)
+        seen = deliveries()
+        assert seen == [frames[i % 3] for i in range(len(seen))]
+        assert snapshot(db, identity) == original
+        assert signal.state == "on"
+
+    # First selection waits for the ordinary five-second idle retry.
+    deadline = monotonic() + 10
+    while not deliveries():
+        assert monotonic() < deadline, (
+            host.playback_worker.status,
+            host.schedule_status,
+            signal.calls,
+        )
+        sleep(0.05)
+    progress()
+    copy = client.get(url + "/copy")
+    assert 'value="Copy of A"' in copy.text and str(a) in copy.text
+    assert str(b) in post(browse=str(b), **draft(a)).text
+    progress()
+    data = draft(b, fit="cover", dwell=2)
+    preview = post(**data)
+    assert "object-fit-cover" in preview.text
+    progress()
+    assert "Selected" in client.get("/presentations").text  # Cancel link
+    progress()
+    assert "highlighted" in post(**(data | {"dwell": 0})).text
+    progress()
+    with db.engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TRIGGER reject BEFORE INSERT ON sequence BEGIN SELECT RAISE(ABORT,'reject'); END"
+            )
+        )
+    assert (
+        post(**data, action="save", preview=field(preview, "preview")).status_code
+        == 503
+    )
+    with db.engine.begin() as conn:
+        conn.execute(text("DROP TRIGGER reject"))
+        assert conn.scalar(text("SELECT count(*) FROM source WHERE name='B'")) == 0
+        assert conn.scalar(text("SELECT count(*) FROM widget WHERE name='B'")) == 0
+    progress()
+    shared = save(post, draft(a, name="Also A", fit="cover", dwell=3))
+    other = snapshot(db, int(shared.request.path.split("/")[-1]))[0]
+    assert (
+        other.source_id == original[0].source_id
+        and other.widget_id != original[0].widget_id
+    )
+    progress()
+    second = save(post, data)
+    assert "Saved inactive" in second.text
+    progress()
+    show(client, post, second.request.path)
+    wait_for(lambda: deliveries()[-1] == (b / "yellow.png").read_bytes())
+    target = int(second.request.path.split("/")[-1])
+    wait_for(
+        lambda: (
+            host.playback_worker.status.sequence_id == target
+            and host.playback_worker.status.state == "playing"
+        )
+    )
+
+
+def test_sleep_and_unresolved_selection(journey, endpoints):
+    client, post, db, host, signal, a, b = journey
+    replace_operating_schedule(db, True, ())
+    wait_for(lambda: host.schedule_status.applied_active is False)
+    first = save(post, draft(a))
+    show(client, post, first.request.path)
+    second = save(post, draft(b))
+    url = second.request.path
+    wait_for(lambda: "Show on frame" in client.get(url).text)
+    token = field(client.get(url), "confirm")
+    photo = b / "yellow.png"
+    photo.rename(b / "away")
+    assert "approved folder" in post(url, confirm=token).text
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id == int(
+            first.request.path.split("/")[-1]
+        )
+    (b / "away").rename(photo)
+    before = signal.calls.copy()
+    show(client, post, url)
+    assert signal.calls == before and signal.state == "off"
+    assert host.playback_worker.status.output_suppressed
+    assert not any(isinstance(asset, list) for _, asset in endpoints.calls)

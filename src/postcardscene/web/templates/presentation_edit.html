@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "composition_fields.html" import field %}
+{% from "presentation_summary.html" import summary %}
+{% block title %}Prepare photos{% endblock %}
+{% block content %}
+<p class="eyebrow">Presentations · Unsaved</p>
+<h1 class="mb-4">Prepare photos</h1>
+{% if error or notice %}<p role="alert" class="alert alert-warning">{{ errors[error] if error else notice }}</p>{% endif %}
+<form method="post" action="{{ url_for('.edit') }}">
+  {{ form.hidden_tag() }}
+  <div class="row g-4 mb-4">
+    <section class="col-lg-6">
+      <div class="card"><div class="card-body p-4">
+        <h2 class="h4">1. Choose a folder</h2>
+        <p>Open an approved location or enter the full path on the frame. Opening a folder selects it.</p>
+        {% for root in roots %}
+        <button type="submit" class="btn btn-theme text-break mb-3" name="browse" value="{{ root }}" formnovalidate>Browse {{ root }}</button>
+        {% else %}
+        <p role="alert">Ask the installer to configure MEDIA_ALLOWED_ROOTS and restart both services.</p>
+        {% endfor %}
+        {{ field(form.path) }}
+        <button class="btn btn-theme mb-3" name="browse" value="" formnovalidate>Browse this path</button>
+        {% if folders is defined %}
+        <div class="list-group mb-3">
+          {% if parent %}<button class="list-group-item list-group-item-action" name="browse" value="{{ parent }}" formnovalidate>↑ Up one folder</button>{% endif %}
+          {% for folder in folders %}
+          <button class="list-group-item list-group-item-action text-break" name="browse" value="{{ form.path.data }}/{{ folder }}" formnovalidate>{{ folder }}</button>
+          {% else %}<p>No subfolders listed.</p>{% endfor %}
+        </div>
+        {% if partial %}<p>Partial list. Enter the full path for other folders.</p>{% endif %}
+        {% endif %}
+        {{ field(form.recursive) }}
+      </div></div>
+    </section>
+    <section class="col-lg-6">
+      <div class="card"><div class="card-body p-4">
+        <h2 class="h4 mb-3">2. Set the presentation</h2>
+        {{ field(form.name) }}
+        {{ field(form.fit) }}
+        {{ field(form.dwell) }}
+        {{ field(form.mode) }}
+        <button class="btn btn-primary" name="action" value="preview" formaction="{{ url_for('.edit') }}#preview">Preview photos</button>
+      </div></div>
+    </section>
+  </div>
+  {% if images %}
+  <section id="preview" tabindex="-1" class="mb-4">
+    <p class="eyebrow">3. Preview · Sample on a 16:9 frame</p>
+    {{ summary(choices) }}
+    <div class="row g-3 mb-3">
+      {% for image in images %}
+      <figure class="col-md-6">
+        <div class="ratio ratio-16x9 bg-black"><img class="object-fit-{{ choices.fit }}" src="data:image/jpeg;base64,{{ image.photo }}" alt="Preview of {{ image.item[0] }}"></div>
+        <figcaption class="text-body-secondary">{{ image.item[0] }}</figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+    <p>The whole folder is included. Saving leaves the current selection unchanged.</p>
+    <input type="hidden" name="preview" value="{{ preview }}">
+    <button class="btn btn-primary" name="action" value="save">Save inactive</button>
+  </section>
+  {% endif %}
+  <a class="btn btn-theme" href="{{ url_for('.index') }}">Cancel</a>
+</form>
+{% endblock %}

@@ -1,0 +1,218 @@
+"""Authenticated, tab-local photo preparation and explicit selection."""
+
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+from flask_login import login_required
+from flask_wtf import FlaskForm
+from sqlalchemy.exc import SQLAlchemyError
+from wtforms import IntegerField, SelectField, StringField
+from wtforms.validators import InputRequired, Length, NumberRange
+
+from postcardscene import domain
+from postcardscene.filesystem_source import PathPolicy
+from postcardscene.persistence import DatabaseError
+from postcardscene.photo_client import photos
+from postcardscene.presentations import (
+    Choices,
+    preparation,
+    presentation,
+    save_inactive,
+)
+from postcardscene.settings import read_playback_settings, select_sequence
+from postcardscene.web.composition_forms import database, database_error
+
+presentations = Blueprint("presentations", __name__, url_prefix="/presentations")
+presentations.register_error_handler(DatabaseError, database_error)
+presentations.register_error_handler(SQLAlchemyError, database_error)
+
+ERRORS = {
+    "runtime": "Photo setup is unavailable. Check that the runtime is running with the same approved roots.",
+    "invalid": "Check the approved folder path. Use a direct local path without links. For changed photos, refresh under Advanced → Sources.",
+    "unavailable": "Folder unavailable. Check the path and runtime read permissions.",
+    "empty": "No files found. Include subfolders or choose another folder.",
+    "unsupported": "No supported photos found in the sample. Try a folder with JPEG or PNG photos.",
+    "limit": "Sample limit reached. Try a smaller folder or smaller images.",
+    "timeout": "Photo setup took too long. Check storage and try again.",
+}
+CHANGED = "The presentation or selection changed. Review it again before confirming."
+
+
+class Editor(FlaskForm):
+    path = StringField(
+        "Local folder path", validators=[InputRequired(), Length(max=4096)]
+    )
+    recursive = SelectField(
+        "Include subfolders?",
+        choices=[
+            ("", "Choose…"),
+            ("no", "No, this folder only"),
+            ("yes", "Yes, include subfolders"),
+        ],
+        validators=[InputRequired()],
+    )
+    name = StringField(
+        "Presentation name",
+        validators=[InputRequired(), Length(min=1, max=128)],
+        filters=[lambda value: value.strip() if value else value],
+    )
+    fit = SelectField(
+        "Photo size",
+        choices=[
+            ("contain", "Fit · show the whole photo"),
+            ("cover", "Fill · crop to the frame"),
+        ],
+        validators=[InputRequired()],
+    )
+    dwell = IntegerField(
+        "Seconds per photo", validators=[InputRequired(), NumberRange(min=1, max=86400)]
+    )
+    mode = SelectField(
+        "Order",
+        choices=[("ordered", "In order"), ("shuffle", "Shuffle")],
+        validators=[InputRequired()],
+    )
+
+    def choices(self):
+        return Choices(
+            self.name.data,
+            self.path.data,
+            self.recursive.data == "yes",
+            self.fit.data,
+            self.dwell.data,
+            self.mode.data,
+        )
+
+
+def roots():
+    return PathPolicy(current_app.config["MEDIA_ALLOWED_ROOTS"]).allowed_roots
+
+
+def read_photos(action, path, recursive=False, candidates=None):
+    if not path or not any(Path(path).is_relative_to(root) for root in roots()):
+        return {"error": "invalid"}
+    return photos(action, path, recursive, candidates)
+
+
+def saved_presentation(session, identity):
+    if identity > 2**63 - 1 or not (row := session.get(domain.Sequence, identity)):
+        abort(404)
+    saved = presentation(session, row)
+    if saved is None:
+        abort(409)
+    return saved
+
+
+@presentations.get("")
+@login_required
+def index():
+    with database().transaction() as session:
+        active = read_playback_settings(session).active_sequence_id
+        sequences = domain.list_sequences(session)
+        rows = [saved for row in sequences if (saved := presentation(session, row))]
+        selected = next((row.name for row in sequences if row.id == active), None)
+    return render_template(
+        "presentations.html", rows=rows, selected=selected, active=active, roots=roots()
+    )
+
+
+def fingerprint(value):
+    return sha256(repr(value).encode()).hexdigest()
+
+
+@presentations.route("/new", methods=["GET", "POST"])
+@presentations.get("/<int:identity>/copy")
+@login_required
+def edit(identity=None):
+    defaults = {}
+    with database().transaction() as session:
+        defaults["dwell"] = read_playback_settings(session).default_scene_dwell_seconds
+        if identity is not None:
+            choices = saved_presentation(session, identity).choices
+            defaults = asdict(choices)
+            defaults.update(
+                name="Copy of " + choices.name[:120],
+                recursive="yes" if choices.recursive else "no",
+            )
+    form = Editor(data=defaults)
+    if request.method == "GET":
+        return editor_page(form)
+    if "browse" in request.form:
+        form.path.data = request.form["browse"] or form.path.data
+        reply = read_photos("browse", form.path.data)
+        if "folders" in reply:
+            parent = Path(form.path.data).parent
+            if any(parent.is_relative_to(r) for r in roots()):
+                reply["parent"] = parent
+        return editor_page(form, **reply)
+    if not form.validate_on_submit():
+        return editor_page(form, notice="Check the highlighted fields.")
+    choices = form.choices()
+    reply = read_photos("sample", choices.path, choices.recursive)
+    if "error" in reply:
+        return editor_page(form, **reply)
+    marker = fingerprint(choices)
+    if request.form.get("action") == "save":
+        if request.form.get("preview") == marker:
+            identity = save_inactive(database(), choices, reply["images"][0]["item"])
+            flash("Saved inactive. The selection has not changed.")
+            return redirect(url_for(".review", identity=identity))
+        reply["notice"] = "Settings changed. Review the updated preview before saving."
+    return editor_page(form, preview=marker, choices=choices, **reply)
+
+
+def editor_page(form, **context):
+    return render_template(
+        "presentation_edit.html", form=form, roots=roots(), errors=ERRORS, **context
+    )
+
+
+def activate(saved, active, candidates):
+    if request.form.get("confirm") != fingerprint((saved, active)):
+        return CHANGED
+    choices = saved.choices
+    result = read_photos("check", choices.path, choices.recursive, candidates)
+    if not result.get("images"):
+        return ERRORS[result["error"]]
+    with database().transaction(write=True) as session:
+        current = saved_presentation(session, saved.id)
+        if (
+            current != saved
+            or read_playback_settings(session).active_sequence_id != active
+            or preparation(session, current) != (None, candidates)
+        ):
+            return CHANGED
+        select_sequence(session, saved.id)
+    return None
+
+
+@presentations.route("/<int:identity>", methods=["GET", "POST"])
+@login_required
+def review(identity):
+    with database().transaction() as session:
+        saved = saved_presentation(session, identity)
+        active = read_playback_settings(session).active_sequence_id
+        reason, candidates = preparation(session, saved)
+    if request.method == "POST" and not reason:
+        reason = activate(saved, active, candidates)
+        if not reason:
+            flash("Selection saved. Playback has not been verified.")
+            return redirect(url_for(".review", identity=identity))
+    return render_template(
+        "presentation_review.html",
+        saved=saved,
+        active=active,
+        reason=reason,
+        marker=fingerprint((saved, active)),
+    )
