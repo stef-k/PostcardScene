@@ -63,8 +63,8 @@ retain host journal usage documentation/checks.
 
 Restart constructs a fresh RuntimeHost and discards transient playback state.
 Startup checks existing database compatibility/integrity without auto-migration
-or repair. Unit/text/process tests establish software behavior only; actual Pi
-boot, abrupt power-loss recovery and complete unattended evidence remain #127.
+or repair. See the [Pi service and recovery evidence](../evidence/127-pi-recovery.md)
+for the measured reboot behavior and remaining #127 blockers.
 
 ## Installed web service (#125)
 
