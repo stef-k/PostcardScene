@@ -32,6 +32,25 @@ MAX_PREVIEW_NAMES = 64
 MAX_DECODE_ATTEMPTS = 8
 
 
+class ReadBudget:
+    """One disposable connection, either preview batches or freshness checks."""
+
+    def __init__(self):
+        self.actions = None
+        self.bytes_left = 512 << 20
+        self.entries_left = 16 * 512
+
+    def accept(self, action):
+        if self.actions is None:
+            self.actions = (
+                ("sample", "picks")
+                if action in ("sample", "picks")
+                else ("check", "check_picks")
+            )
+        elif action not in self.actions:
+            raise InvalidSource
+
+
 class SampleLimit(Exception):
     pass
 
@@ -49,7 +68,9 @@ def _decode(folder, candidate):
         raise InvalidSource
     path = folder.root / relative
     folder.mount(path)
-    if size > 64 << 20:
+    if size < 0:
+        raise InvalidSource
+    if size > 64 << 20 or size > folder.budget.bytes_left:
         raise SampleLimit
     with open_image_item(
         folder.kind, folder.config, folder.policy, relative, size, modified
@@ -58,6 +79,7 @@ def _decode(folder, candidate):
         # #22 permits canonical Source roots. Setup requires a literal path.
         if os.readlink(f"/proc/self/fd/{stream.fileno()}") != str(path):
             raise SourceUnavailable
+        folder.budget.bytes_left -= size
         try:
             with Image.open(
                 stream, formats=("JPEG", "PNG", "WEBP", "AVIF", "GIF", "BMP")
@@ -82,14 +104,15 @@ def _decode(folder, candidate):
 
 
 class Folder:
-    def __init__(self, policy, kind, config):
+    def __init__(self, policy, kind, config, budget):
+        self.budget = budget
         self.kind = kind
         self.policy = policy
         self.config = config
         self.root = Path(config["path"])
         self.snapshot = Path("/proc/self/mountinfo").read_text()
         self.mounts = _mount_table(self.snapshot)
-        self.remaining = 512
+        self.remaining = min(512, budget.entries_left)
         self.has_files = False
         self.truncated = False
 
@@ -121,6 +144,7 @@ class Folder:
             self.truncated = True
             names.pop()
         self.remaining -= len(names)
+        self.budget.entries_left -= len(names)
         for name in sorted(names):
             name.encode()
             mount = _covering_mount(self.root / prefix / name, self.mounts)
@@ -271,7 +295,7 @@ class Folder:
             raise InvalidSource
 
 
-def inspect_folder(policy, packet, *, checks_only=False):
+def inspect_folder(policy, packet, budget):
     try:
         request = decode_packet(packet)
         if type(request) is not dict or set(request) != {
@@ -282,8 +306,7 @@ def inspect_folder(policy, packet, *, checks_only=False):
             "candidates",
         }:
             raise InvalidSource
-        if checks_only and request["action"] not in ("check", "check_picks"):
-            raise InvalidSource
+        budget.accept(request["action"])
         config = validate_source(
             request["kind"],
             dict(path=request["path"], recursive=request["recursive"]),
@@ -291,7 +314,7 @@ def inspect_folder(policy, packet, *, checks_only=False):
         )
         if config["path"] != request["path"]:
             raise InvalidSource
-        folder = Folder(policy, request["kind"], config)
+        folder = Folder(policy, request["kind"], config, budget)
         result = folder.read(request["action"], request["candidates"])
         if folder.snapshot != Path("/proc/self/mountinfo").read_text():
             raise SourceUnavailable

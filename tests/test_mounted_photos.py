@@ -65,3 +65,71 @@ def test_mounted_reads(catalog, listener, monkeypatch):
     reply = read("picks", str(album), candidates=["link.jpg", photo.name])
     assert reply["missing"] == ["link.jpg"]
     assert reply["images"][0]["photo"] == sample["photo"]
+
+
+def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
+    import pytest
+    from test_photo_groups import catalog_photo, review
+
+    from postcardscene import domain
+    from postcardscene.catalog import MediaCatalogState
+    from postcardscene.catalog_reconciliation import reconcile_filesystem_source
+    from postcardscene.photo_groups import Group, approved_folder, review_groups
+    from postcardscene.presentations import ConfirmationError
+    from postcardscene.settings import read_playback_settings
+    from postcardscene.web import create_app
+    from postcardscene.web.presentations import (
+        activate_photos,
+        sample_groups,
+        save_reviewed,
+    )
+
+    db, local, root, policy = catalog
+    Image.new("RGB", (10, 10)).save(root / "first.png")
+    reconcile_filesystem_source(db, local, policy)
+    share = root / "share"
+    share.mkdir()
+    names = tuple(f"{i:04}.png" for i in range(768))
+    last = share / names[-1]
+    Image.new("RGB", (20, 10)).save(last)
+    with db.transaction(write=True) as session:
+        nas = domain.create_source(
+            session,
+            name="NAS",
+            kind="mounted_directory",
+            configuration=dict(path=str(share), recursive=False),
+        ).id
+        session.add(MediaCatalogState(source_id=nas, last_result="ready"))
+        rows = [catalog_photo(nas, name) for name in names]
+        rows[-1].size_bytes = last.stat().st_size
+        rows[-1].mtime_ns = last.stat().st_mtime_ns
+        session.add_all(rows)
+        groups = [
+            Group(approved_folder(session, local, policy)),
+            Group(approved_folder(session, nas, policy), names),
+        ]
+        selection = review_groups(session, groups, policy)
+    app = create_app(
+        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
+    )
+    settings = dict(name="Trip", fit="cover", dwell=5, mode="ordered")
+    with app.app_context():
+        monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+        samples = sample_groups(selection)
+        assert [sample["item"][0] for sample in samples] == ["first.png", last.name]
+        monkeypatch.setattr(photo_listener, "_worker", _worker)
+        with pytest.raises(ConfirmationError, match="unavailable"):
+            save_reviewed(db, selection, **settings)
+        monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+        target = save_reviewed(db, selection, **settings)
+        snapshot = review(db, target)
+        assert len(snapshot.groups[1].candidates) == 768
+        monkeypatch.setattr(photo_listener, "_worker", _worker)
+        with pytest.raises(ConfirmationError, match="unavailable"):
+            activate_photos(db, snapshot)
+        with db.transaction() as session:
+            assert read_playback_settings(session).active_sequence_id is None
+        monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+        activate_photos(db, snapshot)
+        with db.transaction() as session:
+            assert read_playback_settings(session).active_sequence_id == target

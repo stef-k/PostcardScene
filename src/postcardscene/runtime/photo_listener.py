@@ -15,15 +15,16 @@ MAX_PACKETS = 272
 def _worker(connection, policy):
     import resource
 
-    from postcardscene.photo_sample import inspect_folder
+    from postcardscene.photo_sample import ReadBudget, inspect_folder
 
     resource.setrlimit(resource.RLIMIT_AS, (768 << 20, 768 << 20))
+    budget = ReadBudget()
     with connection:
-        for index in range(MAX_PACKETS):
+        for _ in range(MAX_PACKETS):
             packet = connection.recv(REQUEST_LIMIT + 1)
             if not packet or len(packet) > REQUEST_LIMIT:
                 return
-            result = inspect_folder(policy, packet, checks_only=index > 0)
+            result = inspect_folder(policy, packet, budget)
             reply = json.dumps(result, ensure_ascii=False).encode()
             connection.sendall(
                 reply if len(reply) <= REPLY_LIMIT else b'{"error":"limit"}'
