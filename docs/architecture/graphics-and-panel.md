@@ -247,6 +247,13 @@ above using no-follow directory descriptors. Require the runtime UID, private
 0700 directories, single-link 0600 regular files and the cache root's Linux
 mount ID, including across same-device binds. Unlink files only.
 
+The marker must exclude all writers to the context tree. Operators must stop
+the runtime before moving or replacing cache directories or mounts. Compare
+each opened directory with its observed identity and reopen the entire chain
+from the installed root before each unlink. Abort on identity changes. Linux
+does not make the last ancestry check and unlink atomic against a writer
+that ignores the marker.
+
 Share one pass per minute across both contexts. Rotate targets and resume
 bounded in-memory directory cursors after reopening and validating ancestry.
 Stop at eight descendant levels, 1,024 examined entries, 512 unlinks, shutdown

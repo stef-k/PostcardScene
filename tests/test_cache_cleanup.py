@@ -237,3 +237,25 @@ def test_resuming_never_follows_a_moved_directory(managed, monkeypatch):
     data.mkdir(mode=0o700)
     assert worker.check().blocked
     assert len(list(moved.iterdir())) == 1
+
+
+@pytest.mark.parametrize("when", ["descent", "file"])
+def test_changed_directory_stops_deletion(managed, monkeypatch, when):
+    worker, _, root = managed
+    child = root / "trusted_image/Default/Cache/data"
+    child.mkdir(mode=0o700)
+    put(child / "item")
+    outside = root.parent.parent / "moved"
+    original = os.open
+
+    def replace(name, flags, **kwargs):
+        if name == ("data" if when == "descent" else "item") and not outside.exists():
+            child.rename(outside)
+            child.mkdir(mode=0o700)
+            put(child / "item")
+        return original(name, flags, **kwargs)
+
+    monkeypatch.setattr(os, "open", replace)
+    result = worker.check()
+    assert result.blocked and result.removed == 0
+    assert (child / "item").exists() and (outside / "item").exists()

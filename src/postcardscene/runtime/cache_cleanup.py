@@ -5,7 +5,7 @@ import os
 import stat
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from threading import Thread
 
@@ -56,14 +56,46 @@ def _validate(fd, mode, mount):
     return info
 
 
+class _Changed(Exception):
+    """The open branch no longer belongs to the installed cache tree."""
+
+
+@dataclass
+class _Directory:
+    fd: int
+    root: int
+    chain: tuple = ()
+
+    def verify(self, mount, check):
+        # The marker excludes cooperating writers through unlink. A descriptor
+        # alone would follow a directory renamed out of the allowlist.
+        try:
+            check()
+            with _cache_root() as (parent, current), ExitStack() as stack:
+                if current != mount or not os.path.samestat(
+                    os.fstat(parent.fd), os.fstat(self.root)
+                ):
+                    raise _Changed
+                for name, pinned in self.chain:
+                    parent = stack.enter_context(
+                        _directory(parent, name, mount, check, os.fstat(pinned))
+                    )
+        except (OSError, ChromiumError):
+            raise _Changed from None
+
+
 @contextmanager
-def _directory(parent, name, mount, check):
+def _directory(parent, name, mount, check, expected=None):
     check()
-    fd = os.open(name, _DIRECTORY, dir_fd=parent)
+    if expected is None:
+        expected = os.stat(name, dir_fd=parent.fd, follow_symlinks=False)
+        check()
+    fd = os.open(name, _DIRECTORY, dir_fd=parent.fd)
     try:
         check()
-        _validate(fd, 0o700, mount)
-        yield fd
+        if not os.path.samestat(expected, _validate(fd, 0o700, mount)):
+            raise OSError
+        yield _Directory(fd, parent.root, (*parent.chain, (name, fd)))
     finally:
         os.close(fd)
 
@@ -71,7 +103,7 @@ def _directory(parent, name, mount, check):
 def _unlink(parent, entry, mount, check):
     name = entry.name
     # O_PATH inspects even special entries without opening them for I/O.
-    fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+    fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent.fd)
     try:
         check()
         info = _validate(fd, 0o600, mount)
@@ -81,8 +113,9 @@ def _unlink(parent, entry, mount, check):
             or info.st_ino != entry.inode()
         ):
             raise OSError
+        parent.verify(mount, check)
         check()
-        current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        current = os.stat(name, dir_fd=parent.fd, follow_symlinks=False)
         if (
             not os.path.samestat(info, current)
             or current.st_nlink != 1
@@ -91,7 +124,7 @@ def _unlink(parent, entry, mount, check):
         ):
             raise OSError
         check()
-        os.unlink(name, dir_fd=parent)
+        os.unlink(name, dir_fd=parent.fd)
     finally:
         os.close(fd)
 
@@ -122,13 +155,14 @@ class _Tree:
             ):
                 try:
                     self._walk(default, self.name, 0, mount, work, check)
-                except OSError:
+                except (OSError, _Changed):
                     self.close()
                     raise
 
-    def _walk(self, parent, name, depth, mount, work, check):
+    def _walk(self, parent, name, depth, mount, work, check, expected=None):
         check()
-        with _directory(parent, name, mount, check) as fd:
+        with _directory(parent, name, mount, check, expected) as directory:
+            fd = directory.fd
             identity = os.fstat(fd)
             if depth == len(self.stack):
                 self.stack.append((name, identity, os.scandir(fd)))
@@ -137,7 +171,9 @@ class _Tree:
                 raise OSError
             # Resume the interrupted child before advancing its parent.
             if depth + 1 < len(self.stack):
-                self._walk(fd, self.stack[depth + 1][0], depth + 1, mount, work, check)
+                self._walk(
+                    directory, self.stack[depth + 1][0], depth + 1, mount, work, check
+                )
             while True:
                 check()
                 if work.examined >= 1024 or work.removed >= 512:
@@ -156,9 +192,11 @@ class _Tree:
                     if stat.S_ISDIR(info.st_mode):
                         if depth >= 7:
                             raise OSError
-                        self._walk(fd, entry.name, depth + 1, mount, work, check)
+                        self._walk(
+                            directory, entry.name, depth + 1, mount, work, check, info
+                        )
                     else:
-                        _unlink(fd, entry, mount, check)
+                        _unlink(directory, entry, mount, check)
                         work.removed += 1
                 except OSError:
                     work.blocked = True
@@ -180,14 +218,15 @@ def _cache_root():
             # the installation root is not the provisioned directory.
             if info.st_dev == os.fstat(parent).st_dev and mount != _mount(parent):
                 raise OSError
-            yield root, mount
+            yield _Directory(root, root), mount
         finally:
             os.close(root)
     finally:
         os.close(parent)
 
 
-def _health(root):
+def _health(directory):
+    root = directory.fd
     cache = inspect_resource("cache", root)
     try:
         durable = os.open(DURABLE, _DIRECTORY)
@@ -277,5 +316,5 @@ class CacheCleanup:
             except _Limit:
                 work.limited = True
                 break
-            except (OSError, ChromiumError):
+            except (OSError, ChromiumError, _Changed):
                 work.blocked = True
