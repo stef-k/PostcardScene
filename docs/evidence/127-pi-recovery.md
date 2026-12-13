@@ -79,7 +79,8 @@ pre-run inventory. The original schema remained `0012_backup_policy`.
 SQLite integrity returned ok with no foreign-key violations. Runtime,
 graphics, web and the backup timer were enabled and active. Login returned
 200, HDMI-A-2 was on at 1080p60, the capture was black and both PCMs
-were closed. Temporary overrides, services, storage and fixtures were removed.
+were closed. The maintainer confirmed the TV had returned to black.
+Temporary overrides, services, storage and fixtures were removed.
 
 **#11 remains open.** #31/#66, #93 and #122–#126 are complete. Separate
 service lifetimes, the controlled background, hotplug, scheduled Signal
