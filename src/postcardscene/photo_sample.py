@@ -22,6 +22,8 @@ from postcardscene.filesystem_source import (
 from postcardscene.mounted_source import _network_mount_covers
 from postcardscene.panel_client import decode_packet
 
+MAX_DIRECTORY_DEPTH = 16
+
 
 class SampleLimit(Exception):
     pass
@@ -30,6 +32,8 @@ class SampleLimit(Exception):
 def _decode(policy, config, candidate, mounts):
     relative, size, modified = candidate
     validate_relative_path(relative)
+    if len(Path(relative).parent.parts) > MAX_DIRECTORY_DEPTH:
+        raise SampleLimit
     if (
         classify_media_candidate(relative) != "image"
         or type(size) is not int
@@ -111,7 +115,7 @@ class Folder:
             elif stat.S_ISDIR(info.st_mode) and self.config["recursive"]:
                 if _network_mount_covers(self.root / relative, self.mounts):
                     raise SourceUnavailable
-                if len(relative.parts) > 16 or not self.remaining:
+                if len(relative.parts) > MAX_DIRECTORY_DEPTH or not self.remaining:
                     self.truncated = True
                     continue
                 with _open_directory(name, parent=fd) as child:

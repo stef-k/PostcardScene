@@ -203,18 +203,36 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     wait_for(lambda: host.schedule_status.applied_active is False)
     first = save(post, draft(a))
     show(client, post, first.request.path)
-    second = save(post, draft(b))
+    active_id = int(first.request.path.split("/")[-1])
+    boundary = b.joinpath(*(["sub"] * 16))
+    deeper = boundary / "extra"
+    deeper.mkdir(parents=True)
+    photo = (b / "yellow.png").rename(boundary / "yellow.png")
+    second = save(post, draft(b, recursive="yes"))
     url = second.request.path
     wait_for(lambda: "Show on frame" in client.get(url).text)
     token = field(client.get(url), "confirm")
-    photo = b / "yellow.png"
     photo.rename(b / "away")
     assert "approved folder" in post(url, confirm=token).text
     with db.transaction() as session:
-        assert read_playback_settings(session).active_sequence_id == int(
-            first.request.path.split("/")[-1]
-        )
+        assert read_playback_settings(session).active_sequence_id == active_id
     (b / "away").rename(photo)
+    source_id = snapshot(db, int(url.split("/")[-1]))[0].source_id
+
+    def refresh():
+        assert "Catalog refresh queued" in post(f"/sources/{source_id}/refresh").text
+        wait_for(lambda: "Show on frame" in client.get(url).text)
+
+    outside = photo.rename(deeper / photo.name)
+    refresh()
+    assert (
+        "Sample limit reached"
+        in post(url, confirm=field(client.get(url), "confirm")).text
+    )
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id == active_id
+    outside.rename(photo)
+    refresh()
     # A stale review cannot select a different configuration, even with live files.
     with db.transaction(write=True) as session:
         saved = domain.get_sequence(session, int(url.split("/")[-1]))
