@@ -218,10 +218,9 @@ class StaticPlayback:
         position = self.forward if automatic and forward else None
         epoch = owner.epoch
         budget = owner.attempts_left
-        for used in range(budget):
-            if cancelled():
-                return Outcome.CANCELLED
-            self.exposure.refresh(boundary=True)
+
+        def attempt(used, cancelled):
+            nonlocal position
             held_slot = (
                 recovery
                 and forward
@@ -232,36 +231,57 @@ class StaticPlayback:
                 and not self.exposure.check()
             )
             if held_slot:
-                outcome = self.present(owner, owner.current, cancelled, match="held")
-            else:
-                result = owner.planner.inspect(delta, position)
-                changed = owner.discard_stale_epoch()
+                return self.present(owner, owner.current, cancelled, match="held")
+            result = owner.planner.inspect(delta, position)
+            changed = owner.discard_stale_epoch()
+            if cancelled():
+                return Outcome.CANCELLED
+            if changed:
+                return Outcome.UNAVAILABLE
+            if result.status == PlanStatus.HISTORY_BOUNDARY:
+                return None
+            if result.replay_index is not None:
+                position = result.replay_index + delta
+            return self.present(
+                owner,
+                result.step,
+                cancelled,
+                result=result,
+                match="different" if recovery else "either",
+            )
+
+        def search(cancelled, *, start=0, candidate=None):
+            for used in range(start, budget):
                 if cancelled():
                     return Outcome.CANCELLED
-                if changed:
+                if owner.epoch is not epoch:
                     return Outcome.UNAVAILABLE
-                if result.status == PlanStatus.HISTORY_BOUNDARY:
+                self.exposure.refresh(boundary=True)
+                try:
+                    if candidate is None:
+                        outcome = attempt(used, cancelled)
+                    else:
+                        outcome = candidate(cancelled)
+                        candidate = None
+                except LaunchPending as pending:
+                    # Resume this slot before inspecting another candidate.
+                    pending.retry = partial(search, start=used, candidate=pending.retry)
+                    raise
+                if outcome is None:
                     break
-                if result.replay_index is not None:
-                    position = result.replay_index + delta
-                outcome = self.present(
-                    owner,
-                    result.step,
-                    cancelled,
-                    result=result,
-                    match="different" if recovery else "either",
-                )
-            if outcome == Outcome.OK:
-                return outcome
-            if outcome == Outcome.CANCELLED or cancelled():
-                return Outcome.CANCELLED
-            if owner.epoch is not epoch:
-                return Outcome.UNAVAILABLE
-            if automatic and forward:
-                self.forward = position
-            owner.failures += 1
-        self.fallback(owner, cancelled)
-        return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
+                if outcome == Outcome.OK:
+                    return outcome
+                if outcome == Outcome.CANCELLED or cancelled():
+                    return Outcome.CANCELLED
+                if owner.epoch is not epoch:
+                    return Outcome.UNAVAILABLE
+                if automatic and forward:
+                    self.forward = position
+                owner.failures += 1
+            self.fallback(owner, cancelled)
+            return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
+
+        return search(cancelled)
 
     def reveal(self, owner, cancelled):
         if not self.saver or not self.selection(owner):

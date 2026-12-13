@@ -1,6 +1,7 @@
 """Managed cleanup through the real context lock and Linux cache directories."""
 
 import os
+from contextlib import nullcontext
 from threading import Event, Thread
 from unittest.mock import Mock
 
@@ -276,7 +277,7 @@ def launch(managed, monkeypatch):
     process = Mock()
     process.return_value.exited.return_value = False
     monkeypatch.setattr(chromium, "OwnedProcess", process)
-    monkeypatch.setattr(chromium._cdp.socket, "create_connection", Mock())
+    monkeypatch.setattr(chromium._cdp, "socket", Mock())
     monkeypatch.setattr(chromium._cdp, "connect", Mock())
     monkeypatch.setattr(chromium._cdp, "PageControl", Mock())
 
@@ -379,5 +380,49 @@ def test_pending_web_launch_retries_same_step_unless_suppressed(
         wait_for(lambda: player.status.state == "playing")
         assert control.navigate.call_args.args[0] == first
         assert launch.call_count == 1
+    finally:
+        player.join()
+
+
+@pytest.mark.parametrize("contended", [False, True])
+def test_paused_next_continues_after_failed_web_launch(
+    managed, launch, catalog, contended
+):
+    from test_scene_presenter import OLD_URL, Browser, configure_composition, wait_for
+
+    db, policy, *_ = configure_composition(catalog, pair_count=1)
+    _, browsers, _ = managed
+    web = browsers[1]
+    trusted = Browser(BrowserContext.TRUSTED_IMAGE, web.session, [])
+    surfaces = ContentSurfaces(trusted, web)
+    player = PlaybackWorker.for_surfaces(db, policy, surfaces, Event())
+    attempts, failures = [], []
+
+    def navigate(url, deadline):
+        if url == OLD_URL:
+            attempts.append(player._machine.failures)
+            raise ChromiumError(chromium.Failure.NAVIGATION_TIMEOUT)
+        return url
+
+    def image(url):
+        failures.append(player._machine.failures)
+        trusted.decode(url)
+
+    chromium._cdp.PageControl.return_value.navigate.side_effect = navigate
+    player.start()
+    try:
+        wait_for(lambda: player.status.state == "playing")
+        assert player.status.membership_id == 1
+        assert player.submit("pause").result(2) == Outcome.OK
+        trusted.on_frame = image
+        _, ticket, scope, _ = player.local_snapshot()
+        with web.inactive_cache() if contended else nullcontext():
+            result = player.submit_local("next", None, scope=scope, video_ticket=ticket)
+            if contended:
+                wait_for(lambda: web.cache_busy)
+                assert not launch.called and not result.done()
+        assert result.result(4) == Outcome.OK
+        assert player.status.membership_id == 3 and player.status.paused
+        assert attempts == [0, 0] and failures == [1]
     finally:
         player.join()
