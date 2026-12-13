@@ -169,7 +169,8 @@ orders discharge against Sleep before the database update. Restart follows
 the committed flag. Only the live owner can establish a fresh wake edge and readiness. Managed Ubuntu playback is
 opt-in and uses signed Google Chrome Stable ARM64. RuntimeHost keeps each
 context's [native disk cache](architecture/graphics-and-panel.md#managed-chrome-caches-126)
-separate from its profile.
+separate from its profile. Under low-space pressure it can reclaim HTTP and
+code cache files for inactive managed browsers without stopping playback.
 
 A Chromium, cataloging, source, or media failure must be recoverable without losing access to the web administration interface. Restarting the control plane should not unnecessarily destroy the active display session.
 
