@@ -284,3 +284,40 @@ def test_stale_or_incomplete_second_group(catalog, folders, change):
         assert read_playback_settings(session).active_sequence_id == (
             None if change == "active" else old
         )
+
+
+def test_exact_writer_work_is_independent_of_unselected_rows(catalog, folders):
+    db, _, _, policy = catalog
+    _, nas = folders
+    target = save(db, policy, [Group(nas, ("b.png", "missing.png"))])
+
+    def writer_review():
+        ticks = 0
+
+        def count():
+            nonlocal ticks
+            ticks += 1
+
+        with db.transaction(write=True) as session:
+            connection = session.connection().connection.driver_connection
+            connection.set_progress_handler(count, 100)
+            try:
+                saved = review_saved(session, target)
+            finally:
+                connection.set_progress_handler(None, 0)
+        return saved, ticks
+
+    before, baseline = writer_review()
+    with db.transaction(write=True) as session:
+        session.execute(
+            text("""
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5000)
+            INSERT INTO media_item(source_id, relative_path, media_type, size_bytes,
+                mtime_ns, seen_generation, display_width, display_height, orientation, metadata_status)
+            SELECT :source, i || '.png', 'image', 1, 2, 1, 2, 1, 'landscape', 'ready' FROM n
+            """),
+            dict(source=nas.source_id),
+        )
+    after, ticks = writer_review()
+    assert after == before and after.groups[0].unavailable == ("missing.png",)
+    assert ticks <= baseline + 10

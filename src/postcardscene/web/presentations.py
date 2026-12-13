@@ -3,6 +3,7 @@
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 
 from flask import (
     Blueprint,
@@ -270,6 +271,7 @@ def check_local_batch(saved, batch, deadline):
 @presentations.route("/<int:identity>", methods=["GET", "POST"])
 @login_required
 def review(identity):
+    deadline = monotonic() + 5
     with database().transaction() as session:
         saved = saved_presentation(session, identity)
         reviewed = review_saved(session, identity)
@@ -280,7 +282,9 @@ def review(identity):
             reason = CHANGED
         else:
             try:
-                activate_review(database(), reviewed, check_local_batch)
+                activate_review(
+                    database(), reviewed, check_local_batch, deadline=deadline
+                )
             except ConfirmationError as error:
                 reason = ERRORS.get(str(error), CHANGED)
             else:

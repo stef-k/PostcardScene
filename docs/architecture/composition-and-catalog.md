@@ -140,11 +140,13 @@ Reject excess before saving. These are service limits independent of editor,
 listing, IPC, decoding and confirmation budgets.
 
 `review_saved` snapshots ordered occurrences, effective settings, Source
-scope, picks and active selection. Compare all explicit members against
-eligible catalog pages of 128, retaining missing names. Whole groups use
+scope, picks and active selection. Probe the unique
+Source/path index once per explicit Widget member, retaining missing names.
+Order the eligible matches by catalog ID for stable confirmation batches. Whole groups use
 an eight-photo sample. `activate_review` requires a ready catalog and one
 fresh matching path, size and mtime per group. Check batches of up to eight
-outside transactions under one five-second deadline. Only definitive misses
+outside transactions under one five-second deadline starting before
+activation preparation. Reserve the final writer without waiting for a lock. Only definitive misses
 permit another batch. Recheck the reviewed snapshot before checks and in
 the final selection transaction. Failure, timeout or stale evidence leaves
 the selection untouched. Mounted confirmation requires a trusted reader

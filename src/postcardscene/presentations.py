@@ -148,16 +148,23 @@ def review_saved(session, identity):
 def _candidates(session, saved):
     if saved.choices.picks is None:
         return list_selected_images(session, saved.widget_id, limit=CHECK_BATCH)[0]
-    selected = []
-    after = 0
-    while len(selected) < len(saved.choices.picks):
-        page, after = list_selected_images(
-            session, saved.widget_id, after_id=after, limit=128
-        )
-        if not page:
-            break
-        selected.extend(page)
-    return selected
+    # Correlate one unique Source/path probe per pick. Paging the orientation
+    # index instead can scan the entire library for each missing member.
+    eligible_id = (
+        _eligible_images(saved.source_id)
+        .with_only_columns(MediaItem.id)
+        .where(MediaItem.relative_path == d.WidgetPhoto.relative_path)
+        .correlate(d.WidgetPhoto)
+        .scalar_subquery()
+    )
+    ids = (
+        select(eligible_id)
+        .select_from(d.WidgetPhoto)
+        .where(d.WidgetPhoto.widget_id == saved.widget_id)
+    )
+    return session.scalars(
+        select(MediaItem).where(MediaItem.id.in_(ids)).order_by(MediaItem.id)
+    ).all()
 
 
 def preparation(session, saved):
@@ -299,18 +306,21 @@ class ConfirmationError(ValueError):
     """An incomplete or failed external check. Never proceed to another batch."""
 
 
-def activate_review(database, review, check_batch):
+def activate_review(database, review, check_batch, *, deadline=None):
     """Require one fresh identity per group within a shared five-second budget.
 
     The trusted storage adapter returns a matched triple, None for an exhausted
     batch or raises ConfirmationError. It must enforce the supplied deadline.
     """
+    if deadline is None:
+        deadline = monotonic() + 5
     if review.reason or not review.groups:
         raise ConfirmationError("invalid")
     with database.transaction() as session:
         if review_saved(session, review.id) != review:
             raise ConfirmationError("changed")
-    deadline = monotonic() + 5
+    if monotonic() >= deadline:
+        raise ConfirmationError("timeout")
     for group in review.groups:
         for batch in batched(group.candidates, CHECK_BATCH):
             match = check_batch(group.saved, batch, deadline)
@@ -323,7 +333,7 @@ def activate_review(database, review, check_batch):
             break
         else:
             raise ConfirmationError("no_picks")
-    with database.transaction(write=True) as session:
+    with database.transaction(write=True, nowait=True) as session:
         if review_saved(session, review.id) != review:
             raise ConfirmationError("changed")
         if monotonic() >= deadline:
