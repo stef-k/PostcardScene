@@ -166,6 +166,8 @@ def test_dashboard_real_database_health_and_unavailable_runtime(app, client):
         (("healthy", "healthy", "healthy"), "Healthy"),
         (("unavailable", "healthy", "healthy"), "Unavailable"),
         (("healthy", "unavailable", "warning"), "Warning"),
+        (("healthy", "warning", "healthy"), "Warning"),
+        (("unavailable", "critical", "healthy"), "Critical"),
         (("critical", "warning", "unavailable"), "Critical"),
         (("unavailable", "unavailable", "unavailable"), "Unavailable"),
     ],

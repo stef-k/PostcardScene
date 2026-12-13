@@ -166,6 +166,27 @@ class _Tree:
                         self.stack.pop()[2].close()
 
 
+@contextmanager
+def _cache_root():
+    path = _launch.CACHE_ROOT
+    _launch.private_directory(path)
+    parent = os.open(path.parent, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        root = os.open(path.name, _DIRECTORY, dir_fd=parent)
+        try:
+            mount = _mount(root)
+            info = _validate(root, 0o700, mount)
+            # A separate cache filesystem is valid. A same-device bind over
+            # the installation root is not the provisioned directory.
+            if info.st_dev == os.fstat(parent).st_dev and mount != _mount(parent):
+                raise OSError
+            yield root, mount
+        finally:
+            os.close(root)
+    finally:
+        os.close(parent)
+
+
 def _health(root):
     cache = inspect_resource("cache", root)
     try:
@@ -226,17 +247,11 @@ class CacheCleanup:
         """Check pinned storage and report only measured states and safe counts."""
         work = Pass(time.monotonic() + 0.1)
         try:
-            _launch.private_directory(_launch.CACHE_ROOT)
-            root = os.open(_launch.CACHE_ROOT, _DIRECTORY)
-            try:
-                mount = _mount(root)
-                _validate(root, 0o700, mount)
+            with _cache_root() as (root, mount):
                 if not _health(root)[2]:
                     return None
                 self._reclaim(root, mount, work)
                 cache, durable, low = _health(root)
-            finally:
-                os.close(root)
         except (OSError, ChromiumError):
             _LOG.warning("Chrome cache cleanup blocked. Storage authority unavailable.")
             work.blocked = True

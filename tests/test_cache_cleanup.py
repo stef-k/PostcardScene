@@ -222,3 +222,18 @@ def test_startup_retirement_and_host_cooldown(managed, monkeypatch):
     worker._run()
     assert calls == [0] * 2 + [1] * 4 + [61] * 4
     assert not target.exists()
+
+
+def test_resuming_never_follows_a_moved_directory(managed, monkeypatch):
+    worker, _, root = managed
+    cache = root / "trusted_image/Default/Cache"
+    data = cache / "data"
+    data.mkdir(mode=0o700)
+    for i in range(513):
+        put(data / str(i))
+    monkeypatch.setattr(cleanup.time, "monotonic", lambda: 0)
+    assert worker.check().removed == 512
+    moved = data.rename(root.parent.parent / "outside")
+    data.mkdir(mode=0o700)
+    assert worker.check().blocked
+    assert len(list(moved.iterdir())) == 1
