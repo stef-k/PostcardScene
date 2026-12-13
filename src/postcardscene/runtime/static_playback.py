@@ -154,10 +154,11 @@ class StaticPlayback:
                 observe_configuration=owner.planner.observe_configuration,
                 attempt=attempt,
             )
-            # A different foreground URL can paint provisionally, but an
-            # epoch changed during that load has no authority to commit.
+            # Held web already observed the epoch and matched the navigation
+            # in shown.configuration's post-readiness snapshot. A sequence-only
+            # read here would miss intervening Source edits.
             try:
-                selected = self.selection(
+                selected = attempt.recover_web or self.selection(
                     owner,
                     reveal_cancelled=cancelled if reveal_end is not None else None,
                 )
