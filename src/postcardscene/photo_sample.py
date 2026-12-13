@@ -94,8 +94,11 @@ def _decode(folder, candidate):
                 result.save(data, format="JPEG", quality=65)
         except (SampleLimit, MemoryError):
             raise
-        except Exception:
-            # Pillow plug-ins expose heterogeneous errors on malformed files.
+        except Exception as error:
+            # Pillow plug-ins also raise OSError for malformed images. Preserve
+            # actual filesystem errors instead of claiming unsupported media.
+            if isinstance(error, OSError) and error.errno is not None:
+                raise SourceUnavailable from error
             return None
         info = os.fstat(stream.fileno())
         if (info.st_size, info.st_mtime_ns) != (size, modified):
@@ -209,7 +212,14 @@ class Folder:
                     continue
                 attempts += 1
                 data = _decode(self, item)
-            except (FileNotFoundError, InvalidSource):
+            except (FileNotFoundError, InvalidSource) as error:
+                # The shared opener wraps OS errors as invalid assets. A failed
+                # storage read cannot establish that an exact pick is gone.
+                cause = error.__cause__
+                if isinstance(cause, OSError) and not isinstance(
+                    cause, FileNotFoundError
+                ):
+                    raise SourceUnavailable from error
                 missing.append(name)
                 continue
             except SampleLimit:
@@ -323,5 +333,7 @@ def inspect_folder(policy, packet, budget):
         return {"error": "invalid"}
     except (SampleLimit, MemoryError):
         return {"error": "limit"}
+    except TimeoutError:
+        return {"error": "timeout"}
     except (OSError, SourceUnavailable, RuntimeError):
         return {"error": "unavailable"}

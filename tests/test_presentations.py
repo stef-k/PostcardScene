@@ -126,7 +126,9 @@ def verify_rollback(db, post, data, preview):
         assert conn.scalar(text("SELECT count(*) FROM scene WHERE name='B'")) == 0
 
 
-def test_remote_copy_during_normal_progression(journey, endpoints):
+def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
+    from test_mounted_photos import verify_stalled_reader
+
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, False, ())
     assert "Create your first" in client.get("/presentations").text
@@ -160,7 +162,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints):
             signal.calls,
         )
         sleep(0.05)
-    progress()
+    verify_stalled_reader(a.parent, host.photos, progress, wait_for, monkeypatch)
     copy = client.get(url + "/copy")
     assert 'value="Copy of A"' in copy.text and str(a) in copy.text
     assert str(b) in post(browse=str(b), **draft(a)).text

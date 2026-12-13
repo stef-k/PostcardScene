@@ -1,15 +1,19 @@
 """Simulate mount topology inside the spawned reader, retaining real Linux IPC."""
 
+import fcntl
 import os
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from unittest.mock import patch
 
 from PIL import Image
 from test_mounted_source import _mount_line
 from test_photo_setup import listener as listener
 
-from postcardscene.photo_client import photos
+from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.runtime import photo_listener
 
 _worker = photo_listener._worker
@@ -26,7 +30,11 @@ def mounted_worker(connection, policy, *, failure=None):
         if path.parent == Path("/proc/self/fdinfo"):
             target = Path(os.readlink(f"/proc/self/fd/{path.name}"))
             remote = target.is_relative_to(root)
-            if failure == "directory" or (failure == "file" and target.is_file()):
+            if failure == "directory" or (
+                failure == "file"
+                and target.is_file()
+                and not os.O_PATH & fcntl.fcntl(int(path.name), fcntl.F_GETFL)
+            ):
                 remote = False
             if failure == "loss":
                 lost = True
@@ -36,6 +44,37 @@ def mounted_worker(connection, policy, *, failure=None):
 
     with patch.object(Path, "read_text", read):
         _worker(connection, policy)
+
+
+def stalled_worker(connection, policy):
+    root = policy.allowed_roots[0] / "share"
+
+    def stall(fd):
+        (root / "started").touch()
+        # Real blocking FIFO open in place of a hung directory read.
+        with (root / "blocked").open("rb"):
+            raise AssertionError
+
+    with patch.object(os, "scandir", stall):
+        mounted_worker(connection, policy)
+
+
+def verify_stalled_reader(root, server, progress, wait_for, monkeypatch):
+    share = root / "share"
+    share.mkdir()
+    os.mkfifo(share / "blocked")
+    with monkeypatch.context() as patcher, ThreadPoolExecutor(1) as pool:
+        patcher.setattr(photo_listener, "_worker", stalled_worker)
+        start = monotonic()
+        result = pool.submit(photos, "browse", str(share), kind="mounted_directory")
+        wait_for(lambda: (share / "started").exists())
+        child = server.child
+        progress()
+        assert child.is_alive() and not result.done()
+        assert result.result(timeout=5) == {"error": "timeout"}
+        wait_for(lambda: not child.is_alive())
+        assert monotonic() - start < 6
+    assert photos("browse", str(root))["folders"]
 
 
 def test_mounted_reads(catalog, listener, monkeypatch):
@@ -58,10 +97,13 @@ def test_mounted_reads(catalog, listener, monkeypatch):
     (sample,) = read("sample", str(share), True)["images"]
     assert sample["item"][0] == "album/last.jpg"
     (album / "link.jpg").symlink_to(photo)
-    for i in range(513):
-        (album / str(i)).touch()
-    assert read("list_photos", str(album))["partial"]
-    assert read("lookup", str(album), candidates=photo.name)["names"] == [photo.name]
+    names = {f"{i}.jpg" for i in range(513)}
+    for name in names:
+        (album / name).touch()
+    listing = read("list_photos", str(album))
+    assert listing["partial"]
+    omitted = next(iter(names.difference(listing["names"])))
+    assert read("lookup", str(album), candidates=omitted)["names"] == [omitted]
     reply = read("picks", str(album), candidates=["link.jpg", photo.name])
     assert reply["missing"] == ["link.jpg"]
     assert reply["images"][0]["photo"] == sample["photo"]
@@ -133,3 +175,28 @@ def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
         activate_photos(db, snapshot)
         with db.transaction() as session:
             assert read_playback_settings(session).active_sequence_id == target
+
+
+def test_preview_byte_limit_spans_locations(catalog, listener, monkeypatch):
+    root = catalog[2]
+    share = root / "share"
+    share.mkdir()
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    photo = root / "large.png"
+    Image.new("RGB", (10, 10)).save(photo)
+    with photo.open("ab") as stream:
+        stream.truncate(64 << 20)
+    Image.new("RGB", (10, 10)).save(share / "last.png")
+    with closing(PhotoClient()) as client:
+        for _ in range(8):
+            assert photos("picks", str(root), candidates=[photo.name], client=client)[
+                "images"
+            ]
+        reply = photos(
+            "picks",
+            str(share),
+            candidates=["last.png"],
+            kind="mounted_directory",
+            client=client,
+        )
+        assert reply == {"error": "limit", "missing": [], "unsupported": []}
