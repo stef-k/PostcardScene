@@ -4,6 +4,7 @@ from contextlib import closing
 from dataclasses import asdict
 from functools import partial
 from hashlib import sha256
+from itertools import batched
 from pathlib import Path
 from time import monotonic
 
@@ -27,13 +28,15 @@ from postcardscene import domain
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import PhotoClient, photos
-from postcardscene.photo_picks import MAX_EDITOR_PICKS, validate_picks
+from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS, validate_picks
 from postcardscene.presentations import (
+    UNSUPPORTED_BATCH,
     Choices,
     ConfirmationError,
     activate_review,
     presentation,
     review_saved,
+    save_groups,
     save_inactive,
 )
 from postcardscene.settings import read_playback_settings
@@ -113,11 +116,20 @@ def roots():
 
 
 def read_photos(
-    action, path, recursive=False, candidates=None, *, deadline=None, client=None
+    action,
+    path,
+    recursive=False,
+    candidates=None,
+    *,
+    kind="local_directory",
+    deadline=None,
+    client=None,
 ):
     if not path or not any(Path(path).is_relative_to(root) for root in roots()):
         return {"error": "invalid"}
-    return photos(action, path, recursive, candidates, deadline=deadline, client=client)
+    return photos(
+        action, path, recursive, candidates, kind=kind, deadline=deadline, client=client
+    )
 
 
 def saved_presentation(session, identity):
@@ -257,24 +269,66 @@ def editor_page(form, **context):
     )
 
 
-def activate_local(db, reviewed, *, deadline=None):
-    """Use one disposable runtime helper for the entire local confirmation."""
+def sample_groups(selection):
+    """Preview one representative per reviewed group under one deadline."""
+    deadline = monotonic() + 5
     with closing(PhotoClient()) as client:
-        activate_review(
-            db, reviewed, partial(check_local_batch, client), deadline=deadline
-        )
+        samples = []
+        for group in selection.groups:
+            folder = group.folder
+            batches = (
+                (None,) if group.picks is None else batched(group.picks, CHECK_BATCH)
+            )
+            unsupported = False
+            for batch in batches:
+                reply = read_photos(
+                    "sample" if batch is None else "picks",
+                    folder.path,
+                    folder.recursive,
+                    batch,
+                    kind=folder.kind,
+                    client=client,
+                    deadline=deadline,
+                )
+                if reply.get("images"):
+                    samples.append(reply["images"][0])
+                    break
+                if reply["error"] != "no_picks":
+                    raise ConfirmationError(reply["error"])
+                unsupported |= bool(reply.get("unsupported"))
+            else:
+                raise ConfirmationError("unsupported" if unsupported else "no_picks")
+    return samples
 
 
-def check_local_batch(client, saved, batch, deadline):
+def save_reviewed(db, selection, **settings):
+    """Repeat live checks before the writer revalidates the Source bindings."""
+    sample_groups(selection)
+    return save_groups(db, selection, PathPolicy(roots()), **settings)
+
+
+def activate_photos(db, reviewed, *, deadline=None):
+    """Use one disposable runtime helper for the entire confirmation."""
+    with closing(PhotoClient()) as client:
+        activate_review(db, reviewed, partial(check_batch, client), deadline=deadline)
+
+
+def check_batch(client, saved, batch, deadline):
     choices = saved.choices
-    if saved.kind != "local_directory":
-        raise ConfirmationError("invalid")
     action = "check" if choices.picks is None else "check_picks"
     result = read_photos(
-        action, choices.path, choices.recursive, batch, deadline=deadline, client=client
+        action,
+        choices.path,
+        choices.recursive,
+        batch,
+        kind=saved.kind,
+        deadline=deadline,
+        client=client,
     )
     if result.get("images"):
         return tuple(result["images"][0]["item"])
+    if result.get("error") == "unsupported":
+        return UNSUPPORTED_BATCH
     if result.get("error") == "no_picks":
         return None
     raise ConfirmationError(result["error"])
@@ -294,7 +348,7 @@ def review(identity):
             reason = CHANGED
         else:
             try:
-                activate_local(database(), reviewed, deadline=deadline)
+                activate_photos(database(), reviewed, deadline=deadline)
             except ConfirmationError as error:
                 reason = ERRORS.get(str(error), CHANGED)
             else:

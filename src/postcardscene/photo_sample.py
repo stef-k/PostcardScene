@@ -1,10 +1,11 @@
 """Disposable runtime helper. No database or browser state."""
 
 import base64
+import errno
 import io
 import os
 import stat
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from itertools import islice
 from pathlib import Path
 
@@ -13,13 +14,18 @@ from PIL import Image, ImageOps
 from postcardscene.filesystem_source import (
     InvalidSource,
     SourceUnavailable,
+    StaleMediaItem,
     _open_directory,
     classify_media_candidate,
     open_image_item,
     validate_relative_path,
     validate_source,
 )
-from postcardscene.mounted_source import _network_mount_covers
+from postcardscene.mounted_source import (
+    _covering_mount,
+    _descriptor_mount,
+    _mount_table,
+)
 from postcardscene.panel_client import decode_packet
 from postcardscene.photo_picks import CHECK_BATCH, validate_picks
 
@@ -28,11 +34,62 @@ MAX_PREVIEW_NAMES = 64
 MAX_DECODE_ATTEMPTS = 8
 
 
+class ReadBudget:
+    """One disposable connection, either preview batches or freshness checks."""
+
+    def __init__(self):
+        self.actions = None
+        self.bytes_left = 512 << 20
+        self.entries_left = 16 * 512
+        self.snapshot = None
+        self.mounts = {}
+        self.coverage = {}
+
+    def refresh_mounts(self):
+        """Recheck every observed path when the worker's mount table changes."""
+        snapshot = Path("/proc/self/mountinfo").read_text()
+        if snapshot == self.snapshot:
+            return
+        mounts = _mount_table(snapshot)
+        for path, original in self.coverage.items():
+            if _covering_mount(path, mounts) != original:
+                raise SourceUnavailable
+        self.snapshot = snapshot
+        self.mounts = mounts
+
+    def accept(self, action):
+        if self.actions is None:
+            self.actions = (
+                ("sample", "picks")
+                if action in ("sample", "picks")
+                else ("check", "check_picks")
+            )
+        elif action not in self.actions:
+            raise InvalidSource
+
+
 class SampleLimit(Exception):
     pass
 
 
-def _decode(policy, config, candidate, mounts):
+def _decode(folder, candidate):
+    try:
+        return _read_image(folder, candidate)
+    except (InvalidSource, SourceUnavailable) as error:
+        # The shared no-follow opener wraps OS errors. Keep unsafe paths
+        # invalid and distinguish a missing item from an unavailable root.
+        cause = error.__cause__
+        if isinstance(cause, TimeoutError):
+            raise cause
+        if isinstance(error, InvalidSource) and isinstance(cause, OSError):
+            if isinstance(cause, FileNotFoundError):
+                raise cause
+            if cause.errno not in (errno.ELOOP, errno.ENOTDIR):
+                raise SourceUnavailable from error
+        raise
+
+
+def _read_image(folder, candidate):
     relative, size, modified = candidate
     validate_relative_path(relative)
     if len(Path(relative).parent.parts) > MAX_DIRECTORY_DEPTH:
@@ -43,13 +100,20 @@ def _decode(policy, config, candidate, mounts):
         or type(modified) is not int
     ):
         raise InvalidSource
-    if _network_mount_covers(Path(config["path"]) / relative, mounts):
-        raise SourceUnavailable
-    if size > 64 << 20:
+    path = folder.root / relative
+    folder.mount(path)
+    if size < 0:
+        raise InvalidSource
+    if size > 64 << 20 or size > folder.budget.bytes_left:
         raise SampleLimit
     with open_image_item(
-        "local_directory", config, policy, relative, size, modified
+        folder.kind, folder.config, folder.policy, relative, size, modified
     ) as stream:
+        folder.verify(path, stream.fileno())
+        # #22 permits canonical Source roots. Setup requires a literal path.
+        if os.readlink(f"/proc/self/fd/{stream.fileno()}") != str(path):
+            raise SourceUnavailable
+        folder.budget.bytes_left -= size
         try:
             with Image.open(
                 stream, formats=("JPEG", "PNG", "WEBP", "AVIF", "GIF", "BMP")
@@ -62,10 +126,13 @@ def _decode(policy, config, candidate, mounts):
                 result.paste(photo, mask=photo.getchannel("A"))
                 data = io.BytesIO()
                 result.save(data, format="JPEG", quality=65)
-        except (SampleLimit, MemoryError):
+        except (SampleLimit, MemoryError, TimeoutError):
             raise
-        except Exception:
-            # Pillow plug-ins expose heterogeneous errors on malformed files.
+        except Exception as error:
+            # Pillow plug-ins also raise OSError for malformed images. Preserve
+            # actual filesystem errors instead of claiming unsupported media.
+            if isinstance(error, OSError) and error.errno is not None:
+                raise SourceUnavailable from error
             return None
         info = os.fstat(stream.fileno())
         if (info.st_size, info.st_mtime_ns) != (size, modified):
@@ -74,33 +141,70 @@ def _decode(policy, config, candidate, mounts):
 
 
 class Folder:
-    def __init__(self, policy, config):
+    def __init__(self, policy, kind, config, budget):
+        self.budget = budget
+        self.kind = kind
         self.policy = policy
         self.config = config
         self.root = Path(config["path"])
-        self.mounts = Path("/proc/self/mountinfo").read_text()
-        self.remaining = 512
+        budget.refresh_mounts()
+        self.mounts = budget.mounts
+        self.remaining = min(512, budget.entries_left)
         self.has_files = False
         self.truncated = False
 
-    def entries(self, fd):
+    def mount(self, path):
+        mount = _covering_mount(path, self.mounts)
+        if not mount or mount.network != (self.kind == "mounted_directory"):
+            raise SourceUnavailable
+        self.budget.coverage[path] = mount
+        return mount.identity
+
+    def verify(self, path, fd):
+        try:
+            identity = _descriptor_mount(fd)
+        except FileNotFoundError as error:
+            # Missing fdinfo is a failed authority check, not a missing entry.
+            raise SourceUnavailable from error
+        if identity != self.mount(path):
+            raise SourceUnavailable
+
+    def info(self, fd, name, prefix=Path()):
+        path = self.root / prefix / name
+        self.mount(path)
+        # Pin even listing and lookup results before trusting their metadata.
+        item = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
+        try:
+            self.verify(path, item)
+            return os.fstat(item)
+        finally:
+            os.close(item)
+
+    def entries(self, fd, prefix=Path()):
         with os.scandir(fd) as listing:
             names = [entry.name for entry in islice(listing, self.remaining + 1)]
         if len(names) > self.remaining:
             self.truncated = True
             names.pop()
         self.remaining -= len(names)
+        self.budget.entries_left -= len(names)
         for name in sorted(names):
             name.encode()
-            yield name, os.stat(name, dir_fd=fd, follow_symlinks=False)
+            mount = _covering_mount(self.root / prefix / name, self.mounts)
+            if self.kind == "local_directory" and mount and mount.network:
+                self.truncated = True
+                continue
+            try:
+                info = self.info(fd, name, prefix)
+            except FileNotFoundError:
+                self.truncated = True
+                continue
+            yield name, info
 
     def browse(self, fd):
         folders = []
         for name, info in self.entries(fd):
             if not stat.S_ISDIR(info.st_mode):
-                continue
-            path = self.root / name
-            if _network_mount_covers(path, self.mounts):
                 continue
             if len(folders) == 32:
                 self.truncated = True
@@ -116,8 +220,6 @@ class Folder:
                 or classify_media_candidate(name) != "image"
             ):
                 continue
-            if _network_mount_covers(self.root / name, self.mounts):
-                continue
             if "\r" in name or "\n" in name:
                 self.truncated = True
                 continue
@@ -126,10 +228,8 @@ class Folder:
 
     def lookup(self, fd, name):
         validate_picks([name])
-        if _network_mount_covers(self.root / name, self.mounts):
-            raise SourceUnavailable
         try:
-            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            info = self.info(fd, name)
         except FileNotFoundError:
             return {"names": []}
         return {"names": [name] if stat.S_ISREG(info.st_mode) else []}
@@ -143,10 +243,8 @@ class Folder:
         unsupported = []
         attempts = 0
         for name in paths:
-            if _network_mount_covers(self.root / name, self.mounts):
-                raise SourceUnavailable
             try:
-                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                info = self.info(fd, name)
                 if not stat.S_ISREG(info.st_mode):
                     raise InvalidSource
                 item = [name, info.st_size, info.st_mtime_ns]
@@ -158,13 +256,13 @@ class Folder:
                     self.truncated = True
                     continue
                 attempts += 1
-                data = _decode(self.policy, self.config, item, self.mounts)
+                data = _decode(self, item)
             except (FileNotFoundError, InvalidSource):
                 missing.append(name)
                 continue
             except SampleLimit:
                 self.truncated = True
-                data = None
+                continue
             if not data:
                 unsupported.append(name)
             else:
@@ -175,100 +273,131 @@ class Folder:
         return dict(result, error="limit" if self.truncated else "no_picks")
 
     def candidates(self, fd, prefix=Path()):
-        for name, info in self.entries(fd):
+        for name, info in self.entries(fd, prefix):
             relative = prefix / name
             if stat.S_ISREG(info.st_mode):
                 self.has_files = True
                 if classify_media_candidate(name) == "image":
                     yield [str(relative), info.st_size, info.st_mtime_ns]
             elif stat.S_ISDIR(info.st_mode) and self.config["recursive"]:
-                if _network_mount_covers(self.root / relative, self.mounts):
-                    raise SourceUnavailable
                 if len(relative.parts) > MAX_DIRECTORY_DEPTH or not self.remaining:
                     self.truncated = True
                     continue
-                with _open_directory(name, parent=fd) as child:
+                with ExitStack() as stack:
+                    try:
+                        child = stack.enter_context(_open_directory(name, parent=fd))
+                    except FileNotFoundError:
+                        self.recheck_root()
+                        self.truncated = True
+                        continue
+                    self.verify(self.root / relative, child)
                     yield from self.candidates(child, relative)
 
     def sample(self, candidates):
         images = []
+        missing = []
+        unsupported = False
         for index, candidate in enumerate(candidates):
             if index >= MAX_DECODE_ATTEMPTS:
                 self.truncated = True
                 break
             try:
-                data = _decode(self.policy, self.config, candidate, self.mounts)
+                data = _decode(self, candidate)
+            except (FileNotFoundError, StaleMediaItem):
+                missing.append(candidate[0])
+                continue
             except SampleLimit:
                 self.truncated = True
                 continue
-            if data:
-                images.append({"photo": data, "item": candidate})
-                if len(images) == 2:
-                    break
+            if not data:
+                unsupported = True
+                continue
+            images.append({"photo": data, "item": candidate})
+            if len(images) == 2:
+                break
         if images:
             return {"images": images}
         if self.truncated:
             return {"error": "limit"}
+        if missing and not unsupported:
+            return {"error": "no_picks", "missing": missing}
         return {"error": "unsupported" if self.has_files else "empty"}
 
-    def read(self, action, candidates):
-        if _network_mount_covers(self.root, self.mounts):
-            raise SourceUnavailable
+    @contextmanager
+    def open_root(self):
+        self.mount(self.root)
         with ExitStack() as stack:
             fd = stack.enter_context(_open_directory("/"))
             for part in self.root.parts[1:]:
                 fd = stack.enter_context(_open_directory(part, parent=fd))
-            if action == "lookup":
-                return self.lookup(fd, candidates)
-            if action == "picks":
-                return self.picks(fd, candidates)
-            if action in ("check", "check_picks"):
-                if (
-                    type(candidates) is not list
-                    or not 1 <= len(candidates) <= CHECK_BATCH
-                ):
-                    raise InvalidSource
-                self.has_files = True
-                if action == "check_picks":
-                    paths = [name for name, _, _ in candidates]
-                    return self.picks(
-                        fd, paths, dict(zip(paths, candidates, strict=True))
-                    )
-                return self.sample(candidates)
-            if candidates is not None:
+            self.verify(self.root, fd)
+            yield fd
+
+    def recheck_root(self):
+        # A renamed root can remain readable through the pinned descriptor.
+        with self.open_root() as current:
+            if not os.path.samestat(self.root_info, os.fstat(current)):
+                raise SourceUnavailable
+
+    def read(self, action, candidates):
+        with self.open_root() as fd:
+            self.root_info = os.fstat(fd)
+            result = self.dispatch(fd, action, candidates)
+            self.recheck_root()
+            return result
+
+    def dispatch(self, fd, action, candidates):
+        if action == "lookup":
+            return self.lookup(fd, candidates)
+        if action == "picks":
+            return self.picks(fd, candidates)
+        if action in ("check", "check_picks"):
+            if type(candidates) is not list or not 1 <= len(candidates) <= CHECK_BATCH:
                 raise InvalidSource
-            if action == "list_photos":
-                return self.list_photos(fd)
-            if action == "browse":
-                return self.browse(fd)
-            if action == "sample":
-                return self.sample(self.candidates(fd))
+            self.has_files = True
+            if action == "check_picks":
+                paths = [name for name, _, _ in candidates]
+                return self.picks(fd, paths, dict(zip(paths, candidates, strict=True)))
+            return self.sample(candidates)
+        if candidates is not None:
             raise InvalidSource
+        if action == "list_photos":
+            return self.list_photos(fd)
+        if action == "browse":
+            return self.browse(fd)
+        if action == "sample":
+            return self.sample(self.candidates(fd))
+        raise InvalidSource
 
 
-def inspect_folder(policy, packet, *, checks_only=False):
+def inspect_folder(policy, packet, budget):
     try:
         request = decode_packet(packet)
         if type(request) is not dict or set(request) != {
             "action",
+            "kind",
             "path",
             "recursive",
             "candidates",
         }:
             raise InvalidSource
-        if checks_only and request["action"] not in ("check", "check_picks"):
-            raise InvalidSource
+        budget.accept(request["action"])
         config = validate_source(
-            "local_directory",
+            request["kind"],
             dict(path=request["path"], recursive=request["recursive"]),
             policy,
         )
         if config["path"] != request["path"]:
             raise InvalidSource
-        return Folder(policy, config).read(request["action"], request["candidates"])
+        folder = Folder(policy, request["kind"], config, budget)
+        result = folder.read(request["action"], request["candidates"])
+        budget.refresh_mounts()
+        return result
     except (ValueError, TypeError, RecursionError):
         return {"error": "invalid"}
     except (SampleLimit, MemoryError):
         return {"error": "limit"}
+    except TimeoutError:
+        return {"error": "timeout"}
     except (OSError, SourceUnavailable, RuntimeError):
         return {"error": "unavailable"}

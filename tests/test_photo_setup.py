@@ -34,7 +34,11 @@ def test_terminal_check_retires_connection(catalog, listener, monkeypatch, failu
     root = str(catalog[2])
     candidates = [["missing.png", 1, 2]]
     request = dict(
-        path=root, recursive=False, action="check_picks", candidates=candidates
+        kind="local_directory",
+        path=root,
+        recursive=False,
+        action="check_picks",
+        candidates=candidates,
     )
     check = json.dumps(request).encode()
     deadline = monotonic() + 5
@@ -114,6 +118,12 @@ def test_exact_sample_skips_unavailable_members_only(catalog, listener):
     assert reply["unsupported"] == ["broken.jpg"]
     (sample,) = reply["images"]
     assert sample["item"][0] == "photo.png"
+    broken = root / "broken.jpg"
+    item = [broken.name, broken.stat().st_size, broken.stat().st_mtime_ns]
+    for action in ("check", "check_picks"):
+        assert photos(action, str(root), candidates=[item])["error"] == "unsupported"
+        missing = ["gone.jpg", 1, 2]
+        assert photos(action, str(root), candidates=[missing])["error"] == "no_picks"
     stale = ["before.png", 0, 0]
     checked = photos("check_picks", str(root), candidates=[stale, sample["item"]])
     assert checked["images"] == [sample]
@@ -183,7 +193,7 @@ def test_local_activation_capacity(catalog, listener, sizes):
     from postcardscene.photo_groups import Group, approved_folder
     from postcardscene.settings import read_playback_settings
     from postcardscene.web import create_app
-    from postcardscene.web.presentations import activate_local
+    from postcardscene.web.presentations import activate_photos
 
     db, _, root, policy = catalog
     app = create_app(
@@ -214,6 +224,6 @@ def test_local_activation_capacity(catalog, listener, sizes):
     snapshot = review(db, target)
     assert tuple(len(group.candidates) for group in snapshot.groups) == sizes
     with app.app_context():
-        activate_local(db, snapshot)
+        activate_photos(db, snapshot)
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id == target

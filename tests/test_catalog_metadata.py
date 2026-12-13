@@ -255,3 +255,24 @@ def test_mounted_partial_presence_retains_unseen(catalog, monkeypatch):
         scan(catalog, batch_size=1)
     assert set(snapshot(catalog)) == {"old.mp4", "observed.jpg"}
     assert state(catalog)[:3] == (2, 2, "error")
+
+
+def test_mounted_outage_never_reconciles_local_decoys(catalog, monkeypatch):
+    _, _, root, _ = _mounted(catalog)
+    photo = root / "remote.png"
+    Image.new("RGB", (10, 10)).save(photo)
+    with monkeypatch.context() as healthy:
+        healthy.setattr(mounted, "_mounted_worker", _healthy_worker)
+        scan(catalog)
+    original = snapshot(catalog)
+    decoy = root / "local.png"
+    photo.rename(decoy)
+    with pytest.raises(SourceUnavailable):
+        scan(catalog)
+    assert state(catalog)[2] == "unavailable"
+    assert snapshot(catalog) == original
+    decoy.rename(photo)
+    monkeypatch.setattr(mounted, "_mounted_worker", _healthy_worker)
+    scan(catalog)
+    assert state(catalog)[2] == "ready"
+    assert snapshot(catalog)[photo.name][0] == original[photo.name][0]

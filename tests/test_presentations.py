@@ -126,7 +126,9 @@ def verify_rollback(db, post, data, preview):
         assert conn.scalar(text("SELECT count(*) FROM scene WHERE name='B'")) == 0
 
 
-def test_remote_copy_during_normal_progression(journey, endpoints):
+def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
+    from test_mounted_photos import verify_stalled_reader
+
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, False, ())
     assert "Create your first" in client.get("/presentations").text
@@ -160,7 +162,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints):
             signal.calls,
         )
         sleep(0.05)
-    progress()
+    verify_stalled_reader(a.parent, host.photos, progress, wait_for, monkeypatch)
     copy = client.get(url + "/copy")
     assert 'value="Copy of A"' in copy.text and str(a) in copy.text
     assert str(b) in post(browse=str(b), **draft(a)).text
@@ -213,7 +215,7 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     wait_for(lambda: "Show on frame" in client.get(url).text)
     token = field(client.get(url), "confirm")
     photo.rename(b / "away")
-    assert "approved folder" in post(url, confirm=token).text
+    assert "No eligible picks" in post(url, confirm=token).text
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id == active_id
     (b / "away").rename(photo)
@@ -349,7 +351,7 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     assert "Missing or ineligible" not in review.text
     token = field(review, "confirm")
     moved = good.rename(b / "away")
-    assert "No eligible picks" in post(url, confirm=token).text
+    assert "No supported photos found" in post(url, confirm=token).text
     assert snapshot(db, active)[1].active_sequence_id == active
     moved.rename(good)
 
