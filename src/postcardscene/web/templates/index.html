@@ -5,6 +5,11 @@
     <p class="eyebrow mb-3">Your ambient display</p>
     <h1 class="mb-4">Your display,<br>at a glance.</h1>
     <p class="lead text-body-secondary mb-5">Appliance health and the essentials for getting started.</p>
+    <section class="mb-5" aria-labelledby="photos-title">
+      <h2 class="h4" id="photos-title">Photo presentations</h2>
+      <p>Choose a local folder, preview your photos and decide when to show them.</p>
+      <a class="btn btn-primary" href="{{ url_for('presentations.index') }}">Open Presentations</a>
+    </section>
     <section class="card mb-4" aria-labelledby="status-title">
       <div class="card-body p-4 p-md-5">
         <h2 id="status-title" class="h4 mb-4">System status</h2>

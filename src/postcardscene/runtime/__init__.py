@@ -14,6 +14,7 @@ from postcardscene.runtime.operating_target import ScheduleOperatingTarget
 from postcardscene.runtime.output import OutputMonitor
 from postcardscene.runtime.panel import PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl, panel_status
+from postcardscene.runtime.photo_listener import PhotoListener
 from postcardscene.runtime.playback import RuntimeStop
 from postcardscene.runtime.schedule import ScheduleWorker
 
@@ -116,6 +117,11 @@ class RuntimeHost:
                     self.stop_event,
                 )
 
+        self.photos = (
+            PhotoListener(policy, self.stop_event, self.panel_control)
+            if config is not None and policy and policy.allowed_roots
+            else None
+        )
         if config is not None:
             self.output_monitor = OutputMonitor(
                 session,
@@ -205,6 +211,7 @@ class RuntimeHost:
         for component in (
             self.catalog_worker,
             self.panel_control,
+            self.photos,
             self.panel_coordinator,
             self.output_monitor,
             self.playback_worker,

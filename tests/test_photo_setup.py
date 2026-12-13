@@ -1,0 +1,62 @@
+"""Remote setup with the runtime socket and real disposable photo helper."""
+
+import base64
+import io
+from threading import Event
+
+import pytest
+from PIL import Image
+
+from postcardscene import photo_client
+from postcardscene.photo_client import photos
+from postcardscene.runtime import photo_listener
+
+
+@pytest.fixture
+def listener(catalog, tmp_path, monkeypatch):
+    path = str(tmp_path / "photos.sock")
+    for module in (photo_listener, photo_client):
+        monkeypatch.setattr(module, "SOCKET_PATH", path)
+    server = photo_listener.PhotoListener(catalog[3], Event())
+    server.start()
+    try:
+        yield server
+    finally:
+        server.join()
+
+
+def test_private_photo_reads(catalog, listener, tmp_path):
+    root = catalog[2]
+    album = root / "Album"
+    album.mkdir()
+    (root / "outside").symlink_to(tmp_path)
+    assert photos("browse", str(root))["folders"] == ["Album"]
+    assert photos("browse", str(root / "outside"))["error"] == "invalid"
+    assert photos("sample", str(root))["error"] == "empty"
+    (root / "clip.mp4").touch()
+    assert photos("sample", str(root))["error"] == "unsupported"
+    assert photos("sample", str(root / "missing"))["error"] == "unavailable"
+    path = album / "portrait.jpg"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (640, 320), "green").save(path, exif=exif)
+    (preview,) = photos("sample", str(root), True)["images"]
+    with Image.open(io.BytesIO(base64.b64decode(preview["photo"]))) as photo:
+        assert photo.size == (160, 320)
+    path.rename(tmp_path / "secret.jpg")
+    path.symlink_to(tmp_path / "secret.jpg")
+    assert photos("check", str(root), True, [preview["item"]])["error"] == "invalid"
+    for i in range(513):
+        (album / str(i)).touch()
+    assert photos("sample", str(album))["error"] == "limit"
+
+
+def test_setup_without_roots_or_runtime(sources_ui, source_post, monkeypatch, tmp_path):
+    app, client, _, _, root = sources_ui
+    monkeypatch.setattr(photo_client, "SOCKET_PATH", str(tmp_path / "offline.sock"))
+    assert (
+        "Check that the runtime"
+        in source_post("/presentations/new", browse=str(root)).text
+    )
+    app.config["MEDIA_ALLOWED_ROOTS"] = ()
+    assert "No approved folders" in client.get("/presentations").text

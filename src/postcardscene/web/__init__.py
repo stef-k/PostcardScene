@@ -15,6 +15,7 @@ from postcardscene.web.backup import backup
 from postcardscene.web.control import control
 from postcardscene.web.database import init_database
 from postcardscene.web.display import display
+from postcardscene.web.presentations import presentations
 from postcardscene.web.response_policy import control_response
 from postcardscene.web.scenes import scenes
 from postcardscene.web.schedule import schedule
@@ -56,6 +57,7 @@ def create_app(
     app.after_request(control_response)
     init_auth(app)
     app.register_blueprint(control)
+    app.register_blueprint(presentations)
     app.register_blueprint(settings)
     app.register_blueprint(sources)
     app.register_blueprint(widgets)

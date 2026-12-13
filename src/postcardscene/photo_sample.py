@@ -1,0 +1,189 @@
+"""Disposable runtime helper. No database or browser state."""
+
+import base64
+import io
+import os
+import stat
+from contextlib import ExitStack
+from itertools import islice
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+from postcardscene.filesystem_source import (
+    InvalidSource,
+    SourceUnavailable,
+    _open_directory,
+    classify_media_candidate,
+    open_image_item,
+    validate_relative_path,
+    validate_source,
+)
+from postcardscene.mounted_source import _network_mount_covers
+from postcardscene.panel_client import decode_packet
+
+MAX_DIRECTORY_DEPTH = 16
+
+
+class SampleLimit(Exception):
+    pass
+
+
+def _decode(policy, config, candidate, mounts):
+    relative, size, modified = candidate
+    validate_relative_path(relative)
+    if len(Path(relative).parent.parts) > MAX_DIRECTORY_DEPTH:
+        raise SampleLimit
+    if (
+        classify_media_candidate(relative) != "image"
+        or type(size) is not int
+        or type(modified) is not int
+    ):
+        raise InvalidSource
+    if _network_mount_covers(Path(config["path"]) / relative, mounts):
+        raise SourceUnavailable
+    if size > 64 << 20:
+        raise SampleLimit
+    with open_image_item(
+        "local_directory", config, policy, relative, size, modified
+    ) as stream:
+        try:
+            with Image.open(
+                stream, formats=("JPEG", "PNG", "WEBP", "AVIF", "GIF", "BMP")
+            ) as original:
+                if original.width * original.height > 48_000_000:
+                    raise SampleLimit
+                original.thumbnail((320, 320))
+                photo = ImageOps.exif_transpose(original).convert("RGBA")
+                result = Image.new("RGB", photo.size)
+                result.paste(photo, mask=photo.getchannel("A"))
+                data = io.BytesIO()
+                result.save(data, format="JPEG", quality=65)
+        except (SampleLimit, MemoryError):
+            raise
+        except Exception:
+            # Pillow plug-ins expose heterogeneous errors on malformed files.
+            return None
+        info = os.fstat(stream.fileno())
+        if (info.st_size, info.st_mtime_ns) != (size, modified):
+            raise SourceUnavailable
+        return base64.b64encode(data.getvalue()).decode("ascii")
+
+
+class Folder:
+    def __init__(self, policy, config):
+        self.policy = policy
+        self.config = config
+        self.root = Path(config["path"])
+        self.mounts = Path("/proc/self/mountinfo").read_text()
+        self.remaining = 512
+        self.has_files = False
+        self.truncated = False
+
+    def entries(self, fd):
+        with os.scandir(fd) as listing:
+            names = [entry.name for entry in islice(listing, self.remaining + 1)]
+        if len(names) > self.remaining:
+            self.truncated = True
+            names.pop()
+        self.remaining -= len(names)
+        for name in sorted(names):
+            name.encode()
+            yield name, os.stat(name, dir_fd=fd, follow_symlinks=False)
+
+    def browse(self, fd):
+        folders = []
+        for name, info in self.entries(fd):
+            if not stat.S_ISDIR(info.st_mode):
+                continue
+            path = self.root / name
+            if _network_mount_covers(path, self.mounts):
+                continue
+            if len(folders) == 32:
+                self.truncated = True
+                break
+            folders.append(name)
+        return {"folders": folders, "partial": self.truncated}
+
+    def candidates(self, fd, prefix=Path()):
+        for name, info in self.entries(fd):
+            relative = prefix / name
+            if stat.S_ISREG(info.st_mode):
+                self.has_files = True
+                if classify_media_candidate(name) == "image":
+                    yield [str(relative), info.st_size, info.st_mtime_ns]
+            elif stat.S_ISDIR(info.st_mode) and self.config["recursive"]:
+                if _network_mount_covers(self.root / relative, self.mounts):
+                    raise SourceUnavailable
+                if len(relative.parts) > MAX_DIRECTORY_DEPTH or not self.remaining:
+                    self.truncated = True
+                    continue
+                with _open_directory(name, parent=fd) as child:
+                    yield from self.candidates(child, relative)
+
+    def sample(self, candidates):
+        images = []
+        for index, candidate in enumerate(candidates):
+            if index >= 8:
+                self.truncated = True
+                break
+            try:
+                data = _decode(self.policy, self.config, candidate, self.mounts)
+            except SampleLimit:
+                self.truncated = True
+                continue
+            if data:
+                images.append({"photo": data, "item": candidate})
+                if len(images) == 2:
+                    break
+        if images:
+            return {"images": images}
+        if self.truncated:
+            return {"error": "limit"}
+        return {"error": "unsupported" if self.has_files else "empty"}
+
+    def read(self, action, candidates):
+        if _network_mount_covers(self.root, self.mounts):
+            raise SourceUnavailable
+        with ExitStack() as stack:
+            fd = stack.enter_context(_open_directory("/"))
+            for part in self.root.parts[1:]:
+                fd = stack.enter_context(_open_directory(part, parent=fd))
+            if action == "check":
+                if type(candidates) is not list or not 1 <= len(candidates) <= 8:
+                    raise InvalidSource
+                self.has_files = True
+                return self.sample(candidates)
+            if candidates is not None:
+                raise InvalidSource
+            if action == "browse":
+                return self.browse(fd)
+            if action == "sample":
+                return self.sample(self.candidates(fd))
+            raise InvalidSource
+
+
+def inspect_folder(policy, packet):
+    try:
+        request = decode_packet(packet)
+        if type(request) is not dict or set(request) != {
+            "action",
+            "path",
+            "recursive",
+            "candidates",
+        }:
+            raise InvalidSource
+        config = validate_source(
+            "local_directory",
+            dict(path=request["path"], recursive=request["recursive"]),
+            policy,
+        )
+        if config["path"] != request["path"]:
+            raise InvalidSource
+        return Folder(policy, config).read(request["action"], request["candidates"])
+    except (ValueError, TypeError, RecursionError):
+        return {"error": "invalid"}
+    except (SampleLimit, MemoryError):
+        return {"error": "limit"}
+    except (OSError, SourceUnavailable, RuntimeError):
+        return {"error": "unavailable"}

@@ -43,7 +43,7 @@ not completion of application startup checks.
 | `/var/lib/postcardscene` | Shared durable SQLite state, group `postcardscene`; never automatically cleaned. |
 | `/var/lib/postcardscene-web` | Private durable web signing authority; web-owned 0700, key 0600. |
 | `/var/cache/postcardscene` | Replaceable application caches, including the [Chrome disk cache](#chrome-disk-cache). |
-| `/run/postcardscene` | Transient state including panel-control socket; systemd/installer ownership, never durable or backed up. |
+| `/run/postcardscene` | Transient state including panel and photo sockets; systemd/installer ownership, never durable or backed up. |
 | `/run/postcardscene-wayland` | Independent graphics-service input channel directory. |
 | `/run/user/<runtime-uid>/wayland-0` | Compositor socket in the dedicated PAM-owned runtime directory. |
 | Logs | Journald only in V0; no duplicate application `/var/log/postcardscene` tree. |
@@ -105,8 +105,8 @@ a durable cache or an application log tree.
 `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` preserves the panel client and
 both configured IP transport modes; no private network namespace is introduced.
 The runtime-owned 0750 `/run/postcardscene` remains visible and read-only: connecting
-to its 0660 socket does not require directory writes. The shared primary GID
-satisfies the existing SO_PEERCRED check for the status-only panel socket.
+to its 0660 sockets does not require directory writes. The shared primary GID
+satisfies SO_PEERCRED for panel status and the separate local photo picker.
 Web gets no device supplementary groups or hardware command authority.
 
 #26 provisions both identities, trusted config, shared DB/WAL/SHM permissions,
@@ -221,8 +221,12 @@ The installed web UID is `postcardscene-web`, primary GID `postcardscene`.
 Runtime retains UID `postcardscene`. Web receives no runtime graphics/device groups
 (DRM/render/video/audio/CEC/input) or access to `/run/postcardscene-wayland`.
 Runtime-owned `/run/postcardscene` uses group `postcardscene`, mode 0750;
-`panel-control.sock` uses that group, mode 0660. The web primary GID satisfies
-SO_PEERCRED for only the fixed panel protocol, without directory replacement rights.
+`panel-control.sock` and `photos.sock` use that group, mode 0660. The web primary
+GID satisfies SO_PEERCRED without directory replacement rights. The runtime
+opens the separate [photo setup socket](../architecture/control-plane-and-security.md#remote-photo-setup-235)
+when allowed roots are configured, including in catalog-only mode. If browsing
+is unavailable, check both services, their shared root configuration and the
+runtime directory. Grant media access to the runtime only.
 
 Shared SQLite remains `/var/lib/postcardscene/postcardscene.sqlite3`, with shared
 application group access. #26 owns exact directory/file modes and umask, and

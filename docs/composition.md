@@ -4,11 +4,45 @@ PostcardScene uses **Source → Widget → Scene → Sequence**. A Source descri
 where content comes from; a Widget defines how that content is presented; a Scene
 places a Widget on the display; a Sequence orders Scenes and controls progression.
 
-The authenticated control interface currently manages Sources, all four V0 Widget
-kinds, single Scenes, Sequences and active playback selection. Saving these forms
+The **Advanced** menu manages Sources, all four V0 Widget
+kinds, single Scenes and Sequences. Settings includes playback selection. Saving these forms
 configures durable state. The browser does not preview or test the content when
 you save it. The separate runtime plays the active Sequence when managed playback
 is enabled. See [playback selection](#select-active-playback-and-fallback-dwell).
+
+## Prepare a local photo presentation
+
+Log in and open **Presentations** from Overview. The installer must first
+[approve a local media root](sources.md#before-adding-a-filesystem-source).
+The runtime needs read and directory traversal access. Keep the web account
+separate. Use [managed playback](operations/runtime.md#playback-worker-capability-89)
+to display the selected content.
+
+1. Choose **Create** or **Edit a copy**. Copies start with the saved name
+   prefixed with “Copy of”, folder, subfolder choice, fit, effective timing and
+   order. Editing and cancelling leave the original and the frame alone.
+2. Browse an approved root or enter an absolute local path. Opening a folder
+   selects it. Choose whether to include subfolders. Use normal directories
+   without links. For a partial list, enter the full path directly.
+3. Name the presentation, choose Fit (whole photo) or Fill (center crop),
+   set 1–86400 seconds per photo and choose ordered or shuffled playback.
+   **Preview photos** shows up to two oriented samples in a 16:9 frame here.
+   The display may have a different shape. The whole folder is selected.
+4. **Save inactive** creates a separate presentation. If preparation is
+   pending, choose **Check again** after the runtime has indexed the folder.
+   To return later, open **Review and show**. For changed files or a failed
+   scan, check folder access and refresh under **Advanced → Sources**.
+5. Check the folder and settings, then confirm **Show on frame**. Selection
+   is separate from observed playback. Allow time for normal progression or
+   the idle retry. There may be a brief black frame. Scheduled Sleep still
+   applies and the selection does not resume paused playback.
+
+This flow supports enabled local photo presentations with one ordinary image
+Widget in a single Scene occurring once. Use Advanced for other configurations.
+An unchanged folder may share a ready catalog. Manually refresh after library
+changes. Preview and confirmation check a limited sample, so try a smaller
+folder with supported photos if the check cannot establish eligibility.
+See [software evidence](evidence/235-remote-photos.md).
 
 ## Configure a Widget
 

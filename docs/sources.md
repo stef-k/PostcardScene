@@ -1,6 +1,6 @@
 # Sources
 
-Use **Sources** in the authenticated control interface to manage directories of
+Use **Advanced → Sources** in the authenticated control interface to manage directories of
 photos and videos. The catalog records media information; your original files
 stay in their directories. Use **Add web Source** for HTTP/HTTPS display URLs.
 
@@ -34,8 +34,8 @@ Relative paths, parent traversal and symlink escapes are rejected.
 2. Enter a recognizable **Name** and select the **Kind**:
    - **Local directory**: a directory on local host storage.
    - **Mounted network directory**: an already-mounted Linux NFS/SMB directory.
-3. Enter the absolute **Path** beneath an allowed root. There is no filesystem
-   browser; obtain the path from the host administrator if needed.
+3. Enter the absolute **Path** beneath an allowed root. This advanced form uses
+   direct entry. To browse local folders, use [Presentations](composition.md#prepare-a-local-photo-presentation).
 4. Select **Include subdirectories** for recursive discovery. Leave it unchecked
    for direct-only discovery of files immediately inside the chosen directory.
    Descendant symlink files and directories are not followed.
