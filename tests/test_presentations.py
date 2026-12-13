@@ -243,3 +243,133 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     assert signal.calls.count("on") == wakes and signal.state == "off"
     assert host.playback_worker.status.output_suppressed
     assert not any(isinstance(asset, list) for _, asset in endpoints.calls)
+
+
+def test_pick_review_missing_and_confirmation(journey):
+    client, post, db, _, _, a, _ = journey
+    data = draft(a, explicit="yes")
+    listing = post(**draft(a), action="choose")
+    assert 'name="pick" value="red.png"' in listing.text
+    review = post(**data, pick=["red.png", "green.png"], action="review")
+    assert 'value="green.png" checked' in review.text
+    assert "at least one photo" in post(**data).text
+    assert "distinct photos" in post(**data, pick="../red.png").text
+    data["pick"] = ["red.png"]
+    preview = post(**data)
+    assert 'alt="Preview of red.png"' in preview.text
+    assert "green.png" not in preview.text and "blue.png" not in preview.text
+    url = post(**data, action="save", preview=field(preview, "preview")).request.path
+    wait_for(lambda: "Show on frame" in client.get(url).text)
+    assert 'value="red.png" checked' in client.get(url + "/copy").text
+    token = field(client.get(url), "confirm")
+    renamed = (a / "red.png").rename(a / "other.png")
+    assert "Missing, renamed" in post(**data).text
+    assert "Selection saved" not in post(url, confirm=token).text
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id is None
+    renamed.rename(a / "red.png")
+    show(client, post, url)
+    source_id = snapshot(db, int(url.split("/")[-1]))[0].source_id
+    renamed = (a / "red.png").rename(a / "other.png")
+    post(f"/sources/{source_id}/refresh")
+    wait_for(lambda: "No eligible picks" in client.get(url).text)
+    page = client.get(url).text
+    assert "Selected for the frame" in page and "Check again" in page
+    assert "red.png · Missing or ineligible" in page
+    assert "Show on frame" not in page
+    renamed.rename(a / "red.png")
+    post(f"/sources/{source_id}/refresh")
+    wait_for(lambda: "Check again" not in client.get(url).text)
+    assert "Missing or ineligible" not in client.get(url).text
+
+
+def test_large_folder_exact_lookup_and_draft_retention(journey):
+    client, post, _, _, _, a, _ = journey
+    photo = (a / "red.png").read_bytes()
+    for i in range(610):
+        (a / f"{i}.png").write_bytes(photo)
+    data = draft(a, explicit="yes")
+    listing = post(**data, action="choose").text
+    outside = next(f"{i}.png" for i in range(610) if f'value="{i}.png"' not in listing)
+    picks = re.findall(r'name="pick" value="([^"]+)"', listing)[:10]
+    found = post(**data, pick=picks, action="add", exact=outside)
+    picks.append(outside)
+    for page in (
+        found,
+        post(**data, pick=picks, action="choose"),
+        post(**data, pick=picks, action="add", exact="../bad.png"),
+        post(**(data | {"dwell": 0}), pick=picks),
+    ):
+        assert all(f'value="{name}" checked' in page.text for name in picks)
+    too_many = [f"{i}{'é' * 110}.png" for i in range(65)]
+    error = post(**data, pick=too_many, action="review")
+    assert "up to 64" in error.text and all(
+        f'value="{name}" checked' in error.text for name in too_many
+    )
+    saved = save(post, data | {"pick": [*picks, "gone.png"]})
+    # The first full catalog scan needs multiple metadata batches.
+    deadline = monotonic() + 30
+    while client.get(saved.request.path).text.count(" · Missing or ineligible") != 1:
+        assert monotonic() < deadline
+        sleep(0.1)
+    show(client, post, saved.request.path)
+    review = client.get(saved.request.path).text
+    assert "Some picks are missing" in review and "gone.png · Missing" in review
+    assert all(f">{name}</li>" in review for name in picks)
+
+
+def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
+    client, post, db, _, _, a, b = journey
+    first = save(post, draft(a))
+    show(client, post, first.request.path)
+    active = int(first.request.path.split("/")[-1])
+
+    # Preview sorts by name. Catalog order is independent of that order.
+    good = b / "first.png"
+    png = (b / "yellow.png").read_bytes()  # Valid unselected neighbour.
+    good.write_bytes(png)
+    broken = [f"truncated-{i}.png" for i in range(8)]
+    for name in broken:
+        (b / name).write_bytes(png[: png.index(b"IDAT") + 4])
+    saved = save(post, draft(b, explicit="yes", pick=[good.name, *broken]))
+    assert "Saved inactive" in saved.text
+    url = saved.request.path
+    wait_for(lambda: "Show on frame" in client.get(url).text)
+    target = int(url.split("/")[-1])
+    source = snapshot(db, target)[0].source_id
+    with db.transaction(write=True) as session:
+        session.execute(
+            text(
+                "UPDATE media_item SET id=(SELECT max(id)+1 FROM media_item) "
+                "WHERE source_id=:source AND relative_path=:name"
+            ),
+            dict(source=source, name=good.name),
+        )
+    review = client.get(url)
+    assert "Missing or ineligible" not in review.text
+    token = field(review, "confirm")
+    moved = good.rename(b / "away")
+    assert "No eligible picks" in post(url, confirm=token).text
+    assert snapshot(db, active)[1].active_sequence_id == active
+    moved.rename(good)
+
+    # Exhaust the shared budget after the first real batch.
+    request = photo_client._request
+    with monkeypatch.context() as patch:
+
+        def slow_request(*args):
+            reply = request(*args)
+            patch.setattr(photo_client, "monotonic", lambda: monotonic() + 6)
+            return reply
+
+        patch.setattr(photo_client, "_request", slow_request)
+        failure = post(url, confirm=token)
+        assert (
+            "took too long" in failure.text and "No eligible picks" not in failure.text
+        )
+        assert snapshot(db, active)[1].active_sequence_id == active
+
+    response = post(url, confirm=token)
+    assert "No eligible picks" not in response.text
+    assert "Selection saved" in response.text
+    assert snapshot(db, target)[1].active_sequence_id == target

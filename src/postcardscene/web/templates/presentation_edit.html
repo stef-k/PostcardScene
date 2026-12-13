@@ -12,6 +12,36 @@
     <section class="col-lg-6">
       <div class="card"><div class="card-body p-4">
         <h2 class="h4">1. Choose a folder</h2>
+        {% if form.picks is not none %}
+        <input type="hidden" name="explicit" value="yes">
+        <input type="hidden" name="path" value="{{ form.path.data }}">
+        <input type="hidden" name="recursive" value="no">
+        <p class="text-break">{{ form.path.data }} · This folder only</p>
+        <fieldset class="mb-3">
+          <legend class="h5">Individual photos · Choose up to {{ max_picks }}</legend>
+          <p>Uncheck a photo to remove it. Only checked photos will be included.</p>
+          {% for name in form.picks %}
+          <label class="d-block text-break"><input type="checkbox" name="pick" value="{{ name }}" checked> {{ name }}
+            {% if name in missing %} · Missing, renamed or unavailable{% elif name in unsupported %} · Cannot preview{% endif %}
+          </label>
+          {% endfor %}
+          {% if names is defined %}
+          {% for name in names if name not in form.picks %}
+          <label class="d-block text-break"><input type="checkbox" name="pick" value="{{ name }}"> {{ name }}</label>
+          {% endfor %}
+          {% if not names %}<p>No photo candidates found in this listing.</p>{% endif %}
+          {% if partial %}<p>Partial list. Add other photos by exact file name.</p>{% endif %}
+          {% endif %}
+        </fieldset>
+        <label for="exact" class="form-label">Exact photo file name, including extension</label>
+        <div class="input-group mb-3">
+          <input class="form-control" id="exact" name="exact" maxlength="255" value="{{ exact }}">
+          <button class="btn btn-theme" name="action" value="add" formnovalidate>Add photo</button>
+        </div>
+        <button class="btn btn-theme mb-2" name="action" value="review" formnovalidate>Review picks</button>
+        <button class="btn btn-theme mb-2" name="action" value="choose" formnovalidate>Browse photos</button>
+        <button class="btn btn-theme mb-2" name="action" value="whole" formnovalidate>Clear picks and use whole folder</button>
+        {% else %}
         <p>Open an approved location or enter the full path on the frame. Opening a folder selects it.</p>
         {{ field(form.path) }}
         <button class="btn btn-theme mb-3" name="browse" value="" formnovalidate>Browse this path</button>
@@ -29,7 +59,10 @@
         </div>
         {% if partial %}<p>Partial list. Enter the full path for other folders.</p>{% endif %}
         {% endif %}
+        <button class="btn btn-theme mb-3" name="action" value="choose" formnovalidate>Choose individual photos</button>
+        <p>Or use the whole folder and choose whether to include subfolders.</p>
         {{ field(form.recursive) }}
+        {% endif %}
       </div></div>
     </section>
     <section class="col-lg-6">
@@ -51,11 +84,11 @@
       {% for image in images %}
       <figure class="col-md-6">
         <div class="ratio ratio-16x9 bg-black"><img class="object-fit-{{ choices.fit }}" src="data:image/jpeg;base64,{{ image.photo }}" alt="Preview of {{ image.item[0] }}"></div>
-        <figcaption class="text-body-secondary">{{ image.item[0] }}</figcaption>
+        <figcaption class="text-body-secondary text-break">{{ image.item[0] }}</figcaption>
       </figure>
       {% endfor %}
     </div>
-    <p>The whole folder is included. Saving leaves the current selection unchanged.</p>
+    <p>Saving leaves the current selection unchanged.</p>
     <input type="hidden" name="preview" value="{{ preview }}">
     <button class="btn btn-primary" name="action" value="save">Save inactive</button>
   </section>

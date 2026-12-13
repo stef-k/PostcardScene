@@ -170,7 +170,9 @@ One transient media stream per Widget advances across all referencing occurrence
 for ordinary ordered progression. Ordered portrait lookahead stops at the end of
 the current pass so a final portrait cannot consume the first image of the next
 pass. SQLite's existing Source/path uniqueness index supports
-these queries without a temporary ordering tree; no schema/index is added.
+these queries. For #236, apply the image context’s exact path set before
+ordering, wrap, shuffle count, exclusions and ranking. The same selection
+applies to portrait lookahead, pending identities and replay.
 
 Media shuffle uses an injected random fraction generated outside transactions,
 then count plus ranked canonical selection in a short transaction. SQLite may

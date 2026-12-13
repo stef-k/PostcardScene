@@ -235,6 +235,7 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
             table: connection.exec_driver_sql(f'SELECT * FROM "{table}"').all()
             for table in tables
         }
+    before["widget"] = [(*row, "whole") for row in before["widget"]]
     assert upgrade_database(db.path).schema_revision == SCHEMA_REVISION
     with db.engine.connect() as connection:
         for table in tables:

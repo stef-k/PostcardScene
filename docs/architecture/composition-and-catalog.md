@@ -90,6 +90,23 @@ not contain credentials before #29 establishes credential-at-rest handling, nor
 original media, catalog metadata, derived provider payloads or runtime selections.
 No catalog is added here; #30 attaches filesystem MediaItems beneath Source IDs.
 
+### Exact photo selection (#236)
+
+Migration `0015_photo_picks` defaults existing and new Widgets to
+`selection_mode = whole`. For local image and portrait pair Widgets,
+`set_photo_picks` validates before replacing the set and switching to
+`explicit` in the same transaction. The `widget_photo` primary key is
+`(widget_id, relative_path)`. Widget deletion cascades to its picks.
+The Widget supplies Source identity. Catalog deletion has no effect on picks.
+An empty explicit set selects nothing.
+
+Allow up to 64 unique canonical direct-child image names, each at most
+255 UTF-8 bytes. Preserve case and Unicode. Exclude CR and LF because browser
+forms normalize line breaks. Reject Source kind, path or recursion changes
+while referenced by an explicit Widget. Reject reassigning that Widget or
+converting it to another media type. Name and enable changes retain picks.
+Identity follows the path, so a replacement at that name can become eligible.
+
 ### Scene
 
 A `Scene` is the primary visual composition shown on the display.

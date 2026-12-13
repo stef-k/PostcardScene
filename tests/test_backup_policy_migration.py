@@ -46,6 +46,8 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
         assert get_backup_policy(db) == (BackupPolicy(), BackupHistory())
         with db.engine.connect() as connection:
             for table, rows in before.items():
+                if table == "widget":
+                    rows = [(*row, "whole") for row in rows]
                 if table == "application_settings":
                     rows = [
                         (*row, 0, 0) for row in rows

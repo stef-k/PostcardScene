@@ -5,13 +5,17 @@
 <h1>Review presentation</h1>
 {% for message in get_flashed_messages() %}<p class="alert alert-success" role="status">{{ message }}</p>{% endfor %}
 <div class="card my-4"><div class="card-body p-4">
-  {{ summary(saved.choices) }}
+  {% if unavailable and not reason %}
+  <p role="alert" class="alert alert-warning">Some picks are missing or ineligible. Restore the marked photos at their original names and refresh under Advanced → Sources.</p>
+  {% endif %}
+  {{ summary(saved.choices, unavailable) }}
   {% if active == saved.id %}
   <p>Selected for the frame. Actual playback is unverified.</p>
-  {% elif reason %}
+  {% endif %}
+  {% if reason %}
   <p role="alert" class="alert alert-warning">{{ reason }}</p>
   <a class="btn btn-theme" href="{{ url_for('.review',identity=saved.id) }}">Check again</a>
-  {% else %}
+  {% elif active != saved.id %}
   <p>Inactive. Confirm to replace the current selection at the next playback boundary. The frame may briefly go black.</p>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

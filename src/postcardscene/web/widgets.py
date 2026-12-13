@@ -131,6 +131,8 @@ def edit(kind=None, widget_id=None):
     if form.validate_on_submit():
         try:
             saved = save_widget(form, kind, widget_id)
+        except d.PhotoAuthorityError as error:
+            form.source_id.errors.append(str(error))
         except d.DomainError:
             form.name.errors.append(
                 "Widget could not be saved. Check the name and Source, then try again."

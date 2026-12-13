@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
-from flask import Flask, render_template
+from flask import Flask, render_template, request
 from werkzeug.exceptions import HTTPException, SecurityError
 
 from postcardscene.configuration import load_operator_config
@@ -55,6 +55,14 @@ def create_app(
         app.config.from_mapping(config)
     init_database(app)
     app.after_request(control_response)
+
+    # Set before CSRF parses the form. Even an over-limit draft can submit
+    # 512 listed names plus 64 prior picks, each up to 255 bytes before URL encoding.
+    @app.before_request
+    def photo_form_limit():
+        if request.endpoint == "presentations.edit" and request.method == "POST":
+            request.max_content_length = 480 * 1024
+
     init_auth(app)
     app.register_blueprint(control)
     app.register_blueprint(presentations)

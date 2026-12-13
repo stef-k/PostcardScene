@@ -130,14 +130,30 @@ See [operations](../operations/runtime.md#weekly-schedule-and-temporary-override
 
 ## Remote photo setup (#235)
 
-Authenticated Presentations forms carry one local folder per editor tab, within
-the control origin's existing POST size and CSRF limits. Browse, sample, save
+Authenticated Presentations forms carry one local folder per editor tab.
+Only the editor POST allows 480 KiB so even 512 checked listing entries plus
+64 prior picks fit after URL encoding, with room for settings and CSRF.
+Keep over-limit drafts checked for correction. Browse, sample, save
 and confirmation use POST. The web UID never opens media. It asks RuntimeHost
 through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
 The panel protocol stays unchanged. One request and one reply per Linux
 seqpacket connection, UTF-8 JSON capped at 32 KiB in and 128 KiB out.
-Only list child folders, sample photos or check a bounded catalog sample.
+List child folders or direct photo candidates, sample photos or check a
+bounded catalog sample. For #236, list regular image-suffix names within the
+entry and packet budgets. Support exact lookup of one direct photo name
+outside the listing by the same runtime authority. Explicit preview and save
+validate up to 64 direct names independently of the listing. Stat without
+following links and attempt to decode at most eight picks for two samples.
+After a ready refresh, compare all picks with eligible catalog members for
+review, including when none remain. Confirm eligible picks in batches of at most
+eight under one five-second client deadline. Require matching catalog size
+and mtime. Skip stale picks and stop on a successful sample. Continue only
+after a batch confirms no usable picks. Report no eligible picks only after
+exhaustion. Limits, timeouts and other errors leave the selection unchanged. Preserve
+all selected names when saving, including missing members. Clearing the last
+checkbox leaves an empty draft until the user picks again or explicitly
+switches to the whole folder.
 No arbitrary file fetch, display, mount, catalog or playback action.
 
 A serial runtime listener delegates each read to a disposable process with

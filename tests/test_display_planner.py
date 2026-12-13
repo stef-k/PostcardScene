@@ -386,3 +386,31 @@ def test_held_step_revalidation_preserves_cursor_and_invalidates_deleted_media(
         session.execute(delete(MediaItem).where(MediaItem.relative_path == "a"))
     assert planner.revalidate(first).status == PlanStatus.INELIGIBLE
     assert planner.history == (first, second)
+
+
+@pytest.mark.parametrize("mode", ["ordered", "shuffle"])
+def test_exact_pair_history_and_execution(playback, mode):
+    from postcardscene.runtime.presentation import PresentationError
+    from postcardscene.runtime.scene_presenter import _read_target
+
+    db, (source, widget, _, sequence) = playback
+    populate(playback, ["a.jpg", "b.jpg", "c.jpg"], kind="portrait_image_pair")
+    with db.transaction() as session:
+        d.get_sequence(session, sequence).mode = mode
+        d.set_photo_picks(session, widget, ("a.jpg", "c.jpg"))
+    planner = DisplayPlanner(db, rng=random.Random(3))
+    first = step(planner)
+    assert set(first.media) == {(source, "a.jpg"), (source, "c.jpg")}
+    if mode == "ordered":
+        assert first.media[0][1] == "a.jpg"
+    step(planner)
+    with db.transaction() as session:
+        d.set_photo_picks(session, widget, ("c.jpg",))
+    assert planner.previous().status == PlanStatus.HISTORY_BOUNDARY
+    assert planner.revalidate(first).status == PlanStatus.INELIGIBLE
+    with pytest.raises(PresentationError):
+        _read_target(db, first, None)
+    assert step(planner).media == ((source, "c.jpg"),)
+    with db.transaction() as session:
+        d.set_photo_picks(session, widget, ())
+    assert planner.next().status == PlanStatus.INELIGIBLE

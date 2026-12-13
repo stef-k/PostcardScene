@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 
 from postcardscene.catalog import ORIENTATIONS, MediaItem, validate_limit
-from postcardscene.domain import Source, Widget
+from postcardscene.domain import Source, Widget, photo_picks
 from postcardscene.filesystem_source import validate_relative_path
 
 IMAGE_WIDGET_KINDS = frozenset({"image", "portrait_image_pair"})
@@ -36,6 +36,13 @@ class ImageSelectionContext:
     source_id: int
     widget_kind: str
     fit: str
+    picks: tuple[str, ...] | None
+
+    def eligible(self):
+        query = _eligible_images(self.source_id)
+        if self.picks is not None:
+            query = query.where(MediaItem.relative_path.in_(self.picks))
+        return query
 
 
 def resolve_image_context(session, widget_id):
@@ -49,7 +56,9 @@ def resolve_image_context(session, widget_id):
         raise ImageSelectionError("Image Source is missing or disabled.")
     if source.kind not in ("local_directory", "mounted_directory"):
         raise ImageSelectionError("Image Source must be a filesystem Source.")
-    return ImageSelectionContext(source.id, widget.kind, configuration["fit"])
+    return ImageSelectionContext(
+        source.id, widget.kind, configuration["fit"], photo_picks(session, widget)
+    )
 
 
 @dataclass(frozen=True)
@@ -120,7 +129,7 @@ def get_selected_image(session, widget_id, source_id, relative_path):
     if source_id != context.source_id:
         return None
     item = session.scalar(
-        _eligible_images(source_id).where(MediaItem.relative_path == relative_path)
+        context.eligible().where(MediaItem.relative_path == relative_path)
     )
     return _snapshot(item) if item is not None else None
 
@@ -142,7 +151,7 @@ def list_selected_images(session, widget_id, *, after_id=0, limit=100):
     for orientation in sorted(ORIENTATIONS):
         rows.extend(
             session.scalars(
-                _eligible_images(context.source_id)
+                context.eligible()
                 .where(MediaItem.orientation == orientation, MediaItem.id > after_id)
                 .order_by(MediaItem.id)
                 .limit(limit)

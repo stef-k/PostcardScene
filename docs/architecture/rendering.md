@@ -90,7 +90,10 @@ Pages accept 1–500 items and a nonnegative `after_id`. The existing
 Source/type/orientation index supports three bounded orientation queries; merging
 at most three pages avoids sorting a whole remaining Source catalog. Row IDs are
 only keyset continuation details, never media identity or playback ordering.
-The schema and indexes remain unchanged at `0008_catalog_requests`.
+For #236 the same context filters both lookup and paging by the Widget’s
+exact names before applying limits. Only whole-source mode omits this filter.
+The presenter repeats the lookup for every member, including both halves of
+a historical pair, before accepting a frame.
 
 Frozen `SelectedImage` records contain only Source ID, canonical relative path,
 expected `size_bytes`/`mtime_ns`, presentation width/height and normalized
