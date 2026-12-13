@@ -327,6 +327,8 @@ def failed_open_worker(connection, policy, *, number):
     ("number", "expected"),
     [
         (errno.EIO, "unavailable"),
+        (errno.ESTALE, "unavailable"),
+        (errno.EACCES, "unavailable"),
         (errno.ETIMEDOUT, "timeout"),
         (errno.ENOENT, "no_picks"),
     ],
@@ -352,3 +354,78 @@ def test_image_open_failure(catalog, listener, monkeypatch, number, expected):
         ]
         for action, items in requests.items()
     } == dict.fromkeys(requests, expected)
+
+
+def disappearing_worker(connection, policy, *, entry):
+    share = policy.allowed_roots[0] / "share"
+    original = os.open
+    opened = False
+
+    def disappear(path, flags, **kwargs):
+        nonlocal opened
+        if entry and path == "a.png" and flags & os.O_PATH:
+            (share / path).unlink()
+        if not entry and path == share.name and flags & os.O_DIRECTORY:
+            if opened:
+                share.rename(share.with_name("offline"))
+            opened = True
+        return original(path, flags, **kwargs)
+
+    with patch.object(os, "open", disappear):
+        mounted_worker(connection, policy)
+
+
+def test_disappearing_entry(catalog, listener, monkeypatch):
+    folder = catalog[2] / "share"
+    folder.mkdir()
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(disappearing_worker, entry=True)
+    )
+    read = partial(photos, "sample", str(folder), kind="mounted_directory")
+    image = Image.new("RGB", (10, 10))
+    image.save(folder / "a.png")
+    image.save(folder / "b.png")
+    reply = read()
+    assert [sample["item"][0] for sample in reply.get("images", [])] == ["b.png"], reply
+    (folder / "b.png").unlink()
+    image.save(folder / "a.png")
+    assert read() == {"error": "limit"}
+
+
+@pytest.mark.parametrize("action", ["check", "check_picks"])
+def test_disappearing_root(catalog, listener, monkeypatch, action):
+    folder = catalog[2] / "share"
+    folder.mkdir()
+    photo = folder / "a.png"
+    Image.new("RGB", (10, 10)).save(photo)
+    item = [photo.name, photo.stat().st_size, photo.stat().st_mtime_ns]
+    read = partial(
+        photos, action, str(folder), candidates=[item], kind="mounted_directory"
+    )
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(disappearing_worker, entry=False)
+    )
+    result = read()
+    folder.with_name("offline").rename(folder)
+    assert result == {"error": "unavailable"}
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    assert read()["images"][0]["item"] == item
+
+
+def test_stale_candidate(catalog, listener, monkeypatch):
+    folder = catalog[2] / "share"
+    folder.mkdir()
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    image = Image.new("RGB", (10, 10))
+    image.save(folder / "a.png")
+    photo = folder / "b.png"
+    image.save(photo)
+    item = [photo.name, photo.stat().st_size, photo.stat().st_mtime_ns]
+    read = partial(photos, path=str(folder), kind="mounted_directory")
+    stale = ["a.png", 1, 2]
+    for action in ("check_picks", "check"):
+        result = read(action, candidates=[stale, item])
+        assert "images" in result, result
+        assert result["images"][0]["item"] == item
+        assert read(action, candidates=[stale])["error"] == "no_picks"
+    assert read("check", candidates=[["../a.png", 1, 2], item]) == {"error": "invalid"}
