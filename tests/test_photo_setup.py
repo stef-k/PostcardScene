@@ -2,7 +2,9 @@
 
 import base64
 import io
+import json
 from threading import Event
+from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
@@ -92,3 +94,37 @@ def test_exact_lookup_and_preview_limits(catalog, listener):
         (root / name).write_bytes(b"bad")
     reply = photos("picks", str(root), candidates=[*broken, "last.png"])
     assert reply["error"] == "limit" and reply["unsupported"] == broken
+
+
+@pytest.mark.parametrize(
+    ("receive_seconds", "decode_seconds", "final"),
+    [
+        (3, 0, {"images": ["sample"]}),
+        (1, 2, {"images": ["sample"]}),
+        (3, 0, {"error": "no_picks"}),
+    ],
+)
+def test_final_pick_batch_timeout(monkeypatch, receive_seconds, decode_seconds, final):
+    now = 0
+    replies = iter([b'{"error":"no_picks"}', json.dumps(final).encode()])
+
+    def receive(limit):
+        nonlocal now
+        now += receive_seconds
+        return next(replies)
+
+    def decode(data):
+        nonlocal now
+        reply = json.loads(data)
+        now += decode_seconds
+        return reply
+
+    sockets = MagicMock()
+    sockets.socket.return_value.__enter__.return_value.recv.side_effect = receive
+    monkeypatch.setattr(photo_client, "socket", sockets)
+    monkeypatch.setattr(photo_client, "json", MagicMock(dumps=json.dumps, loads=decode))
+    monkeypatch.setattr(photo_client, "monotonic", lambda: now)
+    candidates = [[f"{i}.png", 1, 1] for i in range(9)]
+    assert photos("check_picks", "/album", candidates=candidates) == {
+        "error": "timeout"
+    }

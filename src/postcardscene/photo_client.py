@@ -46,8 +46,11 @@ def _request(action, path, recursive, candidates, deadline):
             client.sendall(packet)
             client.settimeout(_remaining(deadline))
             data = client.recv(REPLY_LIMIT + 1)
+            _remaining(deadline)
             if len(data) <= REPLY_LIMIT:
-                return json.loads(data)
+                reply = json.loads(data)
+                _remaining(deadline)
+                return reply
     except TimeoutError:
         return {"error": "timeout"}
     except (OSError, ValueError, RecursionError):
