@@ -215,7 +215,7 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     wait_for(lambda: "Show on frame" in client.get(url).text)
     token = field(client.get(url), "confirm")
     photo.rename(b / "away")
-    assert "approved folder" in post(url, confirm=token).text
+    assert "No eligible picks" in post(url, confirm=token).text
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id == active_id
     (b / "away").rename(photo)
@@ -351,7 +351,7 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     assert "Missing or ineligible" not in review.text
     token = field(review, "confirm")
     moved = good.rename(b / "away")
-    assert "No eligible picks" in post(url, confirm=token).text
+    assert "No supported photos found" in post(url, confirm=token).text
     assert snapshot(db, active)[1].active_sequence_id == active
     moved.rename(good)
 
