@@ -39,18 +39,21 @@ parallel spacing system or speculative component classes.
 
 Make the first presentation and everyday content changes discoverable from the
 authenticated control interface. Guide users through browsing an approved local
-or mounted directory, inspecting eligible items, selecting a whole directory
-and previewing representative media. Keep direct path entry and advanced forms
+or mounted directory, inspecting eligible items, adding whole folders or
+individual photos across folders, and previewing representative media. Keep
+direct path entry and advanced forms
 available. The common path does not require a separate editing visit for every
 composition object.
 
 Keep draft edits isolated from the active presentation, including its shared
-dependencies. Browsing, previewing, saving an inactive draft, cancelling and
-failed validation leave playback unchanged. Admin UI, errors and previews stay
-on the control device. Make activation an explicit confirmation separate from
-preview and draft save. Respect scheduled Sleep and allow a brief black frame at
-the switch. Distinguish configured selection from confirmed playback, and label
-unavailable or stale status honestly.
+dependencies. Use the same setup flow locally and remotely. Remote admin UI,
+errors and previews stay on the phone or computer and leave playback unchanged.
+Explicit local setup temporarily uses the appliance display and suppresses
+playback and audio. Provide a visible return action that leaves the active
+selection intact. Make activation an explicit confirmation separate from
+preview and inactive save. Respect scheduled Sleep and allow a brief black
+frame at the switch. Distinguish configured selection from confirmed playback,
+and label unavailable or stale status honestly.
 
 Use short inline guidance and actionable empty/error states. Link to the exact
 help section for tasks that need more explanation, such as an unavailable NAS or
