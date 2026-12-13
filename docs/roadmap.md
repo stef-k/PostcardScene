@@ -329,20 +329,25 @@ V1/V2 provider integrations must extend this security/privacy model for outbound
 Before V0 release, validate the ordinary journey from first login to a visible
 presentation, then changing content, checking what is playing or why it is not,
 setting the schedule and recovering from an unavailable source. The guided path
-uses a bounded picker for whole directories under approved local or mounted
-roots, representative media preview and the existing composition model. Show the
+uses one bounded picker to add whole folders or individual photos from multiple
+approved local or already-mounted SMB/NFS folders to a presentation. Provide
+representative preview and reuse the existing composition model. Show the
 configured selection separately from confirmed playback or unknown state.
 
-Use the authenticated web control plane from a separate device. Browsing,
-previewing, saving an inactive draft, cancelling or failing validation must not
-change active playback, even when the draft starts with shared dependencies.
-Administrative UI and previews stay off the public display. Activation requires
-separate confirmation, respects scheduled Sleep and may briefly show black.
+Use the same authenticated setup interface either locally on the appliance or
+remotely from a phone or computer. Remote browsing, preview, inactive save,
+cancellation and failed validation leave playback untouched and never show
+admin UI on the appliance display. Explicitly entering local setup temporarily
+uses that display and suppresses playback and audio. Leaving setup without
+activation preserves the existing presentation. Draft edits never mutate the
+active presentation, even when starting from shared dependencies. Activation
+requires separate confirmation, respects scheduled Sleep and may briefly show
+black.
 
 Validate desktop and narrow/mobile use, keyboard access and contextual help. The
 [V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211) owns
 acceptance after #10 and #11 close and before the final documentation and release
-gates. Persistent item selection, folder-name conventions and richer provider
+gates. Folder-name conventions, broader item selection and richer provider
 setup remain [post-V0 source work](https://github.com/stef-k/PostcardScene/issues/209).
 Portable packages and SSH content deployment belong to
 [separate post-V0 planning](https://github.com/stef-k/PostcardScene/issues/213).
