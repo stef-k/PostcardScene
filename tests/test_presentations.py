@@ -269,3 +269,50 @@ def test_pick_review_missing_and_confirmation(journey):
         assert read_playback_settings(session).active_sequence_id is None
     renamed.rename(a / "red.png")
     show(client, post, url)
+    source_id = snapshot(db, int(url.split("/")[-1]))[0].source_id
+    renamed = (a / "red.png").rename(a / "other.png")
+    post(f"/sources/{source_id}/refresh")
+    wait_for(lambda: "No eligible picks" in client.get(url).text)
+    page = client.get(url).text
+    assert "Selected for the frame" in page and "Check again" in page
+    assert "red.png · Missing or ineligible" in page
+    assert "Show on frame" not in page
+    renamed.rename(a / "red.png")
+    post(f"/sources/{source_id}/refresh")
+    wait_for(lambda: "Check again" not in client.get(url).text)
+    assert "Missing or ineligible" not in client.get(url).text
+
+
+def test_large_folder_exact_lookup_and_draft_retention(journey):
+    client, post, _, _, _, a, _ = journey
+    photo = (a / "red.png").read_bytes()
+    for i in range(610):
+        (a / f"{i}.png").write_bytes(photo)
+    data = draft(a, explicit="yes")
+    listing = post(**data, action="choose").text
+    outside = next(f"{i}.png" for i in range(610) if f'value="{i}.png"' not in listing)
+    picks = re.findall(r'name="pick" value="([^"]+)"', listing)[:10]
+    found = post(**data, pick=picks, action="add", exact=outside)
+    picks.append(outside)
+    for page in (
+        found,
+        post(**data, pick=picks, action="choose"),
+        post(**data, pick=picks, action="add", exact="../bad.png"),
+        post(**(data | {"dwell": 0}), pick=picks),
+    ):
+        assert all(f'value="{name}" checked' in page.text for name in picks)
+    too_many = [f"{i}{'é' * 110}.png" for i in range(65)]
+    error = post(**data, pick=too_many, action="review")
+    assert "up to 64" in error.text and all(
+        f'value="{name}" checked' in error.text for name in too_many
+    )
+    saved = save(post, data | {"pick": [*picks, "gone.png"]})
+    # The first full catalog scan needs multiple metadata batches.
+    deadline = monotonic() + 30
+    while client.get(saved.request.path).text.count(" · Missing or ineligible") != 1:
+        assert monotonic() < deadline
+        sleep(0.1)
+    show(client, post, saved.request.path)
+    review = client.get(saved.request.path).text
+    assert "Some picks are missing" in review and "gone.png · Missing" in review
+    assert all(f">{name}</li>" in review for name in picks)

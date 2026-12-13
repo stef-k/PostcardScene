@@ -18,7 +18,7 @@
         <input type="hidden" name="recursive" value="no">
         <p class="text-break">{{ form.path.data }} · This folder only</p>
         <fieldset class="mb-3">
-          <legend class="h5">Individual photos · Choose up to eight</legend>
+          <legend class="h5">Individual photos · Choose up to {{ max_picks }}</legend>
           <p>Uncheck a photo to remove it. Only checked photos will be included.</p>
           {% for name in form.picks %}
           <label class="d-block text-break"><input type="checkbox" name="pick" value="{{ name }}" checked> {{ name }}
@@ -30,9 +30,14 @@
           <label class="d-block text-break"><input type="checkbox" name="pick" value="{{ name }}"> {{ name }}</label>
           {% endfor %}
           {% if not names %}<p>No photo candidates found in this listing.</p>{% endif %}
-          {% if partial %}<p>Partial list. Try a smaller folder for other photos.</p>{% endif %}
+          {% if partial %}<p>Partial list. Add other photos by exact file name.</p>{% endif %}
           {% endif %}
         </fieldset>
+        <label for="exact" class="form-label">Exact photo file name, including extension</label>
+        <div class="input-group mb-3">
+          <input class="form-control" id="exact" name="exact" maxlength="255" value="{{ exact }}">
+          <button class="btn btn-theme" name="action" value="add" formnovalidate>Add photo</button>
+        </div>
         <button class="btn btn-theme mb-2" name="action" value="review" formnovalidate>Review picks</button>
         <button class="btn btn-theme mb-2" name="action" value="choose" formnovalidate>Browse photos</button>
         <button class="btn btn-theme mb-2" name="action" value="whole" formnovalidate>Clear picks and use whole folder</button>

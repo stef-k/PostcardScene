@@ -79,3 +79,16 @@ def test_exact_sample_skips_unavailable_members_only(catalog, listener):
     assert checked["images"] == [sample]
     for paths in ([], ["../photo.png"], ["movie.mp4"]):
         assert photos("picks", str(root), candidates=paths)["error"] == "invalid"
+
+
+def test_exact_lookup_and_preview_limits(catalog, listener):
+    root = catalog[2]
+    Image.new("RGB", (20, 10)).save(root / "last.png")
+    (root / "link.png").symlink_to(root / "last.png")
+    assert photos("lookup", str(root), candidates="link.png")["names"] == []
+    assert photos("lookup", str(root), candidates="../last.png")["error"] == "invalid"
+    broken = [f"{i}.jpg" for i in range(8)]
+    for name in broken:
+        (root / name).write_bytes(b"bad")
+    reply = photos("picks", str(root), candidates=[*broken, "last.png"])
+    assert reply["error"] == "limit" and reply["unsupported"] == broken

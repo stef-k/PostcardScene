@@ -24,9 +24,11 @@ to display the selected content.
 2. Browse an approved root or enter an absolute local path. Opening a folder
    selects it. Use normal directories without links. For the whole folder,
    choose whether to include subfolders. Or select **Choose individual photos**
-   and check up to eight names in this folder. **Review picks** shows your
-   choices. Uncheck names to remove them or use **Browse photos** to add more.
-   The list covers up to 512 entries. Preview checks whether samples can open.
+   and check up to 64 photos in this folder. The list covers up to 512 entries.
+   For an unlisted photo, enter its exact file name including the extension
+   and choose **Add photo**. **Review picks** shows your choices. Uncheck
+   names to remove them or use **Browse photos** to add more. If you exceed
+   the limit, all picks stay checked so you can choose which to remove.
 3. Name the presentation, choose Fit (whole photo) or Fill (center crop),
    set 1–86400 seconds per photo and choose ordered or shuffled playback.
    **Preview photos** shows up to two oriented samples in a 16:9 frame here.
@@ -43,8 +45,10 @@ to display the selected content.
 
 Whole folders include new eligible photos after refresh. Individual picks
 stay with their original folder and names, including in **Edit a copy**.
-A missing or renamed pick is skipped. If all are missing, the presentation
-has no eligible photos. Restore the original names and refresh the Source.
+After a successful refresh, **Review** marks missing or ineligible picks
+even on the selected presentation. Playback skips them. If all are missing,
+the presentation has no eligible photos. Restore the original names and
+refresh the Source.
 Replacing a file at the same name replaces the photo shown. To switch folders
 in a copy, clear the picks first.
 

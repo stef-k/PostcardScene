@@ -12,6 +12,7 @@ from postcardscene.image_selection import (
     list_selected_images,
     validate_image_configuration,
 )
+from postcardscene.photo_picks import MAX_CANDIDATES, MAX_PICKS
 from postcardscene.playback_configuration import (
     Eligibility,
     _read_scene,
@@ -99,25 +100,37 @@ def preparation(session, saved):
         return (
             "Preparing photos. Check again shortly. If this persists, check the runtime.",
             (),
+            (),
         )
     if not _ready(state):
         return (
             "Check folder access and refresh the folder under Advanced → Sources.",
             (),
+            (),
         )
-    selected, _ = list_selected_images(session, saved.widget_id, limit=8)
+    picks = saved.choices.picks
+    limit = MAX_PICKS if picks is not None else MAX_CANDIDATES
+    selected, _ = list_selected_images(session, saved.widget_id, limit=limit)
+    unavailable = set(picks or ()) - {item.relative_path for item in selected}
     if not selected:
         if saved.choices.picks is not None:
             return (
                 "No eligible picks. Restore missing or renamed photos at their original names and refresh under Advanced → Sources.",
                 (),
+                unavailable,
             )
         return (
             "No eligible photos. Add supported images and refresh under Advanced → Sources.",
             (),
+            (),
         )
-    return None, tuple(
-        (item.relative_path, item.size_bytes, item.mtime_ns) for item in selected
+    return (
+        None,
+        tuple(
+            (item.relative_path, item.size_bytes, item.mtime_ns)
+            for item in selected[:MAX_CANDIDATES]
+        ),
+        unavailable,
     )
 
 

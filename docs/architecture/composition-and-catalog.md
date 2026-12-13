@@ -100,7 +100,7 @@ Migration `0015_photo_picks` defaults existing and new Widgets to
 The Widget supplies Source identity. Catalog deletion has no effect on picks.
 An empty explicit set selects nothing.
 
-Allow up to eight unique canonical direct-child image names, each at most
+Allow up to 64 unique canonical direct-child image names, each at most
 255 UTF-8 bytes. Preserve case and Unicode. Exclude CR and LF because browser
 forms normalize line breaks. Reject Source kind, path or recursion changes
 while referenced by an explicit Widget. Reject reassigning that Widget or

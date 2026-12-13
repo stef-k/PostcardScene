@@ -29,7 +29,7 @@ def test_photo_authority_cannot_be_reassigned(catalog):
             ["a/b.jpg"],
             ["clip.mp4"],
             ["x.jpg"] * 2,
-            [f"{i}.jpg" for i in range(9)],
+            [f"{i}.jpg" for i in range(65)],
         ):
             with pytest.raises(d.DomainError):
                 d.set_photo_picks(session, widget.id, invalid)

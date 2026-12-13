@@ -24,7 +24,7 @@ from postcardscene import domain
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import photos
-from postcardscene.photo_picks import validate_picks
+from postcardscene.photo_picks import MAX_PICKS, validate_picks
 from postcardscene.presentations import (
     Choices,
     preparation,
@@ -181,16 +181,32 @@ def edit_folder(form):
 
 def edit_picks(form, action):
     form.recursive.data = "no"
+    form.picks = request.form.getlist("pick")
     if not form.path.data or len(form.path.data) > 4096:
         return editor_page(form, error="invalid")
-    form.picks = ()
     try:
-        form.picks = validate_picks(request.form.getlist("pick"))
+        form.picks = validate_picks(form.picks)
     except ValueError:
         return editor_page(
             form,
-            notice="Choose up to eight distinct photos from this folder. Browse photos to try again.",
+            notice=f"Choose up to {MAX_PICKS} distinct photos from this folder. Uncheck unwanted names and try again.",
         )
+    if action == "add":
+        name = request.form.get("exact", "")
+        reply = read_photos("lookup", form.path.data, candidates=name)
+        if "error" in reply:
+            return editor_page(form, exact=name, **reply)
+        if not reply["names"]:
+            return editor_page(
+                form, exact=name, notice="Photo not found. Check the exact file name."
+            )
+        if name not in form.picks:
+            form.picks = (*form.picks, name)
+        if len(form.picks) > MAX_PICKS:
+            return editor_page(
+                form, notice=f"Choose up to {MAX_PICKS} photos. Uncheck unwanted names."
+            )
+        return editor_page(form)
     if action == "choose":
         return editor_page(form, **read_photos("list_photos", form.path.data))
     if not form.picks:
@@ -224,11 +240,16 @@ def preview(form):
 
 def editor_page(form, **context):
     return render_template(
-        "presentation_edit.html", form=form, roots=roots(), errors=ERRORS, **context
+        "presentation_edit.html",
+        form=form,
+        max_picks=MAX_PICKS,
+        roots=roots(),
+        errors=ERRORS,
+        **context,
     )
 
 
-def activate(saved, active, candidates):
+def activate(saved, active, candidates, unavailable):
     if request.form.get("confirm") != fingerprint((saved, active)):
         return CHANGED
     choices = saved.choices
@@ -241,7 +262,7 @@ def activate(saved, active, candidates):
         if (
             current != saved
             or read_playback_settings(session).active_sequence_id != active
-            or preparation(session, current) != (None, candidates)
+            or preparation(session, current) != (None, candidates, unavailable)
         ):
             return CHANGED
         select_sequence(session, saved.id)
@@ -254,9 +275,9 @@ def review(identity):
     with database().transaction() as session:
         saved = saved_presentation(session, identity)
         active = read_playback_settings(session).active_sequence_id
-        reason, candidates = preparation(session, saved)
+        reason, candidates, unavailable = preparation(session, saved)
     if request.method == "POST" and not reason:
-        reason = activate(saved, active, candidates)
+        reason = activate(saved, active, candidates, unavailable)
         if not reason:
             flash("Selection saved. Playback has not been verified.")
             return redirect(url_for(".review", identity=identity))
@@ -265,10 +286,6 @@ def review(identity):
         saved=saved,
         active=active,
         reason=reason,
-        unavailable=(
-            set(saved.choices.picks) - {item[0] for item in candidates}
-            if saved.choices.picks and candidates
-            else ()
-        ),
+        unavailable=unavailable,
         marker=fingerprint((saved, active)),
     )

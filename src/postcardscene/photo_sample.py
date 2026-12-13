@@ -21,7 +21,7 @@ from postcardscene.filesystem_source import (
 )
 from postcardscene.mounted_source import _network_mount_covers
 from postcardscene.panel_client import decode_packet
-from postcardscene.photo_picks import validate_picks
+from postcardscene.photo_picks import MAX_CANDIDATES, validate_picks
 
 MAX_DIRECTORY_DEPTH = 16
 
@@ -122,12 +122,23 @@ class Folder:
             names.append(name)
         return {"names": names, "partial": self.truncated}
 
+    def lookup(self, fd, name):
+        validate_picks([name])
+        if _network_mount_covers(self.root / name, self.mounts):
+            raise SourceUnavailable
+        try:
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return {"names": []}
+        return {"names": [name] if stat.S_ISREG(info.st_mode) else []}
+
     def picks(self, fd, paths, expected=None):
         if not validate_picks(paths):
             raise InvalidSource
         images = []
         missing = []
         unsupported = []
+        attempts = 0
         for name in paths:
             if _network_mount_covers(self.root / name, self.mounts):
                 raise SourceUnavailable
@@ -140,6 +151,10 @@ class Folder:
                     raise InvalidSource
                 if len(images) == 2:
                     continue
+                if attempts >= MAX_CANDIDATES:
+                    self.truncated = True
+                    continue
+                attempts += 1
                 data = _decode(self.policy, self.config, item, self.mounts)
             except (FileNotFoundError, InvalidSource):
                 missing.append(name)
@@ -175,7 +190,7 @@ class Folder:
     def sample(self, candidates):
         images = []
         for index, candidate in enumerate(candidates):
-            if index >= 8:
+            if index >= MAX_CANDIDATES:
                 self.truncated = True
                 break
             try:
@@ -200,10 +215,15 @@ class Folder:
             fd = stack.enter_context(_open_directory("/"))
             for part in self.root.parts[1:]:
                 fd = stack.enter_context(_open_directory(part, parent=fd))
+            if action == "lookup":
+                return self.lookup(fd, candidates)
             if action == "picks":
                 return self.picks(fd, candidates)
             if action in ("check", "check_picks"):
-                if type(candidates) is not list or not 1 <= len(candidates) <= 8:
+                if (
+                    type(candidates) is not list
+                    or not 1 <= len(candidates) <= MAX_CANDIDATES
+                ):
                     raise InvalidSource
                 self.has_files = True
                 if action == "check_picks":
