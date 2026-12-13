@@ -127,6 +127,40 @@ local override expiry, without claiming actual runtime/panel state. Errors are
 sanitized; there are no probes, runtime commands, schema or scheduler additions.
 See [operations](../operations/runtime.md#weekly-schedule-and-temporary-overrides).
 
+## Remote photo setup (#235)
+
+Authenticated Presentations forms carry one local folder per editor tab, within
+the control origin's existing POST size and CSRF limits. Browse, sample, save
+and confirmation use POST. The web UID never opens media. It asks RuntimeHost
+through a separate private `/run/postcardscene/photos.sock` with the same
+directory, socket modes, peer credentials and stale endpoint checks as #113.
+The panel protocol stays unchanged. One request and one reply per Linux
+seqpacket connection, UTF-8 JSON capped at 32 KiB in and 128 KiB out.
+Only list child folders, sample photos or check a bounded catalog sample.
+No arbitrary file fetch, display, mount, catalog or playback action.
+
+A serial runtime listener delegates each read to a disposable process with
+a four-second deadline, bounded kill/join and memory limit. Runtime supplies
+its own allowed roots. Apply #22 validation and descriptor-relative no-follow
+directory traversal, excluding network mounts. As with playback, operators
+must keep local roots local and control mount topology. Inspect at most 512
+entries, 16 levels and eight image candidates, returning up to 32 child folders
+or two JPEG samples at most 320 pixels per side. Use #23 suffix classification,
+pinned regular file size/mtime checks and EXIF orientation. Restrict decoding
+to common browser photo formats. Deliver only re-encoded samples inline in the
+no-store admin response, with Fit/Fill in a representative 16:9 viewport.
+Distinguish invalid scope, unavailable storage, empty, unsupported, exceeded
+bounds and runtime failure. No durable preview, helper URL or original bytes.
+
+Save rechecks the sample before a short atomic write. Only an unchanged,
+ready local Source may be shared. Queue new Sources through #52 in the same
+transaction. Each save owns fresh image Widget, single Scene with explicit
+dwell and Sequence. Confirmation checks the reviewed settings, ready catalog
+and a fresh pinned decode outside transactions, then compares the snapshot
+again under the SQLite writer before setting active Sequence. No selection
+on uncertainty. Normal playback boundaries and scheduled suppression still
+apply. A successful sample cannot guarantee future storage or browser decode.
+
 ## Local panel control (#113)
 
 The runtime owns `/run/postcardscene/panel-control.sock`: Linux AF_UNIX

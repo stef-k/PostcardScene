@@ -204,6 +204,7 @@ can paint provisionally before playback commits them.
 
 The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status socket](architecture/control-plane-and-security.md#local-panel-control-113).
+For guided setup #235 adds a separate [read-only photo socket](architecture/control-plane-and-security.md#remote-photo-setup-235).
 After a crash #127 permits reclaiming a verified abandoned endpoint before
 panel startup.
 
