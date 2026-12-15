@@ -54,6 +54,10 @@ def restorable(staging, built):
             )
     finally:
         database.engine.dispose()
+    return publish_snapshot(scratch, path)
+
+
+def publish_snapshot(scratch, path):
     (scratch / path.name).unlink()
     source = archive.build(
         scratch,

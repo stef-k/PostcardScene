@@ -23,9 +23,12 @@ from test_runtime_schedule import (
     wait_for,
 )
 
-from postcardscene import domain, photo_client
+from postcardscene import domain, guided_photos, photo_client
+from postcardscene.accounts import Administrator
 from postcardscene.catalog import MediaCatalogState
+from postcardscene.filesystem_source import PathPolicy
 from postcardscene.operating_schedule import replace_operating_schedule
+from postcardscene.photo_drafts import Conflict, Drafts
 from postcardscene.presentations import presentation
 from postcardscene.settings import read_playback_settings, set_active_sequence
 
@@ -126,6 +129,36 @@ def verify_rollback(db, post, data, preview):
         assert conn.scalar(text("SELECT count(*) FROM scene WHERE name='B'")) == 0
 
 
+def grouped_inactive(db, a, b, progress):
+    with db.transaction() as session:
+        login = session.get(Administrator, 1).session_id
+    book = Drafts(db, PathPolicy([a.parent]), login)
+    draft = book.rename(book.create().summary, "Grouped")
+    first = book.add(draft.summary, "local_directory", str(a), picks=["blue.png"])
+    second = book.add(first.summary, "local_directory", str(b))
+    preview = guided_photos.preview(book, second.summary)
+    progress()
+    target, _ = guided_photos.save(book, second.summary, preview.proof)
+    progress()
+    wait_for(lambda: not guided_photos.saved_review(book, target)[0].reason)
+    saved, proof = guided_photos.saved_review(book, target)
+    photo = b / "yellow.png"
+    moved = photo.rename(b / "absent")
+    try:
+        with pytest.raises(guided_photos.ConfirmationError):
+            guided_photos.show(book, target, proof)
+    finally:
+        moved.rename(photo)
+    progress()
+    with db.transaction(write=True) as session:
+        domain.get_widget(session, saved.groups[-1].saved.widget_id).configuration = {
+            "fit": "cover"
+        }
+    with pytest.raises(Conflict):
+        guided_photos.show(book, target, proof)
+    progress()
+
+
 def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     from test_mounted_photos import verify_stalled_reader
 
@@ -185,6 +218,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
         and other.widget_id != original[0].widget_id
     )
     progress()
+    grouped_inactive(db, a, b, progress)
     second = save(post, data)
     assert "Saved inactive" in second.text
     progress()

@@ -1,0 +1,225 @@
+"""Grouped control operations against the real disposable reader."""
+
+import base64
+import io
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+from PIL import Image
+from sqlalchemy import select
+from test_mounted_photos import mounted_worker
+from test_photo_drafts import LOCAL
+from test_photo_drafts import book as book
+from test_photo_setup import listener as listener
+
+from postcardscene import domain as d
+from postcardscene import guided_photos as guided
+from postcardscene import photo_drafts
+from postcardscene.catalog import MediaCatalogState
+from postcardscene.catalog_reconciliation import reconcile_filesystem_source
+from postcardscene.photo_drafts import Conflict, StorageError
+from postcardscene.photo_overlap import GroupFailure
+from postcardscene.runtime import photo_listener
+from postcardscene.settings import read_playback_settings
+
+
+def named(book):
+    return book.rename(book.create().summary, "Album").summary
+
+
+def photo(path):
+    Image.new("RGB", (24, 32), "red").save(path)
+
+
+def direct(catalog):
+    db, identity, root, policy = catalog
+    with db.transaction() as session:
+        source = d.get_source(session, identity)
+        source.configuration = dict(path=str(root), recursive=False)
+    photo(root / "available.jpg")
+    reconcile_filesystem_source(db, identity, policy)
+
+
+@pytest.mark.parametrize("whole_first", [True, False])
+def test_partial_exact_retention_and_return(catalog, book, listener, whole_first):
+    db, source, root, policy = catalog
+    direct(catalog)
+    picks = ("available.jpg", "missing.jpg")
+    order = (None, picks) if whole_first else (picks, None)
+    expected = named(book)
+    for names in order:
+        expected = book.add(expected, LOCAL, str(root), picks=names).summary
+    initial = guided.preview(book, expected)
+    (pair,) = initial.comparisons
+    assert pair.status == "partial" and not initial.proof
+    assert pair.covered == picks[:1]
+    with pytest.raises(d.DomainError):
+        guided.decide(book, expected, pair, "broader")
+    draft = guided.decide(book, expected, pair, "both")
+    reviewed = guided.preview(book, draft.summary)
+    assert len(reviewed.samples) == 2 and reviewed.proof
+    target, _ = guided.save(book, draft.summary, reviewed.proof)
+    saved, proof = guided.saved_review(book, target)
+    assert [g.saved.choices.picks for g in saved.groups] == list(order)
+    assert saved.groups[pair.narrow].unavailable == ("missing.jpg",)
+    guided.show(book, target, proof)
+    current, _ = guided.saved_review(book, target)
+    assert current.active == target
+    duplicate = book.create(copy=current)
+    assert duplicate.content.groups == draft.content.groups
+    book.delete(duplicate.summary)
+    (root / "available.jpg").rename(root / "other.jpg")
+    with pytest.raises(guided.ConfirmationError):
+        guided.show(book, target, guided.saved_review(book, target)[1])
+    (root / "other.jpg").rename(root / "available.jpg")
+    photo(root / "missing.jpg")
+    reconcile_filesystem_source(db, source, policy)
+    updated, _ = guided.saved_review(book, target)
+    assert {row[0] for row in updated.groups[pair.narrow].candidates} == set(picks)
+
+
+def test_first_use_mixed_rollback_and_retry(catalog, book, listener, monkeypatch):
+    db, identity, root, _ = catalog
+    with db.transaction() as session:
+        d.remove_source(session, identity)
+    share = root / "share"
+    share.mkdir()
+    photo(share / "x.jpg")
+    photo(root / "sibling.jpg")
+    photo(root / "last.jpg")
+    names = tuple(f"{i}.jpg" for i in range(100)) + ("last.jpg",)
+    local = book.add(named(book), LOCAL, str(root), picks=names)
+    draft = book.add(local.summary, "mounted_directory", str(share))
+    with pytest.raises(GroupFailure, match="unavailable") as error:
+        guided.preview(book, draft.summary)
+    assert error.value.index == 1
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    result = guided.preview(book, draft.summary)
+    assert [row[0][0] for row in result.samples] == ["last.jpg", "x.jpg"]
+    assert Image.open(io.BytesIO(base64.b64decode(result.samples[0][1]))).size == (
+        320,
+        180,
+    )
+    limit = 4 << 30
+    sizes = iter((limit, limit + 4096, limit - 4096, limit))
+    monkeypatch.setattr(photo_drafts, "database_bytes", lambda _: next(sizes))
+    with pytest.raises(StorageError):
+        guided.save(book, draft.summary, result.proof)
+    assert book.resume(draft.summary.id) == draft
+    with db.transaction() as session:
+        for model in [d.Source, d.Widget, d.Scene, d.Sequence, MediaCatalogState]:
+            assert session.scalar(select(model)) is None
+    target, _ = guided.save(book, draft.summary, result.proof)
+    saved, _ = guided.saved_review(book, target)
+    assert saved.active is None and all(item.reason for item in saved.groups)
+    assert set(saved.groups[0].saved.choices.picks) == set(names)
+    assert not book.page()
+    with pytest.raises(Conflict):
+        guided.save(book, draft.summary, result.proof)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_recursive_consolidation_and_removal(book, catalog, listener, reverse):
+    root = catalog[2]
+    coast = root / "Coast"
+    nested = coast / "May"
+    other = root / "Coastline"
+    nested.mkdir(parents=True)
+    other.mkdir()
+    photo(nested / "a.png")
+    photo(other / "b.png")
+    paths = [coast, other, nested]
+    expected = named(book)
+    for folder in paths[:: -1 if reverse else 1]:
+        expected = book.add(
+            expected, LOCAL, str(folder), recursive=folder == coast
+        ).summary
+    (pair,) = guided.compare(book, expected)
+    assert pair.status == "proven"
+    accepted = guided.decide(book, expected, pair, "broader")
+    assert [g.folder.path for g in guided.preview(book, accepted.summary).groups] == [
+        str(coast),
+        str(other),
+    ]
+    restored = book.remove(accepted.summary, pair.broad)
+    assert not restored.content.decisions
+    assert str(nested) in {g.folder.path for g in restored.content.groups}
+
+
+def test_recreated_source_before_preview_and_in_writer(
+    book, catalog, listener, monkeypatch
+):
+    db, identity, root, policy = catalog
+    direct(catalog)
+    draft = book.add(named(book), LOCAL, str(root))
+    result = guided.preview(book, draft.summary)
+    original = book.writer
+
+    def replace_before_commit():
+        with db.transaction() as session:
+            d.remove_source(session, identity)
+            assert (
+                d.create_source(
+                    session,
+                    name="Photos",
+                    kind=LOCAL,
+                    configuration=dict(path=str(root), recursive=False),
+                ).id
+                == identity
+            )
+        reconcile_filesystem_source(db, identity, policy)
+        return original()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(book, "writer", replace_before_commit)
+        with pytest.raises(Conflict):
+            guided.save(book, draft.summary, result.proof)
+    assert book.resume(draft.summary.id).conflicts == (0,)
+    with pytest.raises(Conflict):
+        guided.preview(book, draft.summary)
+    removed = book.remove(draft.summary, 0)
+    fresh = book.add(removed.summary, LOCAL, str(root))
+    assert fresh.content.groups != draft.content.groups and not fresh.conflicts
+
+
+@pytest.mark.parametrize("race", ["save", "change", "rename", "delete", "preview"])
+def test_late_results_and_consumption(book, catalog, listener, monkeypatch, race):
+    db, _, root, _ = catalog
+    photo(root / "one.png")
+    draft = book.add(named(book), LOCAL, str(root))
+    expected = draft.summary
+    proof = guided.preview(book, expected).proof
+    # Pause after IPC and before revalidation. Both callers use independent transactions.
+    original = guided.probe_groups
+    barrier = Barrier(2, timeout=10)
+
+    def delayed(*args):
+        samples = original(*args)
+        barrier.wait()
+        barrier.wait()
+        return samples
+
+    monkeypatch.setattr(guided, "probe_groups", delayed)
+    with ThreadPoolExecutor(1) as pool:
+        future = (
+            pool.submit(guided.preview, book, expected)
+            if race == "preview"
+            else pool.submit(guided.save, book, expected, proof)
+        )
+        barrier.wait()
+        monkeypatch.setattr(guided, "probe_groups", original)
+        if race == "save":
+            guided.save(book, expected, proof)
+        elif race == "delete":
+            book.delete(expected)
+        elif race == "rename":
+            book.rename(expected, "renamed")
+        else:
+            book.change(expected, seconds="?")
+        barrier.wait()
+        with pytest.raises(Conflict):
+            future.result()
+    with db.transaction() as session:
+        assert len(session.scalars(select(d.Sequence)).all()) == int(race == "save")
+        assert read_playback_settings(session).active_sequence_id is None

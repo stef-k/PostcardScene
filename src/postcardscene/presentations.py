@@ -266,24 +266,35 @@ def save_groups(database, selection, policy, *, name, fit, dwell, mode):
     with database.transaction(write=True) as session:
         if review_groups(session, selection.submitted, policy) != selection:
             raise d.DomainError("Folder coverage changed. Review the selection again.")
-        sources = {}
-        for group in selection.groups:
-            folder = group.folder
-            if folder in sources:
-                continue
-            identity = folder.source_id
-            if not ready(session.get(MediaCatalogState, identity)):
-                source = d.create_source(
-                    session,
-                    name=name,
-                    kind=folder.kind,
-                    configuration=dict(path=folder.path, recursive=folder.recursive),
-                )
-                identity = source.id
-                queue_catalog_refresh(session, identity)
-            sources[folder] = identity
-        members = [(sources[g.folder], g.picks) for g in selection.groups]
-        return _compose(session, name, fit, dwell, mode, members)
+        return compose_groups(
+            session, selection.groups, name=name, fit=fit, dwell=dwell, mode=mode
+        )
+
+
+def compose_groups(session, groups, *, name, fit, dwell, mode, refresh=()):
+    """Write already resolved groups inside the caller's serialized transaction."""
+    sources = {}
+    for group in groups:
+        folder = group.folder
+        if folder in sources:
+            continue
+        identity = folder.source_id
+        if (
+            identity is None
+            or folder in refresh
+            or not ready(session.get(MediaCatalogState, identity))
+        ):
+            source = d.create_source(
+                session,
+                name=name,
+                kind=folder.kind,
+                configuration=dict(path=folder.path, recursive=folder.recursive),
+            )
+            identity = source.id
+            queue_catalog_refresh(session, identity)
+        sources[folder] = identity
+    members = [(sources[g.folder], g.picks) for g in groups]
+    return _compose(session, name, fit, dwell, mode, members)
 
 
 def _compose(session, name, fit, dwell, mode, members):
@@ -317,7 +328,28 @@ class ConfirmationError(ValueError):
     """An incomplete or failed external check. Never proceed to another batch."""
 
 
-def activate_review(database, review, check_batch, *, deadline=None):
+def check_batch(read_photos, client, saved, batch, deadline):
+    choices = saved.choices
+    action = "check" if choices.picks is None else "check_picks"
+    result = read_photos(
+        action,
+        choices.path,
+        choices.recursive,
+        batch,
+        kind=saved.kind,
+        deadline=deadline,
+        client=client,
+    )
+    if result.get("images"):
+        return tuple(result["images"][0]["item"])
+    if result.get("error") == "unsupported":
+        return UNSUPPORTED_BATCH
+    if result.get("error") == "no_picks":
+        return None
+    raise ConfirmationError(result["error"])
+
+
+def activate_review(database, review, check_batch, *, deadline=None, authorize=None):
     """Require one fresh identity per group within a shared five-second budget.
 
     The storage adapter returns a matched triple, None for missing candidates
@@ -329,6 +361,8 @@ def activate_review(database, review, check_batch, *, deadline=None):
     if review.reason or not review.groups:
         raise ConfirmationError("invalid")
     with database.transaction() as session:
+        if authorize:
+            authorize(session)
         if review_saved(session, review.id) != review:
             raise ConfirmationError("changed")
     if monotonic() >= deadline:
@@ -350,6 +384,8 @@ def activate_review(database, review, check_batch, *, deadline=None):
         else:
             raise ConfirmationError(exhausted)
     with database.transaction(write=True, nowait=True) as session:
+        if authorize:
+            authorize(session)
         if review_saved(session, review.id) != review:
             raise ConfirmationError("changed")
         if monotonic() >= deadline:

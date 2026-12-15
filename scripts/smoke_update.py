@@ -132,7 +132,10 @@ def update_drill(
     upgraded["application_settings"][0].extend((0, 0))
     for widget in upgraded["widget"]:
         widget.append("whole")
-    assert json.loads(state("snapshot")) == upgraded
+    actual = json.loads(state("snapshot"))
+    tokens = {bytes.fromhex(row.pop()) for row in actual["source"]}
+    assert len(tokens) == len(upgraded["source"]) and all(len(t) == 32 for t in tokens)
+    assert actual == upgraded
     assert all(p.read_bytes() == data for p, data in preserved.items())
     assert all(p.read_bytes() == data for p, data in pairs.items())
     assert len(list(destination.glob("*.tar.gz"))) >= 1

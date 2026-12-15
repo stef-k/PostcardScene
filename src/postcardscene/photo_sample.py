@@ -44,6 +44,8 @@ class ReadBudget:
         self.snapshot = None
         self.mounts = {}
         self.coverage = {}
+        self.group_mounts = []
+        self.frame_fit = None
 
     def refresh_mounts(self):
         """Recheck every observed path when the worker's mount table changes."""
@@ -60,8 +62,8 @@ class ReadBudget:
     def accept(self, action):
         if self.actions is None:
             self.actions = (
-                ("sample", "picks")
-                if action in ("sample", "picks")
+                ("sample", "picks", "group")
+                if action in ("sample", "picks", "group")
                 else ("check", "check_picks")
             )
         elif action not in self.actions:
@@ -124,6 +126,13 @@ def _read_image(folder, candidate):
                 photo = ImageOps.exif_transpose(original).convert("RGBA")
                 result = Image.new("RGB", photo.size)
                 result.paste(photo, mask=photo.getchannel("A"))
+                if folder.budget.frame_fit:
+                    resize = (
+                        ImageOps.pad
+                        if folder.budget.frame_fit == "contain"
+                        else ImageOps.fit
+                    )
+                    result = resize(result, (320, 180))
                 data = io.BytesIO()
                 result.save(data, format="JPEG", quality=65)
         except (SampleLimit, MemoryError, TimeoutError):
@@ -234,13 +243,14 @@ class Folder:
             return {"names": []}
         return {"names": [name] if stat.S_ISREG(info.st_mode) else []}
 
-    def picks(self, fd, paths, expected=None):
+    def picks(self, fd, paths, expected=None, *, metadata_only=False):
         limit = MAX_PREVIEW_NAMES if expected is None else CHECK_BATCH
         if not validate_picks(paths, limit=limit):
             raise InvalidSource
         images = []
         missing = []
         unsupported = []
+        pinned = []
         attempts = 0
         for name in paths:
             try:
@@ -250,7 +260,8 @@ class Folder:
                 item = [name, info.st_size, info.st_mtime_ns]
                 if expected is not None and item != expected[name]:
                     raise InvalidSource
-                if len(images) == 2:
+                pinned.append(item)
+                if metadata_only or len(images) == 2:
                     continue
                 if attempts >= MAX_DECODE_ATTEMPTS:
                     self.truncated = True
@@ -268,6 +279,8 @@ class Folder:
             else:
                 images.append({"photo": data, "item": item})
         result = {"missing": missing, "unsupported": unsupported}
+        if self.budget.frame_fit:
+            result["pinned"] = pinned
         if images:
             return dict(result, images=images)
         return dict(result, error="limit" if self.truncated else "no_picks")
@@ -346,7 +359,28 @@ class Folder:
             self.recheck_root()
             return result
 
+    def group(self, fd, options):
+        """Compare covering mounts in this worker. Expose only an equivalence class."""
+        fit, names, metadata_only = options
+        if fit not in ("contain", "cover") or type(metadata_only) is not bool:
+            raise InvalidSource
+        self.budget.frame_fit = fit
+        mount = self.mount(self.root)
+        mounts = self.budget.group_mounts
+        if mount not in mounts:
+            mounts.append(mount)
+        if names is None:
+            result = self.sample(self.candidates(fd))
+        elif type(names) is list and len(names) <= CHECK_BATCH:
+            result = self.picks(fd, names, metadata_only=metadata_only)
+        else:
+            raise InvalidSource
+        result["authority"] = mounts.index(mount)
+        return result
+
     def dispatch(self, fd, action, candidates):
+        if action == "group":
+            return self.group(fd, candidates)
         if action == "lookup":
             return self.lookup(fd, candidates)
         if action == "picks":
