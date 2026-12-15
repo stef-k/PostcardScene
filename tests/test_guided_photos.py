@@ -307,3 +307,99 @@ def test_uncertain_provisional_overlap_and_last_removal(book, catalog, listener)
     assert not empty.content.groups
     with pytest.raises(d.DomainError):
         guided.preview(book, empty.summary)
+
+
+def declare_mount(db, root):
+    with db.transaction(write=True) as session:
+        return d.create_source(
+            session,
+            name="NAS",
+            kind="mounted_directory",
+            configuration=dict(path=str(root), recursive=False),
+        ).id
+
+
+def test_local_entry_respects_declared_mount(book, catalog, listener, monkeypatch):
+    db, _, root, _ = catalog
+    share = root / "share"
+    child = share / "child"
+    child.mkdir(parents=True)
+    photo(child / "decoy.jpg")
+    draft = book.add(named(book), LOCAL, str(child))
+    review = guided.preview(book, draft.summary)
+    writer = book.writer
+    with monkeypatch.context() as patch:
+
+        def declare_before_write(**options):
+            declare_mount(db, share)
+            return writer(**options)
+
+        patch.setattr(book, "writer", declare_before_write)
+        with pytest.raises(Conflict):
+            guided.save(book, draft.summary, review.proof)
+    assert book.resume(draft.summary.id).conflicts == (0,)
+    fresh = named(book)
+    for path in (share, child):
+        with pytest.raises(Conflict):
+            book.add(fresh, LOCAL, str(path))
+    sibling = root / "share2"
+    sibling.mkdir()
+    photo(sibling / "ok.jpg")
+    local = book.add(fresh, LOCAL, str(sibling))
+    assert guided.preview(book, local.summary).proof
+
+
+def test_late_binding_survives_replacement(book, catalog, listener):
+    db, identity, root, policy = catalog
+    draft = book.add(named(book), LOCAL, str(root))
+    assert draft.content.groups[0].folder.instance is None
+    direct(catalog)
+    review = guided.preview(book, draft.summary)
+    with db.transaction(write=True) as session:
+        d.remove_source(session, identity)
+        assert (
+            d.create_source(
+                session,
+                name="Replacement",
+                kind=LOCAL,
+                configuration=dict(path=str(root), recursive=False),
+            ).id
+            == identity
+        )
+    reconcile_filesystem_source(db, identity, policy)
+    current = book.resume(draft.summary.id)
+    assert current.conflicts == (0,)
+    assert current.summary == review.summary != draft.summary
+    with pytest.raises(Conflict):
+        guided.preview(book, current.summary)
+    with pytest.raises(Conflict):
+        book.rename(draft.summary, "stale")
+    removed = book.remove(current.summary, 0)
+    fresh = book.add(removed.summary, LOCAL, str(root))
+    assert guided.preview(book, fresh.summary).proof
+
+
+def test_restored_overlap_requires_new_decision(book, catalog, listener):
+    db, identity, root, policy = catalog
+    direct(catalog)
+    photo(root / "second.jpg")
+    reconcile_filesystem_source(db, identity, policy)
+    whole = book.add(named(book), LOCAL, str(root))
+    draft = book.add(
+        whole.summary, LOCAL, str(root), picks=("available.jpg", "second.jpg")
+    )
+    (pair,) = guided.compare(book, draft.summary)
+    accepted = guided.decide(book, draft.summary, pair, "broader")
+    review = guided.preview(book, accepted.summary)
+    (root / "second.jpg").rename(root / "away")
+    with pytest.raises(Conflict):
+        guided.save(book, accepted.summary, review.proof)
+    (root / "away").rename(root / "second.jpg")
+    with pytest.raises(Conflict):
+        guided.save(book, accepted.summary, review.proof)
+    resumed = book.resume(draft.summary.id)
+    assert not resumed.content.decisions
+    renewed = guided.preview(book, resumed.summary)
+    assert not renewed.proof and len(renewed.groups) == 2
+    fresh = guided.decide(book, resumed.summary, renewed.comparisons[0], "broader")
+    guided.save(book, fresh.summary, guided.preview(book, fresh.summary).proof)
