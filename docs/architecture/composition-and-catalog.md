@@ -164,6 +164,76 @@ can still change after that observation and before commit. The SQLite writer
 rechecks only database state and performs no media or mount probes.
 The guided multi-folder editor remains #246.
 
+### Picker scope and overlap (#246)
+
+Planned integration with the [guided draft](control-plane-and-security.md#guided-draft-lifetime-246).
+The merged grouped API requires existing Source IDs. Extend that seam for
+approved paths that have none. First use must work with zero Sources and
+without creating any during browse, preview or cancellation. Normalize
+through #22, retain kind and recursion, and keep an existing binding by ID
+when copying. For fresh choices use one binding per normalized scope in
+the draft. Resolve an unchanged enabled ready exact configuration in stable
+ID order as in the local save path, or keep the scope provisional. Never
+silently rebind a changed or disabled pinned Source.
+
+At save, repeat live checks outside the writer. Inside it revalidate the
+reviewed bindings and coverage, create each still-new scope once and queue
+#52 as part of the same inactive save. Preserve #244 cloning for unready
+bindings. Failure rolls back Sources, refresh requests and composition
+together. No temporary database rows, fabricated Source IDs or active
+dependency edits.
+
+#### Selection identity and evidence
+
+- Group individual names by their direct parent. Use nonrecursive scope
+  for new exact groups. Preserve copied scope, including recursion, without
+  expanding exact membership. Compare canonical names case-sensitively
+  without Unicode folding. Same binding and whole scope, or same binding
+  and exact name, is idempotent. Distinct existing Source IDs stay distinct.
+- A folder rule includes direct eligible photos. Only **Include subfolders**
+  extends to proper descendant components. Thus Coast alone cannot cover
+  Coast/May, and neither setting covers Coastline. Within one approved
+  authority a recursive rule structurally includes a narrower folder rule.
+  Compare normalized components under the same approved root and storage
+  kind. Require successful #245 checks of both scopes before treating the
+  nested folder rules as overlapping. A different mount boundary, alias,
+  different pinned Sources or uncertain continuity is inconclusive. If
+  reader evidence cannot establish common authority, keep both.
+- Distinguish rule containment from individual eligibility. Use #244
+  ready-catalog evidence only for names in the identical Source scope.
+  A prefix, a sample of a different photo, a pending scan or two matching
+  filenames cannot prove membership. A recursive rule can reach a nested
+  pick but cannot prove it from another catalog. Label possible overlap
+  and allow explicit removal. Never erase unavailable or unverified picks
+  on the strength of a path. If current evidence contradicts the catalog,
+  stop consolidation and request a new review.
+- Present proven overlap before consolidation in either order. Apply only
+  the reviewed decision, then rerun #244 normalization. Keep surviving
+  exact names together. A replacement takes the earliest position it
+  wholly replaces, including its own position. Partial coverage preserves
+  both existing positions. Removing then adding a group anew appends it.
+  Count retained original intents against #244 limits before consolidation.
+  Dropping the last exact name never manufactures a whole-folder group.
+
+#### Review and activation
+
+Use #245 grouped sampling and save recheck. Every effective group needs
+one live eligible photo. A miss can advance to later batches, a timeout
+cannot. Preserve even unchecked-by-sampling names in exact membership.
+Keep one occurrence per effective group. No eligible sample for a group,
+uncertainty about authority or changed review means no write.
+
+Replace the single-local-folder filter on index, copy and review for
+supported guided results. Show every occurrence in saved review, including
+per-group readiness and missing names. Use bounded summaries on the index.
+Offer a copy only when the guided controls can faithfully represent the
+whole saved arrangement, including common fit and timing. Never flatten
+arbitrary advanced configurations. Use the complete saved snapshot and
+fresh checks for every group on Show, including the final writer comparison.
+A missing pick can be skipped if that group still qualifies. Never skip
+a whole failing group to activate. Playback after activation retains the
+existing runtime fallback, refresh and Sleep contracts.
+
 ### Scene
 
 A `Scene` is the primary visual composition shown on the display.

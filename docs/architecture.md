@@ -208,7 +208,11 @@ For guided setup #235 adds a separate [read-only photo socket](architecture/cont
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
 uses ordinary Sequence occurrences and existing Source authority. The setup
 socket supports approved local and already-mounted SMB/NFS folders (#245).
-The single-folder editor still offers local paths only.
+The shipped single-folder editor still offers local paths only. For #246
+the [planned picker](ui-design.md#prepare-photos-246-design) keeps
+[temporary drafts](architecture/control-plane-and-security.md#guided-draft-lifetime-246)
+in the web process and handles [new approved scopes](architecture/composition-and-catalog.md#picker-scope-and-overlap-246)
+within the existing atomic inactive save.
 After a crash #127 permits reclaiming a verified abandoned endpoint before
 panel startup.
 

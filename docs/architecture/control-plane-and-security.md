@@ -207,6 +207,68 @@ again under the SQLite writer before setting active Sequence. No selection
 on uncertainty. Normal playback boundaries and scheduled suppression still
 apply. A successful sample cannot guarantee future storage or browser decode.
 
+## Guided draft lifetime (#246)
+
+Planned [picker](../ui-design.md#prepare-photos-246-design) contract.
+Keep authenticated Jinja forms and existing CSRF protection. Use the single
+Waitress process for temporary, memory-only draft state. This avoids posting
+up to 512 KiB of names before encoding through a 480 KiB editor limit.
+Keep both current request limits. Submit bounded changes against the last
+rendered location and revision. Never interpret absent off-page fields as
+removals. No draft payload in cookies, persistent browser storage, logs,
+database, URLs or backups. Serve no-store responses. Keep only the review
+binding server-side after preview, never sample bytes.
+
+- Give each Create or copy an opaque independent handle bound to the current
+  login instance and revocation state. Account identity alone is insufficient.
+  Check ownership, revision and expiry on every operation. Use POST for
+  mutations and media reads. A reload can resume by opaque reference within
+  that login without replaying a write. Browser history and duplicated tabs
+  with old revisions must reload current choices before changing anything.
+  Never merge their submissions into another draft.
+- Keep the last acknowledged selection, settings, location and at most 32
+  prior locations per draft. Bound text and listing state by existing field
+  and reader limits. Cap at eight live drafts per process, expire after 30
+  minutes idle and reclaim on access or admission. Explain the idle limit
+  and refuse a ninth with advice to finish or cancel another. Never evict
+  a live draft to admit a new one. Closing a tab leaves it to expire.
+- Preserve correctable input through validation, storage errors and retries.
+  Retain pending excess checks from one bounded listing for correction
+  separately from accepted membership. At capacity refuse further additions
+  visibly, with the applicable limit and a removal path. Preserve the last
+  accepted draft on malformed or oversized submissions. On lost response
+  reload acknowledged state and review before retrying. Never promise
+  recovery of unsent edits.
+- Cancel discards just that draft and returns to Presentations. Successful
+  save consumes it and redirects to saved review. Serialize final submission
+  per draft so double clicks cannot save twice. On ambiguous disconnect
+  check Presentations before starting again. Invalidate on logout, revocation
+  or expiry. After lost state (including web restart), explain and offer
+  Create or a new copy after authentication. No automatic replay.
+- Prevent stale results from replacing newer state or reviving cancelled
+  drafts. Never hold a shared draft lock or database transaction across IPC.
+  Keep per-action aggregate #245 budgets, including failure paths. A listing
+  and a requested photo list may be separate user actions. No background
+  library crawl or retry loop. Report which group failed when known.
+
+Reuse the runtime-only reader for every storage operation, including exact
+lookup and new folders. Allowed roots carry paths only. Require explicit
+Local or Network context for entry, preserve it across navigation and bind
+it to each choice. Existing mounted locations retain their kind even on
+failure. Never offer a local retry for a missing mount or allow a declared
+mounted scope to be retargeted through direct entry. Preserve the host
+obligation to separate local roots from mountpoints. No auto-detection
+from path strings or a successful directory listing.
+
+Use the [group contract](composition-and-catalog.md#picker-scope-and-overlap-246)
+and bind preview to the full ordered choices, accepted coverage and effective
+settings. Require a current server-held review for Save. Recheck before
+commit. For confirmation recompute the saved review including active selection
+and use #245 activation with its original deadline. Fail closed on any
+mismatch. Neither draft nor review confers file or display authority. The
+same controls can run under #239 later without privileged HTTP operations,
+special login, local-mode parameter or changes to schedule suppression.
+
 ## Local panel control (#113)
 
 The runtime owns `/run/postcardscene/panel-control.sock`: Linux AF_UNIX
