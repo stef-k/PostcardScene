@@ -211,7 +211,9 @@ socket supports approved local and already-mounted SMB/NFS folders (#245).
 The shipped single-folder editor still offers local paths only. For #246
 the [planned picker](ui-design.md#prepare-photos-246-design) keeps
 [durable unfinished configuration](architecture/control-plane-and-security.md#guided-draft-lifetime-246)
-in shared SQLite. Only explicit inactive save converts it into playable
+in shared SQLite. [Instance identities and restore rules](architecture/installation-recovery-and-operations.md#guided-identities-and-restore-246)
+preserve bindings across recovery while retiring old editing authority.
+Only explicit inactive save converts it into playable
 configuration, including [new approved scopes](architecture/composition-and-catalog.md#picker-scope-and-overlap-246)
 in the same transaction. Activation remains separate.
 After a crash #127 permits reclaiming a verified abandoned endpoint before

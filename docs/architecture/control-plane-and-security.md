@@ -235,12 +235,14 @@ sidecar recovery, edit history or per-member queries.
 Treat drafts as sensitive durable configuration under the existing
 [whole-database backup and restore](installation-recovery-and-operations.md#backup-and-restore-boundary).
 No extra archive members or media. Restore the snapshot's drafts in place
-and on a replacement host, including drafts deleted since capture. Preserve
-schema compatibility checks and catalog invalidation. Reopen without
+and on a replacement host, including drafts deleted since capture. Require
+[restore invalidation](installation-recovery-and-operations.md#guided-identities-and-restore-246)
+of sessions, reviews and draft revisions alongside catalog invalidation. Reopen without
 storage access, flag changed bindings and require fresh authority, coverage
 and preview before conversion. Never drop unreadable versions on load.
 Acknowledged state survives browser closure, logout, reset, web restart
-and appliance reboot.
+and appliance reboot. Restore returns to the archived point in time.
+It cannot recover later acknowledgements.
 
 ### Resource bounds
 
@@ -249,11 +251,15 @@ and appliance reboot.
   path to the editor's 4,096 characters and Source configuration budget,
   names to 255 UTF-8 bytes each, title to 128 characters and raw seconds
   to 128 characters for correction. Use closed settings and compact indexed
-  decisions, at most one per pair of groups. Use a 4 MiB encoded ceiling checked before
+  decisions, at most one per pair of groups. Share path references across
+  scope and binding fields. Use a 4 MiB encoded ceiling checked before
   parsing. With literal UTF-8 and standard JSON escaping, allow six
   bytes per input character at worst. Up to 512 KiB of name bytes and
-  65,536 path characters then leave over 600 KiB for compact metadata. Prove the worst
-  legal selection fits. No accumulated evidence, listings or navigation log.
+  65,536 path characters leave over 600 KiB for compact metadata.
+  C1 must measure the actual serializer at legal maxima including worst
+  escapes, all metadata, 120 pair decisions and the compact #238 baseline.
+  Round-trip without loss. Reject oversized writes before persistence.
+  No accumulated evidence, listings or navigation log.
 - Page summaries by indexed owner, modified time and ID with a fixed page
   size. Load one draft for editing. Coalesce typing, serialize changes per
   tab and send bounded deltas against the rendered revision and location.
@@ -261,9 +267,12 @@ and appliance reboot.
   Reject excess visibly with a removal path and no partial acceptance.
 - Before growth check [#123 space](installation-recovery-and-operations.md#owned-storage-health-123)
   on the configured database volume outside the writer. Warn on low space,
-  refuse growth on critical or unknown space. Roll back draft writes that
-  grow SQLite page count beyond the #158 4 GiB database member limit.
-  This guards draft growth alone. Other writers and WAL still consume space.
+  refuse growth on critical or unknown space. Include Save inactive even
+  when consuming a large draft. Under the writer compare SQLite page count
+  times page size before writes and after flushing every change, including
+  graph creation, refreshes and draft deletion, before commit. Roll back
+  the entire operation for growth beyond the #158 4 GiB DB member limit.
+  Other writers and WAL still consume space.
   Allow cleanup attempts even under pressure. Handle full disk, busy or
   failed commit explicitly and retain the prior committed state.
 
@@ -275,12 +284,18 @@ Require CSRF-protected POST for changes and media reads. Serve no-store
 responses. Keep draft contents out of cookies, persistent browser storage,
 URLs, diagnostics and logs. Reload by opaque reference without replay.
 Recheck revocable login identity under the short SQLite writer on every
-mutation and compare the expected revision for existing drafts. Advance revision and timestamp
-on committed changes only. Use revision, never clock ordering, for writes.
-Reject stale updates, rename, delete and save across tabs and sessions.
+mutation. Issue a fresh opaque 256-bit cryptographically random revision
+at creation and every committed autosave or Rename. Never count, derive
+from time or reuse a prior revision. Compare owner, draft ID and rendered
+token atomically for autosave, Rename, confirmed Delete and Save inactive.
+Require exactly one match. Update token, content and timestamp together or
+consume the row on success. Rollback preserves the last acknowledgement.
+Both restore paths revoke even archived cookies and matching revisions.
+Reject old forms even after another tab signs in and makes new changes.
 Never upsert missing drafts. Discard late results after navigation,
 mutation, logout or deletion. Resolve uncertain responses by reading
-current state before retrying. Never replay a final action automatically.
+current state before retrying. Stop queued writes on conflict or
+revocation. Never automatically replay or rebase a stale mutation.
 
 Keep browsing history (up to 32 locations for Back) and pending input
 page-local. Use a compact authenticated review digest bound to the login,
@@ -410,7 +425,8 @@ intended protocol surfaces, not diagnostics.
 #27's unchanged sensitive recovery set classifies administrator password hash and
 session identity as durable SQLite state, `session.key` as durable sensitive secret
 authority needed for faithful signing continuity, and provider credentials as
-**none in V0**. Restore recovers matching database/key authority consistently;
+**none in V0**. For #246 restore keeps matching database/key authority and rotates the
+revocable login identity before service activation. Existing
 archive manifests contain only the existing identity/classification/checksums,
 never secret values.
 

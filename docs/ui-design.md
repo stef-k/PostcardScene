@@ -224,6 +224,13 @@ hover-only action or second mobile editor. Leave room alongside Close draft for
   submission. Announce status without stealing focus. Follow the
   [draft recovery rules](architecture/control-plane-and-security.md#guided-draft-lifetime-246).
 
+After restore, stop pending submissions and require sign-in and Resume.
+Explain “The backup restored an earlier snapshot. Check what was saved
+before reapplying changes.” Keep unsent input available for comparison
+in the open editor. Never retry old actions automatically. If a location
+was deleted or replaced, link to the affected choices and offer removal
+and fresh selection, even when the path looks unchanged.
+
 ### Browse and choose
 
 - Show approved roots, storage choice and an absolute path alternative in
@@ -267,6 +274,17 @@ to its scope. Choosing a specific included item offers the narrower option,
 never a misleading exclusion checkbox. Keep accepted covered choices visible
 as included until conversion. Removing the broader folder restores them unless
 separately removed. Count effective choices once.
+
+If the folder covers available.jpg but missing.jpg would be left alone,
+show “Only available.jpg can play in this selection. Keep missing.jpg selected
+so it can play again after refresh.” Disable **Use broader folder** and explain
+why. Offer **Keep both · photos may repeat** or **Keep narrower choices**
+in either order. Keeping both shows two playback turns in addition order
+and keeps both names checked in the exact group. Removing the folder
+leaves both names. Removing the exact group leaves the folder. Allow
+explicit removal of missing.jpg, or **Check again** after recovery.
+Update the comparison and ask again on changed coverage or reselection.
+Link unresolved choices from the summary and explain what blocks Save.
 
 For uncertain coverage say “May repeat” and explain why. Keep both visible
 and separately removable. No forced decision or silent pruning. If proof
