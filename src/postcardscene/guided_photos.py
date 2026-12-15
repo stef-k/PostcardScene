@@ -12,6 +12,7 @@ from postcardscene.draft_snapshot import TOKEN, Decision
 from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_drafts import Conflict, Summary, approved
 from postcardscene.photo_overlap import (
+    GroupFailure,
     bindings,
     comparisons,
     effective,
@@ -76,16 +77,65 @@ def _verify(book, session, expected, content, rows, probes):
     return _refresh(session, rows, probes)
 
 
+def _without(content, indexes):
+    return tuple(
+        item
+        for item in content.decisions
+        if item.broad not in indexes and item.narrow not in indexes
+    )
+
+
+def _adopt(book, expected, content, rows):
+    groups = tuple(row.group for row in rows)
+    changed = {i for i, group in enumerate(groups) if group != content.groups[i]}
+
+    def pin(session, current):
+        if _read(book, session, expected) != (content, rows):
+            raise Conflict("Source changed during binding.")
+        return replace(current, groups=groups, decisions=_without(current, changed))
+
+    return book._edit(expected, pin)
+
+
+def _observe(book, expected, content, rows, deadline):
+    try:
+        probes = probe_groups(rows, content.fit, deadline)
+    except GroupFailure as error:
+        if str(error) in ("no_picks", "unsupported"):
+            retained = _without(content, {error.index})
+            if retained != content.decisions:
+                book._edit(
+                    expected, lambda _, current: replace(current, decisions=retained)
+                )
+        raise
+    pairs = comparisons(content, rows, probes)
+    confirmed = {(p.broad, p.narrow) for p in pairs if p.choice}
+    retained = tuple(d for d in content.decisions if (d.broad, d.narrow) in confirmed)
+    if retained != content.decisions:
+        draft = book._edit(
+            expected, lambda _, current: replace(current, decisions=retained)
+        )
+        expected, content = draft.summary, draft.content
+    if any(p.status == "disagreement" for p in pairs):
+        raise Conflict("Catalog and live coverage disagree. Refresh and review.")
+    return expected, content, probes, pairs
+
+
 def _review(book, expected, *, validate):
     deadline = monotonic() + 5
     with book.database.transaction() as session:
         content, rows = _read(book, session, expected)
     if validate:
         content.playable()
-    probes = probe_groups(rows, content.fit, deadline)
+    if any(row.group != group for row, group in zip(rows, content.groups, strict=True)):
+        draft = _adopt(book, expected, content, rows)
+        expected, content = draft.summary, draft.content
+    expected, content, probes, observed = _observe(
+        book, expected, content, rows, deadline
+    )
     pairs = tuple(
         replace(pair, ticket=_sign(book, expected.id, expected.revision, pair))
-        for pair in comparisons(content, rows, probes)
+        for pair in observed
     )
     with book.database.transaction() as session:
         refresh = _verify(book, session, expected, content, rows, probes)
@@ -122,7 +172,10 @@ def preview(book, expected):
 
 def compare(book, expected):
     """Evaluate overlap on addition even with incomplete playback fields."""
-    return _review(book, expected, validate=False)[0].comparisons
+    result = _review(book, expected, validate=False)[0]
+    if result.summary.revision != expected.revision:
+        raise Conflict("Draft updated. Resume and compare again.")
+    return result.comparisons
 
 
 def decide(book, expected, pair, choice):

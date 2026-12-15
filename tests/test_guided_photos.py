@@ -273,9 +273,9 @@ def test_review_checks_covered_names_beyond_sample(
     with pytest.raises(Conflict):
         guided.save(book, accepted.summary, result.proof)
     reconcile_filesystem_source(db, identity, policy)
-    changed = guided.preview(book, accepted.summary)
+    changed = guided.preview(book, book.resume(accepted.summary.id).summary)
     assert not changed.proof and changed.comparisons[0].status == "partial"
-    kept = guided.decide(book, accepted.summary, changed.comparisons[0], "narrower")
+    kept = guided.decide(book, changed.summary, changed.comparisons[0], "narrower")
     assert [g.picks for g in kept.content.groups] == [names]
 
 

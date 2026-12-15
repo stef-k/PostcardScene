@@ -9,7 +9,7 @@ from pathlib import Path
 from postcardscene.catalog import MediaCatalogState, MediaItem
 from postcardscene.image_selection import _eligible_images
 from postcardscene.photo_client import PhotoClient, photos
-from postcardscene.photo_drafts import Conflict, resolve
+from postcardscene.photo_drafts import resolve
 from postcardscene.photo_groups import Group, ready
 from postcardscene.photo_picks import CHECK_BATCH
 from postcardscene.presentations import ConfirmationError
@@ -160,7 +160,7 @@ def _comparison(content, rows, probes, a, b):
         status = "proven"
     if common and x == y and right.known:
         if not set(right.known) <= set(live.pinned):
-            raise Conflict("Catalog and live coverage disagree. Refresh and review.")
+            return Comparison(a, b, (), "", "disagreement", None)
         covered = tuple(row[0] for row in right.known)
         residual = set(right.group.picks) - set(covered)
         status = "partial" if residual and live.sample[0] not in residual else "proven"

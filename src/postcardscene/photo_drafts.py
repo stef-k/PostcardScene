@@ -72,7 +72,8 @@ def mounted_conflicts(session, groups):
     """Declared network locations remain reserved even when disabled or offline."""
     local = {
         i: (Path(g.folder.path), g.folder.recursive and g.picks is None)
-        for i, g in enumerate(groups) if g.folder.kind == "local_directory"
+        for i, g in enumerate(groups)
+        if g.folder.kind == "local_directory"
     }
     if not local:
         return set()
@@ -87,7 +88,11 @@ def mounted_conflicts(session, groups):
         except ValueError:
             continue
         for index, (folder, recursive) in local.items():
-            if folder.is_relative_to(mount) or recursive and mount.is_relative_to(folder):
+            if (
+                folder.is_relative_to(mount)
+                or recursive
+                and mount.is_relative_to(folder)
+            ):
                 conflicts.add(index)
     return conflicts
 
