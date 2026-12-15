@@ -185,6 +185,19 @@ the draft. Resolve an unchanged enabled ready exact configuration in stable
 ID order as in the local save path, or keep the scope provisional. Never
 silently rebind a changed or disabled pinned Source.
 
+Local entry excludes mounted locations declared by Sources (even disabled)
+or this draft, including descendants and recursive Local rules that would
+traverse them. Check declarations again under the conversion writer.
+A nonrecursive Local parent and unrelated siblings remain selectable.
+
+If a provisional scope acquires a ready Source during review, commit the
+pin against the expected revision before probing. Persist removal of affected
+decisions when live or catalog evidence changes, even if conversion fails.
+Both edits advance the revision and retire earlier tickets and proofs.
+Use the returned `preview.summary` for subsequent operations. If `compare`
+changes the revision it raises a conflict. Resume after a conflict and
+review again before submitting a fresh decision.
+
 Check the pin and current enablement and approval on Resume, preview,
 save recheck and again under the writer for database state. Include pins
 in saved review and Show comparisons. Missing or replaced rows conflict

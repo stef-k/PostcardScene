@@ -2,7 +2,7 @@
 
 import hmac
 import secrets
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 from time import monotonic
@@ -71,10 +71,23 @@ def _refresh(session, rows, probes):
     )
 
 
-def _verify(book, session, expected, content, rows, probes):
-    if _read(book, session, expected) != (content, rows):
-        raise Conflict("Review changed bindings or coverage.")
-    return _refresh(session, rows, probes)
+@contextmanager
+def _verified(book, expected, content, rows, *, convert=False):
+    """Hold verified database state through conversion, never through media reads."""
+    with ExitStack() as stack:
+        if convert:
+            session, owner, warning = stack.enter_context(book.writer(nowait=True))
+        else:
+            session = stack.enter_context(book.database.transaction())
+            owner = warning = None
+        _, current = _read(book, session, expected)
+        if current == rows:
+            yield session, owner, warning
+            return
+    # Release the stale transaction before a separately revision-checked edit.
+    changed = {i for i, row in enumerate(rows) if row != current[i]}
+    _retain(book, expected, content, _without(content, changed))
+    raise Conflict("Review changed bindings or coverage.")
 
 
 def _without(content, indexes):
@@ -83,6 +96,17 @@ def _without(content, indexes):
         for item in content.decisions
         if item.broad not in indexes and item.narrow not in indexes
     )
+
+
+def _retain(book, expected, content, retained):
+    if retained == content.decisions:
+        return expected, content
+    draft = book._edit(
+        expected,
+        lambda _, current: replace(current, decisions=retained),
+        nowait=True,
+    )
+    return draft.summary, draft.content
 
 
 def _adopt(book, expected, content, rows):
@@ -94,28 +118,20 @@ def _adopt(book, expected, content, rows):
             raise Conflict("Source changed during binding.")
         return replace(current, groups=groups, decisions=_without(current, changed))
 
-    return book._edit(expected, pin)
+    return book._edit(expected, pin, nowait=True)
 
 
 def _observe(book, expected, content, rows, deadline):
     try:
         probes = probe_groups(rows, content.fit, deadline)
     except GroupFailure as error:
-        if str(error) in ("no_picks", "unsupported"):
-            retained = _without(content, {error.index})
-            if retained != content.decisions:
-                book._edit(
-                    expected, lambda _, current: replace(current, decisions=retained)
-                )
+        if error.reason in ("no_picks", "unsupported"):
+            _retain(book, expected, content, _without(content, {error.index}))
         raise
     pairs = comparisons(content, rows, probes)
     confirmed = {(p.broad, p.narrow) for p in pairs if p.choice}
     retained = tuple(d for d in content.decisions if (d.broad, d.narrow) in confirmed)
-    if retained != content.decisions:
-        draft = book._edit(
-            expected, lambda _, current: replace(current, decisions=retained)
-        )
-        expected, content = draft.summary, draft.content
+    expected, content = _retain(book, expected, content, retained)
     if any(p.status == "disagreement" for p in pairs):
         raise Conflict("Catalog and live coverage disagree. Refresh and review.")
     return expected, content, probes, pairs
@@ -137,8 +153,8 @@ def _review(book, expected, *, validate):
         replace(pair, ticket=_sign(book, expected.id, expected.revision, pair))
         for pair in observed
     )
-    with book.database.transaction() as session:
-        refresh = _verify(book, session, expected, content, rows, probes)
+    with _verified(book, expected, content, rows) as (session, _, _):
+        refresh = _refresh(session, rows, probes)
     selected = effective(rows, pairs)
     proof = None
     if validate and all(pair.resolved for pair in pairs):
@@ -210,8 +226,12 @@ def save(book, expected, proof):
     if not _matches(result.proof, proof):
         raise Conflict("Preview again.")
     settings = content.playable()
-    with book.writer(nowait=True) as (session, owner, warning):
-        if _verify(book, session, expected, content, rows, probes) != refresh:
+    with _verified(book, expected, content, rows, convert=True) as (
+        session,
+        owner,
+        warning,
+    ):
+        if _refresh(session, rows, probes) != refresh:
             raise Conflict("Catalog changed.")
         identity = compose_groups(session, result.groups, refresh=refresh, **settings)
         book.consume(session, owner, expected)

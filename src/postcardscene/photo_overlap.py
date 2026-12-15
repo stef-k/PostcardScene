@@ -57,6 +57,7 @@ class GroupFailure(ConfirmationError):
     def __init__(self, index, reason):
         super().__init__(reason)
         self.index = index
+        self.reason = reason
 
 
 def _probe(client, deadline, index, binding, fit, coverage):

@@ -286,8 +286,8 @@ class Drafts:
         with self.writer(cleanup=True) as (session, owner, _):
             self.consume(session, owner, expected)
 
-    def _edit(self, expected, change, *, cleanup=False):
-        with self.writer(cleanup=cleanup) as (session, owner, warning):
+    def _edit(self, expected, change, *, cleanup=False, nowait=False):
+        with self.writer(cleanup=cleanup, nowait=nowait) as (session, owner, warning):
             original = self.load(session, expected.id, expected.revision)
             content = change(session, original.content)
             summary = Summary(expected.id, new_token(), content.name, time_ns())

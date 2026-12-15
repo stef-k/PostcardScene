@@ -379,7 +379,10 @@ def test_late_binding_survives_replacement(book, catalog, listener):
     assert guided.preview(book, fresh.summary).proof
 
 
-def test_restored_overlap_requires_new_decision(book, catalog, listener):
+@pytest.mark.parametrize("change", ["live", "refresh", "writer"])
+def test_restored_overlap_requires_new_decision(
+    book, catalog, listener, monkeypatch, change
+):
     db, identity, root, policy = catalog
     direct(catalog)
     photo(root / "second.jpg")
@@ -391,10 +394,35 @@ def test_restored_overlap_requires_new_decision(book, catalog, listener):
     (pair,) = guided.compare(book, draft.summary)
     accepted = guided.decide(book, draft.summary, pair, "broader")
     review = guided.preview(book, accepted.summary)
-    (root / "second.jpg").rename(root / "away")
-    with pytest.raises(Conflict):
-        guided.save(book, accepted.summary, review.proof)
+
+    def lose_coverage():
+        (root / "second.jpg").rename(root / "away")
+        if change != "live":
+            reconcile_filesystem_source(db, identity, policy)
+
+    if change == "refresh":
+        lose_coverage()
+        changed = guided.preview(book, accepted.summary)
+        assert not changed.proof and changed.comparisons[0].status == "partial"
+        assert changed.summary != accepted.summary
+    else:
+        writer = book.writer
+
+        def refresh_before_conversion(**options):
+            patch.setattr(book, "writer", writer)
+            lose_coverage()
+            return writer(**options)
+
+        with monkeypatch.context() as patch:
+            if change == "writer":
+                patch.setattr(book, "writer", refresh_before_conversion)
+            else:
+                lose_coverage()
+            with pytest.raises(Conflict):
+                guided.save(book, accepted.summary, review.proof)
     (root / "away").rename(root / "second.jpg")
+    if change != "live":
+        reconcile_filesystem_source(db, identity, policy)
     with pytest.raises(Conflict):
         guided.save(book, accepted.summary, review.proof)
     resumed = book.resume(draft.summary.id)
@@ -403,3 +431,21 @@ def test_restored_overlap_requires_new_decision(book, catalog, listener):
     assert not renewed.proof and len(renewed.groups) == 2
     fresh = guided.decide(book, resumed.summary, renewed.comparisons[0], "broader")
     guided.save(book, fresh.summary, guided.preview(book, fresh.summary).proof)
+
+
+def test_late_binding_loses_to_rename(book, catalog, monkeypatch):
+    draft = book.add(named(book), LOCAL, str(catalog[2]))
+    direct(catalog)
+    writer = book.writer
+
+    def rename_before_pin(**options):
+        monkeypatch.setattr(book, "writer", writer)
+        book.rename(draft.summary, "New title")
+        return writer(**options)
+
+    monkeypatch.setattr(book, "writer", rename_before_pin)
+    with pytest.raises(Conflict):
+        guided.compare(book, draft.summary)
+    current = book.resume(draft.summary.id)
+    assert current.summary.name == "New title"
+    assert current.content.groups == draft.content.groups
