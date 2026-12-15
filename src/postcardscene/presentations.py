@@ -44,6 +44,7 @@ class Presentation:
     kind: str
     membership_id: int
     scene_id: int
+    instance: str
 
 
 def presentation(session, sequence):
@@ -101,7 +102,14 @@ def _read_group(session, sequence, member):
         d.photo_picks(session, widget),
     )
     return Presentation(
-        sequence.id, source.id, widget.id, choices, source.kind, member.id, scene.id
+        sequence.id,
+        source.id,
+        widget.id,
+        choices,
+        source.kind,
+        member.id,
+        scene.id,
+        source.instance,
     )
 
 

@@ -14,10 +14,11 @@ MAX_TOTAL_PICKS = 2048
 
 @dataclass(frozen=True)
 class Folder:
-    source_id: int
+    source_id: int | None
     kind: str
     path: str
     recursive: bool
+    instance: str | None
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,9 @@ def approved_folder(session, source_id, policy):
         path.is_relative_to(root) for root in policy.allowed_roots
     ):
         raise d.DomainError("Choose an approved folder.")
-    return Folder(source.id, source.kind, str(path), config["recursive"])
+    return Folder(
+        source.id, source.kind, str(path), config["recursive"], source.instance
+    )
 
 
 def ready(state):

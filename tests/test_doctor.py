@@ -129,7 +129,7 @@ def test_live_wal_catalog_snapshot_includes_commits_and_leaves_originals_unchang
     connection = sqlite3.connect(diagnostic_db)
     try:
         connection.execute(
-            "INSERT INTO source (name, kind, configuration, enabled) VALUES (?, 'mounted_directory', ?, 1)",
+            "INSERT INTO source (name, kind, configuration, enabled, instance) VALUES (?, 'mounted_directory', ?, 1, lower(hex(randomblob(32))))",
             (SECRET, json.dumps({"path": SECRET})),
         )
         connection.commit()

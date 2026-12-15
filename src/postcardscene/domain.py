@@ -7,6 +7,7 @@ payloads or runtime state. Feature owners add path/URL semantics before use.
 
 import json
 import math
+import secrets
 
 from sqlalchemy import (
     JSON,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     delete,
+    event,
     select,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -41,6 +43,13 @@ class Source(Base):
     kind: Mapped[str] = mapped_column(String(64))
     configuration: Mapped[dict] = mapped_column(JSON)
     enabled: Mapped[bool] = mapped_column(Boolean)
+
+    instance: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+
+
+@event.listens_for(Source, "before_insert")
+def _assign_instance(mapper, connection, source):
+    source.instance = secrets.token_hex(32)
 
 
 class Widget(Base):

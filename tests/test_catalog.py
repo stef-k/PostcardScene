@@ -92,6 +92,9 @@ def test_migration_preserves_full_configuration(tmp_path):
     before["widget"] = [(*row, "whole") for row in before["widget"]]
     assert upgrade_database(db.path).schema_revision == SCHEMA_REVISION
     with db.engine.connect() as connection:
+        token = connection.exec_driver_sql("SELECT instance FROM source").scalar_one()
+        assert len(bytes.fromhex(token)) == 32
+        before["source"] = [(*row, token) for row in before["source"]]
         for table in tables:
             assert (
                 connection.exec_driver_sql(
@@ -371,7 +374,9 @@ def test_whole_catalog_invalidation_preserves_durable_tables(tmp_path):
     upgrade_database(tmp_path / "restore.sqlite3")
     with database.transaction() as session:
         session.execute(
-            text("INSERT INTO source VALUES (1, 'Photos', 'local_directory', '{}', 1)")
+            text(
+                "INSERT INTO source VALUES (1, 'Photos', 'local_directory', '{}', 1, lower(hex(randomblob(32))))"
+            )
         )
         session.execute(
             text("INSERT INTO administrator VALUES (1, 'admin', 'hash', 'identity')")
@@ -400,7 +405,7 @@ def test_whole_catalog_invalidation_preserves_durable_tables(tmp_path):
         )
     with database.transaction() as session:
         for statement in (
-            "INSERT INTO source VALUES (2, 'Other', 'local_directory', '{}', 1)",
+            "INSERT INTO source VALUES (2, 'Other', 'local_directory', '{}', 1, lower(hex(randomblob(32))))",
             "INSERT INTO widget VALUES (1, 'Image', 'image', '{}', 0, 1, 'whole')",
             "INSERT INTO scene VALUES (1, 'Scene', 'single', 30, 0)",
             "INSERT INTO scene_placement VALUES (1, 1, 1, 0, 'main')",

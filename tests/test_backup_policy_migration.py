@@ -45,6 +45,9 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
         assert upgrade_database(db.path).schema_revision == SCHEMA_REVISION
         assert get_backup_policy(db) == (BackupPolicy(), BackupHistory())
         with db.engine.connect() as connection:
+            token = connection.exec_driver_sql("SELECT instance FROM source").scalar_one()
+            assert len(bytes.fromhex(token)) == 32
+            before["source"] = [(*row, token) for row in before["source"]]
             for table, rows in before.items():
                 if table == "widget":
                     rows = [(*row, "whole") for row in rows]
