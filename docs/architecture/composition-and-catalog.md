@@ -169,19 +169,44 @@ The guided multi-folder editor remains #246.
 Planned integration with the [guided draft](control-plane-and-security.md#guided-draft-lifetime-246).
 The merged grouped API requires existing Source IDs. Extend that seam for
 approved paths that have none. First use must work with zero Sources and
-without creating any during browse, preview or cancellation. Normalize
+without creating any during autosave, browse, preview or cancellation. Normalize
 through #22, retain kind and recursion, and keep an existing binding by ID
 when copying. For fresh choices use one binding per normalized scope in
 the draft. Resolve an unchanged enabled ready exact configuration in stable
 ID order as in the local save path, or keep the scope provisional. Never
 silently rebind a changed or disabled pinned Source.
 
-At save, repeat live checks outside the writer. Inside it revalidate the
-reviewed bindings and coverage, create each still-new scope once and queue
-#52 as part of the same inactive save. Preserve #244 cloning for unready
-bindings. Failure rolls back Sources, refresh requests and composition
-together. No temporary database rows, fabricated Source IDs or active
-dependency edits.
+#### Save inactive
+
+Extend the grouped service so one caller owns the transaction. Load the
+expected draft revision, validate settings and repeat live checks outside
+the writer. Under the serialized writer compare owner, revision, reviewed
+bindings, catalog evidence and decisions again. Never probe media here.
+Create each still-new scope once, queue #52, preserve #244 cloning for
+unready bindings and write the complete inactive composition. Finally
+delete exactly that owned draft at the expected revision in the same
+transaction. Require one match. Consumption becomes visible only with the
+successful commit. Never acknowledge earlier or delete in a follow-up.
+
+Any failure rolls back composition, Sources, refreshes and deletion together.
+Concurrent Save, edit or Delete against one revision can have only one
+winner. A missing draft after a lost reply means check Presentations,
+never infer success or reconstruct it from POST. Edit a copy snapshots
+the original without a write target. Saving the copy always creates a
+separate presentation. Only Show on frame can activate it in this flow.
+
+#### Saved lifecycle after #237
+
+#238 should reuse durable drafts for targeted inactive edits and own safe
+saved deletion. Today Presentations has no Delete. Advanced Sequence
+deletion preserves dependencies but clears active selection via the FK.
+For #238 guard both entry points under the writer before removal. Refuse
+the selected Sequence even during Pause or Sleep. Require deliberate
+deselection or switching first. Check the reviewed target and selection
+again to reject stale confirmation. Delete only the inactive Sequence
+and its owned occurrences. Preserve all Scenes, Widgets, Sources, other
+drafts and original media. Unreferenced configuration can still be managed
+explicitly in Advanced. Never infer exclusive ownership from lack of use.
 
 #### Selection identity and evidence
 
@@ -232,7 +257,9 @@ once per action and display samples only for effective groups. Every effective g
 one live eligible photo. A miss can advance to later batches, a timeout
 cannot. Preserve exact names beyond the sample in saved membership.
 Keep one occurrence per effective group. No eligible sample for a group,
-uncertainty about authority or changed review means no write.
+uncertainty about storage authority or changed review blocks conversion.
+Uncertain overlap alone permits saving both with a possible-repeat warning.
+Keep the draft on failure.
 
 Replace the single-local-folder filter on index, copy and review for
 supported guided results. Show every occurrence in saved review, including
