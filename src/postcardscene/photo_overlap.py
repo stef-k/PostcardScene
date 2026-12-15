@@ -47,6 +47,7 @@ def bindings(session, content, policy):
 @dataclass(frozen=True)
 class Probe:
     authority: int
+    directory: int
     sample: tuple
     pinned: tuple
     photo: str
@@ -93,7 +94,11 @@ def _probe(client, deadline, index, binding, fit, coverage):
     if not image:
         raise GroupFailure(index, "unsupported" if unsupported else "no_picks")
     return Probe(
-        reply["authority"], tuple(image["item"]), tuple(pinned), image["photo"]
+        reply["authority"],
+        reply["directory"],
+        tuple(image["item"]),
+        tuple(pinned),
+        image["photo"],
     )
 
 
@@ -114,6 +119,7 @@ class Comparison:
     evidence: str
     status: str
     choice: str | None
+    ticket: str = ""
 
     @property
     def resolved(self):
@@ -130,6 +136,11 @@ def _direction(left, right):
 
 
 def _comparison(content, rows, probes, a, b):
+    if probes[a].directory == probes[b].directory and (
+        rows[a].group.folder.path != rows[b].group.folder.path
+        or rows[a].group.folder.source_id != rows[b].group.folder.source_id
+    ):
+        return Comparison(a, b, (), "", "uncertain", None)
     if not _direction(rows[a].group, rows[b].group):
         a, b = b, a
         if not _direction(rows[a].group, rows[b].group):

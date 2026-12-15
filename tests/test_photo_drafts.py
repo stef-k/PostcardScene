@@ -76,6 +76,8 @@ def test_capacity_and_pressure(book, catalog, monkeypatch):
     root = catalog[2]
     draft = book.create()
     names = tuple(f"{i}.jpg" for i in range(768))
+    with pytest.raises(ValueError):
+        book.add(draft.summary, LOCAL, str(root), picks=names[:513])
     for i, count in enumerate([768, 768, 512]):
         for start in range(0, count, 64):
             draft = book.add(
@@ -112,12 +114,12 @@ def test_member_limit_and_failed_commit(book, monkeypatch):
     original = book.create()
     limit = 4 << 30
     sizes = iter([limit - 4096, limit, limit, limit + 4096])
-    monkeypatch.setattr(service, "database_bytes", lambda _: next(sizes))
-    allowed = book.rename(original.summary, "at limit")
-    with pytest.raises(StorageError):
-        book.rename(allowed.summary, "too large")
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "database_bytes", lambda _: next(sizes))
+        allowed = book.rename(original.summary, "at limit")
+        with pytest.raises(StorageError):
+            book.rename(allowed.summary, "too large")
     assert book.resume(original.summary.id) == allowed
-    monkeypatch.undo()
     with book.database.transaction(write=True) as session:
         session.connection().exec_driver_sql("""CREATE TRIGGER fail_update AFTER UPDATE ON photo_draft
             BEGIN SELECT RAISE(ABORT,'full'); END""")
@@ -138,7 +140,10 @@ def test_maximum_encoded_snapshot():
     groups = []
     for i in range(16):
         prefix = f"/photos/{i:02}/"
-        path = prefix + "\x01" * 2440 + "α" + "a" * (4096 - len(prefix) - 2441)
+        path = prefix + "\x01" * 2451 + "α🖼" + "a" * (4096 - len(prefix) - 2453)
+        assert (
+            len(compact(dict(path=path, recursive=False))) == d.MAX_CONFIGURATION_BYTES
+        )
         folder = Folder(2**63 - 1 - i, "mounted_directory", path, False, f"{i:064x}")
         groups.append(Group(folder, names[i * 128 : (i + 1) * 128]))
     decisions = tuple(
@@ -156,7 +161,10 @@ def test_maximum_encoded_snapshot():
     payload = encode(content)
     assert decode(content.name, payload) == content
     print(
-        "draft bytes including encoded name", len(payload) + len(compact(content.name))
+        "JSON bytes",
+        len(payload),
+        "including title",
+        len(payload) + len(compact(content.name)),
     )
     assert len(payload) < MAX_BYTES
     with pytest.raises(d.DomainError, match="too large"):

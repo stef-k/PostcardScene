@@ -4,14 +4,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from time import time_ns
 
-from sqlalchemy import delete, select, tuple_, update
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import domain as d
 from postcardscene.accounts import Administrator
 from postcardscene.backup.files import DB_NAME, MEMBER_LIMITS
 from postcardscene.catalog import MediaCatalogState
-from postcardscene.draft_snapshot import Content, decode, encode
+from postcardscene.draft_snapshot import MAX_BYTES, Content, decode, encode
 from postcardscene.draft_store import PhotoDraft, new_token
 from postcardscene.filesystem_source import _absolute_path
 from postcardscene.photo_groups import Folder, Group, approved_folder
@@ -21,6 +21,8 @@ from postcardscene.resource_health import inspect_resource
 from postcardscene.settings import read_playback_settings
 
 PAGE_SIZE = 10
+# One existing listing fits the editor form even under percent encoding.
+MAX_ADDITION = 512
 
 
 class Conflict(d.DomainError):
@@ -56,10 +58,10 @@ def database_bytes(session):
 
 
 def approved(path, policy):
+    if type(path) is not str or len(path) > 4096:
+        raise d.DomainError("Choose an approved folder.")
     folder = _absolute_path(path)
-    if len(path) > 4096 or not any(
-        folder.is_relative_to(root) for root in policy.allowed_roots
-    ):
+    if not any(folder.is_relative_to(root) for root in policy.allowed_roots):
         raise d.DomainError("Choose an approved folder.")
     return str(folder)
 
@@ -148,12 +150,12 @@ class Drafts:
         return identity
 
     @contextmanager
-    def writer(self, *, cleanup=False):
+    def writer(self, *, cleanup=False, nowait=False):
         health = inspect_resource("durable_state", self.database.path)
         if not cleanup and health.state not in ("healthy", "warning"):
             raise StorageError("Check available database space.")
         try:
-            with self.database.transaction(write=True) as session:
+            with self.database.transaction(write=True, nowait=nowait) as session:
                 before = database_bytes(session)
                 yield session, self.owner(session), health.state == "warning"
                 session.flush()
@@ -184,7 +186,10 @@ class Drafts:
         conflicts = []
         for i, group in enumerate(content.groups):
             try:
-                resolve(session, group.folder, self.policy)
+                if group.folder.source_id is None:
+                    approved(group.folder.path, self.policy)
+                else:
+                    resolve(session, group.folder, self.policy)
             except ValueError:
                 conflicts.append(i)
         return Draft(summary, content, tuple(conflicts), warning)
@@ -192,7 +197,9 @@ class Drafts:
     def load(self, session, identity, revision=None):
         row = session.scalar(
             select(PhotoDraft).where(
-                PhotoDraft.id == identity, PhotoDraft.owner == self.owner(session)
+                PhotoDraft.id == identity,
+                PhotoDraft.owner == self.owner(session),
+                func.length(PhotoDraft.payload) <= MAX_BYTES,
             )
         )
         if row is None or revision is not None and row.revision != revision:
@@ -281,7 +288,14 @@ class Drafts:
         )
 
     def add(self, expected, kind, path, *, recursive=False, picks=None):
-        if picks is not None and (recursive or not validate_picks(picks)):
+        if (
+            kind not in ("local_directory", "mounted_directory")
+            or type(recursive) is not bool
+        ):
+            raise d.DomainError("Choose a storage kind and recursion setting.")
+        if picks is not None and (
+            recursive or not validate_picks(picks, limit=MAX_ADDITION)
+        ):
             raise d.DomainError("Choose direct photos.")
         scope = Folder(None, kind, approved(path, self.policy), recursive, None)
 

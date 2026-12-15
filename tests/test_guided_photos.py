@@ -8,6 +8,7 @@ from threading import Barrier
 import pytest
 from PIL import Image
 from sqlalchemy import select
+from test_display_planner import step
 from test_mounted_photos import mounted_worker
 from test_photo_drafts import LOCAL
 from test_photo_drafts import book as book
@@ -18,6 +19,7 @@ from postcardscene import guided_photos as guided
 from postcardscene import photo_drafts
 from postcardscene.catalog import MediaCatalogState
 from postcardscene.catalog_reconciliation import reconcile_filesystem_source
+from postcardscene.display_planner import DisplayPlanner
 from postcardscene.photo_drafts import Conflict, StorageError
 from postcardscene.photo_overlap import GroupFailure
 from postcardscene.runtime import photo_listener
@@ -77,6 +79,18 @@ def test_partial_exact_retention_and_return(catalog, book, listener, whole_first
     reconcile_filesystem_source(db, source, policy)
     updated, _ = guided.saved_review(book, target)
     assert {row[0] for row in updated.groups[pair.narrow].candidates} == set(picks)
+    planner = DisplayPlanner(db)
+    turns = [step(planner) for _ in range(4)]
+    assert [turn.membership_id for turn in turns] == [
+        g.saved.membership_id for g in saved.groups
+    ] * 2
+    assert [turn.media[0][1] for turn in turns[pair.narrow :: 2]] == list(picks)
+    with db.transaction(write=True) as session:
+        d.get_widget(session, saved.groups[0].saved.widget_id).configuration = {
+            "fit": "cover"
+        }
+    with pytest.raises(Conflict):
+        book.create(copy=guided.saved_review(book, target)[0])
 
 
 def test_first_use_mixed_rollback_and_retry(catalog, book, listener, monkeypatch):
@@ -103,7 +117,17 @@ def test_first_use_mixed_rollback_and_retry(catalog, book, listener, monkeypatch
     )
     limit = 4 << 30
     sizes = iter((limit, limit + 4096, limit - 4096, limit))
-    monkeypatch.setattr(photo_drafts, "database_bytes", lambda _: next(sizes))
+    measure = photo_drafts.database_bytes
+
+    def boundary(session):
+        assert measure(session) > 0
+        size = next(sizes)
+        if session.scalar(select(d.Sequence)):
+            assert session.scalar(select(photo_drafts.PhotoDraft)) is None
+            assert len(session.scalars(select(MediaCatalogState)).all()) == 2
+        return size
+
+    monkeypatch.setattr(photo_drafts, "database_bytes", boundary)
     with pytest.raises(StorageError):
         guided.save(book, draft.summary, result.proof)
     assert book.resume(draft.summary.id) == draft
@@ -156,7 +180,7 @@ def test_recreated_source_before_preview_and_in_writer(
     result = guided.preview(book, draft.summary)
     original = book.writer
 
-    def replace_before_commit():
+    def replace_before_commit(**options):
         with db.transaction() as session:
             d.remove_source(session, identity)
             assert (
@@ -169,7 +193,7 @@ def test_recreated_source_before_preview_and_in_writer(
                 == identity
             )
         reconcile_filesystem_source(db, identity, policy)
-        return original()
+        return original(**options)
 
     with monkeypatch.context() as patch:
         patch.setattr(book, "writer", replace_before_commit)
@@ -223,3 +247,63 @@ def test_late_results_and_consumption(book, catalog, listener, monkeypatch, race
     with db.transaction() as session:
         assert len(session.scalars(select(d.Sequence)).all()) == int(race == "save")
         assert read_playback_settings(session).active_sequence_id is None
+
+
+@pytest.mark.parametrize("whole_first", [False, True])
+def test_review_checks_covered_names_beyond_sample(
+    book, catalog, listener, whole_first
+):
+    db, identity, root, policy = catalog
+    direct(catalog)
+    names = tuple(f"{i}.jpg" for i in range(10))
+    for name in names:
+        photo(root / name)
+    reconcile_filesystem_source(db, identity, policy)
+    expected = named(book)
+    for picks in (None, names) if whole_first else (names, None):
+        expected = book.add(expected, LOCAL, str(root), picks=picks).summary
+    (pair,) = guided.compare(book, expected)
+    assert pair.covered == names and pair.status == "proven"
+    accepted = guided.decide(book, expected, pair, "broader")
+    with pytest.raises(Conflict):
+        guided.decide(book, accepted.summary, pair, "narrower")
+    result = guided.preview(book, accepted.summary)
+    assert len(result.samples) == 1 and result.groups[0].picks is None
+    (root / names[-1]).rename(root / "away")
+    with pytest.raises(Conflict):
+        guided.save(book, accepted.summary, result.proof)
+    reconcile_filesystem_source(db, identity, policy)
+    changed = guided.preview(book, accepted.summary)
+    assert not changed.proof and changed.comparisons[0].status == "partial"
+    kept = guided.decide(book, accepted.summary, changed.comparisons[0], "narrower")
+    assert [g.picks for g in kept.content.groups] == [names]
+
+
+def test_uncertain_provisional_overlap_and_last_removal(book, catalog, listener):
+    root = catalog[2]
+    photo(root / "pick.jpg")
+    first = book.add(named(book), LOCAL, str(root), picks=["pick.jpg"])
+    again = book.add(first.summary, LOCAL, str(root), picks=["pick.jpg"])
+    assert again.content == first.content
+    both = book.add(again.summary, LOCAL, str(root))
+    result = guided.preview(book, both.summary)
+    assert result.proof and len(result.groups) == 2
+    assert not Image.open(io.BytesIO(base64.b64decode(result.samples[0][1]))).getpixel(
+        (0, 0)
+    )[0]
+    fill = book.change(both.summary, fit="cover")
+    filled = guided.preview(book, fill.summary)
+    assert (
+        Image.open(io.BytesIO(base64.b64decode(filled.samples[0][1]))).getpixel((0, 0))[
+            0
+        ]
+        > 240
+    )
+    with pytest.raises(Conflict):
+        guided.save(book, fill.summary, result.proof)
+    assert result.comparisons[0].status == "uncertain"
+    exact = book.remove(fill.summary, 1)
+    empty = book.remove(exact.summary, 0, "pick.jpg")
+    assert not empty.content.groups
+    with pytest.raises(d.DomainError):
+        guided.preview(book, empty.summary)

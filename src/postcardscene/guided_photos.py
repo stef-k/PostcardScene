@@ -8,7 +8,7 @@ from functools import partial
 from time import monotonic
 
 from postcardscene import domain as d
-from postcardscene.draft_snapshot import Decision
+from postcardscene.draft_snapshot import TOKEN, Decision
 from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_drafts import Conflict, Summary, approved
 from postcardscene.photo_overlap import (
@@ -44,6 +44,15 @@ class Preview:
     proof: str | None
 
 
+def _matches(expected, supplied):
+    return (
+        expected is not None
+        and type(supplied) is str
+        and TOKEN.fullmatch(supplied)
+        and hmac.compare_digest(expected, supplied)
+    )
+
+
 def _read(book, session, expected):
     draft = book.load(session, expected.id, expected.revision)
     if draft.conflicts or draft.content.baseline is not None:
@@ -74,7 +83,10 @@ def _review(book, expected, *, validate):
     if validate:
         content.playable()
     probes = probe_groups(rows, content.fit, deadline)
-    pairs = comparisons(content, rows, probes)
+    pairs = tuple(
+        replace(pair, ticket=_sign(book, expected.id, expected.revision, pair))
+        for pair in comparisons(content, rows, probes)
+    )
     with book.database.transaction() as session:
         refresh = _verify(book, session, expected, content, rows, probes)
     selected = effective(rows, pairs)
@@ -115,11 +127,13 @@ def compare(book, expected):
 
 def decide(book, expected, pair, choice):
     """Keep narrower removes the broader intent. Other choices remain reversible."""
+    ticket = _sign(book, expected.id, expected.revision, replace(pair, ticket=""))
+    if not _matches(ticket, pair.ticket) or pair.status == "uncertain":
+        raise Conflict("Check overlap again.")
     if choice == "narrower":
         return book.remove(expected, pair.broad)
     if (
         choice not in ("both", "broader")
-        or pair.status == "uncertain"
         or choice == "broader"
         and pair.status != "proven"
     ):
@@ -140,10 +154,10 @@ def decide(book, expected, pair, choice):
 def save(book, expected, proof):
     """Recheck live evidence once and consume exactly one revision with its graph."""
     result, content, rows, probes, refresh = _review(book, expected, validate=True)
-    if not result.proof or not proof or not hmac.compare_digest(result.proof, proof):
+    if not _matches(result.proof, proof):
         raise Conflict("Preview again.")
     settings = content.playable()
-    with book.writer() as (session, owner, warning):
+    with book.writer(nowait=True) as (session, owner, warning):
         if _verify(book, session, expected, content, rows, probes) != refresh:
             raise Conflict("Catalog changed.")
         identity = compose_groups(session, result.groups, refresh=refresh, **settings)
@@ -168,7 +182,7 @@ def show(book, identity, proof):
     """Explicit selection only. Playback and Sleep remain runtime decisions."""
     deadline = monotonic() + 5
     review, current = saved_review(book, identity)
-    if not proof or not hmac.compare_digest(current, proof):
+    if not _matches(current, proof):
         raise Conflict("Review again.")
     with closing(PhotoClient()) as client:
         activate_review(

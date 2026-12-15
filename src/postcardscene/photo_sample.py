@@ -45,6 +45,8 @@ class ReadBudget:
         self.mounts = {}
         self.coverage = {}
         self.group_mounts = []
+        self.group_roots = {}
+        self.directories = []
         self.frame_fit = None
 
     def refresh_mounts(self):
@@ -60,10 +62,12 @@ class ReadBudget:
         self.mounts = mounts
 
     def accept(self, action):
-        if self.actions is None:
+        if self.actions is None and action == "group":
+            self.actions = ("group",)
+        elif self.actions is None:
             self.actions = (
-                ("sample", "picks", "group")
-                if action in ("sample", "picks", "group")
+                ("sample", "picks")
+                if action in ("sample", "picks")
                 else ("check", "check_picks")
             )
         elif action not in self.actions:
@@ -261,7 +265,7 @@ class Folder:
                 if expected is not None and item != expected[name]:
                     raise InvalidSource
                 pinned.append(item)
-                if metadata_only or len(images) == 2:
+                if metadata_only or len(images) == (1 if self.budget.frame_fit else 2):
                     continue
                 if attempts >= MAX_DECODE_ATTEMPTS:
                     self.truncated = True
@@ -326,7 +330,7 @@ class Folder:
                 unsupported = True
                 continue
             images.append({"photo": data, "item": candidate})
-            if len(images) == 2:
+            if len(images) == (1 if self.budget.frame_fit else 2):
                 break
         if images:
             return {"images": images}
@@ -364,6 +368,12 @@ class Folder:
         fit, names, metadata_only = options
         if fit not in ("contain", "cover") or type(metadata_only) is not bool:
             raise InvalidSource
+        identity = self.root_info.st_dev, self.root_info.st_ino
+        if self.budget.group_roots.setdefault(self.root, identity) != identity:
+            raise SourceUnavailable
+        directories = self.budget.directories
+        if identity not in directories:
+            directories.append(identity)
         self.budget.frame_fit = fit
         mount = self.mount(self.root)
         mounts = self.budget.group_mounts
@@ -376,6 +386,7 @@ class Folder:
         else:
             raise InvalidSource
         result["authority"] = mounts.index(mount)
+        result["directory"] = directories.index(identity)
         return result
 
     def dispatch(self, fd, action, candidates):
