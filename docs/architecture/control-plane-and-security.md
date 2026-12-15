@@ -207,6 +207,128 @@ again under the SQLite writer before setting active Sequence. No selection
 on uncertainty. Normal playback boundaries and scheduled suppression still
 apply. A successful sample cannot guarantee future storage or browser decode.
 
+## Guided draft lifetime (#246)
+
+The planned [picker](../ui-design.md#prepare-photos-246-design) treats a
+draft as unfinished presentation configuration. The control plane owns it.
+Runtime never enumerates drafts for playback, scheduling or reconciliation.
+Create and Edit a copy each insert an independent draft on explicit POST.
+Autosave, Rename and confirmed Delete affect only that draft. They never
+create or modify Sources, Widgets, Scenes, Sequences, catalog entries,
+refresh requests or active selection. Closing or cancelling setup keeps it.
+Only confirmed deletion or successful conversion removes it. No expiry,
+eviction, draft count limit or background content cleanup.
+
+### Storage and recovery
+
+Use one SQLAlchemy table in the [shared database](installation-recovery-and-operations.md#shared-persistence)
+via explicit packaged Alembic upgrade. Store one row per draft with a
+non-reused opaque ID, stable Administrator ID, revision, UTC modified time,
+name and versioned, validated JSON for ordered original choices, scope and
+binding snapshots, overlap decisions and settings. Store each name once
+per group and refer to choices by position within that version. Keep
+correctable bounded input including incomplete name and timing. Validate
+playability separately. No live foreign keys into composition. A single
+bounded snapshot costs a rewrite per change but needs no staging graph,
+sidecar recovery, edit history or per-member queries.
+
+Treat drafts as sensitive durable configuration under the existing
+[whole-database backup and restore](installation-recovery-and-operations.md#backup-and-restore-boundary).
+No extra archive members or media. Restore the snapshot's drafts in place
+and on a replacement host, including drafts deleted since capture. Require
+[restore invalidation](installation-recovery-and-operations.md#guided-identities-and-restore-246)
+of sessions, reviews and draft revisions alongside catalog invalidation. Reopen without
+storage access, flag changed bindings and require fresh authority, coverage
+and preview before conversion. Never drop unreadable versions on load.
+Acknowledged state survives browser closure, logout, reset, web restart
+and appliance reboot. Restore returns to the archived point in time.
+It cannot recover later acknowledgements.
+
+### Resource bounds
+
+- Apply [#244 limits](composition-and-catalog.md#grouped-photo-presentations-244)
+  to the complete draft before consolidation, across requests. Bound each
+  path to the editor's 4,096 characters and Source configuration budget,
+  names to 255 UTF-8 bytes each, title to 128 characters and raw seconds
+  to 128 characters for correction. Use closed settings and compact indexed
+  decisions, at most one per pair of groups. Share path references across
+  scope and binding fields. Use a 4 MiB encoded ceiling checked before
+  parsing. With literal UTF-8 and standard JSON escaping, allow six
+  bytes per input character at worst. Up to 512 KiB of name bytes and
+  65,536 path characters leave over 600 KiB for compact metadata.
+  C1 must measure the actual serializer at legal maxima including worst
+  escapes, all metadata, 120 pair decisions and the compact #238 baseline.
+  Round-trip without loss. Reject oversized writes before persistence.
+  No accumulated evidence, listings or navigation log.
+- Page summaries by indexed owner, modified time and ID with a fixed page
+  size. Load one draft for editing. Coalesce typing, serialize changes per
+  tab and send bounded deltas against the rendered revision and location.
+  Keep existing form limits. Missing off-page fields never imply removal.
+  Reject excess visibly with a removal path and no partial acceptance.
+- Before growth check [#123 space](installation-recovery-and-operations.md#owned-storage-health-123)
+  on the configured database volume outside the writer. Warn on low space,
+  refuse growth on critical or unknown space. Include Save inactive even
+  when consuming a large draft. Under the writer compare SQLite page count
+  times page size before writes and after flushing every change, including
+  graph creation, refreshes and draft deletion, before commit. Roll back
+  the entire operation for growth beyond the #158 4 GiB DB member limit.
+  Other writers and WAL still consume space.
+  Allow cleanup attempts even under pressure. Handle full disk, busy or
+  failed commit explicitly and retain the prior committed state.
+
+### Authorization and concurrency
+
+Authenticate every request and scope every lookup to the administrator.
+A new login by that account can resume. An ID alone grants nothing.
+Require CSRF-protected POST for changes and media reads. Serve no-store
+responses. Keep draft contents out of cookies, persistent browser storage,
+URLs, diagnostics and logs. Reload by opaque reference without replay.
+Recheck revocable login identity under the short SQLite writer on every
+mutation. Issue a fresh opaque 256-bit cryptographically random revision
+at creation and every committed autosave or Rename. Never count, derive
+from time or reuse a prior revision. Compare owner, draft ID and rendered
+token atomically for autosave, Rename, confirmed Delete and Save inactive.
+Require exactly one match. Update token, content and timestamp together or
+consume the row on success. Rollback preserves the last acknowledgement.
+Both restore paths revoke even archived cookies and matching revisions.
+Reject old forms even after another tab signs in and makes new changes.
+Never upsert missing drafts. Discard late results after navigation,
+mutation, logout or deletion. Resolve uncertain responses by reading
+current state before retrying. Stop queued writes on conflict or
+revocation. Never automatically replay or rebase a stale mutation.
+
+Keep browsing history (up to 32 locations for Back) and pending input
+page-local. Use a compact authenticated review digest bound to the login,
+web process, draft ID and revision, ordered choices, decisions, current
+evidence and settings. Keep it in the preview page only. Reject stale
+proof on change, logout, session expiry, revocation or web restart.
+Resume requires a new preview. Retire expired sessions under existing
+authentication rules. Drop samples and review state on invalidation or
+page exit. Close connections, descriptors and disposable workers on
+completion, failure, disconnect or deadline under #245. No server cache
+requiring abandoned-tab cleanup. Never hold a transaction across IPC.
+Keep aggregate per-action budgets including failure paths. A listing and
+requested photo list may be separate actions. No background crawl or retry
+loop. Identify the failing group when known.
+
+Reuse the runtime-only reader for every media operation, including exact
+lookup and new folders. Allowed roots carry paths only. Require explicit
+Local or Network context for entry, preserve it across navigation and bind
+it to each choice. Existing mounted locations retain their kind even on
+failure. Never offer a local retry for a missing mount or allow a declared
+mounted scope to be retargeted through direct entry. Preserve the host
+obligation to separate local roots from mountpoints. No auto-detection
+from path strings or a successful directory listing.
+
+Use the [group contract](composition-and-catalog.md#picker-scope-and-overlap-246)
+and bind preview to the full ordered choices, accepted coverage and effective
+settings. Verify the review digest on Save. Recheck before
+commit. For confirmation recompute the saved review including active selection
+and use #245 activation with its original deadline. Fail closed on any
+mismatch. Neither draft nor review confers file or display authority. The
+same controls can run under #239 later without privileged HTTP operations,
+special login, local-mode parameter or changes to schedule suppression.
+
 ## Local panel control (#113)
 
 The runtime owns `/run/postcardscene/panel-control.sock`: Linux AF_UNIX
@@ -303,7 +425,8 @@ intended protocol surfaces, not diagnostics.
 #27's unchanged sensitive recovery set classifies administrator password hash and
 session identity as durable SQLite state, `session.key` as durable sensitive secret
 authority needed for faithful signing continuity, and provider credentials as
-**none in V0**. Restore recovers matching database/key authority consistently;
+**none in V0**. For #246 restore keeps matching database/key authority and rotates the
+revocable login identity before service activation. Existing
 archive manifests contain only the existing identity/classification/checksums,
 never secret values.
 

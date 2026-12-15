@@ -164,6 +164,153 @@ can still change after that observation and before commit. The SQLite writer
 rechecks only database state and performs no media or mount probes.
 The guided multi-folder editor remains #246.
 
+### Picker scope and overlap (#246)
+
+Planned integration with the [guided draft](control-plane-and-security.md#guided-draft-lifetime-246).
+The merged grouped API requires existing Source IDs. Extend that seam for
+approved paths that have none. First use must work with zero Sources and
+without creating any during autosave, browse, preview or cancellation. Normalize
+through #22 and retain kind and recursion. On binding or copying, pin the
+Source ID, [instance token](installation-recovery-and-operations.md#guided-identities-and-restore-246)
+and exact scope configuration. For fresh choices use one binding per normalized scope in
+the draft. Resolve an unchanged enabled ready exact configuration in stable
+ID order as in the local save path, or keep the scope provisional. Never
+silently rebind a changed or disabled pinned Source.
+
+Check the pin and current enablement and approval on Resume, preview,
+save recheck and again under the writer for database state. Include pins
+in saved review and Show comparisons. Missing or replaced rows conflict
+even with identical ID, path, kind and recursion. Keep the draft editable.
+Require explicit removal and reselection before use of a replacement.
+Never downgrade a stale pin to provisional or clone around a mismatch.
+A token grants no path, mount or catalog authority.
+
+#### Save inactive
+
+Extend the grouped service so one caller owns the transaction. Load the
+expected draft revision, validate settings and repeat live checks outside
+the writer. Under the serialized writer compare owner, revision, reviewed
+bindings, catalog evidence and decisions again. Never probe media here.
+Create each still-new scope once, queue #52, preserve #244 cloning for
+unready bindings and write the complete inactive composition. Finally
+delete exactly that owned draft at the expected revision in the same
+transaction. Require one match. Consumption becomes visible only with the
+successful commit. Never acknowledge earlier or delete in a follow-up.
+
+Any failure rolls back composition, Sources, refreshes and deletion together.
+Concurrent Save, edit or Delete against one revision can have only one
+winner. A missing draft after a lost reply means check Presentations,
+never infer success or reconstruct it from POST. Edit a copy snapshots
+the original without a write target. Saving the copy always creates a
+separate presentation. Only Show on frame can activate it in this flow.
+
+#### Saved lifecycle after #237
+
+#238 should reuse durable drafts for targeted inactive edits and own safe
+saved deletion. At Edit capture the Sequence ID and instance token plus
+a fixed-size SHA-256 digest of the versioned canonical target configuration,
+ordered occurrences, dependency IDs and configuration, Source pins,
+exact membership and active selection (including selected instance or
+Idle). Keep this immutable baseline separate from editable choices without
+duplicating selections. Compare again under the writer for targeted Save
+and both saved Delete paths using their respective reviewed baselines.
+Reject identical recreations. Preserve shared dependencies by detaching
+before edit and never mutate shared Sources.
+
+Today Presentations has no Delete. Advanced Sequence
+deletion preserves dependencies but clears active selection via the FK.
+For #238 guard both entry points under the writer before removal. Refuse
+the selected Sequence even during Pause or Sleep. Require deliberate
+deselection or switching first. Check the reviewed target and selection
+again to reject stale confirmation. Delete only the inactive Sequence
+and its owned occurrences. Preserve all Scenes, Widgets, Sources, other
+drafts and original media. Unreferenced configuration can still be managed
+explicitly in Advanced. Never infer exclusive ownership from lack of use.
+
+#### Selection identity and evidence
+
+- Group individual names by their direct parent. Use nonrecursive scope
+  for new exact groups. Preserve copied scope, including recursion, without
+  expanding exact membership. Compare canonical names case-sensitively
+  without Unicode folding. Same binding and whole scope, or same binding
+  and exact name, is idempotent. Distinct existing Source IDs stay distinct.
+- A folder rule includes direct eligible photos. Only **Include subfolders**
+  extends to proper descendant components. Thus Coast alone cannot cover
+  Coast/May, and neither setting covers Coastline. Within one approved
+  authority a recursive rule structurally includes a narrower folder rule.
+  Compare normalized components under the same approved root and storage
+  kind. Require successful #245 checks of both scopes before treating the
+  nested folder rules as overlapping. A different mount boundary, alias,
+  different pinned Sources or uncertain continuity is inconclusive. If
+  reader evidence cannot establish common authority, keep both.
+  The current sample reply alone cannot prove this. For overlapping
+  provisional rules compare covering mounts inside the same disposable
+  helper, returning only the relationship, never mount records to Flask.
+  Recheck on save. Do not equate separately bound Sources by path.
+- Distinguish rule containment from individual eligibility. Use #244
+  ready-catalog evidence only for names in the identical Source scope.
+  A prefix, a sample of a different photo, a pending scan or two matching
+  filenames cannot prove membership. A recursive rule can reach a nested
+  pick but cannot prove it from another catalog. Label possible overlap
+  and allow explicit removal. Never erase unavailable or unverified picks
+  on the strength of a path. If current evidence contradicts the catalog,
+  stop consolidation and request a new review. For proposed covered names
+  require the bounded pinned regular-file checks for those names, even
+  after finding a representative. Keep missing names explicit. Include
+  this evidence in the reviewed decision so the writer cannot silently
+  apply the catalog-only shortcut to a different set.
+- Present proven overlap before consolidation in either order. Apply only
+  the reviewed decision. Extend #244 normalization through save to respect
+  explicit retention even when catalog coverage is proven. Keep surviving
+  exact names together. A replacement takes the earliest position it
+  wholly replaces, including its own position. Partial coverage preserves
+  both existing positions. Removing then adding a group anew appends it.
+  Count retained original intents against #244 limits before consolidation.
+  Dropping the last exact name never manufactures a whole-folder group.
+
+#### Partial coverage
+
+If removing covered names would leave a nonempty exact group without
+a live eligible photo, block that consolidation. In either addition order
+offer keeping the original exact group intact alongside the folder with
+a possible-repeat warning, or keeping only the exact group. Never remove
+unavailable names implicitly. Persist the explicit keep-both decision
+using group indexes and a digest of reviewed coverage. Preserve first-added
+positions, separate occurrences and independent eligibility through preview,
+writer comparison and conversion. Do not normalize again on saved review,
+activation or refresh. Preserve both on Edit a copy and require review
+if evidence changes. Returning names regain exact eligibility after
+refresh even when also eligible through the folder.
+
+Invalidate affected decisions on removal, reselection or changed evidence
+before conversion. Recompute from remaining original choices. Require a
+fresh decision for renewed proven overlap. Unresolved decisions block save,
+not correction or autosave.
+
+#### Review and activation
+
+Run overlap checks on relevant additions and repeat them as part of
+preview and save recheck. Share #245 work limits across submitted scopes
+per action, including covered choices. Reuse group probes, count a name
+once per action and display samples only for effective groups. Every effective group needs
+one live eligible photo. A miss can advance to later batches, a timeout
+cannot. Preserve exact names beyond the sample in saved membership.
+Keep one occurrence per effective group. No eligible sample for a group,
+uncertainty about storage authority or changed review blocks conversion.
+Uncertain overlap alone permits saving both with a possible-repeat warning.
+Keep the draft on failure.
+
+Replace the single-local-folder filter on index, copy and review for
+supported guided results. Show every occurrence in saved review, including
+per-group readiness and missing names. Use bounded summaries on the index.
+Offer a copy only when the guided controls can faithfully represent the
+whole saved arrangement, including common fit and timing. Never flatten
+arbitrary advanced configurations. Use the complete saved snapshot and
+fresh checks for every group on Show, including the final writer comparison.
+A missing pick can be skipped if that group still qualifies. Never skip
+a whole failing group to activate. Playback after activation retains the
+existing runtime fallback, refresh and Sleep contracts.
+
 ### Scene
 
 A `Scene` is the primary visual composition shown on the display.

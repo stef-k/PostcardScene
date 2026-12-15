@@ -331,7 +331,10 @@ presentation, then changing content, checking what is playing or why it is not,
 setting the schedule and recovering from an unavailable source. The guided path
 uses one bounded picker to add whole folders or individual photos from multiple
 approved local or already-mounted SMB/NFS folders to a presentation. Provide
-representative preview and reuse the existing composition model. Show the
+representative preview and reuse the existing composition model. Autosave
+unfinished work across sign-out and reboot. Let administrators resume, rename
+or delete drafts. Require explicit inactive save and protect the selected
+presentation against deletion. Preserve shared dependencies and original media. Show the
 configured selection separately from confirmed playback or unknown state.
 
 Use the same authenticated setup interface either locally on the appliance or

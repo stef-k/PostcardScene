@@ -691,6 +691,31 @@ unproven local cleanup; `worker_cleanup_uncertain` leaves scratch to a potential
 kill-pending worker. Successful scratch lifetime belongs to the restore caller.
 
 
+### Guided identities and restore (#246)
+
+C1 adds the draft table and a unique, non-null, immutable instance token
+on Source. Use an explicit packaged Alembic revision and advance the expected
+schema. Backfill each existing row once with independent 256-bit secure
+random values. Verify uniqueness, foreign keys and preservation of IDs,
+configuration, references, catalog and selection before accepting upgrade.
+Generate a fresh token on every insert, including clones and recreation.
+Reject collisions. Never derive tokens from IDs or content, copy them to
+new rows or rotate them on edits. Keep existing integer keys and relations.
+When #238 adds targeted edits, apply the same migration and creation rules
+to Sequence. No registry or identity changes for unrelated tables.
+
+Whole-DB backup preserves instance tokens, drafts and their bindings.
+For both in-place and replacement-host restore, keep the exact version,
+schema and key checks below. After validation and before activation, extend
+the catalog invalidation transaction to rotate Administrator.session_id
+and every restored draft revision with fresh random values on every restore,
+even for the same archive. Update only those fields for revocation, without
+loading draft payloads into memory. Require success before restore commit
+or use #170 pre-commit failure handling. Keep signing key bytes, account ID,
+password hash, draft IDs, owners, modified times, content, instance tokens
+and #238 baselines intact. Restored catalog readiness still requires normal
+reconciliation. Never regenerate missing instance identities on load.
+
 ### Destructive managed restore (#170)
 
 The existing CLI adds only root-only `restore <archive>`. `restore_execute` consumes
