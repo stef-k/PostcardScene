@@ -166,9 +166,17 @@ The guided multi-folder editor remains #246.
 
 ### Picker scope and overlap (#246)
 
-Planned integration with the [guided draft](control-plane-and-security.md#guided-draft-lifetime-246).
-The merged grouped API requires existing Source IDs. Extend that seam for
-approved paths that have none. First use must work with zero Sources and
+#251 integrates the [guided draft](control-plane-and-security.md#guided-draft-lifetime-246)
+with the grouped writer. Use `guided_photos.compare` after additions and
+`decide` for the reviewed pair. A comparison ticket covers one revision.
+`preview` returns the effective order and one 320 × 180 JPEG per group.
+Unresolved comparisons withhold the proof needed by `save`. The reader
+reports worker-local equivalence classes for mounts and directories.
+Only the reader sees underlying device, inode and mount identities.
+Use `saved_review` and `show` for the separate selection operation.
+`photo_drafts.copy_content` checks whether the arrangement fits the editor.
+
+First use must work with zero Sources and
 without creating any during autosave, browse, preview or cancellation. Normalize
 through #22 and retain kind and recursion. On binding or copying, pin the
 Source ID, [instance token](installation-recovery-and-operations.md#guided-identities-and-restore-246)

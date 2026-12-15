@@ -211,6 +211,11 @@ apply. A successful sample cannot guarantee future storage or browser decode.
 
 The planned [picker](../ui-design.md#prepare-photos-246-design) treats a
 draft as unfinished presentation configuration. The control plane owns it.
+For #251, construct `photo_drafts.Drafts` with the database, trusted path
+policy and current revocable login. Pass the rendered summary to mutations.
+Use the last summary as the next-page cursor (ten per page). Each Add accepts
+one folder or up to 512 direct names from one location. The #252 caller owns
+HTTP authentication, CSRF, form limits and page lifetime.
 Runtime never enumerates drafts for playback, scheduling or reconciliation.
 Create and Edit a copy each insert an independent draft on explicit POST.
 Autosave, Rename and confirmed Delete affect only that draft. They never
@@ -221,7 +226,7 @@ eviction, draft count limit or background content cleanup.
 
 ### Storage and recovery
 
-Use one SQLAlchemy table in the [shared database](installation-recovery-and-operations.md#shared-persistence)
+Use the `photo_draft` table in the [shared database](installation-recovery-and-operations.md#shared-persistence)
 via explicit packaged Alembic upgrade. Store one row per draft with a
 non-reused opaque ID, stable Administrator ID, revision, UTC modified time,
 name and versioned, validated JSON for ordered original choices, scope and

@@ -688,6 +688,10 @@ Old sidecars are discarded; archived sidecars are never restored.
 Before commit, restored config/key/DB and Administrator authority must validate.
 All derived MediaItems and catalog freshness are invalidated; Sources, accounts,
 settings, compositions, schedules and backup policy remain. No media/NAS scan runs.
+Both restore paths retain the archived signing key and revoke existing logins.
+Sign in again. Unfinished photo drafts return to their state at capture,
+including any deleted since then. Later changes cannot be recovered from this
+archive. Discard old forms and previews and check the restored state before editing.
 After commit, services are enabled/started in managed order. The timer is enabled,
 the shared lock released, and the timer started/required active **even when restored
 backup policy is disabled**. A replacement host's unavailable backup destination
