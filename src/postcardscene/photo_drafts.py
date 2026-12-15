@@ -2,6 +2,8 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from itertools import chain
+from pathlib import Path
 from time import time_ns
 
 from sqlalchemy import delete, func, select, tuple_, update
@@ -64,6 +66,30 @@ def approved(path, policy):
     if not any(folder.is_relative_to(root) for root in policy.allowed_roots):
         raise d.DomainError("Choose an approved folder.")
     return str(folder)
+
+
+def mounted_conflicts(session, groups):
+    """Declared network locations remain reserved even when disabled or offline."""
+    local = {
+        i: (Path(g.folder.path), g.folder.recursive and g.picks is None)
+        for i, g in enumerate(groups) if g.folder.kind == "local_directory"
+    }
+    if not local:
+        return set()
+    declared = select(d.Source.configuration["path"].as_string()).where(
+        d.Source.kind == "mounted_directory"
+    )
+    pending = (g.folder.path for g in groups if g.folder.kind == "mounted_directory")
+    conflicts = set()
+    for path in chain(pending, session.scalars(declared)):
+        try:
+            mount = _absolute_path(path)
+        except ValueError:
+            continue
+        for index, (folder, recursive) in local.items():
+            if folder.is_relative_to(mount) or recursive and mount.is_relative_to(folder):
+                conflicts.add(index)
+    return conflicts
 
 
 def resolve(session, folder, policy):
@@ -183,7 +209,7 @@ class Drafts:
             return tuple(Summary(*row) for row in session.execute(query))
 
     def _snapshot(self, session, summary, content, warning=False):
-        conflicts = []
+        conflicts = mounted_conflicts(session, content.groups)
         for i, group in enumerate(content.groups):
             try:
                 if group.folder.source_id is None:
@@ -191,8 +217,8 @@ class Drafts:
                 else:
                     resolve(session, group.folder, self.policy)
             except ValueError:
-                conflicts.append(i)
-        return Draft(summary, content, tuple(conflicts), warning)
+                conflicts.add(i)
+        return Draft(summary, content, tuple(sorted(conflicts)), warning)
 
     def load(self, session, identity, revision=None):
         row = session.scalar(
@@ -314,6 +340,11 @@ class Drafts:
             )
             if folder.source_id is not None:
                 resolve(session, folder, self.policy)
-            return content.add(Group(folder, None if picks is None else tuple(picks)))
+            group = Group(folder, None if picks is None else tuple(picks))
+            if kind == "local_directory":
+                blocked = mounted_conflicts(session, (*content.groups, group))
+                if len(content.groups) in blocked:
+                    raise Conflict("Choose Network for mounted folders.")
+            return content.add(group)
 
         return self._edit(expected, append)
