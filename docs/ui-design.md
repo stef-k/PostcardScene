@@ -63,6 +63,203 @@ keyboard access, visible focus and understandable feedback. Reuse the control
 shell and components. The [V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211)
 owns scope and acceptance evidence.
 
+## Prepare photos (#246 design)
+
+Target for [237-C](https://github.com/stef-k/PostcardScene/issues/246).
+The [operator guide](composition.md#prepare-a-local-photo-presentation)
+describes the shipped single-folder editor until implementation. In the new
+flow, **opening a folder only browses**. Replace the old implicit selection
+and mutually exclusive folder/photo modes together.
+
+### Interaction research
+
+These are comparisons of documented workflows, without hands-on usability
+testing. Adopt the smallest useful part of each.
+
+- [Bridge collections](https://helpx.adobe.com/bridge/desktop/organize-and-find-files/organize-files-and-folders/use-collections.html)
+  bring files from different disks together and reveal their original folder.
+  Keep location and a return link on every group. The path costs space but
+  distinguishes two folders called Trips.
+- [Lightroom Classic Quick Collection](https://helpx.adobe.com/lightroom-classic/desktop/organize-photos-in-lightroom-classic/photo-collections.html)
+  separates temporary membership from the current view. Make removal equally
+  reversible by adding again, with visible controls instead of hover or a shortcut.
+- [Dolphin](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/dolphin-view.html)
+  lets a click toggle membership in selection mode.
+  [iPhone Photos](https://support.apple.com/en-gb/104967) supports tapping
+  several items after Select. Keep the easy successive taps. Persistent checks
+  take a little more room but avoid mode mistakes, drag gestures and modifiers.
+- Follow the [WAI disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)
+  for long lists. One extra expansion keeps hundreds of names out of the
+  keyboard path to Preview. Keep counts and problems visible when collapsed.
+
+### One workspace
+
+From Overview → Presentations, **Create** starts empty. **Edit a copy**
+prefills “Copy of …”, all choices in order and effective settings in a fresh
+draft. Show the selected presentation separately. No saved object changes.
+Use the same Jinja form, Bootstrap grid, theme tokens and native controls at
+all widths. These sketches show the same unsaved draft after preview.
+
+Desktop, two columns at Bootstrap lg and above
+
+```text
+Prepare photos · Unsaved                  Selected for frame · Morning
+[Selection · 1 folder + 2 photos]         [Skip to playback]   [Cancel]
+
+Browse                                    Selection
+[Local] [Network (NAS)]                   1  Local /media/Coast    [Open]
+[Approved folders] [Enter full path]         All photos + subfolders
+NAS / trips / Athens   [Back] [Up]           New photos after refresh [Remove]
+[This folder only v] [Add folder]         2  NAS /trips/Athens     [Open]
+[Open Plaka]                                [2 individual photos ▾]
+[x] dawn.jpg                                   dawn.jpg           [Remove]
+[x] dusk.jpg                                   dusk.jpg           [Remove]
+[ ] rain.jpg
+[Exact file name         ] [Add photo]    Playback
+                                          Name [Summer]  Seconds [10]
+                                          (•) Fit ( ) Fill   [In order v]
+                                          [Preview photos]
+
+Sample · 16:9    [ Coast / sea.jpg ]      [ Athens / dawn.jpg ]
+Morning stays selected until you switch.               [Save inactive]
+```
+
+Narrow, one column, with the same selection expanded in flow
+
+```text
+Prepare photos · Unsaved
+[1 folder + 2 photos ▾]
+[Playback]       [Cancel]
+Local /media/Coast [Open]
+All + subfolders [Remove]
+NAS /trips/Athens  [Open]
+[2 individual photos ▾]
+ dawn.jpg        [Remove]
+ dusk.jpg        [Remove]
+[Back to browsing]
+
+[Local] [Network (NAS)]
+[Roots] [Enter full path]
+NAS / trips / Athens
+[Back] [Up] [Open Plaka]
+[This folder only v]
+[Add folder]
+[x] dawn.jpg
+[x] dusk.jpg
+[ ] rain.jpg
+[Exact name] [Add photo]
+
+Name [Summer] Seconds [10]
+(•) Fit   ( ) Fill
+[In order v]
+[Preview photos]
+[ 16:9 Coast / sea.jpg ]
+[ 16:9 Athens / dawn.jpg ]
+[Save inactive]
+```
+
+Use one summary in the DOM. Keep its count/jump control in reach while
+scrolling, with space for focus below it. On narrow screens expand inline
+and return to the originating row on close. Wrap full paths, names and
+actions at 320 CSS px. Aim for 44 px touch rows. No nested scrolling trap,
+hover-only action or second mobile editor. Leave room alongside Cancel for
+#239's future **Return to presentation**. Remote pages never offer takeover.
+
+### Browse and choose
+
+- Show approved roots, storage choice and an absolute path alternative in
+  the same browser. Breadcrumbs, Up within the root, picker Back to the last
+  successful location, and Open from the summary change only position.
+  Preserve checks, settings (including invalid text) and summary on every
+  move. Failed navigation keeps the prior location and the attempted input.
+  Never apply an old listing or exact-name input to another folder.
+- Show subfolders and direct photo candidates with distinct labels. A
+  bounded **Browse photos** disclosure may load the latter on demand.
+  Check to add immediately, uncheck to remove. **Add photo** verifies a
+  direct name with extension even beyond the list. Reopening derives checks
+  from the draft. Removing the last name drops that group and leaves an
+  otherwise empty selection empty. Disable Preview and Save with a hint.
+- **Add folder** uses the visible scope, default **This folder only** or
+  explicitly **Include subfolders**. Reset on changing location. Changing
+  the control alone never edits a prior choice. Show that whole folders
+  track eligible additions after refresh and individual picks follow only
+  those names, including replacements. To exclude a photo from a whole
+  folder, remove the folder and choose individual names. No exclusion mode.
+- Count whole folders and individual picks separately. Never estimate the
+  number in a dynamic folder. Show storage, full path, scope, status and
+  Remove per folder or individual name. Page long groups in the same summary
+  with range, total and Previous/Next. Keep unresolved items discoverable
+  with counts and a jump to the first problem. Removal affects only the draft.
+
+### Resolve overlap in place
+
+An identical addition says “Already selected” and links to the row. For
+either addition order, show one inline comparison per affected scope using
+the [coverage rules](architecture/composition-and-catalog.md#picker-scope-and-overlap-246).
+For example, “Coast including subfolders would replace Coast/May. New photos
+in other subfolders could also appear.” List affected paths and counts,
+expandable down to names. Show the resulting order before accepting.
+
+Offer **Use broader folder** or **Keep narrower choices** for proven overlap.
+The latter removes or declines the broader choice even when it came first.
+Until resolved, retain both intents and block saving. Allow removal to
+resolve the conflict. Mark inherited rows “Included via Coast” with a link
+to its scope. Choosing a specific included item offers the narrower option,
+never a misleading exclusion checkbox. Keep accepted covered choices visible
+as included until save. Removing the broader folder restores them unless
+separately removed. Count effective choices once.
+
+For uncertain coverage say “May repeat” and explain why. Keep both visible
+and separately removable. No forced decision or silent pruning. If proof
+changes, discard the affected decision and show the revised comparison.
+No confirmation for ordinary checks, removal, navigation or unchanged decisions.
+
+### Playback, preview and save
+
+Use one name (1–128 characters after trimming), seconds per photo (1–86400,
+initially the configured dwell), Fit (whole image, possible bars) or Fill
+(center crop), and In order or Shuffle. Default to Fit and In order on Create.
+Explain the example above in place. “One from Coast, one from Athens, then
+the next from each. Shuffle varies the order.” Show first-added groups in
+playback order. Picking more from Athens gives it no extra turn per cycle.
+
+**Preview photos** shows one oriented, captioned sample per effective group
+in a 16:9 frame with the chosen fit. Identify folder and file in accessible
+text. Actual screen shape and next photo may differ. Never substitute an
+unselected sibling. Changing choices, coverage or settings invalidates Save
+until the updated preview is shown. Browsing alone keeps the review valid.
+Keep preview and **Save inactive** on this page. No second preview approval.
+
+After save, open read-only review of every group, settings, missing picks and
+preparation status. Make it reachable later from Presentations. **Check again**
+refreshes status. Only a ready inactive review offers **Show on frame**.
+That button is the confirmation. Name what it replaces and explain possible
+brief black, normal playback boundaries, Pause and scheduled Sleep. Show
+“Selected for the frame · playback unverified” on success. A stale or failed
+switch returns to review with a reason and a fresh check, never auto-retries.
+
+### Feedback and focus
+
+Use Tab and Shift+Tab in logical reading order with skips to browsing,
+selection and playback. Space toggles a checkbox, Enter activates the
+relevant action, and Enter or Space operates disclosure buttons with
+expanded state. Typing a path and pressing Enter only opens it. Never default
+to Save or Show. Keep focus on a toggled row, move to the location heading
+after navigation, or the next removal control, previous one or empty summary
+after removal. Focus the preview heading on success and a linked error
+summary on failure. Announce count and busy changes politely without moving
+focus. Give repeated actions names that include their target.
+
+| Observation | Response |
+| --- | --- |
+| Loading | Name the operation and location, mark busy, prevent duplicate submission and keep the summary readable. |
+| No roots or invalid path | Explain host setup or identify the field to correct. Link to [folder requirements](sources.md#before-adding-a-filesystem-source). |
+| No listed subfolders or candidates | Describe only that list. Offer direct entry. Only a complete empty search warrants “No files here”. |
+| Partial list or inconclusive sample | Explain the limit. Offer exact name, full path or a more specific folder. Never claim absence. |
+| Unsupported or missing | Distinguish unreadable format from a missing name. Suggest JPEG/PNG or restoring the original name and refreshing. |
+| Unavailable, timeout or runtime down | Identify the affected location when known. Distinguish checking access/mount, retrying a slow read and checking the runtime. Allow Retry or removal without clearing other choices. |
+| Preparing or failed refresh | Show the affected group and Check again or [refresh help](sources.md#refresh-the-catalog). Retain saved membership. |
+
 ## Projected scenes and information overlays
 
 The display-facing UI shares the restrained design language but has a different
