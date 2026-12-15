@@ -249,8 +249,10 @@ and appliance reboot.
   path to the editor's 4,096 characters and Source configuration budget,
   names to 255 UTF-8 bytes each, title to 128 characters and raw seconds
   to 128 characters for correction. Use closed settings and compact indexed
-  decisions, at most one per pair of groups. Bound encoded size before
-  parsing from those field maxima including JSON escaping. Prove the worst
+  decisions, at most one per pair of groups. Use a 4 MiB encoded ceiling checked before
+  parsing. With literal UTF-8 and standard JSON escaping, allow six
+  bytes per input character at worst. Up to 512 KiB of name bytes and
+  65,536 path characters then leave over 600 KiB for compact metadata. Prove the worst
   legal selection fits. No accumulated evidence, listings or navigation log.
 - Page summaries by indexed owner, modified time and ID with a fixed page
   size. Load one draft for editing. Coalesce typing, serialize changes per
@@ -272,8 +274,8 @@ A new login by that account can resume. An ID alone grants nothing.
 Require CSRF-protected POST for changes and media reads. Serve no-store
 responses. Keep draft contents out of cookies, persistent browser storage,
 URLs, diagnostics and logs. Reload by opaque reference without replay.
-Recheck revocable login identity and expected draft revision under the
-short SQLite writer for every mutation. Advance revision and timestamp
+Recheck revocable login identity under the short SQLite writer on every
+mutation and compare the expected revision for existing drafts. Advance revision and timestamp
 on committed changes only. Use revision, never clock ordering, for writes.
 Reject stale updates, rename, delete and save across tabs and sessions.
 Never upsert missing drafts. Discard late results after navigation,
@@ -294,7 +296,7 @@ Keep aggregate per-action budgets including failure paths. A listing and
 requested photo list may be separate actions. No background crawl or retry
 loop. Identify the failing group when known.
 
-Reuse the runtime-only reader for every storage operation, including exact
+Reuse the runtime-only reader for every media operation, including exact
 lookup and new folders. Allowed roots carry paths only. Require explicit
 Local or Network context for entry, preserve it across navigation and bind
 it to each choice. Existing mounted locations retain their kind even on

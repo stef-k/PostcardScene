@@ -92,19 +92,52 @@ testing. Adopt the smallest useful part of each.
   for long lists. One extra expansion keeps hundreds of names out of the
   keyboard path to Preview. Keep counts and problems visible when collapsed.
 
+### Presentations and draft recovery
+
+Keep unfinished work separate from the selected and saved presentations.
+Use the same actions at both widths. Stack the desktop row on narrow screens.
+
+```text
+Presentations                                     [Create]
+Selected for frame · Morning           [Review] [Edit a copy]
+Drafts · newest changes first
+Summer   Modified 15 Dec 2026 14:32 EET   [Resume] [Rename] [Delete]
+[Previous] [Next]
+Saved · inactive
+Winter                                   [Review] [Edit a copy]
+
+Narrow
+Drafts
+Summer
+15 Dec 2026 14:32 EET
+[Resume] [Rename] [Delete]
+[Previous] [Next]
+```
+
+**Create** starts an empty draft with configured defaults. **Edit a copy**
+on any supported presentation, including the selected one, starts a new
+draft with “Copy of …”, all choices in order and effective settings.
+Neither changes the original. Show “Untitled draft” for an empty name.
+**Rename** edits the proposed presentation name inline with Apply and
+Cancel. **Resume** restores acknowledged choices and fields even when
+the NAS is offline. Show unresolved locations and request a new preview.
+**Delete** asks “Delete the Summer draft? Saved presentations and original
+photos will stay.” Offer Cancel first and Delete draft. On success focus
+the next draft or Create. On failure retain the row and explain recovery.
+Only saved presentations offer playback actions. For later #238, add
+Edit and confirmed Delete for inactive presentations only. Explain why
+the selected one must first be switched or deselected for deletion.
+
 ### One workspace
 
-From Overview → Presentations, **Create** starts empty. **Edit a copy**
-prefills “Copy of …”, all choices in order and effective settings in a fresh
-draft. Show the selected presentation separately. No saved object changes.
 Use the same Jinja form, Bootstrap grid, theme tokens and native controls at
-all widths. These sketches show the same unsaved draft after preview.
+all widths. These sketches show the same autosaved draft after preview.
 
 Desktop, two columns at Bootstrap lg and above
 
 ```text
-Prepare photos · Unsaved                  Selected for frame · Morning
-[Selection · 1 folder + 2 photos]         [Skip to playback]   [Cancel]
+Prepare photos · Draft saved 14:32        Selected for frame · Morning
+[Selection · 1 folder + 2 photos]         [Skip to playback] [Close draft]
 
 Browse                                    Selection
 [Local] [Network (NAS)]                   1  Local /media/Coast    [Open]
@@ -127,9 +160,11 @@ Morning stays selected until you switch.               [Save inactive]
 Narrow, one column, with the same selection expanded in flow
 
 ```text
-Prepare photos · Unsaved
+Prepare photos
+Draft saved 14:32
+Selected · Morning
 [1 folder + 2 photos ▾]
-[Playback]       [Cancel]
+[Playback] [Close draft]
 Local /media/Coast [Open]
 All + subfolders [Remove]
 NAS /trips/Athens  [Open]
@@ -163,8 +198,31 @@ Keep its count/jump control in reach while
 scrolling, with space for focus below it. On narrow screens expand inline
 and return to the originating row on close. Wrap full paths, names and
 actions at 320 CSS px. Aim for 44 px touch rows. No nested scrolling trap,
-hover-only action or second mobile editor. Leave room alongside Cancel for
+hover-only action or second mobile editor. Leave room alongside Close draft for
 #239's future **Return to presentation**. Remote pages never offer takeover.
+
+### Autosave feedback
+
+- Automatically submit each selection, removal, overlap choice and setting
+  change. Group typing after a short pause and flush on blur. Show **Saving…**
+  immediately. Announce **Draft saved** with server time only when the latest
+  change commits. An older response cannot clear newer pending input.
+  A saved draft can have field errors. Explain “Fix seconds to preview”.
+- **Close draft** cancels setup and returns to Presentations after pending
+  writes finish. On error offer Stay and retry or Leave with last saved
+  changes. Warn before leaving with pending edits where possible. Closing
+  the browser can lose unacknowledged input. Never depend on an unload write.
+- Show **Changes not saved** for definite failure. Keep entered values,
+  link to invalid or excess choices and offer correction or Retry after
+  freeing space or reconnecting. For an unknown result show **Checking
+  save status** during readback. On conflict keep local input visible for
+  comparison and offer Reload latest before manual reapplication. On expired
+  login offer Sign in then Resume. If already saved or deleted, return to
+  Presentations to check the result. Never silently recreate.
+- Block Preview and Save inactive while unsynced or invalid. Allow correction
+  and autosave of unresolved choices. Disable repeat final actions during
+  submission. Announce status without stealing focus. Follow the
+  [draft recovery rules](architecture/control-plane-and-security.md#guided-draft-lifetime-246).
 
 ### Browse and choose
 
@@ -203,11 +261,11 @@ expandable down to names. Show the resulting order before accepting.
 
 Offer **Use broader folder** or **Keep narrower choices** for proven overlap.
 The latter removes or declines the broader choice even when it came first.
-Until resolved, retain both intents and block saving. Allow removal to
+Autosave both intents and block conversion until resolved. Allow removal to
 resolve the conflict. Mark inherited rows “Included via Coast” with a link
 to its scope. Choosing a specific included item offers the narrower option,
 never a misleading exclusion checkbox. Keep accepted covered choices visible
-as included until save. Removing the broader folder restores them unless
+as included until conversion. Removing the broader folder restores them unless
 separately removed. Count effective choices once.
 
 For uncertain coverage say “May repeat” and explain why. Keep both visible
@@ -229,10 +287,10 @@ in a 16:9 frame with the chosen fit. Identify folder and file in accessible
 text. Actual screen shape and next photo may differ. Never substitute an
 unselected sibling. Changing choices, coverage or settings invalidates Save
 until the updated preview is shown. Browsing alone keeps the review valid.
-Keep preview and **Save inactive** on this page. Mark the draft
-as temporary and explain that Cancel discards it. Follow the
-[draft recovery rules](architecture/control-plane-and-security.md#guided-draft-lifetime-246)
-on reload, timeout or lost state. No second preview approval.
+Keep preview and **Save inactive** on this page. Explain “This creates a
+saved presentation and removes the draft. Morning stays selected.” No
+second preview approval. Failed conversion keeps the draft for correction
+and retry. A lost reply requires checking Drafts and saved presentations.
 
 After save, open read-only review of every group, settings, missing picks and
 preparation status. Make it reachable later from Presentations. **Check again**
