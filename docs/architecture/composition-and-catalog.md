@@ -199,6 +199,10 @@ dependency edits.
   nested folder rules as overlapping. A different mount boundary, alias,
   different pinned Sources or uncertain continuity is inconclusive. If
   reader evidence cannot establish common authority, keep both.
+  The current sample reply alone cannot prove this. For overlapping
+  provisional rules compare covering mounts inside the same disposable
+  helper, returning only the relationship, never mount records to Flask.
+  Recheck on save. Do not equate separately bound Sources by path.
 - Distinguish rule containment from individual eligibility. Use #244
   ready-catalog evidence only for names in the identical Source scope.
   A prefix, a sample of a different photo, a pending scan or two matching
@@ -206,7 +210,11 @@ dependency edits.
   pick but cannot prove it from another catalog. Label possible overlap
   and allow explicit removal. Never erase unavailable or unverified picks
   on the strength of a path. If current evidence contradicts the catalog,
-  stop consolidation and request a new review.
+  stop consolidation and request a new review. For proposed covered names
+  require the bounded pinned regular-file checks for those names, even
+  after finding a representative. Keep missing names explicit. Include
+  this evidence in the reviewed decision so the writer cannot silently
+  apply the catalog-only shortcut to a different set.
 - Present proven overlap before consolidation in either order. Apply only
   the reviewed decision, then rerun #244 normalization. Keep surviving
   exact names together. A replacement takes the earliest position it
@@ -217,9 +225,12 @@ dependency edits.
 
 #### Review and activation
 
-Use #245 grouped sampling and save recheck. Every effective group needs
+Run overlap checks on relevant additions and repeat them as part of
+preview and save recheck. Share #245 work limits across submitted scopes
+per action, including covered choices. Reuse group probes, count a name
+once per action and display samples only for effective groups. Every effective group needs
 one live eligible photo. A miss can advance to later batches, a timeout
-cannot. Preserve even unchecked-by-sampling names in exact membership.
+cannot. Preserve exact names beyond the sample in saved membership.
 Keep one occurrence per effective group. No eligible sample for a group,
 uncertainty about authority or changed review means no write.
 

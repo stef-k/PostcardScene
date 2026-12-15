@@ -158,7 +158,8 @@ Name [Summer] Seconds [10]
 [Save inactive]
 ```
 
-Use one summary in the DOM. Keep its count/jump control in reach while
+Use one summary in the DOM, ahead of the browser in reading order.
+Keep its count/jump control in reach while
 scrolling, with space for focus below it. On narrow screens expand inline
 and return to the originating row on close. Wrap full paths, names and
 actions at 320 CSS px. Aim for 44 px touch rows. No nested scrolling trap,
@@ -228,7 +229,10 @@ in a 16:9 frame with the chosen fit. Identify folder and file in accessible
 text. Actual screen shape and next photo may differ. Never substitute an
 unselected sibling. Changing choices, coverage or settings invalidates Save
 until the updated preview is shown. Browsing alone keeps the review valid.
-Keep preview and **Save inactive** on this page. No second preview approval.
+Keep preview and **Save inactive** on this page. Mark the draft
+as temporary and explain that Cancel discards it. Follow the
+[draft recovery rules](architecture/control-plane-and-security.md#guided-draft-lifetime-246)
+on reload, timeout or lost state. No second preview approval.
 
 After save, open read-only review of every group, settings, missing picks and
 preparation status. Make it reachable later from Presentations. **Check again**
