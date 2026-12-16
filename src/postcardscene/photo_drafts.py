@@ -3,7 +3,6 @@
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from threading import Lock
 from time import time_ns
 
 from sqlalchemy import delete, func, select, tuple_, update
@@ -31,16 +30,23 @@ class _Authority:
     """Process-local signatures expire even if earlier evidence returns."""
 
     def __init__(self):
-        self.lock = Lock()
-        self.digest = None
-        self.nonce = None
+        self.invalidate()
 
-    def observe(self, digest):
-        with self.lock:
-            if digest != self.digest:
-                self.digest = digest
-                self.nonce = new_token() if digest else None
-            return self.nonce
+    def invalidate(self):
+        # Even a cold review may already be probing. Identity also fences eviction.
+        self.generation = object()
+        self.digest = self.nonce = None
+
+    def observe(self, digest, generation):
+        # All mutations are serialized by the database writer.
+        if self.generation is not generation:
+            raise Conflict("Review expired. Check again.")
+        if digest != self.digest:
+            if self.digest is not None:
+                self.invalidate()
+            self.digest = digest
+            self.nonce = new_token()
+        return self.nonce
 
 
 @lru_cache(maxsize=256)
@@ -244,14 +250,18 @@ class Drafts:
             return latest
         return draft
 
-    def retire(self, expected, blocked=frozenset(), *, valid=None):
-        """Apply observations to the latest choices, including racing decisions."""
-        authority(expected.revision).observe(None)
+    def retire(
+        self, expected, blocked=frozenset(), *, valid=None, affected=(), generation=None
+    ):
+        """Retire conflicts against current choices, preserving concurrent edits.
+
+        Only an uninterrupted review may carry its probes into the revision
+        created here by removing obsolete decisions.
+        """
         with self.writer(cleanup=True) as (session, owner, warning):
             latest = self.load(session, expected.id)
             groups = latest.content.groups
             blocked = blocked | latest.blocked_groups
-            authority(latest.summary.revision).observe(None)
 
             def keep(item):
                 broad, narrow = groups[item.broad], groups[item.narrow]
@@ -261,10 +271,18 @@ class Drafts:
 
             decisions = tuple(filter(keep, latest.content.decisions))
             stale = latest.summary.revision != expected.revision
-            if decisions != latest.content.decisions:
+            state = authority(latest.summary.revision)
+            interrupted = stale or state.generation is not generation
+            changed = decisions != latest.content.decisions
+            # A stale review alone says nothing about a newer review's evidence.
+            if not stale or changed or not blocked.union(affected).isdisjoint(groups):
+                state.invalidate()
+            if changed:
                 updated = replace(latest.content, decisions=decisions)
                 latest = self._replace(session, owner, latest.summary, updated, warning)
-            return latest, stale
+            if interrupted:
+                return latest, None
+            return latest, authority(latest.summary.revision).generation
 
     def create(self, *, copy=None):
         with self.writer() as (session, owner, warning):
@@ -321,7 +339,7 @@ class Drafts:
                 original = self.load(session, expected.id, expected.revision)
                 content = original.content
                 if original.conflicts:
-                    authority(expected.revision).observe(None)
+                    authority(expected.revision).invalidate()
                     content = replace(
                         content, decisions=_without(content, original.conflicts)
                     )

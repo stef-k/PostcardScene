@@ -146,33 +146,45 @@ def _adopt(book, expected, content, rows):
     return book._edit(expected, pin, nowait=True)
 
 
-def _observe(book, expected, content, rows, deadline):
+def _observe(book, expected, content, rows, deadline, generation):
     try:
         probes = probe_groups(rows, content.fit, deadline)
     except GroupFailure as error:
         # Keep verified pairs and untouched choices. An interrupted pair cannot
         # substantiate an earlier decision from the completed half alone.
         pairs = comparisons(content, rows[: len(error.completed)], error.completed)
-        book.retire(expected, valid=_validation(content, pairs, error.index))
+        book.retire(
+            expected,
+            valid=_validation(content, pairs, error.index),
+            affected=(content.groups[error.index],),
+        )
         raise
     pairs = comparisons(content, rows, probes)
     valid = _validation(content, pairs)
-    disagreement = any(p.status == "disagreement" for p in pairs)
+    disagreement = {
+        content.groups[i]
+        for p in pairs
+        if p.status == "disagreement"
+        for i in (p.broad, p.narrow)
+    }
     if disagreement or any(
         not valid(content.groups[d.broad], content.groups[d.narrow], d.evidence)
         for d in content.decisions
     ):
-        latest, stale = book.retire(expected, valid=valid)
+        latest, generation = book.retire(
+            expected, valid=valid, affected=disagreement, generation=generation
+        )
         if disagreement:
             raise Conflict("Catalog and live coverage disagree. Refresh and review.")
-        if stale or latest.conflicts:
+        if generation is None or latest.conflicts:
             raise Conflict("Draft changed. Resume and review again.")
         expected, content = latest.summary, latest.content
-    return expected, content, probes, pairs, valid
+    return expected, content, probes, pairs, valid, generation
 
 
 def _review(book, expected, *, validate):
     deadline = monotonic() + 5
+    generation = authority(expected.revision).generation
     with _guard_changes(book, expected), book.database.transaction() as session:
         content, rows = _read(book, session, expected)
     if validate:
@@ -181,14 +193,15 @@ def _review(book, expected, *, validate):
         with _guard_changes(book, expected):
             draft = _adopt(book, expected, content, rows)
         expected, content = draft.summary, draft.content
-    expected, content, probes, observed, valid = _observe(
-        book, expected, content, rows, deadline
+        generation = authority(expected.revision).generation
+    expected, content, probes, observed, valid, generation = _observe(
+        book, expected, content, rows, deadline, generation
     )
     observation = _sign(book, rows, probes, observed)
     with _verified(book, expected, content, rows, valid=valid) as (session, _, _):
         refresh = _refresh(session, rows, probes)
         digest = _sign(book, observation, sorted(map(repr, refresh)))
-        nonce = authority(expected.revision).observe(digest)
+        nonce = authority(expected.revision).observe(digest, generation)
     pairs = tuple(
         replace(pair, ticket=_sign(book, expected.id, expected.revision, nonce, pair))
         for pair in observed

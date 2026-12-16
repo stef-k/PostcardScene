@@ -202,10 +202,13 @@ evidence. Preserve unrelated decisions and acknowledged edits. Resume
 and edits that detect binding conflicts also retire affected decisions
 and invalidate the revision’s tickets and proofs. Recovery cannot restore
 that authority. Serialize final review issuance with decision writes
-after media checks finish. Before any decision exists,
-changed evidence must still retire tickets and proofs permanently. Keep
-only a digest and random nonce per reviewed revision in the web process
-(up to 256 revisions). Eviction or restart requires fresh review.
+after media checks finish. Capture the revision’s invalidation generation
+before probing and check it under the writer before issuing authority.
+Even without a prior ticket, invalidation fences delayed results through
+recovery. Staleness alone cannot revoke a newer review. Retire authority
+when conflicts still affect current choices. Keep only the generation,
+digest and random nonce per revision in the web process (up to 256
+revisions). Eviction or restart requires fresh review.
 Use the returned `preview.summary` for subsequent operations. If `compare`
 changes the revision it raises a conflict. Resume after a conflict and
 review again before submitting a fresh decision.
