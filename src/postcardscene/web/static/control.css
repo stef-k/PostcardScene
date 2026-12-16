@@ -205,3 +205,14 @@ main:focus-visible {
     position: static;
   }
 }
+.photo-row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.photo-row button {
+  flex-shrink: 0;
+}
+#workspace :is(summary, select, input):focus-visible {
+  outline: 3px solid var(--psc-focus);
+  outline-offset: 3px;
+}

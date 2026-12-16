@@ -9,9 +9,9 @@
 <div id="workspace" data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">
   <nav class="sticky-top bg-body py-2 border-bottom mb-3 d-flex gap-2 flex-wrap align-items-center" aria-label="Photo workspace">
     <button class="btn btn-theme" id="toggle" aria-controls="selection" aria-expanded="true">Selection · <span id="counts" aria-live="polite">{{ content.groups|length }} groups</span></button>
-    <a class="btn btn-theme" href="#browse">Browse</a>
-    <a class="btn btn-theme" href="#playback">Playback</a>
-    <button id="close" class="btn btn-theme">Close draft</button>
+    <a class="btn btn-theme px-2" href="#browse">Browse</a>
+    <a class="btn btn-theme px-2" href="#playback">Playback</a>
+    <button id="close" class="btn btn-theme px-2">Close draft</button>
     <span role="status" id="status">Draft saved · {{ draft.summary.modified_ns|modified }}</span>
   </nav>
   <p id="busy" role="status"></p>
@@ -20,6 +20,7 @@
     <p id="reason"></p>
     <a id="problem" href="#selection">Review selection</a>
     <button class="btn btn-theme" id="retry">Stay and retry</button>
+    <button class="btn btn-theme" id="discard" hidden>Discard unsaved selection change</button>
     <a id="reload" href="{{ request.path }}" target="_blank" rel="noopener">Reload latest in a new tab</a>
     <a href="{{ url_for('auth.login') }}" id="signin" target="_blank" rel="noopener">Sign in then Resume</a>
     <a id="leave" href="{{ url_for('.index') }}">Leave with last saved changes</a>
@@ -27,8 +28,10 @@
   <div class="photo-grid">
     <section class="card card-body" id="selection" tabindex="-1">
       <h2 class="h4">Selection</h2>
+      <p class="text-body-secondary">Up to 16 groups and 2,048 individual photos, up to 768 per group before combining. Expand a group to remove names.</p>
       <p id="notice" role="status"></p>
       <div id="choices">{% set order=range(content.groups|length)|list %}{% include 'photo_selection.html' %}</div>
+      <p>Check availability and possible repeats before previewing.</p>
       <button id="check" class="btn btn-theme">Check again</button>
       <button id="return" class="btn btn-theme mt-2">Back to browsing</button>
     </section>
@@ -58,9 +61,9 @@
       <h2 class="h4">Playback</h2>
       <form method="post" id="settings" autocomplete="off">
         <label for="name">Presentation name</label>
-        <input class="form-control mb-2" name="name" id="name" value="{{ content.name }}" required>
+        <input class="form-control mb-2" name="name" id="name" aria-describedby="hint" value="{{ content.name }}" required>
         <label for="seconds">Seconds per photo · 1–86400</label>
-        <input class="form-control mb-2" name="seconds" id="seconds" inputmode="numeric" value="{{ content.seconds }}" required>
+        <input class="form-control mb-2" name="seconds" id="seconds" aria-describedby="hint" inputmode="numeric" value="{{ content.seconds }}" required>
         <fieldset><legend class="fs-6">Photo size</legend>
           {% for value,label in [('contain','Fit · whole photo, possible bars'),('cover','Fill · crop from center')] %}
           <label class="photo-row justify-content-start"><input type="radio" name="fit" class="form-check-input" value="{{ value }}" {% if content.fit==value %}checked{% endif %}>{{ label }}</label>
@@ -77,6 +80,7 @@
     </section>
   </div>
   <section class="mt-4">
+    <p id="repeat" role="status" hidden>Photos may repeat across groups. Check Selection to review or remove them.</p>
     <div id="result"></div>
     <p>Save creates an inactive presentation and removes this draft. The frame selection stays unchanged.</p>
     <button class="btn btn-primary" id="save" disabled>Save inactive</button>

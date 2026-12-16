@@ -29,6 +29,6 @@
 {% else %}
 {% if partial %}<p>Partial list. Add unlisted photos by exact name.</p>{% endif %}
 {% for name in names %}
-<label class="photo-row justify-content-start"><input type="checkbox" class="form-check-input flex-shrink-0" name="pick" value="{{ name }}">{{ name }}</label>
+<label class="photo-row justify-content-start"><input type="checkbox" class="form-check-input flex-shrink-0" name="pick" value="{{ name }}"><span>{{ name }}</span></label>
 {% else %}<p>No photo candidates listed. Try an exact name.</p>{% endfor %}
 {% endif %}

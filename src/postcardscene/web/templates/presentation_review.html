@@ -11,6 +11,7 @@
 <section class="card card-body mb-3">
   <h3 class="h5">{{ loop.index }} · {{ 'Local' if group.saved.kind=='local_directory' else 'Network (NAS)' }}</h3>
   <p>{{ group.reason or 'Ready at last refresh' }}</p>
+  {% if group.reason %}<a href="https://stef-k.github.io/PostcardScene/sources/#refresh-the-catalog">Refresh help</a>{% endif %}
   {% if group.unavailable %}<p>Some picks are missing or ineligible. Restore the original names and refresh under Advanced → Sources.</p>{% endif %}
   {{ summary(group.saved.choices, group.unavailable) }}
 </section>

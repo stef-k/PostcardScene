@@ -47,17 +47,23 @@ choices.addEventListener("click", event => {
 });
 
 export function groupAt(folder, picks, recursive = false) {
-  return [...choices.querySelectorAll("article")].find(({ dataset, firstElementChild }) =>
-    dataset.path === folder.path && dataset.kind === folder.kind &&
-    dataset.recursive === String(Number(recursive)) &&
-    Boolean(firstElementChild.parentElement.querySelector("[data-photo]")) === picks);
+  return [...choices.querySelectorAll("article")].find(group =>
+    group.dataset.path === folder.path && group.dataset.kind === folder.kind &&
+    group.dataset.recursive === String(Number(recursive)) &&
+    Boolean(group.querySelector("[data-photo]")) === picks);
 }
 
 export function checks(folder) {
   const group = groupAt(folder, true);
-  const names = new Set([...group?.querySelectorAll("[data-photo]") ?? []].map(b => b.dataset.photo));
+  const names = new Map();
+  for (const button of group?.querySelectorAll("[data-photo]") ?? []) {
+    names.set(button.dataset.photo, button.dataset.included);
+  }
   for (const input of document.querySelectorAll("[name=pick]")) {
     input.checked = names.has(input.value);
+    input.dataset.included = names.get(input.value) ?? "";
+    input.nextElementSibling.textContent = input.value +
+      (input.dataset.included ? " · Included via folder · Review narrower choices" : "");
   }
   return group;
 }
@@ -74,7 +80,7 @@ count([...choices.querySelectorAll("article")].filter(g => !g.querySelector("det
 export function render(data, folder) {
   const active = document.activeElement;
   const group = active.closest("article");
-  const controls = "[data-photo], [data-remove]";
+  const controls = active.hasAttribute("data-remove") ? "[data-remove]" : "[data-photo]";
   const index = [...choices.querySelectorAll(controls)].indexOf(active);
   const open = [...choices.querySelectorAll("details[open] [data-page]:not([hidden])")];
   choices.innerHTML = data.html;
@@ -91,7 +97,7 @@ export function render(data, folder) {
     if (next?.dataset.photo) {
       page(next.closest("article"), Number(next.closest("[data-page]").dataset.page));
     }
-    (next ?? selection).focus();
+    (next ?? choices.querySelector("[data-remove]") ?? selection).focus();
   } else if (group || active.closest("[data-decision]")) {
     selection.focus();
   }

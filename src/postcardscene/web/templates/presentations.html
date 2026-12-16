@@ -32,9 +32,10 @@
   <p>Modified {{ item.modified_ns|modified }}</p>
   <form method="post" class="d-flex gap-2 flex-wrap align-items-start">
     {{ csrf() }}
+    {% if loop.nextitem is defined %}<input type="hidden" name="next" value="{{ loop.nextitem.id }}">{% endif %}
     <input type="hidden" name="id" value="{{ item.id }}">
     <input type="hidden" name="revision" value="{{ item.revision }}">
-    <a class="btn btn-theme" href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
+    <a class="btn btn-theme" id="draft-{{ item.id }}" href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
     <details><summary class="btn btn-theme" aria-label="Rename {{ title }}">Rename</summary>
       <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ item.name }}"></label>
       <button class="btn btn-primary" name="action" value="rename">Apply</button>

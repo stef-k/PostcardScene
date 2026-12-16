@@ -140,11 +140,20 @@ def manage():
                 flash("Database space is low. Free space soon.")
         elif action == "delete":
             book.delete(summary)
+            following = request.form.get("next", "")
+            focus = "draft-" + following if TOKEN.fullmatch(following) else "create"
+            anchor = cursor()
+            params = {}
+            if anchor:
+                params = dict(at=anchor.modified_ns, key=anchor.id)
+                if "previous" in request.args:
+                    params["previous"] = 1
+            return redirect(url_for(".index", _anchor=focus, **params))
         else:
             abort(400)
     except ValueError as exc:
         return manager(book, str(exc)), 409
-    return redirect(url_for(".index", _anchor="drafts"))
+    return redirect(url_for(".index", _anchor="draft-" + summary.id))
 
 
 @presentations.route("/draft/<identity>", methods=["GET", "POST"])

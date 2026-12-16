@@ -14,6 +14,9 @@ let stopped = false;
 let closing = false;
 let failed = null;
 let timer;
+let nextAction;
+let comparisonDue = false;
+const pendingPicks = new Map();
 
 function invalidate() {
   proof = null;
@@ -30,11 +33,15 @@ function validate() {
   else if (!get("choices").querySelector("article")) hint = "Add a folder or a photo to preview.";
   else if (blocked) hint = "Remove changed locations and reselect to preview.";
   get("hint").textContent = hint;
+  get("seconds").setAttribute("aria-invalid", String(hint.startsWith("Fix seconds")));
+  get("name").setAttribute("aria-invalid", String(hint.startsWith("Enter a name")));
   const pending = busy || dirty || stopped || Boolean(failed);
   get("preview").disabled = pending || Boolean(hint);
   get("save").disabled = pending || !proof;
   get("check").disabled = pending || !get("choices").querySelector("article");
-  workspace.ariaBusy = String(busy);
+  get("choices").ariaBusy = String(Boolean(busy));
+  workspace.ariaBusy = String(Boolean(busy));
+  for (const field of settings.elements) field.disabled = busy === "save";
 }
 
 function message(text, target = "selection", retry = null, expired = false) {
@@ -93,14 +100,28 @@ async function uncertain() {
 
 function problem(action, fields, data, write) {
   if (data.expired || data.conflict) return stop(data.expired, data.error || "Session unavailable.");
+  comparisonDue = false;
+  nextAction = null;
   if (write) {
     failed = { action, fields };
+    pendingPicks.clear();
     get("status").textContent = "Changes not saved";
   }
-  const target = {browse: "path", list_photos: "list", settings: "playback", add: fields.exact ? "exact" : "selection"};
+  const target = {
+    browse: "path", list_photos: "list", settings: "playback",
+    add: fields.exact ? "exact" : "selection",
+  };
   const link = data.index == null ? target[action] : "group-" + data.index;
-  const retry = () => run(action, fields);
-  if (action === "save") invalidate();
+  const retry = () => {
+    if (action === "settings") fields = Object.fromEntries(new FormData(settings));
+    if (fields.exact) fields.exact = get("exact").value;
+    run(action, fields);
+  };
+  if (action === "save") {
+    invalidate();
+    data.error += " Check the draft and preview again before saving.";
+  }
+  get("discard").hidden = !write || action === "settings";
   const path = data.index == null ? fields.path : get(link)?.dataset.path;
   message((path ? path + " · " : "") + data.error, link, action === "save" ? null : retry);
 }
@@ -110,9 +131,9 @@ function saved(data, action, fields) {
   blocked = data.blocked.length;
   render(data, folder);
   if (data.low) get("low").hidden = false;
-  if (!dirty) get("status").textContent = "Draft saved · " + new Date(data.modified).toLocaleString();
+  if (!dirty && !pendingPicks.size) get("status").textContent = "Draft saved · " + new Date(data.modified).toLocaleString();
   const notice = get("notice");
-  notice.replaceChildren();
+  if (action !== "compare") notice.replaceChildren();
   if (data.duplicate) {
     const group = groupAt(fields, !fields.scope, fields.scope === "recursive");
     const link = document.createElement("a");
@@ -121,12 +142,16 @@ function saved(data, action, fields) {
     notice.append(link);
     reveal(notice.firstChild);
   }
-  if (data.unresolved) {
+  if (data.repeat) {
+    get("repeat").hidden = false;
+  }
+  if (data.unresolved && !dirty && !pendingPicks.size && !closing) {
     const pair = document.querySelector("[data-unresolved]");
-    message(data.unresolved + " overlaps need a choice before saving.", pair.id);
+    message(data.unresolved === 1 ? "One overlap needs a choice before saving." :
+      data.unresolved + " overlaps need a choice before saving.", pair.id);
     get("problem").textContent = "Review overlap";
   }
-  if (action === "preview" && !dirty) {
+  if (action === "preview" && !dirty && !pendingPicks.size) {
     proof = data.proof;
     get("result").innerHTML = data.preview;
     if (proof) get("samples").focus();
@@ -156,26 +181,26 @@ function listing(data, action, fields) {
 }
 
 async function run(action, fields = {}) {
-  if (busy || stopped) return;
-  busy = true;
+  if (stopped) return;
+  if (busy) {
+    // A blur may have started a write immediately before the user's click.
+    if (busy === "settings" && action !== "decide") nextAction = {action, fields};
+    return;
+  }
+  busy = action;
   failed = null;
   get("error").hidden = true;
+  get("discard").hidden = true;
   const write = ["settings", "add", "remove", "decide"].includes(action);
   if (write) get("status").textContent = "Saving…";
   if (action !== "browse" && action !== "list_photos" && action !== "save") invalidate();
-  const labels = {browse: "Opening", list_photos: "Listing photos", preview: "Previewing photos", compare: "Checking overlap", save: "Saving inactive"};
+  const labels = {
+    browse: "Opening", list_photos: "Listing photos", preview: "Previewing photos",
+    compare: "Checking overlap", save: "Saving inactive",
+  };
   get("busy").textContent = (labels[action] || "Updating draft") + "… " + (fields.path || "");
   validate();
-  let data;
-  try {
-    data = await post(action, fields);
-    if (data.html && !data.error) {
-      const current = await post("status", {}, data.revision);
-      if (!current.revision) data = current;
-    }
-  } catch {
-    data = await uncertain();
-  }
+  const data = await submit(action, fields);
   if (stopped) return;
   busy = false;
   get("busy").textContent = "";
@@ -184,13 +209,42 @@ async function run(action, fields = {}) {
     stopped = true;
     location.assign(data.url);
     return;
-  } else if (data.revision) saved(data, action, fields);
-  else listing(data, action, fields);
+  } else if (data.revision) {
+    get("repeat").hidden = true;
+    saved(data, action, fields);
+    comparisonDue = write && data.groups > 1 && !blocked;
+  } else listing(data, action, fields);
   validate();
+  drain();
+}
+
+// A response can sit in transit while another tab edits or signs out.
+async function submit(action, fields) {
+  try {
+    const data = await post(action, fields);
+    if (data.html && !data.error) {
+      const current = await post("status", {}, data.revision);
+      if (!current.revision) return current;
+    }
+    return data;
+  } catch {
+    return uncertain();
+  }
+}
+
+function drain() {
   if (stopped || failed) return;
   if (dirty) flush();
-  else if (closing) location.assign(workspace.dataset.home);
-  else if (write && data.groups > 1 && !blocked) run("compare");
+  else if (pendingPicks.size) flushPick();
+  else if (nextAction) {
+    const next = nextAction;
+    nextAction = null;
+    run(next.action, next.fields);
+  } else if (closing) location.assign(workspace.dataset.home);
+  else if (comparisonDue) {
+    comparisonDue = false;
+    run("compare");
+  }
 }
 
 function flush() {
@@ -201,15 +255,17 @@ function flush() {
 }
 
 settings.onsubmit = event => event.preventDefault();
-settings.oninput = () => {
+settings.oninput = event => {
   if (stopped) return;
   dirty = true;
   if (failed?.action === "settings") failed = null;
+  if (failed) return;
   invalidate();
   clearTimeout(timer);
   get("status").textContent = "Saving…";
   validate();
-  timer = setTimeout(flush, 400);
+  if (event.target.type === "text") timer = setTimeout(flush, 400);
+  else flush();
 };
 settings.addEventListener("focusout", flush);
 get("close").onclick = () => {
@@ -217,6 +273,14 @@ get("close").onclick = () => {
   closing = true;
   if (dirty) flush();
   else if (!busy) location.assign(workspace.dataset.home);
+};
+get("discard").onclick = () => {
+  failed = null;
+  checks(folder);
+  get("error").hidden = true;
+  get("status").textContent = "Unsaved selection discarded";
+  validate();
+  if (dirty) flush();
 };
 get("leave").onclick = () => { stopped = true; };
 window.addEventListener("beforeunload", event => {
@@ -235,33 +299,68 @@ window.addEventListener("pageshow", event => {
 
 get("open").onsubmit = event => {
   event.preventDefault();
-  run("browse", {kind: get("kind").value, path: get("path").value});
+  if (!failed) run("browse", {kind: get("kind").value, path: get("path").value});
+  else get("error").focus();
 };
 workspace.addEventListener("submit", event => {
   event.preventDefault();
-  if (busy || stopped || failed) return;
+  if (stopped) return;
+  if (failed && !failed.fields.exact) return get("error").focus();
   if (event.target.id === "lookup") run("add", {...folder, exact: get("exact").value});
   if (event.target.hasAttribute("data-decision")) {
     run("decide", Object.fromEntries(new FormData(event.target, event.submitter)));
   }
 });
+// Keep rapid checks in this listing only. Resolve removal positions against
+// the acknowledged summary, since unchecking the last pick removes a group.
+function flushPick() {
+  const [photo, wanted] = pendingPicks.entries().next().value;
+  pendingPicks.delete(photo);
+  const group = checks(folder);
+  const input = [...document.querySelectorAll("[name=pick]")].find(el => el.value === photo);
+  const changed = input.checked !== wanted;
+  input.checked = wanted;
+  for (const row of document.querySelectorAll("[name=pick]")) {
+    if (pendingPicks.has(row.value)) row.checked = pendingPicks.get(row.value);
+  }
+  if (!changed) {
+    drain();
+    return;
+  }
+  if (wanted) run("add", {...folder, pick: photo});
+  else run("remove", {index: group.dataset.index, photo});
+}
+
 workspace.addEventListener("change", event => {
   if (event.target.name !== "pick") return;
-  if (busy || stopped || failed) return checks(folder);
-  if (event.target.checked) run("add", {...folder, pick: event.target.value});
-  else {
-    const group = groupAt(folder, true);
-    run("remove", {index: group.dataset.index, photo: event.target.value});
+  if (stopped || failed || busy === "browse" || busy === "save") return checks(folder);
+  if (event.target.dataset.included) {
+    event.target.checked = true;
+    reveal(get(event.target.dataset.included));
+    return;
   }
+  pendingPicks.set(event.target.value, event.target.checked);
+  get("status").textContent = "Saving…";
+  invalidate();
+  if (!busy) flushPick();
 });
+
+function togglePhotos() {
+  const panel = get("candidates");
+  if (!panel.children.length) run("list_photos", folder);
+  else {
+    panel.hidden = !panel.hidden;
+    get("list").setAttribute("aria-expanded", String(!panel.hidden));
+  }
+}
 
 workspace.addEventListener("click", event => {
   const button = event.target.closest("button");
-  if (!button || stopped || busy) return;
+  if (!button || stopped || (busy && busy !== "settings")) return;
   const data = button.dataset;
   const group = button.closest("article")?.dataset;
   if (failed) {
-    if (data.remove == null && !data.photo) return;
+    if (failed.action === "settings" || (data.remove == null && !data.photo)) return;
     checks(folder);
   }
   if (data.root) run("browse", {kind: get("kind").value, path: data.root});
@@ -274,13 +373,6 @@ workspace.addEventListener("click", event => {
   if (button.id === "check") run("compare");
   if (button.id === "preview") run("preview");
   if (button.id === "save") run("save", {proof});
-  if (button.id === "list") {
-    const panel = get("candidates");
-    if (!panel.children.length) run("list_photos", folder);
-    else {
-      panel.hidden = !panel.hidden;
-      button.setAttribute("aria-expanded", String(!panel.hidden));
-    }
-  }
+  if (button.id === "list") togglePhotos();
 });
 validate();

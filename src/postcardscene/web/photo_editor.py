@@ -83,7 +83,10 @@ def decision(book, draft):
     try:
         broad, narrow = int(form["broad"]), int(form["narrow"])
         names = draft.content.groups[narrow].picks or ()
-        covered = tuple(names[int(i)] for i in form["covered"].split())
+        positions = form["covered"].split(maxsplit=len(names))
+        if len(positions) > len(names):
+            raise ValueError
+        covered = tuple(names[int(i)] for i in positions)
     except (ValueError, IndexError):
         raise ValueError("Check overlap again.") from None
     pair = Comparison(
@@ -138,12 +141,19 @@ def selection(draft, pairs=()):
         folders=folders,
         count=count,
         blocked=draft.conflicts,
+        repeat=any(p.status == "uncertain" or p.choice == "both" for p in pairs),
         unresolved=sum(not p.resolved for p in pairs),
         html=render_template(
             "photo_selection.html",
             draft=draft,
             order=[i for i, _ in selected],
             comparisons=[comparison(rows, pairs, p) for p in pairs],
+            included={
+                (p.narrow, name): i
+                for i, p in enumerate(pairs, 1)
+                if p.choice == "broader"
+                for name in p.covered
+            },
         ),
     )
 
