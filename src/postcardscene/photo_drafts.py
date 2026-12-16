@@ -72,6 +72,10 @@ class Draft:
     conflicts: tuple[int, ...]
     low_space: bool = False
 
+    @property
+    def blocked_groups(self):
+        return {self.content.groups[i] for i in self.conflicts}
+
 
 def database_bytes(session):
     connection = session.connection()
@@ -236,18 +240,17 @@ class Drafts:
         with self.database.transaction() as session:
             draft = self.load(session, identity)
         if draft.conflicts:
-            latest, _ = self.retire(draft.summary, draft.content, draft.conflicts)
+            latest, _ = self.retire(draft.summary, draft.blocked_groups)
             return latest
         return draft
 
-    def retire(self, expected, content, indexes=(), *, valid=None):
+    def retire(self, expected, blocked=frozenset(), *, valid=None):
         """Apply observations to the latest choices, including racing decisions."""
         authority(expected.revision).observe(None)
-        blocked = {content.groups[i] for i in indexes}
         with self.writer(cleanup=True) as (session, owner, warning):
             latest = self.load(session, expected.id)
             groups = latest.content.groups
-            blocked.update(groups[i] for i in latest.conflicts)
+            blocked = blocked | latest.blocked_groups
             authority(latest.summary.revision).observe(None)
 
             def keep(item):
@@ -326,7 +329,7 @@ class Drafts:
                 return self._replace(session, owner, expected, updated, warning)
         except d.DomainError:
             if original and original.conflicts:
-                self.retire(expected, original.content, original.conflicts)
+                self.retire(expected, original.blocked_groups)
             raise
 
     def _replace(self, session, owner, expected, content, warning):

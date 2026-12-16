@@ -55,17 +55,16 @@ def _matches(expected, supplied):
 
 
 class _Changed(Conflict):
-    def __init__(self, content, indexes, valid=None):
+    def __init__(self, blocked, valid=None):
         super().__init__("Review changed bindings or coverage.")
-        self.content = content
-        self.indexes = indexes
+        self.blocked = blocked
         self.valid = valid
 
 
 def _read(book, session, expected):
     draft = book.load(session, expected.id, expected.revision)
     if draft.conflicts:
-        raise _Changed(draft.content, draft.conflicts)
+        raise _Changed(draft.blocked_groups)
     if draft.content.baseline is not None:
         raise Conflict("Review changed bindings.")
     return draft.content, bindings(session, draft.content, book.policy)
@@ -78,7 +77,7 @@ def _guard_changes(book, expected):
     try:
         yield
     except _Changed as change:
-        book.retire(expected, change.content, change.indexes, valid=change.valid)
+        book.retire(expected, change.blocked, valid=change.valid)
         raise
 
 
@@ -103,20 +102,15 @@ def _verified(book, expected, content, rows, *, valid=None, convert=False):
             session = stack.enter_context(book.database.transaction(write=True))
             owner = warning = None
         draft = book.load(session, expected.id)
-        conflicts = (
-            book._snapshot(session, expected, content).conflicts
-            if draft.summary.revision != expected.revision
-            else draft.conflicts
-        )
-        if conflicts:
-            raise _Changed(content, conflicts, valid)
-        current = bindings(session, content, book.policy)
-        if current != rows:
-            raise _Changed(
-                content, {i for i, row in enumerate(rows) if row != current[i]}, valid
-            )
-        if draft.summary.revision != expected.revision:
-            raise _Changed(content, (), valid)
+        stale = draft.summary.revision != expected.revision
+        blocked = draft.blocked_groups
+        if stale:
+            blocked.update(book._snapshot(session, expected, content).blocked_groups)
+        if not blocked:
+            current = bindings(session, content, book.policy)
+            blocked = {row.group for i, row in enumerate(rows) if row != current[i]}
+        if blocked or stale:
+            raise _Changed(blocked, valid)
         yield session, owner, warning
 
 
@@ -145,7 +139,7 @@ def _adopt(book, expected, content, rows):
         _, verified = _read(book, session, expected)
         if verified != rows:
             raise _Changed(
-                content, {i for i, row in enumerate(rows) if row != verified[i]}
+                {content.groups[i] for i, row in enumerate(rows) if row != verified[i]}
             )
         return replace(current, groups=groups, decisions=_without(current, changed))
 
@@ -159,7 +153,7 @@ def _observe(book, expected, content, rows, deadline):
         # Keep verified pairs and untouched choices. An interrupted pair cannot
         # substantiate an earlier decision from the completed half alone.
         pairs = comparisons(content, rows[: len(error.completed)], error.completed)
-        book.retire(expected, content, valid=_validation(content, pairs, error.index))
+        book.retire(expected, valid=_validation(content, pairs, error.index))
         raise
     pairs = comparisons(content, rows, probes)
     valid = _validation(content, pairs)
@@ -168,10 +162,10 @@ def _observe(book, expected, content, rows, deadline):
         not valid(content.groups[d.broad], content.groups[d.narrow], d.evidence)
         for d in content.decisions
     ):
-        latest, stale = book.retire(expected, content, valid=valid)
+        latest, stale = book.retire(expected, valid=valid)
         if disagreement:
             raise Conflict("Catalog and live coverage disagree. Refresh and review.")
-        if stale:
+        if stale or latest.conflicts:
             raise Conflict("Draft changed. Resume and review again.")
         expected, content = latest.summary, latest.content
     return expected, content, probes, pairs, valid
@@ -283,10 +277,7 @@ def save(book, expected, proof):
     ):
         changed = _refresh(session, rows, probes) ^ refresh
         if changed:
-            raise _Changed(
-                content,
-                {i for i, row in enumerate(rows) if row.group.folder in changed},
-            )
+            raise _Changed({row.group for row in rows if row.group.folder in changed})
         if authority(expected.revision).nonce != nonce:
             raise Conflict("Preview again.")
         identity = compose_groups(session, result.groups, refresh=refresh, **settings)

@@ -566,7 +566,17 @@ def test_decision_committed_during_validation(
 ):
     db, source, root, policy = catalog
     draft = overlap_draft(book, catalog)
-    (pair,) = guided.compare(book, draft.summary)
+    if case == "interrupted":
+        # A later, independent pair is untouched by failure in the first group.
+        extra = root / "extra"
+        nested = extra / "nested"
+        nested.mkdir(parents=True)
+        photo(nested / "other.jpg")
+        draft = book.add(draft.summary, LOCAL, str(extra), recursive=True)
+        draft = book.add(draft.summary, LOCAL, str(nested))
+        _, other = guided.compare(book, draft.summary)
+        draft = guided.decide(book, draft.summary, other, "both")
+    pair = guided.compare(book, draft.summary)[0]
     probe = guided.probe_groups
 
     def decide_during_probe(*args):
@@ -595,7 +605,7 @@ def test_decision_committed_during_validation(
     if case == "unchanged":
         assert renewed.proof and len(renewed.groups) == 1
         return
-    assert not renewed.proof and not current.content.decisions
+    assert not renewed.proof and current.content.decisions == draft.content.decisions
     fresh = guided.decide(book, current.summary, renewed.comparisons[0], "broader")
     guided.save(book, fresh.summary, guided.preview(book, fresh.summary).proof)
 
