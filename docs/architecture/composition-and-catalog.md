@@ -206,9 +206,12 @@ after media checks finish. Capture the revision’s invalidation generation
 before probing and check it under the writer before issuing authority.
 Even without a prior ticket, invalidation fences delayed results through
 recovery. Staleness alone cannot revoke a newer review. Retire authority
-when conflicts still affect current choices. Keep only the generation,
-digest and random nonce per revision in the web process (up to 256
-revisions). Eviction or restart requires fresh review.
+when conflicts still affect current choices. Each new digest advances the
+generation, including the first. Concurrent probes from the generation
+that issued the current proof may reuse it only for identical evidence.
+Keep only those two generation identities, the digest and random nonce
+per revision in the web process (up to 256 revisions). Eviction or restart
+requires fresh review.
 Use the returned `preview.summary` for subsequent operations. If `compare`
 changes the revision it raises a conflict. Resume after a conflict and
 review again before submitting a fresh decision.

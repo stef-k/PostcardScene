@@ -35,17 +35,22 @@ class _Authority:
     def invalidate(self):
         # Even a cold review may already be probing. Identity also fences eviction.
         self.generation = object()
+        self.issued_from = None
         self.digest = self.nonce = None
 
     def observe(self, digest, generation):
         # All mutations are serialized by the database writer.
         if self.generation is not generation:
+            # Only peers of the current issuance can share its proof.
+            if generation is self.issued_from and digest == self.digest:
+                return self.nonce
             raise Conflict("Review expired. Check again.")
         if digest != self.digest:
-            if self.digest is not None:
-                self.invalidate()
+            nonce = new_token()
+            self.issued_from = generation
+            self.generation = object()
             self.digest = digest
-            self.nonce = new_token()
+            self.nonce = nonce
         return self.nonce
 
 

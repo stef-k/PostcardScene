@@ -303,13 +303,16 @@ def test_stale_conversion_preserves_new_proof(book, catalog, listener, monkeypat
     guided.save(book, winner.summary, winner.proof)
 
 
+@pytest.mark.parametrize("reviewed", [False, True])
 @pytest.mark.parametrize("changed", [False, True])
-def test_parallel_preview_evidence(book, catalog, listener, monkeypatch, changed):
+def test_parallel_preview_evidence(
+    book, catalog, listener, monkeypatch, changed, reviewed
+):
     root = catalog[2]
     path = root / "one.jpg"
     photo(path)
     expected = book.add(named(book), LOCAL, str(root)).summary
-    initial = guided.preview(book, expected)
+    initial = guided.preview(book, expected) if reviewed else None
     probe = guided.probe_groups
     winner = None
 
@@ -327,9 +330,10 @@ def test_parallel_preview_evidence(book, catalog, listener, monkeypatch, changed
     if changed:
         with pytest.raises(Conflict):
             guided.preview(book, expected)
-        assert winner.proof != initial.proof
     else:
-        assert guided.preview(book, expected).proof == initial.proof
+        assert guided.preview(book, expected).proof == winner.proof
+    if initial:
+        assert (winner.proof != initial.proof) == changed
     guided.save(book, expected, winner.proof)
 
 
