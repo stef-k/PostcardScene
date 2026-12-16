@@ -5,7 +5,7 @@
 <div class="card card-body mb-3">
   <h3 class="h5">{{ row[1] }} · {{ row[2] }} {{ 'group' if row[2]==1 else 'groups' }}</h3>
   <form method="post" class="d-flex flex-wrap gap-2">
-    {{ csrf() }}<input type="hidden" name="source" value="{{ row[0] }}">
+    {{ csrf() }}<input type="hidden" name="original" value="{{ row[3] }}"><input type="hidden" name="source" value="{{ row[0] }}">
     <a class="btn btn-theme" href="{{ url_for('.review',identity=row[0]) }}" aria-label="Review {{ row[1] }}">Review</a>
     <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row[1] }}">Edit a copy</button>
   </form>

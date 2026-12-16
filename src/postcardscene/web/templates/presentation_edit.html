@@ -35,7 +35,7 @@
     <section class="card card-body" id="browse" tabindex="-1">
       <h2 class="h4">Browse</h2>
       <p>Opening a folder never adds it. To exclude photos, remove the whole folder and pick individual names.</p>
-      <form id="open">
+      <form method="post" id="open">
         <label for="kind">Storage for next path</label>
         <select id="kind" class="form-select mb-2">
           <option value="local_directory">Local</option><option value="mounted_directory">Network (NAS)</option>
@@ -56,7 +56,7 @@
     </section>
     <section id="playback" class="card card-body" tabindex="-1">
       <h2 class="h4">Playback</h2>
-      <form id="settings" autocomplete="off">
+      <form method="post" id="settings" autocomplete="off">
         <label for="name">Presentation name</label>
         <input class="form-control mb-2" name="name" id="name" value="{{ content.name }}" required>
         <label for="seconds">Seconds per photo · 1–86400</label>

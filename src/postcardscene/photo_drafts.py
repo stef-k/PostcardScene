@@ -176,10 +176,11 @@ def _without(content, indexes):
 class Drafts:
     """One authenticated caller. Supply the current revocable session on every request."""
 
-    def __init__(self, database, policy, login):
+    def __init__(self, database, policy, login, *, login_context=None):
         self.database = database
         self.policy = policy
         self.login = login
+        self.login_context = login_context
 
     def owner(self, session):
         identity = session.scalar(

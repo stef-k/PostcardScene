@@ -211,7 +211,7 @@ settings.oninput = () => {
   validate();
   timer = setTimeout(flush, 400);
 };
-settings.onfocusout = flush;
+settings.addEventListener("focusout", flush);
 get("close").onclick = () => {
   if (failed || stopped) return get("error").focus();
   closing = true;
@@ -276,7 +276,7 @@ workspace.addEventListener("click", event => {
   if (button.id === "save") run("save", {proof});
   if (button.id === "list") {
     const panel = get("candidates");
-    if (!panel.children.length) run("list_photos");
+    if (!panel.children.length) run("list_photos", folder);
     else {
       panel.hidden = !panel.hidden;
       button.setAttribute("aria-expanded", String(!panel.hidden));

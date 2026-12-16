@@ -19,7 +19,7 @@
 {% else %}<p>No subfolders listed. Try a full path.</p>{% endfor %}
 {% if partial %}<p>Partial list. Enter a full path for other folders.</p>{% endif %}
 <h4 class="h6 mt-4">Individual photos</h4>
-<form id="lookup">
+<form method="post" id="lookup">
   <label for="exact">Exact file name with extension</label>
   <input class="form-control my-2" id="exact" required>
   <button class="btn btn-theme">Add photo</button>

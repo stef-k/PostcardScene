@@ -12,7 +12,11 @@ from flask import (
     request,
     url_for,
 )
+from flask import (
+    session as login_session,
+)
 from flask_login import current_user, login_required
+from flask_wtf.csrf import generate_csrf
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import domain
@@ -42,7 +46,15 @@ def drafts():
         policy = PathPolicy(current_app.config["MEDIA_ALLOWED_ROOTS"])
     except InvalidSource:
         policy = PathPolicy(())
-    return Drafts(database(), policy, current_user.get_id())
+    # A fresh sign-in gets a new CSRF seed even when the account session
+    # identity is unchanged (for example after browser expiry).
+    generate_csrf()
+    return Drafts(
+        database(),
+        policy,
+        current_user.get_id(),
+        login_context=login_session["csrf_token"],
+    )
 
 
 @presentations.app_template_filter()
@@ -82,7 +94,14 @@ def manager(book, error=None):
         for sequence in domain.list_sequences(session):
             review = review_saved(session, sequence.id)
             if copy_content(review, book.policy):
-                rows.append((sequence.id, sequence.name, len(review.groups)))
+                rows.append(
+                    (
+                        sequence.id,
+                        sequence.name,
+                        len(review.groups),
+                        guided.copy_proof(book, review),
+                    )
+                )
     return render_template(
         "presentations.html",
         rows=rows,
@@ -109,6 +128,8 @@ def manage():
                 if not identity or not 0 < identity < 2**63:
                     abort(400)
                 source, _ = guided.saved_review(book, identity)
+                if request.form.get("original") != guided.copy_proof(book, source):
+                    raise Conflict("Original changed. Review it before copying.")
             draft = book.create(copy=source)
             if draft.low_space:
                 flash("Database space is low. Free space soon.")

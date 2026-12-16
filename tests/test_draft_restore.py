@@ -1,5 +1,7 @@
 """Whole archive rollback and replacement with the #170 host fixture."""
 
+import re
+
 import pytest
 from PIL import Image
 from test_backup_restore import built as built
@@ -18,6 +20,46 @@ from postcardscene.backup.files import DB_NAME, BackupError
 from postcardscene.catalog_reconciliation import reconcile_filesystem_source
 from postcardscene.persistence import Database
 from postcardscene.photo_drafts import Conflict, Drafts
+from postcardscene.web import create_app
+
+
+def login(client):
+    def csrf(path):
+        return re.search(r'name="csrf_token"[^>]*value="([^"]+)"', client.get(path).text)[1]
+
+    result = client.post(
+        "/login",
+        data=dict(
+            username="private-admin",
+            password="test password",
+            csrf_token=csrf("/login"),
+        ),
+    )
+    assert result.status_code == 302
+    return csrf("/presentations")
+
+
+def reject_forms(client, token, draft, proof, status):
+    editor = "/presentations/draft/" + draft.id
+    for url, fields in [
+        ("/presentations", dict(action="rename", id=draft.id, name="Old")),
+        ("/presentations", dict(action="delete", id=draft.id)),
+        (
+            editor,
+            dict(
+                action="settings",
+                name="Old",
+                seconds="3",
+                mode="ordered",
+                fit="contain",
+            ),
+        ),
+        (editor, dict(action="save", proof=proof)),
+    ]:
+        result = client.post(
+            url, data=dict(csrf_token=token, revision=draft.revision, **fields)
+        )
+        assert result.status_code == status
 
 
 def account(database, policy):
@@ -40,7 +82,7 @@ def reject(book, summary, proof):
 
 @pytest.mark.parametrize("replacement", [False, True])
 def test_restore_draft_authority(
-    managed, built, restorable, catalog, replacement, monkeypatch
+    managed, built, restorable, catalog, replacement, monkeypatch, installation_secret
 ):
     ids, _, _ = managed
     scratch, _, _ = built
@@ -75,6 +117,21 @@ def test_restore_draft_authority(
     draft = original.rename(original.create().summary, "Archived")
     draft = original.add(draft.summary, "local_directory", str(root))
     proof = guided.preview(original, draft.summary).proof
+    # Exercise the actual cookie and CSRF boundary with the fixture account hash.
+    monkeypatch.setattr("postcardscene.accounts.check_password_hash", lambda *_: True)
+    installation_secret.write_bytes((scratch / "session.key").read_bytes())
+    config = dict(TESTING=True, MEDIA_ALLOWED_ROOTS=[str(root)])
+    app = create_app(dict(config, DATABASE_PATH=database.path))
+    browser = app.test_client()
+    token = login(browser)
+    cookie = browser.get_cookie(app.config["SESSION_COOKIE_NAME"])
+    url = "/presentations/draft/" + draft.summary.id
+    page = browser.post(
+        url,
+        data=dict(csrf_token=token, revision=draft.summary.revision, action="preview"),
+    )
+    web_proof = page.json["proof"]
+    app.extensions["postcardscene.database"].engine.dispose()
     archive = publish_snapshot(scratch, restorable)
     later = original.change(draft.summary, seconds="9")
     original.delete(later.summary)
@@ -114,6 +171,19 @@ def test_restore_draft_authority(
             guided.preview(fresh, current.summary)
         (root / "gone.tmp").rename(photo)
         edited = fresh.change(current.summary, seconds="9")
+        app = create_app(dict(config, DATABASE_PATH=restored.path))
+        browser = app.test_client()
+        browser.set_cookie(cookie.key, cookie.value)
+        assert browser.get(url).status_code == 302
+        reject_forms(browser, token, draft.summary, web_proof, 302)
+        fresh_token = login(browser)
+        reject_forms(browser, token, draft.summary, web_proof, 400)
+        for previous in stale:
+            reject_forms(browser, fresh_token, previous, web_proof, 409)
+        assert browser.get(url).status_code == 200
+        latest = fresh.resume(edited.summary.id)
+        assert latest.summary == edited.summary and latest.content == edited.content
+        app.extensions["postcardscene.database"].engine.dispose()
         for form in stale:
             reject(fresh, form, proof)
         stale.extend([current.summary, edited.summary])

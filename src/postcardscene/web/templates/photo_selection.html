@@ -57,7 +57,7 @@
     selected to play again after refresh.</p>
     {% else %}<p>With the broader folder, play groups {{ proposal|join(' → ') }}.</p>{% endif %}
     {% if pair.choice=='both' %}<p>Keeping both · photos may repeat.</p>{% elif pair.choice=='broader' %}<p>Using broader folder.</p>{% endif %}
-    <form class="d-flex gap-2 flex-wrap" data-decision>
+    <form method="post" class="d-flex gap-2 flex-wrap" data-decision>
       {% for key,value in fields.items() %}<input type="hidden" name="{{ key }}" value="{{ value or '' if key=='choice' else value }}">{% endfor %}
       <button class="btn btn-theme" name="intent" value="broader" {% if pair.status=='partial' or pair.choice=='broader' %}disabled{% endif %}>Use broader folder</button>
       {% if pair.status=='partial' %}<button class="btn btn-theme" name="intent" value="both" {% if pair.choice=='both' %}disabled{% endif %}>Keep both · photos may repeat</button>{% endif %}

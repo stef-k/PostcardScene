@@ -32,7 +32,7 @@ _PROCESS_KEY = secrets.token_bytes(32)
 
 def _sign(book, *values):
     return hmac.digest(
-        _PROCESS_KEY, repr((book.login, values)).encode(), "sha256"
+        _PROCESS_KEY, repr((book.login, book.login_context, values)).encode(), "sha256"
     ).hex()
 
 
@@ -296,6 +296,11 @@ def save(book, expected, proof):
         identity = compose_groups(session, result.groups, refresh=refresh, **settings)
         book.consume(session, owner, expected)
     return identity, warning
+
+
+def copy_proof(book, saved):
+    """Bind the rendered copy action to this login and snapshot."""
+    return _sign(book, "copy", saved)
 
 
 def saved_review(book, identity):

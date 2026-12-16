@@ -29,7 +29,7 @@ from postcardscene.catalog import MediaCatalogState
 from postcardscene.filesystem_source import PathPolicy
 from postcardscene.operating_schedule import replace_operating_schedule
 from postcardscene.photo_drafts import Conflict, Drafts
-from postcardscene.presentations import presentation
+from postcardscene.presentations import review_saved
 from postcardscene.settings import read_playback_settings, set_active_sequence
 
 
@@ -56,10 +56,10 @@ def journey(scheduled_host, sources_ui, endpoints, monkeypatch):
     try:
         wait_for(lambda: host.photos.path.exists())
         assert app.test_client().get("/presentations").status_code == 302
-        assert client.post("/presentations/new").status_code == 400
-        token = field(client.get("/presentations/new"), "csrf_token")
+        assert client.post("/presentations").status_code == 400
+        token = field(client.get("/presentations"), "csrf_token")
 
-        def post(url="/presentations/new", **data):
+        def post(url="/presentations", **data):
             return client.post(
                 url, data=dict(csrf_token=token, **data), follow_redirects=True
             )
@@ -71,36 +71,63 @@ def journey(scheduled_host, sources_ui, endpoints, monkeypatch):
         assert not owner.is_alive()
 
 
+def start(post):
+    page = post(action="create")
+    return page.request.path, re.search(r'data-revision="(.*?)"', page.text)[1]
+
+
 def draft(path, **changes):
     return (
         dict(
             name=path.name,
             path=str(path),
-            recursive="no",
+            scope="direct",
             fit="contain",
-            dwell=1,
+            seconds="1",
             mode="ordered",
         )
         | changes
     )
 
 
+def preview(post, data):
+    url, revision = start(post)
+    settings = {k: data[k] for k in ("name", "fit", "seconds", "mode")}
+    changed = post(url, action="settings", revision=revision, **settings).json
+    selection = {"pick": data["pick"]} if "pick" in data else {"scope": data["scope"]}
+    added = post(
+        url,
+        action="add",
+        kind="local_directory",
+        path=data["path"],
+        revision=changed["revision"],
+        **selection,
+    )
+    return url, post(url, action="preview", revision=added.json["revision"])
+
+
+def convert(post, url, page):
+    return post(
+        url, action="save", revision=page.json["revision"], proof=page.json["proof"]
+    )
+
+
 def save(post, data):
-    preview = post(**data)
-    assert "data:image/jpeg;base64," in preview.text
-    assert preview.headers["Cache-Control"] == "no-store"
-    return post(**data, action="save", preview=field(preview, "preview"))
+    url, page = preview(post, data)
+    assert "data:image/jpeg;base64," in page.json["preview"]
+    assert page.headers["Cache-Control"] == "no-store"
+    return convert(post, url, page).json["url"]
 
 
 def show(client, post, url):
     wait_for(lambda: "Show on frame" in client.get(url).text)
     response = post(url, confirm=field(client.get(url), "confirm"))
-    assert "Selection saved" in response.text
+    assert "Selected for the frame · playback unverified" in response.text
 
 
 def snapshot(db, identity):
     with db.transaction() as session:
-        saved = presentation(session, domain.get_sequence(session, identity))
+        saved = review_saved(session, identity).groups[0].saved
         state = session.get(MediaCatalogState, saved.source_id)
         return (
             saved,
@@ -110,7 +137,7 @@ def snapshot(db, identity):
         )
 
 
-def verify_rollback(db, post, data, preview):
+def verify_rollback(db, post, url, page):
     """Fail the final composition insert after folder and catalog token creation."""
     with db.engine.begin() as conn:
         conn.execute(
@@ -118,10 +145,7 @@ def verify_rollback(db, post, data, preview):
                 "CREATE TRIGGER reject BEFORE INSERT ON sequence BEGIN SELECT RAISE(ABORT,'reject'); END"
             )
         )
-    assert (
-        post(**data, action="save", preview=field(preview, "preview")).status_code
-        == 503
-    )
+    assert convert(post, url, page).status_code == 503
     with db.engine.begin() as conn:
         conn.execute(text("DROP TRIGGER reject"))
         assert conn.scalar(text("SELECT count(*) FROM source WHERE name='B'")) == 0
@@ -165,9 +189,8 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, False, ())
     assert "Create your first" in client.get("/presentations").text
-    assert f'value="{a}"' in post(browse=str(a.parent)).text
     first = save(post, draft(a))
-    url = first.request.path
+    url = first
     identity = int(url.split("/")[-1])
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id is None
@@ -196,23 +219,25 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
         )
         sleep(0.05)
     verify_stalled_reader(a.parent, host.photos, progress, wait_for, monkeypatch)
-    copy = client.get(url + "/copy")
+    copy = post(
+        action="copy",
+        original=field(client.get("/presentations"), "original"),
+        source=identity,
+    )
     assert 'value="Copy of A"' in copy.text and str(a) in copy.text
-    assert str(b) in post(browse=str(b), **draft(a)).text
     progress()
-    data = draft(b, fit="cover", dwell=2)
-    preview = post(**data)
-    assert "object-fit-cover" in preview.text
+    data = draft(b, fit="cover", seconds="2")
+    editor, page = preview(post, data)
+    assert "yellow.png" in page.json["preview"]
     progress()
-    cancel = re.search(r'href="([^"]+)">Cancel</a>', preview.text)[1]
-    assert "Selected" in client.get(cancel).text
+    assert "Resume B" in client.get("/presentations").text
     progress()
-    assert "highlighted" in post(**(data | {"dwell": 0})).text
+    assert "whole seconds" in preview(post, data | {"seconds": "0"})[1].text
     progress()
-    verify_rollback(db, post, data, preview)
+    verify_rollback(db, post, editor, page)
     progress()
-    shared = save(post, draft(a, name="Also A", fit="cover", dwell=3))
-    other = snapshot(db, int(shared.request.path.split("/")[-1]))[0]
+    shared = save(post, draft(a, name="Also A", fit="cover", seconds="3"))
+    other = snapshot(db, int(shared.split("/")[-1]))[0]
     assert (
         other.source_id == original[0].source_id
         and other.widget_id != original[0].widget_id
@@ -220,11 +245,11 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     progress()
     grouped_inactive(db, a, b, progress)
     second = save(post, data)
-    assert "Saved inactive" in second.text
+    assert "Saved inactive" in client.get(second).text
     progress()
-    show(client, post, second.request.path)
+    show(client, post, second)
     wait_for(lambda: deliveries()[-1] == (b / "yellow.png").read_bytes())
-    target = int(second.request.path.split("/")[-1])
+    target = int(second.split("/")[-1])
     wait_for(
         lambda: (
             host.playback_worker.status.sequence_id == target
@@ -238,14 +263,14 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     replace_operating_schedule(db, True, ())
     wait_for(lambda: host.schedule_status.applied_active is False)
     first = save(post, draft(a))
-    show(client, post, first.request.path)
-    active_id = int(first.request.path.split("/")[-1])
+    show(client, post, first)
+    active_id = int(first.split("/")[-1])
     boundary = b.joinpath(*(["sub"] * 16))
     deeper = boundary / "extra"
     deeper.mkdir(parents=True)
     photo = (b / "yellow.png").rename(boundary / "yellow.png")
-    second = save(post, draft(b, recursive="yes"))
-    url = second.request.path
+    second = save(post, draft(b, scope="recursive"))
+    url = second
     wait_for(lambda: "Show on frame" in client.get(url).text)
     token = field(client.get(url), "confirm")
     photo.rename(b / "away")
@@ -283,24 +308,27 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
 
 def test_pick_review_missing_and_confirmation(journey):
     client, post, db, _, _, a, _ = journey
-    data = draft(a, explicit="yes")
-    listing = post(**draft(a), action="choose")
-    assert 'name="pick" value="red.png"' in listing.text
-    review = post(**data, pick=["red.png", "green.png"], action="review")
-    assert 'value="green.png" checked' in review.text
-    assert "at least one photo" in post(**data).text
-    assert "distinct photos" in post(**data, pick="../red.png").text
-    data["pick"] = ["red.png"]
-    preview = post(**data)
-    assert 'alt="Preview of red.png"' in preview.text
-    assert "green.png" not in preview.text and "blue.png" not in preview.text
-    url = post(**data, action="save", preview=field(preview, "preview")).request.path
+    data = draft(a, pick=["red.png"])
+    editor, page = preview(post, data)
+    assert 'alt="Preview of red.png' in page.json["preview"]
+    assert "green.png" not in page.text and "blue.png" not in page.text
+    response = convert(post, editor, page)
+    url = response.json["url"]
+    assert convert(post, editor, page).status_code == 409
     wait_for(lambda: "Show on frame" in client.get(url).text)
-    assert 'value="red.png" checked' in client.get(url + "/copy").text
+    copy = post(
+        action="copy",
+        original=field(client.get("/presentations"), "original"),
+        source=url.split("/")[-1],
+    )
+    assert 'data-photo="red.png"' in copy.text
     token = field(client.get(url), "confirm")
     renamed = (a / "red.png").rename(a / "other.png")
-    assert "Missing, renamed" in post(**data).text
-    assert "Selection saved" not in post(url, confirm=token).text
+    assert "No eligible picks" in preview(post, data)[1].text
+    assert (
+        "Selected for the frame · playback unverified"
+        not in post(url, confirm=token).text
+    )
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id is None
     renamed.rename(a / "red.png")
@@ -315,7 +343,7 @@ def test_pick_review_missing_and_confirmation(journey):
     assert "Show on frame" not in page
     renamed.rename(a / "red.png")
     post(f"/sources/{source_id}/refresh")
-    wait_for(lambda: "Check again" not in client.get(url).text)
+    wait_for(lambda: "Missing or ineligible" not in client.get(url).text)
     assert "Missing or ineligible" not in client.get(url).text
 
 
@@ -324,32 +352,39 @@ def test_large_folder_exact_lookup_and_draft_retention(journey):
     photo = (a / "red.png").read_bytes()
     for i in range(610):
         (a / f"{i}.png").write_bytes(photo)
-    data = draft(a, explicit="yes")
-    listing = post(**data, action="choose").text
+    editor, revision = start(post)
+    scope = dict(kind="local_directory", path=str(a))
+    listing = post(editor, action="list_photos", revision=revision, **scope).json[
+        "html"
+    ]
+    assert "Partial list" in listing
     outside = next(f"{i}.png" for i in range(610) if f'value="{i}.png"' not in listing)
-    picks = re.findall(r'name="pick" value="([^"]+)"', listing)[:10]
-    found = post(**data, pick=picks, action="add", exact=outside)
+    picks = re.findall(r'name="pick" value="([^"]+)"', listing)[:70]
+    changed = post(editor, action="add", revision=revision, pick=picks, **scope).json
+    found = post(
+        editor, action="add", revision=changed["revision"], exact=outside, **scope
+    ).json
     picks.append(outside)
-    for page in (
-        found,
-        post(**data, pick=picks, action="choose"),
-        post(**data, pick=picks, action="add", exact="../bad.png"),
-        post(**(data | {"dwell": 0}), pick=picks),
-    ):
-        assert all(f'value="{name}" checked' in page.text for name in picks)
-    too_many = [f"{i}{'é' * 110}.png" for i in range(65)]
-    error = post(**data, pick=too_many, action="review")
-    assert "up to 64" in error.text and all(
-        f'value="{name}" checked' in error.text for name in too_many
+    assert all(f'data-photo="{name}"' in found["html"] for name in picks)
+    assert (
+        post(
+            editor,
+            action="add",
+            revision=found["revision"],
+            exact="../bad.png",
+            **scope,
+        ).status_code
+        == 422
     )
-    saved = save(post, data | {"pick": [*picks, "gone.png"]})
+    assert post(editor, action="remove", revision=revision, index=0).status_code == 409
+    saved = save(post, draft(a, pick=[*picks, "gone.png"]))
     # The first full catalog scan needs multiple metadata batches.
     deadline = monotonic() + 30
-    while client.get(saved.request.path).text.count(" · Missing or ineligible") != 1:
+    while client.get(saved).text.count(" · Missing or ineligible") != 1:
         assert monotonic() < deadline
         sleep(0.1)
-    show(client, post, saved.request.path)
-    review = client.get(saved.request.path).text
+    show(client, post, saved)
+    review = client.get(saved).text
     assert "Some picks are missing" in review and "gone.png · Missing" in review
     assert all(f">{name}</li>" in review for name in picks)
 
@@ -357,8 +392,8 @@ def test_large_folder_exact_lookup_and_draft_retention(journey):
 def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     client, post, db, _, _, a, b = journey
     first = save(post, draft(a))
-    show(client, post, first.request.path)
-    active = int(first.request.path.split("/")[-1])
+    show(client, post, first)
+    active = int(first.split("/")[-1])
 
     # Preview sorts by name. Catalog order is independent of that order.
     good = b / "first.png"
@@ -367,9 +402,9 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     broken = [f"truncated-{i}.png" for i in range(8)]
     for name in broken:
         (b / name).write_bytes(png[: png.index(b"IDAT") + 4])
-    saved = save(post, draft(b, explicit="yes", pick=[good.name, *broken]))
-    assert "Saved inactive" in saved.text
-    url = saved.request.path
+    saved = save(post, draft(b, pick=[good.name, *broken]))
+    assert "Saved inactive" in client.get(saved).text
+    url = saved
     wait_for(lambda: "Show on frame" in client.get(url).text)
     target = int(url.split("/")[-1])
     source = snapshot(db, target)[0].source_id
@@ -407,5 +442,5 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
 
     response = post(url, confirm=token)
     assert "No eligible picks" not in response.text
-    assert "Selection saved" in response.text
+    assert "Selected for the frame · playback unverified" in response.text
     assert snapshot(db, target)[1].active_sequence_id == target
