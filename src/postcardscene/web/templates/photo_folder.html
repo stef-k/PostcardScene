@@ -1,0 +1,34 @@
+{% if folders is defined %}
+<h3 class="h5" id="location" tabindex="-1">{{ crumbs[-1] }}</h3>
+<nav aria-label="Folder path">
+  {% for crumb in crumbs[:-1] %}<button class="btn btn-theme mb-1" data-browse="{{ crumb }}">{{ crumb if loop.first else crumb.name }}</button> / {% endfor %}{{ crumbs[-1].name }}
+</nav>
+<div class="d-flex gap-2 flex-wrap my-2">
+  <button class="btn btn-theme" id="back">Back</button>
+  {% if crumbs|length>1 %}<button class="btn btn-theme" data-browse="{{ crumbs[-2] }}">Up</button>{% endif %}
+</div>
+<label for="scope">Whole folder</label>
+<select id="scope" class="form-select mb-2">
+  <option value="direct">This folder only</option>
+  <option value="recursive">Include subfolders</option>
+</select>
+<button class="btn btn-theme" id="add-folder">Add folder</button>
+<h4 class="h6 mt-4">Subfolders</h4>
+{% for name in folders %}
+<button class="btn btn-theme d-block mb-1" data-browse="{{ crumbs[-1] / name }}">Open {{ name }}</button>
+{% else %}<p>No subfolders listed. Try a full path.</p>{% endfor %}
+{% if partial %}<p>Partial list. Enter a full path for other folders.</p>{% endif %}
+<h4 class="h6 mt-4">Individual photos</h4>
+<form id="lookup">
+  <label for="exact">Exact file name with extension</label>
+  <input class="form-control my-2" id="exact" required>
+  <button class="btn btn-theme">Add photo</button>
+</form>
+<button class="btn btn-theme mt-2" id="list" aria-expanded="false" aria-controls="candidates">Browse photos</button>
+<div id="candidates" hidden></div>
+{% else %}
+{% if partial %}<p>Partial list. Add unlisted photos by exact name.</p>{% endif %}
+{% for name in names %}
+<label class="photo-row justify-content-start"><input type="checkbox" class="form-check-input flex-shrink-0" name="pick" value="{{ name }}">{{ name }}</label>
+{% else %}<p>No photo candidates listed. Try an exact name.</p>{% endfor %}
+{% endif %}

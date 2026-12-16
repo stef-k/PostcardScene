@@ -15,7 +15,8 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy.exc import SQLAlchemyError
 
-from postcardscene import domain, guided_photos as guided
+from postcardscene import domain
+from postcardscene import guided_photos as guided
 from postcardscene.draft_snapshot import TOKEN
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
@@ -29,7 +30,7 @@ from postcardscene.photo_drafts import (
 from postcardscene.presentations import ConfirmationError, review_saved
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import database, database_error
-from postcardscene.web.photo_editor import editor, ERRORS
+from postcardscene.web.photo_editor import ERRORS, editor
 
 presentations = Blueprint("presentations", __name__, url_prefix="/presentations")
 presentations.register_error_handler(DatabaseError, database_error)

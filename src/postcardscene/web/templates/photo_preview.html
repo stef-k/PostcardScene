@@ -1,0 +1,10 @@
+<h2 class="h4" id="samples" tabindex="-1">Preview · 16:9</h2>
+<p>The next photo and screen shape may differ.</p>
+<div class="row g-3">
+{% for group,sample in samples %}
+<figure class="col-md-6">
+  <div class="ratio ratio-16x9 bg-black"><img src="data:image/jpeg;base64,{{ sample[1] }}" alt="Preview of {{ sample[0][0] }} from {{ group.folder.path }}"></div>
+  <figcaption>{{ loop.index }} · {{ group.folder.path }} / {{ sample[0][0] }}</figcaption>
+</figure>
+{% endfor %}
+</div>

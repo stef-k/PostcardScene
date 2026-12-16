@@ -150,6 +150,8 @@ def selection(draft, pairs=()):
 
 def operation(book, draft, action):
     expected = draft.summary
+    if action == "status":
+        return dict(revision=expected.revision)
     if action in ("browse", "list_photos"):
         return browse(book, draft, action)
     if action == "save":
