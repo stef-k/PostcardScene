@@ -114,11 +114,10 @@ def test_mounted_reads(catalog, listener, monkeypatch):
 
 
 def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
-    from test_photo_groups import catalog_photo, review
+    from test_photo_groups import catalog_photo, direct_local, review
 
     from postcardscene import domain
     from postcardscene.catalog import MediaCatalogState
-    from postcardscene.catalog_reconciliation import reconcile_filesystem_source
     from postcardscene.photo_groups import Group, approved_folder, review_groups
     from postcardscene.presentations import ConfirmationError
     from postcardscene.settings import read_playback_settings
@@ -131,7 +130,7 @@ def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
 
     db, local, root, policy = catalog
     Image.new("RGB", (10, 10)).save(root / "first.png")
-    reconcile_filesystem_source(db, local, policy)
+    direct_local(db, local, root, policy)
     share = root / "share"
     share.mkdir()
     names = tuple(f"{i:04}.png" for i in range(768))
@@ -255,11 +254,10 @@ def changing_worker(connection, policy, *, change):
 
 @pytest.mark.parametrize("change", ["lost", "replaced", "export", "during"])
 def test_mount_continuity(catalog, listener, monkeypatch, change):
-    from test_photo_groups import catalog_photo, review, save
+    from test_photo_groups import catalog_photo, direct_local, review, save
 
     from postcardscene import domain
     from postcardscene.catalog import MediaCatalogState
-    from postcardscene.catalog_reconciliation import reconcile_filesystem_source
     from postcardscene.photo_groups import Group, approved_folder
     from postcardscene.presentations import ConfirmationError
     from postcardscene.settings import set_active_sequence
@@ -269,7 +267,7 @@ def test_mount_continuity(catalog, listener, monkeypatch, change):
     db, local, root, policy = catalog
     image = Image.new("RGB", (10, 10))
     image.save(root / "local.png")
-    reconcile_filesystem_source(db, local, policy)
+    direct_local(db, local, root, policy)
     groups = []
     with db.transaction(write=True) as session:
         for name in ("first", "second"):

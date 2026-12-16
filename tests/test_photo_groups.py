@@ -39,12 +39,19 @@ def catalog_photo(source, name):
     )
 
 
+def direct_local(db, local, root, policy):
+    """The simulated shares are below root, outside the direct Local rule."""
+    with db.transaction(write=True) as session:
+        d.get_source(session, local).configuration = dict(path=str(root), recursive=False)
+    reconcile_filesystem_source(db, local, policy)
+
+
 @pytest.fixture
 def folders(catalog):
     db, local, root, policy = catalog
     for name in ("a.png", "b.png", "other.png"):
         Image.new("RGB", (10, 10)).save(root / name)
-    reconcile_filesystem_source(db, local, policy)
+    direct_local(db, local, root, policy)
     with db.transaction(write=True) as session:
         nas = d.create_source(
             session,
