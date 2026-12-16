@@ -693,9 +693,10 @@ kill-pending worker. Successful scratch lifetime belongs to the restore caller.
 
 ### Guided identities and restore (#246)
 
-C1 adds the draft table and a unique, non-null, immutable instance token
-on Source. Use an explicit packaged Alembic revision and advance the expected
-schema. Backfill each existing row once with independent 256-bit secure
+Packaged revision `0016_photo_drafts` adds the draft table and a unique,
+non-null, immutable instance token on Source. It adds the column in place
+to preserve incoming foreign keys. A trigger rejects the SQLite migration
+default on insert. Backfill each existing row once with independent 256-bit secure
 random values. Verify uniqueness, foreign keys and preservation of IDs,
 configuration, references, catalog and selection before accepting upgrade.
 Generate a fresh token on every insert, including clones and recreation.
@@ -747,7 +748,7 @@ JSON field `cleanup: restore_cleanup_uncertain`; it never hides host state.
 
 Commit follows canonical non-executing config validation, exact key authority,
 current DB identity/integrity/Administrator checks and committed catalog
-invalidation. The catalog-owned bulk helper is equivalent to superseding each
+invalidation with login and draft revision rotation. The catalog-owned bulk helper is equivalent to superseding each
 state with invalidation: delete MediaItems, advance/completely supersede generation,
 handle current requests, reset result to `never_scanned` and clear attempt/success
 freshness. All non-catalog durable rows remain, including Widget selection

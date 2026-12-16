@@ -7,6 +7,7 @@ from postcardscene import (  # noqa: F401 -- register migration metadata
     backup_policy,
     catalog,
     domain,
+    draft_store,
     operating_schedule,
     settings,
 )

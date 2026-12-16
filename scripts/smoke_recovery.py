@@ -33,6 +33,13 @@ def state(action):
     )
 
 
+def verify_restored(expected):
+    archived = json.loads(expected)
+    actual = json.loads(state("restored"))
+    assert actual["administrator"][0].pop() != archived["administrator"][0].pop()
+    assert actual == archived
+
+
 def backup_cli(*args):
     web = pwd.getpwnam("postcardscene-web")
     result = subprocess.run(
@@ -226,7 +233,7 @@ def recovery_smoke(entrypoint, host, preflight):
         for path in (DATABASE, CONFIG, KEY):
             path.write_bytes(b"distinct damaged current content")
         restore_archive(archive)
-        assert state("restored") == expected
+        verify_restored(expected)
         assert all(
             p.read_bytes() == value for p, value in {**exact, **immutable}.items()
         )
@@ -269,7 +276,7 @@ def recovery_smoke(entrypoint, host, preflight):
         # Replacement UIDs need not match the lost host. Root restore can read the
         # untouched pair; strict API rechecks also run as root from this point.
         restore_archive(archive)
-        assert state("restored") == expected
+        verify_restored(expected)
         assert all(p.read_bytes() == value for p, value in exact.items())
         assert marker.read_bytes() == fresh_marker
         assert all(

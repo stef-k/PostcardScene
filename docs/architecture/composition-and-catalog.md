@@ -166,9 +166,17 @@ The guided multi-folder editor remains #246.
 
 ### Picker scope and overlap (#246)
 
-Planned integration with the [guided draft](control-plane-and-security.md#guided-draft-lifetime-246).
-The merged grouped API requires existing Source IDs. Extend that seam for
-approved paths that have none. First use must work with zero Sources and
+#251 integrates the [guided draft](control-plane-and-security.md#guided-draft-lifetime-246)
+with the grouped writer. Use `guided_photos.compare` after additions and
+`decide` for the reviewed pair. A comparison ticket covers one revision.
+`preview` returns the effective order and one 320 × 180 JPEG per group.
+Unresolved comparisons withhold the proof needed by `save`. The reader
+reports worker-local equivalence classes for mounts and directories.
+Only the reader sees underlying device, inode and mount identities.
+Use `saved_review` and `show` for the separate selection operation.
+`photo_drafts.copy_content` checks whether the arrangement fits the editor.
+
+First use must work with zero Sources and
 without creating any during autosave, browse, preview or cancellation. Normalize
 through #22 and retain kind and recursion. On binding or copying, pin the
 Source ID, [instance token](installation-recovery-and-operations.md#guided-identities-and-restore-246)
@@ -176,6 +184,37 @@ and exact scope configuration. For fresh choices use one binding per normalized 
 the draft. Resolve an unchanged enabled ready exact configuration in stable
 ID order as in the local save path, or keep the scope provisional. Never
 silently rebind a changed or disabled pinned Source.
+
+Local entry excludes mounted locations declared by Sources (even disabled)
+or this draft, including descendants and recursive Local rules that would
+traverse them. Check declarations again under the conversion writer, on
+saved review and copy, before live confirmation and in the activation writer.
+A nonrecursive Local parent and unrelated siblings remain selectable.
+
+If a provisional scope acquires a ready Source during review, commit the
+pin against the expected revision before probing. Persist removal of affected
+decisions when live or catalog evidence changes, even if conversion fails.
+Both edits advance the revision and retire earlier tickets and proofs.
+An interrupted check accounts for completed groups and the failing group.
+If an edit wins, match the original groups against the latest draft and
+check even decisions committed during validation against the observed
+evidence. Preserve unrelated decisions and acknowledged edits. Resume
+and edits that detect binding conflicts also retire affected decisions
+and invalidate the revision’s tickets and proofs. Recovery cannot restore
+that authority. Serialize final review issuance with decision writes
+after media checks finish. Capture the revision’s invalidation generation
+before probing and check it under the writer before issuing authority.
+Even without a prior ticket, invalidation fences delayed results through
+recovery. Staleness alone cannot revoke a newer review. Retire authority
+when conflicts still affect current choices. Each new digest advances the
+generation, including the first. Concurrent probes from the generation
+that issued the current proof may reuse it only for identical evidence.
+Keep only those two generation identities, the digest and random nonce
+per revision in the web process (up to 256 revisions). Eviction or restart
+requires fresh review.
+Use the returned `preview.summary` for subsequent operations. If `compare`
+changes the revision it raises a conflict. Resume after a conflict and
+review again before submitting a fresh decision.
 
 Check the pin and current enablement and approval on Resume, preview,
 save recheck and again under the writer for database state. Include pins

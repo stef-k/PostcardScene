@@ -1,0 +1,327 @@
+"""One reviewed photo operation per request. Never hold a session across IPC."""
+
+import hmac
+import secrets
+from contextlib import ExitStack, closing, contextmanager
+from dataclasses import dataclass, replace
+from functools import partial
+from time import monotonic
+
+from postcardscene import domain as d
+from postcardscene.draft_snapshot import TOKEN, Decision
+from postcardscene.photo_client import PhotoClient, photos
+from postcardscene.photo_drafts import Conflict, Summary, _without, approved, authority
+from postcardscene.photo_overlap import (
+    GroupFailure,
+    bindings,
+    comparisons,
+    effective,
+    eligible,
+    probe_groups,
+)
+from postcardscene.presentations import (
+    ConfirmationError,
+    activate_review,
+    check_batch,
+    compose_groups,
+    review_saved,
+)
+
+_PROCESS_KEY = secrets.token_bytes(32)
+
+
+def _sign(book, *values):
+    return hmac.digest(
+        _PROCESS_KEY, repr((book.login, values)).encode(), "sha256"
+    ).hex()
+
+
+@dataclass(frozen=True)
+class Preview:
+    summary: Summary
+    comparisons: tuple
+    groups: tuple
+    samples: tuple
+    proof: str | None
+
+
+def _matches(expected, supplied):
+    return (
+        expected is not None
+        and type(supplied) is str
+        and TOKEN.fullmatch(supplied)
+        and hmac.compare_digest(expected, supplied)
+    )
+
+
+class _Changed(Conflict):
+    def __init__(self, blocked, valid=None):
+        super().__init__("Review changed bindings or coverage.")
+        self.blocked = blocked
+        self.valid = valid
+
+
+def _read(book, session, expected):
+    draft = book.load(session, expected.id, expected.revision)
+    if draft.conflicts:
+        raise _Changed(draft.blocked_groups)
+    if draft.content.baseline is not None:
+        raise Conflict("Review changed bindings.")
+    return draft.content, bindings(session, draft.content, book.policy)
+
+
+@contextmanager
+def _guard_changes(book, expected):
+    # Retire authority only after releasing the read snapshot or rolling back
+    # conversion. A failed conversion must never roll back the retirement.
+    try:
+        yield
+    except _Changed as change:
+        book.retire(expected, change.blocked, valid=change.valid)
+        raise
+
+
+def _refresh(session, rows, probes):
+    # A ready catalog may predate the sampled file. Clone such scopes too.
+    return frozenset(
+        row.group.folder
+        for row, probe in zip(rows, probes, strict=True)
+        if row.ready
+        and probe.sample not in eligible(session, row.group.folder, [probe.sample[0]])
+    )
+
+
+@contextmanager
+def _verified(book, expected, content, rows, *, valid=None, convert=False):
+    """Hold verified database state through conversion, never through media reads."""
+    with _guard_changes(book, expected), ExitStack() as stack:
+        if convert:
+            session, owner, warning = stack.enter_context(book.writer(nowait=True))
+        else:
+            # Serialize nonce rotation with Decide after IPC. No durable writes.
+            session = stack.enter_context(book.database.transaction(write=True))
+            owner = warning = None
+        draft = book.load(session, expected.id)
+        stale = draft.summary.revision != expected.revision
+        blocked = draft.blocked_groups
+        if stale:
+            blocked.update(book._snapshot(session, expected, content).blocked_groups)
+        if not blocked:
+            current = bindings(session, content, book.policy)
+            blocked = {row.group for i, row in enumerate(rows) if row != current[i]}
+        if blocked or stale:
+            raise _Changed(blocked, valid)
+        yield session, owner, warning
+
+
+def _validation(content, pairs, failed=None):
+    # Compare original choices, not positions. A concurrent removal may
+    # have shifted both indexes, and an earlier ticket may just have won.
+    positions = {group: i for i, group in enumerate(content.groups)}
+    evidence = {(p.broad, p.narrow): p.evidence for p in pairs}
+
+    def valid(broad, narrow, digest):
+        if broad not in positions or narrow not in positions:
+            return True
+        key = positions[broad], positions[narrow]
+        if failed is not None and min(key) > failed:
+            return True
+        return evidence.get(key) == digest
+
+    return valid
+
+
+def _adopt(book, expected, content, rows):
+    groups = tuple(row.group for row in rows)
+    changed = {i for i, group in enumerate(groups) if group != content.groups[i]}
+
+    def pin(session, current):
+        _, verified = _read(book, session, expected)
+        if verified != rows:
+            raise _Changed(
+                {content.groups[i] for i, row in enumerate(rows) if row != verified[i]}
+            )
+        return replace(current, groups=groups, decisions=_without(current, changed))
+
+    return book._edit(expected, pin, nowait=True)
+
+
+def _observe(book, expected, content, rows, deadline, generation):
+    try:
+        probes = probe_groups(rows, content.fit, deadline)
+    except GroupFailure as error:
+        # Keep verified pairs and untouched choices. An interrupted pair cannot
+        # substantiate an earlier decision from the completed half alone.
+        pairs = comparisons(content, rows[: len(error.completed)], error.completed)
+        book.retire(
+            expected,
+            valid=_validation(content, pairs, error.index),
+            affected=(content.groups[error.index],),
+        )
+        raise
+    pairs = comparisons(content, rows, probes)
+    valid = _validation(content, pairs)
+    disagreement = {
+        content.groups[i]
+        for p in pairs
+        if p.status == "disagreement"
+        for i in (p.broad, p.narrow)
+    }
+    if disagreement or any(
+        not valid(content.groups[d.broad], content.groups[d.narrow], d.evidence)
+        for d in content.decisions
+    ):
+        latest, generation = book.retire(
+            expected, valid=valid, affected=disagreement, generation=generation
+        )
+        if disagreement:
+            raise Conflict("Catalog and live coverage disagree. Refresh and review.")
+        if generation is None or latest.conflicts:
+            raise Conflict("Draft changed. Resume and review again.")
+        expected, content = latest.summary, latest.content
+    return expected, content, probes, pairs, valid, generation
+
+
+def _review(book, expected, *, validate):
+    deadline = monotonic() + 5
+    generation = authority(expected.revision).generation
+    with _guard_changes(book, expected), book.database.transaction() as session:
+        content, rows = _read(book, session, expected)
+    if validate:
+        content.playable()
+    if any(row.group != group for row, group in zip(rows, content.groups, strict=True)):
+        with _guard_changes(book, expected):
+            draft = _adopt(book, expected, content, rows)
+        expected, content = draft.summary, draft.content
+        generation = authority(expected.revision).generation
+    expected, content, probes, observed, valid, generation = _observe(
+        book, expected, content, rows, deadline, generation
+    )
+    observation = _sign(book, rows, probes, observed)
+    with _verified(book, expected, content, rows, valid=valid) as (session, _, _):
+        refresh = _refresh(session, rows, probes)
+        digest = _sign(book, observation, sorted(map(repr, refresh)))
+        nonce = authority(expected.revision).observe(digest, generation)
+    pairs = tuple(
+        replace(pair, ticket=_sign(book, expected.id, expected.revision, nonce, pair))
+        for pair in observed
+    )
+    selected = effective(rows, pairs)
+    proof = None
+    if validate and all(pair.resolved for pair in pairs):
+        proof = _sign(
+            book,
+            expected.id,
+            expected.revision,
+            nonce,
+            content,
+            digest,
+            selected,
+        )
+    result = Preview(
+        expected,
+        pairs,
+        tuple(group for _, group in selected),
+        tuple((probes[i].sample, probes[i].photo) for i, _ in selected),
+        proof,
+    )
+    if monotonic() >= deadline:
+        raise ConfirmationError("timeout")
+    return result, content, rows, probes, refresh, nonce
+
+
+def preview(book, expected):
+    """Unresolved comparisons are reviewable, but carry no conversion proof."""
+    return _review(book, expected, validate=True)[0]
+
+
+def compare(book, expected):
+    """Evaluate overlap on addition even with incomplete playback fields."""
+    result = _review(book, expected, validate=False)[0]
+    if result.summary.revision != expected.revision:
+        raise Conflict("Draft updated. Resume and compare again.")
+    return result.comparisons
+
+
+def decide(book, expected, pair, choice):
+    """Keep narrower removes the broader intent. Other choices remain reversible."""
+    nonce = authority(expected.revision).nonce
+    ticket = _sign(
+        book, expected.id, expected.revision, nonce, replace(pair, ticket="")
+    )
+    if not _matches(ticket, pair.ticket) or pair.status == "uncertain":
+        raise Conflict("Check overlap again.")
+
+    if (
+        choice not in ("both", "broader", "narrower")
+        or choice == "broader"
+        and pair.status != "proven"
+    ):
+        raise d.DomainError("Cannot consolidate these choices.")
+    decision = Decision(pair.broad, pair.narrow, choice, pair.evidence)
+
+    def apply(session, content):
+        if authority(expected.revision).nonce != nonce:
+            raise Conflict("Check overlap again.")
+        if choice == "narrower":
+            return content.remove(pair.broad)
+        retained = tuple(
+            item
+            for item in content.decisions
+            if (item.broad, item.narrow) != (pair.broad, pair.narrow)
+        )
+        return replace(content, decisions=retained + (decision,))
+
+    return book._edit(expected, apply, cleanup=choice == "narrower")
+
+
+def save(book, expected, proof):
+    """Recheck live evidence once and consume exactly one revision with its graph."""
+    result, content, rows, probes, refresh, nonce = _review(
+        book, expected, validate=True
+    )
+    if not _matches(result.proof, proof):
+        raise Conflict("Preview again.")
+    settings = content.playable()
+    with _verified(book, expected, content, rows, convert=True) as (
+        session,
+        owner,
+        warning,
+    ):
+        changed = _refresh(session, rows, probes) ^ refresh
+        if changed:
+            raise _Changed({row.group for row in rows if row.group.folder in changed})
+        if authority(expected.revision).nonce != nonce:
+            raise Conflict("Preview again.")
+        identity = compose_groups(session, result.groups, refresh=refresh, **settings)
+        book.consume(session, owner, expected)
+    return identity, warning
+
+
+def saved_review(book, identity):
+    with book.database.transaction() as session:
+        book.owner(session)
+        saved = review_saved(session, identity)
+        if not saved:
+            raise Conflict("Unsupported presentation.")
+        for group in saved.groups:
+            path = group.saved.choices.path
+            if approved(path, book.policy) != path:
+                raise Conflict("Check approved folders.")
+        return saved, _sign(book, saved)
+
+
+def show(book, identity, proof):
+    """Explicit selection only. Playback and Sleep remain runtime decisions."""
+    deadline = monotonic() + 5
+    review, current = saved_review(book, identity)
+    if not _matches(current, proof):
+        raise Conflict("Review again.")
+    with closing(PhotoClient()) as client:
+        activate_review(
+            book.database,
+            review,
+            partial(check_batch, photos, client),
+            deadline=deadline,
+            authorize=book.owner,
+        )

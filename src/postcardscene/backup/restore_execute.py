@@ -12,6 +12,7 @@ from sqlalchemy import event, select
 
 from postcardscene.accounts import Administrator
 from postcardscene.catalog import invalidate_catalog
+from postcardscene.draft_store import revoke_restored_access
 from postcardscene.persistence import Database
 
 from . import capture, restore, restore_files, restore_host
@@ -74,6 +75,7 @@ def validate_data(identities, immutable, *, invalidate):
                 raise BackupError("restore_administrator_missing")
             if invalidate:
                 invalidate_catalog(session)
+                revoke_restored_access(session)
         database.check()
         for entry in restore_files.file_set(identities):
             restore_files.current(*entry, probe=True)

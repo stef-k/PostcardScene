@@ -16,6 +16,7 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
     statements = [
         "INSERT INTO administrator VALUES (1, 'admin', 'existing-hash', 'identity')",
         "INSERT INTO source VALUES (1, 'Photos', 'local_directory', '{}', 1)",
+        "INSERT INTO source VALUES (2, 'Album', 'local_directory', '{}', 0)",
         "INSERT INTO widget VALUES (1, 'Image', 'image', '{}', 1, 1)",
         "INSERT INTO scene VALUES (1, 'Scene', 'single', 30, 1)",
         "INSERT INTO scene_placement VALUES (1, 1, 1, 0, 'main')",
@@ -45,6 +46,12 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
         assert upgrade_database(db.path).schema_revision == SCHEMA_REVISION
         assert get_backup_policy(db) == (BackupPolicy(), BackupHistory())
         with db.engine.connect() as connection:
+            tokens = dict(
+                connection.exec_driver_sql("SELECT id, instance FROM source").all()
+            )
+            assert len(set(tokens.values())) == 2
+            assert all(len(bytes.fromhex(token)) == 32 for token in tokens.values())
+            before["source"] = [(*row, tokens[row.id]) for row in before["source"]]
             for table, rows in before.items():
                 if table == "widget":
                     rows = [(*row, "whole") for row in rows]

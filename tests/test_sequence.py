@@ -62,6 +62,9 @@ def test_upgrade_preserves_existing_state(tmp_path):
     before["widget"] = [(*row, "whole") for row in before["widget"]]
     assert upgrade_database(database.path).schema_revision == SCHEMA_REVISION
     with database.transaction() as session:
+        token = d.get_source(session, 1).instance
+        assert len(bytes.fromhex(token)) == 32
+        before["source"] = [(*row, token) for row in before["source"]]
         for table in tables:
             assert (
                 session.connection()

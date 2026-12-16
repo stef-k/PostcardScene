@@ -30,10 +30,10 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS, validate_picks
 from postcardscene.presentations import (
-    UNSUPPORTED_BATCH,
     Choices,
     ConfirmationError,
     activate_review,
+    check_batch,
     presentation,
     review_saved,
     save_groups,
@@ -310,28 +310,9 @@ def save_reviewed(db, selection, **settings):
 def activate_photos(db, reviewed, *, deadline=None):
     """Use one disposable runtime helper for the entire confirmation."""
     with closing(PhotoClient()) as client:
-        activate_review(db, reviewed, partial(check_batch, client), deadline=deadline)
-
-
-def check_batch(client, saved, batch, deadline):
-    choices = saved.choices
-    action = "check" if choices.picks is None else "check_picks"
-    result = read_photos(
-        action,
-        choices.path,
-        choices.recursive,
-        batch,
-        kind=saved.kind,
-        deadline=deadline,
-        client=client,
-    )
-    if result.get("images"):
-        return tuple(result["images"][0]["item"])
-    if result.get("error") == "unsupported":
-        return UNSUPPORTED_BATCH
-    if result.get("error") == "no_picks":
-        return None
-    raise ConfirmationError(result["error"])
+        activate_review(
+            db, reviewed, partial(check_batch, read_photos, client), deadline=deadline
+        )
 
 
 @presentations.route("/<int:identity>", methods=["GET", "POST"])
@@ -341,6 +322,8 @@ def review(identity):
     with database().transaction() as session:
         saved = saved_presentation(session, identity)
         reviewed = review_saved(session, identity)
+    if reviewed is None:
+        abort(409)
     reason = reviewed.reason
     marker = fingerprint(reviewed)
     if request.method == "POST" and not reason:
