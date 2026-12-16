@@ -144,6 +144,10 @@ IDs. The mounted catalog used matching fixture rows. No live NAS was used.
   input. Dropping the reply after a committed edit triggered readback
   and stopped writes. Reload showed the committed value. Logout elsewhere
   prompted sign-in without claiming restore. Resumed and confirmed Delete.
+  Held a preview response until a concurrent rename committed. Readback
+  rejected the old response, with no samples or Save. Deletion in another
+  session stopped the next write. Rapid checks ending at the acknowledged
+  value restored the saved timestamp without an extra mutation.
 - Saved and confirmed separate exact-only and mixed presentations across
   Local and Network. Moved the second group's only pick away before Show,
   observed refusal, restored it and confirmed from a fresh review. On the

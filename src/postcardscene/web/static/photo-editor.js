@@ -6,6 +6,7 @@ const settings = get("settings");
 const history = [];
 let folder = {};
 let revision = workspace.dataset.revision;
+let acknowledgement = get("status").textContent;
 let blocked = Number(workspace.dataset.blocked);
 let proof = null;
 let dirty = false;
@@ -90,7 +91,10 @@ async function uncertain() {
   get("status").textContent = "Checking save status…";
   try {
     const state = await post("status", {});
-    if (state.revision === revision) return { storage: true, error: "No new revision confirmed." };
+    if (state.revision === revision) {
+      get("status").textContent = acknowledgement;
+      return {error: "No new revision confirmed."};
+    }
     if (state.expired) return state;
   } catch {
     // No reliable acknowledgement. Never replay a possibly committed operation.
@@ -131,7 +135,8 @@ function saved(data, action, fields) {
   blocked = data.blocked.length;
   render(data, folder);
   if (data.low) get("low").hidden = false;
-  if (!dirty && !pendingPicks.size) get("status").textContent = "Draft saved · " + new Date(data.modified).toLocaleString();
+  acknowledgement = "Draft saved · " + new Date(data.modified).toLocaleString();
+  if (!dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
   const notice = get("notice");
   if (action !== "compare") notice.replaceChildren();
   if (data.duplicate) {
@@ -280,7 +285,7 @@ get("discard").onclick = () => {
   failed = null;
   checks(folder);
   get("error").hidden = true;
-  get("status").textContent = "Unsaved selection discarded";
+  get("status").textContent = acknowledgement;
   validate();
   if (dirty) flush();
 };
@@ -326,6 +331,8 @@ function flushPick() {
     if (pendingPicks.has(row.value)) row.checked = pendingPicks.get(row.value);
   }
   if (!changed) {
+    // Rapid toggles may end at the already acknowledged value.
+    if (!pendingPicks.size) get("status").textContent = acknowledgement;
     drain();
     return;
   }
@@ -335,7 +342,11 @@ function flushPick() {
 
 workspace.addEventListener("change", event => {
   if (event.target.name !== "pick") return;
-  if (stopped || failed || nextAction || busy === "browse" || busy === "save") return checks(folder);
+  if (stopped || failed) {
+    event.target.checked = !event.target.checked;
+    return get("error").focus();
+  }
+  if (nextAction || busy === "browse" || busy === "save") return checks(folder);
   if (event.target.dataset.included) {
     event.target.checked = true;
     reveal(get(event.target.dataset.included));
