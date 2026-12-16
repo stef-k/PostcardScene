@@ -252,20 +252,23 @@ class Drafts:
         with self.writer(cleanup=cleanup, nowait=nowait) as (session, owner, warning):
             original = self.load(session, expected.id, expected.revision)
             content = change(session, original.content)
-            summary = Summary(expected.id, new_token(), content.name, time_ns())
-            query = (
-                update(PhotoDraft)
-                .where(*self.match(owner, expected))
-                .values(
-                    revision=summary.revision,
-                    modified_ns=summary.modified_ns,
-                    name=summary.name,
-                    payload=encode(content),
-                )
+            return self._replace(session, owner, expected, content, warning)
+
+    def _replace(self, session, owner, expected, content, warning):
+        summary = Summary(expected.id, new_token(), content.name, time_ns())
+        query = (
+            update(PhotoDraft)
+            .where(*self.match(owner, expected))
+            .values(
+                revision=summary.revision,
+                modified_ns=summary.modified_ns,
+                name=summary.name,
+                payload=encode(content),
             )
-            if session.execute(query).rowcount != 1:
-                raise Conflict("Draft changed or missing.")
-            return self._snapshot(session, summary, content, warning)
+        )
+        if session.execute(query).rowcount != 1:
+            raise Conflict("Draft changed or missing.")
+        return self._snapshot(session, summary, content, warning)
 
     def change(self, expected, **settings):
         if not settings or settings.keys() - {"name", "seconds", "fit", "mode"}:

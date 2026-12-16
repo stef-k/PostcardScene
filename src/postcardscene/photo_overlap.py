@@ -58,6 +58,7 @@ class GroupFailure(ConfirmationError):
         super().__init__(reason)
         self.index = index
         self.reason = reason
+        self.completed = ()
 
 
 def _probe(client, deadline, index, binding, fit, coverage):
@@ -106,10 +107,16 @@ def _probe(client, deadline, index, binding, fit, coverage):
 def probe_groups(rows, fit, deadline):
     whole = {row.group.folder for row in rows if row.group.picks is None}
     with closing(PhotoClient()) as client:
-        return tuple(
-            _probe(client, deadline, i, row, fit, row.group.folder in whole)
-            for i, row in enumerate(rows)
-        )
+        completed = []
+        try:
+            for i, row in enumerate(rows):
+                completed.append(
+                    _probe(client, deadline, i, row, fit, row.group.folder in whole)
+                )
+        except GroupFailure as error:
+            error.completed = tuple(completed)
+            raise
+        return tuple(completed)
 
 
 @dataclass(frozen=True)

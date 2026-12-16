@@ -42,7 +42,9 @@ def catalog_photo(source, name):
 def direct_local(db, local, root, policy):
     """The simulated shares are below root, outside the direct Local rule."""
     with db.transaction(write=True) as session:
-        d.get_source(session, local).configuration = dict(path=str(root), recursive=False)
+        d.get_source(session, local).configuration = dict(
+            path=str(root), recursive=False
+        )
     reconcile_filesystem_source(db, local, policy)
 
 
