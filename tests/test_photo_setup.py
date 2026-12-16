@@ -196,12 +196,9 @@ def test_local_activation_capacity(catalog, listener, sizes, book):
     from postcardscene.catalog import MediaCatalogState
     from postcardscene.photo_groups import Group, approved_folder
     from postcardscene.settings import read_playback_settings
-    from postcardscene.web import create_app
 
     db, _, root, policy = catalog
-    app = create_app(
-        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
-    )
+
     groups = []
     with db.transaction(write=True) as session:
         for i, size in enumerate(sizes):
@@ -226,7 +223,6 @@ def test_local_activation_capacity(catalog, listener, sizes, book):
     target = save(db, policy, groups)
     snapshot = review(db, target)
     assert tuple(len(group.candidates) for group in snapshot.groups) == sizes
-    with app.app_context():
-        guided.show(book, target, guided.saved_review(book, target)[1])
+    guided.show(book, target, guided.saved_review(book, target)[1])
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id == target

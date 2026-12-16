@@ -193,6 +193,8 @@ def review(identity):
                 str(error),
                 "The presentation or selection changed. Review it again before confirming.",
             )
+            if isinstance(error, ConfirmationError) and error.index is not None:
+                reason = f"Group {error.index + 1} · {reason}"
         else:
             flash("Selected for the frame · playback unverified.")
             return redirect(url_for(".review", identity=identity))

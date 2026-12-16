@@ -251,7 +251,6 @@ def test_mount_continuity(catalog, listener, monkeypatch, change, book):
     from postcardscene.photo_groups import Group, approved_folder
     from postcardscene.presentations import ConfirmationError
     from postcardscene.settings import set_active_sequence
-    from postcardscene.web import create_app
 
     db, local, root, policy = catalog
     image = Image.new("RGB", (10, 10))
@@ -282,21 +281,18 @@ def test_mount_continuity(catalog, listener, monkeypatch, change, book):
     active = save(db, policy, groups[-1:])
     set_active_sequence(db, active)
     target = save(db, policy, groups)
-    app = create_app(
-        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
+
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(changing_worker, change=change)
     )
-    with app.app_context():
-        monkeypatch.setattr(
-            photo_listener, "_worker", partial(changing_worker, change=change)
-        )
-        with pytest.raises(ConfirmationError, match="unavailable"):
-            guided.show(book, target, guided.saved_review(book, target)[1])
-        assert review(db, target).active == active
-        monkeypatch.setattr(
-            photo_listener, "_worker", partial(changing_worker, change="unrelated")
-        )
+    with pytest.raises(ConfirmationError, match="unavailable"):
         guided.show(book, target, guided.saved_review(book, target)[1])
-        assert review(db, target).active == target
+    assert review(db, target).active == active
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(changing_worker, change="unrelated")
+    )
+    guided.show(book, target, guided.saved_review(book, target)[1])
+    assert review(db, target).active == target
 
 
 def failed_open_worker(connection, policy, *, number):

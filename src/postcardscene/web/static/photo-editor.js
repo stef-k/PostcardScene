@@ -184,7 +184,9 @@ async function run(action, fields = {}) {
   if (stopped) return;
   if (busy) {
     // A blur may have started a write immediately before the user's click.
-    if (busy === "settings" && action !== "decide") nextAction = {action, fields};
+    if (busy === "settings" && !nextAction && !pendingPicks.size && action !== "decide") {
+      nextAction = {action, fields};
+    }
     return;
   }
   busy = action;
@@ -333,7 +335,7 @@ function flushPick() {
 
 workspace.addEventListener("change", event => {
   if (event.target.name !== "pick") return;
-  if (stopped || failed || busy === "browse" || busy === "save") return checks(folder);
+  if (stopped || failed || nextAction || busy === "browse" || busy === "save") return checks(folder);
   if (event.target.dataset.included) {
     event.target.checked = true;
     reveal(get(event.target.dataset.included));

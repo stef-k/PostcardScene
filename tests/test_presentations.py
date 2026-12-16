@@ -28,7 +28,7 @@ from postcardscene.accounts import Administrator
 from postcardscene.catalog import MediaCatalogState
 from postcardscene.filesystem_source import PathPolicy
 from postcardscene.operating_schedule import replace_operating_schedule
-from postcardscene.photo_drafts import Conflict, Drafts
+from postcardscene.photo_drafts import Drafts
 from postcardscene.presentations import review_saved
 from postcardscene.settings import read_playback_settings, set_active_sequence
 
@@ -153,7 +153,7 @@ def verify_rollback(db, post, url, page):
         assert conn.scalar(text("SELECT count(*) FROM scene WHERE name='B'")) == 0
 
 
-def grouped_inactive(db, a, b, progress):
+def grouped_inactive(db, a, b, progress, client, post):
     with db.transaction() as session:
         login = session.get(Administrator, 1).session_id
     book = Drafts(db, PathPolicy([a.parent]), login)
@@ -165,12 +165,13 @@ def grouped_inactive(db, a, b, progress):
     target, _ = guided_photos.save(book, second.summary, preview.proof)
     progress()
     wait_for(lambda: not guided_photos.saved_review(book, target)[0].reason)
-    saved, proof = guided_photos.saved_review(book, target)
+    saved, _ = guided_photos.saved_review(book, target)
+    url = f"/presentations/{target}"
+    proof = field(client.get(url), "confirm")
     photo = b / "yellow.png"
     moved = photo.rename(b / "absent")
     try:
-        with pytest.raises(guided_photos.ConfirmationError):
-            guided_photos.show(book, target, proof)
+        assert "Group 2 · No eligible picks" in post(url, confirm=proof).text
     finally:
         moved.rename(photo)
     progress()
@@ -178,8 +179,11 @@ def grouped_inactive(db, a, b, progress):
         domain.get_widget(session, saved.groups[-1].saved.widget_id).configuration = {
             "fit": "cover"
         }
-    with pytest.raises(Conflict):
-        guided_photos.show(book, target, proof)
+    assert (
+        "Selected for the frame · playback unverified"
+        not in post(url, confirm=proof).text
+    )
+    assert "Edit a copy of Grouped" not in client.get("/presentations").text
     progress()
 
 
@@ -189,8 +193,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, False, ())
     assert "Create your first" in client.get("/presentations").text
-    first = save(post, draft(a))
-    url = first
+    url = save(post, draft(a))
     identity = int(url.split("/")[-1])
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id is None
@@ -243,7 +246,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
         and other.widget_id != original[0].widget_id
     )
     progress()
-    grouped_inactive(db, a, b, progress)
+    grouped_inactive(db, a, b, progress, client, post)
     second = save(post, data)
     assert "Saved inactive" in client.get(second).text
     progress()
@@ -269,8 +272,7 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     deeper = boundary / "extra"
     deeper.mkdir(parents=True)
     photo = (b / "yellow.png").rename(boundary / "yellow.png")
-    second = save(post, draft(b, scope="recursive"))
-    url = second
+    url = save(post, draft(b, scope="recursive"))
     wait_for(lambda: "Show on frame" in client.get(url).text)
     token = field(client.get(url), "confirm")
     photo.rename(b / "away")
@@ -402,9 +404,8 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     broken = [f"truncated-{i}.png" for i in range(8)]
     for name in broken:
         (b / name).write_bytes(png[: png.index(b"IDAT") + 4])
-    saved = save(post, draft(b, pick=[good.name, *broken]))
-    assert "Saved inactive" in client.get(saved).text
-    url = saved
+    url = save(post, draft(b, pick=[good.name, *broken]))
+    assert "Saved inactive" in client.get(url).text
     wait_for(lambda: "Show on frame" in client.get(url).text)
     target = int(url.split("/")[-1])
     source = snapshot(db, target)[0].source_id

@@ -137,6 +137,7 @@ h1 {
   background: var(--psc-surface);
 }
 
+.btn:focus-visible,
 a:focus-visible,
 button:focus-visible,
 .form-control:focus-visible,

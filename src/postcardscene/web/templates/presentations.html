@@ -16,7 +16,7 @@
 {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
 {% if error %}<p role="alert" class="alert alert-warning">{{ error }} Check the latest drafts before trying again.</p>{% endif %}
 {% if not roots %}
-<p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. <a href="https://stef-k.github.io/PostcardScene/sources/#before-adding-a-filesystem-source">Folder requirements</a></p>
+<p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a></p>
 {% else %}
 <p>Combine folders or individual photos. The frame keeps playing while you prepare.</p>
 <form method="post">{{ csrf() }}<button id="create" class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
