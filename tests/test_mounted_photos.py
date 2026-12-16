@@ -13,8 +13,10 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 from test_mounted_source import _mount_line
+from test_photo_drafts import book as book
 from test_photo_setup import listener as listener
 
+from postcardscene import guided_photos as guided
 from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.runtime import photo_listener
 
@@ -113,20 +115,13 @@ def test_mounted_reads(catalog, listener, monkeypatch):
     assert reply["images"][0]["photo"] == sample["photo"]
 
 
-def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
+def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch, book):
     from test_photo_groups import catalog_photo, direct_local, review
 
     from postcardscene import domain
     from postcardscene.catalog import MediaCatalogState
-    from postcardscene.photo_groups import Group, approved_folder, review_groups
     from postcardscene.presentations import ConfirmationError
     from postcardscene.settings import read_playback_settings
-    from postcardscene.web import create_app
-    from postcardscene.web.presentations import (
-        activate_photos,
-        sample_groups,
-        save_reviewed,
-    )
 
     db, local, root, policy = catalog
     Image.new("RGB", (10, 10)).save(root / "first.png")
@@ -151,35 +146,30 @@ def test_mixed_preview_save_and_confirmation(catalog, listener, monkeypatch):
             row.size_bytes = path.stat().st_size
             row.mtime_ns = path.stat().st_mtime_ns
         session.add_all(rows)
-        groups = [
-            Group(approved_folder(session, local, policy)),
-            Group(approved_folder(session, nas, policy), names),
-        ]
-        selection = review_groups(session, groups, policy)
-    app = create_app(
-        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
-    )
-    settings = dict(name="Trip", fit="cover", dwell=5, mode="ordered")
-    with app.app_context():
-        monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
-        samples = sample_groups(selection)
-        assert [sample["item"][0] for sample in samples] == ["first.png", last.name]
-        monkeypatch.setattr(photo_listener, "_worker", _worker)
-        with pytest.raises(ConfirmationError, match="unavailable"):
-            save_reviewed(db, selection, **settings)
-        monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
-        target = save_reviewed(db, selection, **settings)
-        snapshot = review(db, target)
-        assert len(snapshot.groups[1].candidates) == 768
-        monkeypatch.setattr(photo_listener, "_worker", _worker)
-        with pytest.raises(ConfirmationError, match="unavailable"):
-            activate_photos(db, snapshot)
-        with db.transaction() as session:
-            assert read_playback_settings(session).active_sequence_id is None
-        monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
-        activate_photos(db, snapshot)
-        with db.transaction() as session:
-            assert read_playback_settings(session).active_sequence_id == target
+    draft = book.change(book.create().summary, name="Trip", fit="cover", seconds="5")
+    draft = book.add(draft.summary, "local_directory", str(root))
+    for batch in (names[:512], names[512:]):
+        draft = book.add(draft.summary, "mounted_directory", str(share), picks=batch)
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    result = guided.preview(book, draft.summary)
+    assert [sample[0][0] for sample in result.samples] == ["first.png", last.name]
+    monkeypatch.setattr(photo_listener, "_worker", _worker)
+    with pytest.raises(ConfirmationError, match="unavailable"):
+        guided.save(book, draft.summary, result.proof)
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    result = guided.preview(book, draft.summary)
+    target, _ = guided.save(book, draft.summary, result.proof)
+    snapshot = review(db, target)
+    assert len(snapshot.groups[1].candidates) == 768
+    monkeypatch.setattr(photo_listener, "_worker", _worker)
+    with pytest.raises(ConfirmationError, match="unavailable"):
+        guided.show(book, target, guided.saved_review(book, target)[1])
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id is None
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    guided.show(book, target, guided.saved_review(book, target)[1])
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id == target
 
 
 def test_preview_byte_limit_spans_locations(catalog, listener, monkeypatch):
@@ -253,7 +243,7 @@ def changing_worker(connection, policy, *, change):
 
 
 @pytest.mark.parametrize("change", ["lost", "replaced", "export", "during"])
-def test_mount_continuity(catalog, listener, monkeypatch, change):
+def test_mount_continuity(catalog, listener, monkeypatch, change, book):
     from test_photo_groups import catalog_photo, direct_local, review, save
 
     from postcardscene import domain
@@ -261,8 +251,6 @@ def test_mount_continuity(catalog, listener, monkeypatch, change):
     from postcardscene.photo_groups import Group, approved_folder
     from postcardscene.presentations import ConfirmationError
     from postcardscene.settings import set_active_sequence
-    from postcardscene.web import create_app
-    from postcardscene.web.presentations import activate_photos
 
     db, local, root, policy = catalog
     image = Image.new("RGB", (10, 10))
@@ -293,22 +281,18 @@ def test_mount_continuity(catalog, listener, monkeypatch, change):
     active = save(db, policy, groups[-1:])
     set_active_sequence(db, active)
     target = save(db, policy, groups)
-    snapshot = review(db, target)
-    app = create_app(
-        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
+
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(changing_worker, change=change)
     )
-    with app.app_context():
-        monkeypatch.setattr(
-            photo_listener, "_worker", partial(changing_worker, change=change)
-        )
-        with pytest.raises(ConfirmationError, match="unavailable"):
-            activate_photos(db, snapshot)
-        assert review(db, target).active == active
-        monkeypatch.setattr(
-            photo_listener, "_worker", partial(changing_worker, change="unrelated")
-        )
-        activate_photos(db, snapshot)
-        assert review(db, target).active == target
+    with pytest.raises(ConfirmationError, match="unavailable"):
+        guided.show(book, target, guided.saved_review(book, target)[1])
+    assert review(db, target).active == active
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(changing_worker, change="unrelated")
+    )
+    guided.show(book, target, guided.saved_review(book, target)[1])
+    assert review(db, target).active == target
 
 
 def failed_open_worker(connection, policy, *, number):

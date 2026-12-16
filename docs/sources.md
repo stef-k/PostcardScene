@@ -35,7 +35,7 @@ Relative paths, parent traversal and symlink escapes are rejected.
    - **Local directory**: a directory on local host storage.
    - **Mounted network directory**: an already-mounted Linux NFS/SMB directory.
 3. Enter the absolute **Path** beneath an allowed root. This advanced form uses
-   direct entry. To browse local folders, use [Presentations](composition.md#prepare-a-local-photo-presentation).
+   direct entry. To browse local or mounted folders, use [Presentations](composition.md#prepare-a-photo-presentation).
 4. Select **Include subdirectories** for recursive discovery. Leave it unchecked
    for direct-only discovery of files immediately inside the chosen directory.
    Descendant symlink files and directories are not followed.

@@ -130,18 +130,16 @@ See [operations](../operations/runtime.md#weekly-schedule-and-temporary-override
 
 ## Remote photo setup (#235)
 
-Authenticated Presentations forms carry one local folder per editor tab.
-Only the editor POST allows 480 KiB so even 512 checked listing entries plus
-64 prior picks fit after URL encoding, with room for settings and CSRF.
-Keep over-limit drafts checked for correction. Browse, sample, save
+Authenticated Presentations forms submit one bounded delta at a time.
+Only the editor POST allows 480 KiB. Preserve acknowledged choices on
+rejection. Browse, sample, save
 and confirmation use POST. The web UID never opens media. It asks RuntimeHost
 through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
 The panel protocol stays unchanged. Each Linux seqpacket exchange carries
 one UTF-8 JSON request and reply capped at 32 KiB in and 128 KiB out.
 Each request names the storage kind, absolute path and recursion choice.
-The existing editor sends local requests. Browse and single-folder preview
-use one exchange. Grouped preview, save recheck and confirmation each reuse
+Browse and direct listing use separate exchanges. Grouped preview, save recheck and confirmation each reuse
 one authenticated connection and disposable helper across locations. Only
 samples may follow a sample and only checks may follow a check. Revalidate
 roots, mount coverage and file freshness on each batch. At most 272 exchanges cover 2,048 names in
@@ -150,10 +148,10 @@ or failure. No helper is shared across connections.
 List child folders or direct photo candidates, sample photos or check a
 bounded catalog sample. For #236, list regular image-suffix names within the
 entry and packet budgets. Support exact lookup of one direct photo name
-outside the listing by the same runtime authority. Explicit preview and save
-validate up to 64 direct names independently of the listing. This local
-editor budget remains separate from [durable membership](composition-and-catalog.md#grouped-photo-presentations-244). Stat without
-following links and attempt to decode at most eight picks for two samples.
+outside the listing by the same runtime authority. Grouped preview and
+save check [durable membership](composition-and-catalog.md#grouped-photo-presentations-244)
+in batches of eight until a match or exhaustion. Coverage checks may
+require further pinned observations even after a match.
 After a ready refresh, compare all picks with eligible catalog members for
 review, including when none remain. Confirm eligible picks in batches of at most
 eight under one five-second client deadline. The confirmation marker binds
@@ -199,9 +197,9 @@ Missing photos and undecodable media permit later candidates. If no match surviv
 from an entirely missing selection. No durable preview, helper URL or original bytes.
 
 Save rechecks the sample before a short atomic write. Only an unchanged,
-ready local Source may be shared. Queue new Sources through #52 in the same
-transaction. Each save owns fresh image Widget, single Scene with explicit
-dwell and Sequence. Confirmation checks the reviewed settings, ready catalog
+ready local or mounted Source may be shared. Queue new Sources through #52 in the same
+transaction. Each save owns a new Sequence and a fresh image Widget and Scene with
+explicit dwell per group. Confirmation checks the reviewed settings, ready catalog
 and a fresh pinned decode outside transactions, then compares the snapshot
 again under the SQLite writer before setting active Sequence. No selection
 on uncertainty. Normal playback boundaries and scheduled suppression still
@@ -209,13 +207,16 @@ apply. A successful sample cannot guarantee future storage or browser decode.
 
 ## Guided draft lifetime (#246)
 
-The planned [picker](../ui-design.md#prepare-photos-246-design) treats a
+The [picker](../ui-design.md#prepare-photos-246-design) treats a
 draft as unfinished presentation configuration. The control plane owns it.
 For #251, construct `photo_drafts.Drafts` with the database, trusted path
 policy and current revocable login. Pass the rendered summary to mutations.
 Use the last summary as the next-page cursor (ten per page). Each Add accepts
 one folder or up to 512 direct names from one location. The #252 caller owns
-HTTP authentication, CSRF, form limits and page lifetime.
+HTTP authentication, CSRF, form limits and page lifetime. Include the
+per-login CSRF seed in the signed review context. Use distinct proofs for
+copy and activation. Check the acknowledged revision before displaying a
+delayed result. A lost reply triggers readback and never automatic replay.
 Runtime never enumerates drafts for playback, scheduling or reconciliation.
 Create and Edit a copy each insert an independent draft on explicit POST.
 Autosave, Rename and confirmed Delete affect only that draft. They never

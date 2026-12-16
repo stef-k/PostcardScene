@@ -23,7 +23,7 @@ from postcardscene.photo_groups import (
     ready,
     review_groups,
 )
-from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS
+from postcardscene.photo_picks import CHECK_BATCH
 from postcardscene.playback_configuration import (
     Eligibility,
     _read_scene,
@@ -61,21 +61,6 @@ class Presentation:
             self.source_id, self.kind, choices.path, choices.recursive, self.instance
         )
         return Group(folder, choices.picks)
-
-
-def presentation(session, sequence):
-    """Copy the effective values of a supported enabled composition."""
-    status, snapshot = _read_sequence(session, sequence.id, limit=2)
-    if status != Eligibility.READY or len(snapshot.memberships) != 1:
-        return None
-    saved = _read_group(session, sequence, snapshot.memberships[0])
-    if (
-        saved
-        and saved.kind == "local_directory"
-        and len(saved.choices.picks or ()) <= MAX_EDITOR_PICKS
-    ):
-        return saved
-    return None
 
 
 def _read_group(session, sequence, member):
@@ -345,6 +330,8 @@ UNSUPPORTED_BATCH = object()
 class ConfirmationError(ValueError):
     """An incomplete or failed external check. Never proceed to another batch."""
 
+    index: int | None = None
+
 
 def check_batch(read_photos, client, saved, batch, deadline):
     choices = saved.choices
@@ -385,22 +372,12 @@ def activate_review(database, review, check_batch, *, deadline=None, authorize=N
             raise ConfirmationError("changed")
     if monotonic() >= deadline:
         raise ConfirmationError("timeout")
-    for group in review.groups:
-        exhausted = "no_picks"
-        for batch in batched(group.candidates, CHECK_BATCH):
-            match = check_batch(group.saved, batch, deadline)
-            if monotonic() >= deadline:
-                raise ConfirmationError("timeout")
-            if match is UNSUPPORTED_BATCH:
-                exhausted = "unsupported"
-                continue
-            if match is None:
-                continue
-            if match not in batch:
-                raise ConfirmationError("changed")
-            break
-        else:
-            raise ConfirmationError(exhausted)
+    for index, group in enumerate(review.groups):
+        try:
+            _check_group(group, check_batch, deadline)
+        except ConfirmationError as error:
+            error.index = index
+            raise
     with database.transaction(write=True, nowait=True) as session:
         if authorize:
             authorize(session)
@@ -409,3 +386,18 @@ def activate_review(database, review, check_batch, *, deadline=None, authorize=N
         if monotonic() >= deadline:
             raise ConfirmationError("timeout")
         select_sequence(session, review.id)
+
+
+def _check_group(group, check_batch, deadline):
+    exhausted = "no_picks"
+    for batch in batched(group.candidates, CHECK_BATCH):
+        match = check_batch(group.saved, batch, deadline)
+        if monotonic() >= deadline:
+            raise ConfirmationError("timeout")
+        if match is UNSUPPORTED_BATCH:
+            exhausted = "unsupported"
+        elif match is not None:
+            if match not in batch:
+                raise ConfirmationError("changed")
+            return
+    raise ConfirmationError(exhausted)

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
+from test_photo_drafts import book as book
 
 from postcardscene import photo_client
 from postcardscene.photo_client import photos
@@ -98,9 +99,11 @@ def test_private_photo_reads(catalog, listener, tmp_path):
 def test_setup_without_roots_or_runtime(sources_ui, source_post, monkeypatch, tmp_path):
     app, client, _, _, root = sources_ui
     monkeypatch.setattr(photo_client, "SOCKET_PATH", str(tmp_path / "offline.sock"))
+    page = source_post("/presentations", action="create")
+    revision = page.text.split('data-revision="')[1].split('"')[0]
     assert (
         "Check that the runtime"
-        in source_post("/presentations/new", browse=str(root)).text
+        in source_post(page.request.path, action="browse", revision=revision).text
     )
     app.config["MEDIA_ALLOWED_ROOTS"] = ()
     assert "No approved folders" in client.get("/presentations").text
@@ -185,20 +188,17 @@ def test_final_pick_batch_timeout(
 
 
 @pytest.mark.parametrize("sizes", [(768,), (1,) * 16, (768, 768, 512)])
-def test_local_activation_capacity(catalog, listener, sizes):
+def test_local_activation_capacity(catalog, listener, sizes, book):
     from test_photo_groups import catalog_photo, review, save
 
     from postcardscene import domain
+    from postcardscene import guided_photos as guided
     from postcardscene.catalog import MediaCatalogState
     from postcardscene.photo_groups import Group, approved_folder
     from postcardscene.settings import read_playback_settings
-    from postcardscene.web import create_app
-    from postcardscene.web.presentations import activate_photos
 
     db, _, root, policy = catalog
-    app = create_app(
-        {"TESTING": True, "DATABASE_PATH": db.path, "MEDIA_ALLOWED_ROOTS": [str(root)]}
-    )
+
     groups = []
     with db.transaction(write=True) as session:
         for i, size in enumerate(sizes):
@@ -223,7 +223,6 @@ def test_local_activation_capacity(catalog, listener, sizes):
     target = save(db, policy, groups)
     snapshot = review(db, target)
     assert tuple(len(group.candidates) for group in snapshot.groups) == sizes
-    with app.app_context():
-        activate_photos(db, snapshot)
+    guided.show(book, target, guided.saved_review(book, target)[1])
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id == target

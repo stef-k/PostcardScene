@@ -65,11 +65,9 @@ owns scope and acceptance evidence.
 
 ## Prepare photos (#246 design)
 
-Target for [237-C](https://github.com/stef-k/PostcardScene/issues/246).
-The [operator guide](composition.md#prepare-a-local-photo-presentation)
-describes the shipped single-folder editor until implementation. In the new
-flow, **opening a folder only browses**. Replace the old implicit selection
-and mutually exclusive folder/photo modes together.
+The [operator guide](composition.md#prepare-a-photo-presentation)
+describes the unified workspace delivered by #252. **Opening a folder
+only browses**. Add whole folders explicitly and mix them with exact picks.
 
 ### Interaction research
 

@@ -137,6 +137,7 @@ h1 {
   background: var(--psc-surface);
 }
 
+.btn:focus-visible,
 a:focus-visible,
 button:focus-visible,
 .form-control:focus-visible,
@@ -157,4 +158,62 @@ main:focus-visible {
   --bs-btn-active-bg: var(--psc-focus);
   --bs-btn-active-border-color: var(--psc-focus);
   min-height: 2.75rem;
+}
+
+/* Keep the selection reachable without trapping either column in a scroll pane. */
+.photo-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.photo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding-block: .25rem;
+  min-height: 2.75rem;
+}
+#workspace :is(button, input:not([type=checkbox],[type=radio]), select, summary) {
+  min-height: 2.75rem;
+  max-width: 100%;
+}
+#workspace :is(a, button, input, select, summary, [tabindex]) {
+  scroll-margin-top: 12rem;
+}
+#workspace .btn {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 992px) {
+  .photo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+  }
+  #browse {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+  #selection, #playback {
+    grid-column: 2;
+  }
+  #workspace :is(a, button, input, select, summary, [tabindex]) {
+    scroll-margin-top: 8rem;
+  }
+}
+@media (max-height: 480px) {
+  #workspace .sticky-top {
+    position: static;
+  }
+}
+.photo-row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.photo-row button {
+  flex-shrink: 0;
+}
+#workspace :is(summary, select, input):focus-visible {
+  outline: 3px solid var(--psc-focus);
+  outline-offset: 3px;
 }

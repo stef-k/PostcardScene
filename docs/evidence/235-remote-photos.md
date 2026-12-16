@@ -2,7 +2,7 @@
 
 Software evidence for the implementation at `ed70daab1b951380129b8df7f3e2a239e5c7a9c1`
 on base `712c1994959c33b8e7364a52877fbf39a061f2d7`. See the
-[operator journey](../composition.md#prepare-a-local-photo-presentation)
+[operator journey](../composition.md#prepare-a-photo-presentation)
 and [delivery contract](../architecture/control-plane-and-security.md#remote-photo-setup-235).
 
 ## Progression and activation
@@ -97,3 +97,110 @@ could not list the 0700 media root. Its private client browsed, sampled and
 confirmed a local image and received unavailable for the same path declared
 mounted. This exercised packaged IPC and Linux permissions only. No live NAS,
 installer, systemd or physical display qualification was performed.
+
+## Unified workspace (#252)
+
+Implementation on #253 merge `c22259ef64a088c2a0c5dc2670c917ee5a9e0a1b`.
+These are local software observations for [the combined ledger](https://github.com/stef-k/PostcardScene/issues/246).
+Independent review, hosted Quality and parent acceptance are separate.
+
+### Rendered control journeys
+
+One-off Playwright runs used Google Chrome 159.0.8154.107, loopback Flask,
+SQLite and the spawned photo listener. Local fixtures supplied real photo
+files. The listener used the #245 simulated CIFS topology and descriptor
+IDs. The mounted catalog used matching fixture rows. No live NAS was used.
+
+- Desktop keyboard at 1024 and 1200 CSS px and 320 px touch emulation,
+  820 px tall, covered light and dark themes. Began with zero Sources.
+  Opened a local folder, checked two names, went into a child and Back,
+  opened a long UTF-8 path and added a Network folder. Invalid seconds
+  survived navigation. Corrected them, previewed both groups and saved
+  inactive. Also exercised Up, breadcrumbs, summary Open, duplicate
+  selection, exact entry, rapid checks and removing the last name.
+- Tab, Enter and Space exercised navigation, checks and disclosure.
+  Checked the focus outline and hit target at the focused control,
+  return to the originating check, empty selection, linked path error,
+  preview heading, announced count markup and busy state. Fixed a Bootstrap
+  focus override and a long-name flex overflow exposed at 320 px. Rechecked
+  horizontal containment and focus after deleting a draft. Screen-reader
+  announcements and physical touch were not measured.
+- For both addition orders, resumed a ready folder and exact group with
+  one missing member. Checked disabled consolidation, Keep both, two
+  samples, removing the missing name, fresh choice, broader inclusion,
+  removal and reselection, then keeping narrower choices. Also combined
+  a recursive parent and child in both orders. Removed and recreated a
+  Source at the same ID between preview and save. Save stopped and Resume
+  flagged the row. Explicit removal, reselection and preview recovered.
+- Submitted bounded authenticated deltas from Chrome for 768 + 768 + 512
+  long names and 13 folder rules. Each limit plus one returned 422.
+  Expanded the summary, advanced 31 pages and removed the last name in
+  the first group. A forced SQLite write failure kept input visible and
+  explicit retry persisted it after the trigger was removed.
+- Switched Fit to Fill on a single folder, checked preview invalidation
+  and a decoded 320 × 180 sample. Saved inactive, reopened Review and
+  confirmed separately. Copied the selected presentation, closed, renamed,
+  cancelled deletion and resumed. A second tab retained its conflicting
+  input. Dropping the reply after a committed edit triggered readback
+  and stopped writes. Reload showed the committed value. Logout elsewhere
+  prompted sign-in without claiming restore. Resumed and confirmed Delete.
+  Held a preview response until a concurrent rename committed. Readback
+  rejected the old response, with no samples or Save. Deletion in another
+  session stopped the next write. Rapid checks ending at the acknowledged
+  value restored the saved timestamp without an extra mutation.
+- Saved and confirmed separate exact-only and mixed presentations across
+  Local and Network. Moved the second group's only pick away before Show,
+  observed refusal, restored it and confirmed from a fresh review. On the
+  resulting databases four planner steps alternated local red and network
+  blue for exact picks. With a network folder the second network turn
+  advanced to red. This checks planned media identities, not HDMI output.
+
+### Automated and retained evidence
+
+- `tests/test_presentations.py` now drives authenticated draft deltas and
+  saved review. Rechecked ordered A deliveries through B preparation,
+  failed validation, a stalled read, cancellation, rollback, inactive save,
+  later-group failure and changed configuration. Checked fresh switching
+  and scheduled suppression separately. The existing software endpoints
+  and progression checks are described above.
+- Exercised `tests/test_draft_restore.py` as root in a disposable offline
+  x86-64 Linux 6.14 KVM guest. Both in-place and replacement-host tests
+  passed, including repeated restore, stale cookies, CSRF, all four stale
+  mutations and a prior preview submitted with fresh credentials and
+  revision. The test substitutes systemd, password hash verification for
+  the fixture account and the reader transport. Ordinary login was used
+  in Chrome. No service privilege change was required.
+- Reused #251 migration, encoded-size and transaction evidence and the
+  installed UID checks from #235 and #245 above. Reran draft, grouped
+  service, authority race, mounted reader, picks, catalog metadata and
+  planner tests for capacity, independent progression, shuffle, refresh,
+  missing and returning photos, decoys and storage continuity. No changes
+  to installed permissions, runtime IPC, panel power or audio ownership.
+  No new appliance or physical display qualification.
+
+### PR #254 correction review
+
+At `47f29a4`, Chrome at 320 CSS px showed **Draft saved** with two
+photos after a SQLite trigger aborted green's update and red was checked
+before the reply. Create from a consumed URL posted to that draft and
+returned 400. Dropping a committed reply already stopped further writes.
+
+Run `uv run --with playwright python -m pytest tests/test_photo_recovery.py`
+with Google Chrome installed. The optional module uses loopback Flask,
+authenticated browser sessions, SQLite and the existing photo reader fixture.
+Without Playwright the ordinary suite skips it.
+
+- At `2a6a69e`, after removing the trigger, explicit retry announced
+  **Draft saved** only with three acknowledged picks. Preview rendered and
+  inactive review listed blue, green and red in order. Discard restored
+  blue alone. Lost acknowledgement and concurrent deletion stopped the
+  queue with both local checks visible and no retry. Reload after the
+  lost reply showed only the committed green.
+- Reopening the converted draft retained the missing-draft warning.
+  Create opened a new editor. Rename on another draft posted to
+  `/presentations` with the previous-page cursor and showed the new name.
+
+The 320 CSS px run passed all four cases alongside ten tests from
+`test_presentations.py` and `test_photo_drafts.py`. A one-off repeat
+of the four browser cases with only the viewport widened to 1024 CSS px
+also passed. These checks cover the corrections only.

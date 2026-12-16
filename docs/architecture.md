@@ -208,9 +208,8 @@ For guided setup #235 adds a separate [read-only photo socket](architecture/cont
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
 uses ordinary Sequence occurrences and existing Source authority. The setup
 socket supports approved local and already-mounted SMB/NFS folders (#245).
-The shipped single-folder editor still offers local paths only. #251 supplies
-Python services for the [planned picker](ui-design.md#prepare-photos-246-design).
-They keep
+The [unified picker](ui-design.md#prepare-photos-246-design) uses #251
+services to keep
 [durable unfinished configuration](architecture/control-plane-and-security.md#guided-draft-lifetime-246)
 in shared SQLite. [Instance identities and restore rules](architecture/installation-recovery-and-operations.md#guided-identities-and-restore-246)
 preserve bindings across recovery while retiring old editing authority.

@@ -1,98 +1,90 @@
 {% extends "base.html" %}
-{% from "composition_fields.html" import field %}
-{% from "presentation_summary.html" import summary %}
 {% block title %}Prepare photos{% endblock %}
 {% block content %}
-<p class="eyebrow">Presentations · Unsaved</p>
-<h1 class="mb-4">Prepare photos</h1>
-{% if error or notice %}<p role="alert" class="alert alert-warning">{{ errors[error] if error else notice }}</p>{% endif %}
-<form method="post" action="{{ url_for('.edit') }}">
-  {{ form.hidden_tag() }}
-  <div class="row g-4 mb-4">
-    <section class="col-lg-6">
-      <div class="card"><div class="card-body p-4">
-        <h2 class="h4">1. Choose a folder</h2>
-        {% if form.picks is not none %}
-        <input type="hidden" name="explicit" value="yes">
-        <input type="hidden" name="path" value="{{ form.path.data }}">
-        <input type="hidden" name="recursive" value="no">
-        <p class="text-break">{{ form.path.data }} · This folder only</p>
-        <fieldset class="mb-3">
-          <legend class="h5">Individual photos · Choose up to {{ max_picks }}</legend>
-          <p>Uncheck a photo to remove it. Only checked photos will be included.</p>
-          {% for name in form.picks %}
-          <label class="d-block text-break"><input type="checkbox" name="pick" value="{{ name }}" checked> {{ name }}
-            {% if name in missing %} · Missing, renamed or unavailable{% elif name in unsupported %} · Cannot preview{% endif %}
-          </label>
-          {% endfor %}
-          {% if names is defined %}
-          {% for name in names if name not in form.picks %}
-          <label class="d-block text-break"><input type="checkbox" name="pick" value="{{ name }}"> {{ name }}</label>
-          {% endfor %}
-          {% if not names %}<p>No photo candidates found in this listing.</p>{% endif %}
-          {% if partial %}<p>Partial list. Add other photos by exact file name.</p>{% endif %}
-          {% endif %}
-        </fieldset>
-        <label for="exact" class="form-label">Exact photo file name, including extension</label>
-        <div class="input-group mb-3">
-          <input class="form-control" id="exact" name="exact" maxlength="255" value="{{ exact }}">
-          <button class="btn btn-theme" name="action" value="add" formnovalidate>Add photo</button>
-        </div>
-        <button class="btn btn-theme mb-2" name="action" value="review" formnovalidate>Review picks</button>
-        <button class="btn btn-theme mb-2" name="action" value="choose" formnovalidate>Browse photos</button>
-        <button class="btn btn-theme mb-2" name="action" value="whole" formnovalidate>Clear picks and use whole folder</button>
-        {% else %}
-        <p>Open an approved location or enter the full path on the frame. Opening a folder selects it.</p>
-        {{ field(form.path) }}
-        <button class="btn btn-theme mb-3" name="browse" value="" formnovalidate>Browse this path</button>
-        {% for root in roots %}
-        <button type="submit" class="btn btn-theme text-break mb-3" name="browse" value="{{ root }}" formnovalidate>Browse {{ root }}</button>
-        {% else %}
-        <p role="alert">Ask the installer to configure MEDIA_ALLOWED_ROOTS and restart both services.</p>
-        {% endfor %}
-        {% if folders is defined %}
-        <div class="list-group mb-3">
-          {% if parent %}<button class="list-group-item list-group-item-action" name="browse" value="{{ parent }}" formnovalidate>↑ Up one folder</button>{% endif %}
-          {% for folder in folders %}
-          <button class="list-group-item list-group-item-action text-break" name="browse" value="{{ form.path.data }}/{{ folder }}" formnovalidate>{{ folder }}</button>
-          {% else %}<p>No subfolders listed.</p>{% endfor %}
-        </div>
-        {% if partial %}<p>Partial list. Enter the full path for other folders.</p>{% endif %}
-        {% endif %}
-        <button class="btn btn-theme mb-3" name="action" value="choose" formnovalidate>Choose individual photos</button>
-        <p>Or use the whole folder and choose whether to include subfolders.</p>
-        {{ field(form.recursive) }}
-        {% endif %}
-      </div></div>
+{% set content=draft.content %}
+<h1>Prepare photos</h1>
+<p>Selected when opened · <strong>{{ selected or 'None' }}</strong> · Playback unverified</p>
+{% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
+<noscript>Enable JavaScript for browsing and autosave.</noscript>
+<div id="workspace" data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">
+  <nav class="sticky-top bg-body py-2 border-bottom mb-3 d-flex gap-2 flex-wrap align-items-center" aria-label="Photo workspace">
+    <button class="btn btn-theme" id="toggle" aria-controls="selection" aria-expanded="true">Selection · <span id="counts" aria-live="polite">{{ content.groups|length }} groups</span></button>
+    <a class="btn btn-theme px-2" href="#browse">Browse</a>
+    <a class="btn btn-theme px-2" href="#playback">Playback</a>
+    <button id="close" class="btn btn-theme px-2">Close draft</button>
+    <span role="status" id="status">Draft saved · {{ draft.summary.modified_ns|modified }}</span>
+  </nav>
+  <p id="busy" role="status"></p>
+  <p id="low" class="alert alert-warning" hidden>Database space is low. Free space soon.</p>
+  <div id="error" class="alert alert-warning" tabindex="-1" role="alert" hidden>
+    <p id="reason"></p>
+    <a id="problem" href="#selection">Review selection</a>
+    <button class="btn btn-theme" id="retry">Stay and retry</button>
+    <button class="btn btn-theme" id="discard" hidden>Discard all unsaved selection changes</button>
+    <a id="reload" href="{{ request.path }}" target="_blank" rel="noopener">Reload latest in a new tab</a>
+    <a href="{{ url_for('auth.login') }}" id="signin" target="_blank" rel="noopener">Sign in then Resume</a>
+    <a id="leave" href="{{ url_for('.index') }}">Leave with last saved changes</a>
+  </div>
+  <div class="photo-grid">
+    <section class="card card-body" id="selection" tabindex="-1">
+      <h2 class="h4">Selection</h2>
+      <p class="text-body-secondary">Up to 16 groups and 2,048 individual photos, up to 768 per group before combining. Expand a group to remove names.</p>
+      <p id="notice" role="status"></p>
+      <div id="choices">{% set order=range(content.groups|length)|list %}{% include 'photo_selection.html' %}</div>
+      <p>Check availability and possible repeats before previewing.</p>
+      <button id="check" class="btn btn-theme">Check again</button>
+      <button id="return" class="btn btn-theme mt-2">Back to browsing</button>
     </section>
-    <section class="col-lg-6">
-      <div class="card"><div class="card-body p-4">
-        <h2 class="h4 mb-3">2. Set the presentation</h2>
-        {{ field(form.name) }}
-        {{ field(form.fit) }}
-        {{ field(form.dwell) }}
-        {{ field(form.mode) }}
-        <button class="btn btn-primary" name="action" value="preview" formaction="{{ url_for('.edit') }}#preview">Preview photos</button>
-      </div></div>
+    <section class="card card-body" id="browse" tabindex="-1">
+      <h2 class="h4">Browse</h2>
+      <p>Opening a folder never adds it. To exclude photos, remove the whole folder and pick individual names.</p>
+      <form method="post" id="open">
+        <label for="kind">Storage for next path</label>
+        <select id="kind" class="form-select mb-2">
+          <option value="local_directory">Local</option><option value="mounted_directory">Network (NAS)</option>
+        </select>
+        <details open><summary class="py-2">Approved folders</summary>
+          {% for root in roots %}<button type="button" class="btn btn-theme mb-1" data-root="{{ root }}">{{ root }}</button>
+          {% else %}No approved folders. Ask the installer to configure both services.{% endfor %}
+        </details>
+        <label for="path">Full path</label>
+        <input id="path" class="form-control my-2" required>
+        <button class="btn btn-theme">Open path</button>
+      </form>
+      <details class="mt-2"><summary>Folder requirements</summary>
+        Use approved local paths or already mounted SMB/NFS paths without links.
+        <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Host setup</a>
+      </details>
+      <div id="folder" class="mt-3"></div>
+    </section>
+    <section id="playback" class="card card-body" tabindex="-1">
+      <h2 class="h4">Playback</h2>
+      <form method="post" id="settings" autocomplete="off">
+        <label for="name">Presentation name</label>
+        <input class="form-control mb-2" name="name" id="name" aria-describedby="hint" value="{{ content.name }}" required>
+        <label for="seconds">Seconds per photo · 1–86400</label>
+        <input class="form-control mb-2" name="seconds" id="seconds" aria-describedby="hint" inputmode="numeric" value="{{ content.seconds }}" required>
+        <fieldset><legend class="fs-6">Photo size</legend>
+          {% for value,label in [('contain','Fit · whole photo, possible bars'),('cover','Fill · crop from center')] %}
+          <label class="photo-row justify-content-start"><input type="radio" name="fit" class="form-check-input" value="{{ value }}" {% if content.fit==value %}checked{% endif %}>{{ label }}</label>
+          {% endfor %}
+        </fieldset>
+        <label for="mode">Order</label>
+        <select class="form-select mb-2" name="mode" id="mode">
+          <option value="ordered">In order</option><option value="shuffle" {% if content.mode=='shuffle' %}selected{% endif %}>Shuffle</option>
+        </select>
+      </form>
+      <p>One photo per group, then the next from each. Shuffle varies the order. Individual picks follow replacements at the same name.</p>
+      <p id="hint" aria-live="polite"></p>
+      <button class="btn btn-primary" id="preview" disabled>Preview photos</button>
     </section>
   </div>
-  {% if images %}
-  <section id="preview" tabindex="-1" class="mb-4">
-    <p class="eyebrow">3. Preview · Sample on a 16:9 frame</p>
-    {{ summary(choices) }}
-    <div class="row g-3 mb-3">
-      {% for image in images %}
-      <figure class="col-md-6">
-        <div class="ratio ratio-16x9 bg-black"><img class="object-fit-{{ choices.fit }}" src="data:image/jpeg;base64,{{ image.photo }}" alt="Preview of {{ image.item[0] }}"></div>
-        <figcaption class="text-body-secondary text-break">{{ image.item[0] }}</figcaption>
-      </figure>
-      {% endfor %}
-    </div>
-    <p>Saving leaves the current selection unchanged.</p>
-    <input type="hidden" name="preview" value="{{ preview }}">
-    <button class="btn btn-primary" name="action" value="save">Save inactive</button>
+  <section class="mt-4">
+    <p id="repeat" role="status" hidden>Photos may repeat across groups. Check Selection to review or remove them.</p>
+    <div id="result"></div>
+    <p>Save creates an inactive presentation and removes this draft. The frame selection stays unchanged.</p>
+    <button class="btn btn-primary" id="save" disabled>Save inactive</button>
   </section>
-  {% endif %}
-  <a class="btn btn-theme" href="{{ url_for('.index') }}">Cancel</a>
-</form>
+</div>
+<script type="module" src="{{ url_for('static',filename='photo-editor.js') }}"></script>
 {% endblock %}

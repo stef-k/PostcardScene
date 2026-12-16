@@ -1,0 +1,71 @@
+{% set groups=draft.content.groups %}
+{% if draft.content.decisions and not comparisons %}
+<p>Saved overlap choices need a fresh check. Counts show original choices until checked.</p>
+{% endif %}
+{% if draft.conflicts %}
+<p class="alert alert-warning">{{ draft.conflicts|length }} changed or unapproved locations. <a href="#group-{{ draft.conflicts[0] }}">First problem</a>. Remove and select again to use a replacement.</p>
+{% endif %}
+{% if order|length>1 %}<p>Playback order · {% for i in order %}<a href="#group-{{ i }}">{{ i+1 }}</a>{{ ' → ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% for group in groups %}
+{% set i=loop.index0 %}
+{% set folder=group.folder %}
+<article class="border-top py-3" id="group-{{ i }}" tabindex="-1" data-index="{{ i }}" data-kind="{{ folder.kind }}" data-path="{{ folder.path }}" data-recursive="{{ folder.recursive|int }}">
+  <h3 class="h6">{{ loop.index }} · {{ 'Local' if folder.kind=='local_directory' else 'Network (NAS)' }} · {{ folder.path }}</h3>
+  {% if i in draft.conflicts %}<p class="text-warning-emphasis">Location changed. Remove and reselect.</p>{% endif %}
+  {% for pair,fields,proposal in comparisons if pair.narrow==i and pair.choice=='broader' %}
+    <p>Included via <a href="#group-{{ pair.broad }}">{{ groups[pair.broad].folder.path }}</a>{{ ' for the covered names' if pair.covered }}. Remove the broader folder to restore separate choices.</p>
+  {% endfor %}
+  {% if group.picks %}
+    <details>
+      <summary class="py-2">{{ group.picks|length }} individual {{ 'photo' if group.picks|length==1 else 'photos' }}</summary>
+      {% for chunk in group.picks|batch(24) %}
+      <div data-page="{{ loop.index0 }}" {% if not loop.first %}hidden{% endif %}>
+        {% if loop.length>1 %}
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          {{ loop.index0*24+1 }}–{{ loop.index0*24+chunk|length }} of {{ group.picks|length }}
+          {% if not loop.first %}<button class="btn btn-theme" data-go="{{ loop.index0-1 }}">Previous</button>{% endif %}
+          {% if not loop.last %}<button class="btn btn-theme" data-go="{{ loop.index }}">Next</button>{% endif %}
+        </div>
+        {% endif %}
+        {% for name in chunk %}
+        <div class="photo-row"><span>{{ name }}</span>
+          <button class="btn btn-theme" data-photo="{{ name }}" {% if included and (i,name) in included %}data-included="pair-{{ included[(i,name)] }}"{% endif %} aria-label="Remove {{ name }} from group {{ i+1 }}">Remove</button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </details>
+  {% else %}<p>All photos · {{ 'Including subfolders' if folder.recursive else 'This folder only' }} · New photos after refresh</p>{% endif %}
+  <div class="d-flex flex-wrap gap-2">
+    <button class="btn btn-theme" data-open aria-label="Open group {{ i+1 }} {{ folder.path }}">Open</button>
+    <button class="btn btn-theme" data-remove aria-label="Remove group {{ i+1 }} {{ folder.path }}">Remove group</button>
+  </div>
+</article>
+{% else %}<p>Nothing selected yet. Open a folder, then add it or check individual photos.</p>{% endfor %}
+{% for pair,fields,proposal in comparisons %}
+<section class="alert {{ 'alert-warning' if not pair.resolved else 'alert-secondary' }}" id="pair-{{ loop.index }}" tabindex="-1" {% if not pair.resolved %}data-unresolved{% endif %}>
+  <h3 class="h6">Groups <a href="#group-{{ pair.broad }}">{{ pair.broad+1 }}</a> and <a href="#group-{{ pair.narrow }}">{{ pair.narrow+1 }}</a></h3>
+  {% if pair.status=='uncertain' %}
+    {{ groups[pair.broad].folder.path }} and {{ groups[pair.narrow].folder.path }} may repeat. We can’t confirm coverage across these paths or sources. Both stay unless you remove one.
+  {% else %}
+    <p>{{ groups[pair.broad].folder.path }} covers {{ groups[pair.narrow].folder.path }}{{ ' in part' if pair.status=='partial' }}. Other photos could also appear.</p>
+    {% if pair.covered %}
+    <details><summary>{{ pair.covered|length }} covered photos</summary>
+      <ul>{% for name in pair.covered %}<li>{{ name }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+    {% if pair.status=='partial' %}
+    <p>Only the covered photos can play here. Combining would leave a group with no playable photo. Keep
+    {% for name in groups[pair.narrow].picks if name not in pair.covered %}{{ name }}{{ ', ' if not loop.last }}{% endfor %}
+    selected to play again after refresh.</p>
+    {% else %}<p>With the broader folder, play groups {{ proposal|join(' → ') }}.</p>{% endif %}
+    {% if pair.choice=='both' %}<p>Keeping both · photos may repeat.</p>{% elif pair.choice=='broader' %}<p>Using broader folder.</p>{% endif %}
+    <form method="post" class="d-flex gap-2 flex-wrap" data-decision>
+      {% for key,value in fields.items() %}<input type="hidden" name="{{ key }}" value="{{ value if value is not none else '' }}">{% endfor %}
+      <button class="btn btn-theme" name="intent" value="broader" {% if pair.status=='partial' or pair.choice=='broader' %}disabled{% endif %}>Use broader folder</button>
+      {% if pair.status=='partial' %}<button class="btn btn-theme" name="intent" value="both" {% if pair.choice=='both' %}disabled{% endif %}>Keep both · photos may repeat</button>{% endif %}
+      <button class="btn btn-theme" name="intent" value="narrower">Keep narrower choices</button>
+    </form>
+  {% endif %}
+</section>
+{% endfor %}
