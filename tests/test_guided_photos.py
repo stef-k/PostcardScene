@@ -653,3 +653,49 @@ def test_binding_conflict_retires_authority(book, catalog, listener, authority):
     assert not current.content.decisions
     renewed = guided.preview(book, current.summary)
     assert bool(renewed.proof) == (authority == "proof")
+
+
+@pytest.mark.parametrize("kind", ["ticket", "proof"])
+@pytest.mark.parametrize("event", ["resume", "failure", "rename"])
+def test_delayed_review_authority(book, catalog, listener, monkeypatch, kind, event):
+    db, source, root, policy = catalog
+    draft = overlap_draft(book, catalog)
+    if kind == "proof":
+        draft = book.remove(draft.summary, 1)
+    probe = guided.probe_groups
+    expected = draft.summary
+
+    def delayed(*args):
+        nonlocal winner
+        samples = probe(*args)
+        monkeypatch.setattr(guided, "probe_groups", probe)
+        current = expected
+        if event == "rename":
+            current = book.rename(expected, "Winner").summary
+        elif event == "failure":
+            root.rename(root.parent / "away")
+            with pytest.raises(GroupFailure):
+                guided.preview(book, expected)
+            (root.parent / "away").rename(root)
+        else:
+            for enabled in (False, True):
+                with db.transaction(write=True) as session:
+                    d.update_source(
+                        session, source, name="Photos", kind=LOCAL,
+                        configuration=dict(path=str(root), recursive=False),
+                        enabled=enabled,
+                    )
+                if not enabled:
+                    assert book.resume(expected.id).conflicts
+            reconcile_filesystem_source(db, source, policy)
+        winner = guided.preview(book, current)
+        return samples
+
+    winner = None
+    monkeypatch.setattr(guided, "probe_groups", delayed)
+    with pytest.raises(Conflict):
+        guided.preview(book, expected)
+    if kind == "proof":
+        guided.save(book, winner.summary, winner.proof)
+    else:
+        guided.decide(book, winner.summary, winner.comparisons[0], "both")
