@@ -177,3 +177,30 @@ IDs. The mounted catalog used matching fixture rows. No live NAS was used.
   missing and returning photos, decoys and storage continuity. No changes
   to installed permissions, runtime IPC, panel power or audio ownership.
   No new appliance or physical display qualification.
+
+### PR #254 correction review
+
+At `47f29a4`, Chrome at 320 CSS px showed **Draft saved** with two
+photos after a SQLite trigger aborted green's update and red was checked
+before the reply. Create from a consumed URL posted to that draft and
+returned 400. Dropping a committed reply already stopped further writes.
+
+Run `uv run --with playwright python -m pytest tests/test_photo_recovery.py`
+with Google Chrome installed. The optional module uses loopback Flask,
+authenticated browser sessions, SQLite and the existing photo reader fixture.
+Without Playwright the ordinary suite skips it.
+
+- At `2a6a69e`, after removing the trigger, explicit retry announced
+  **Draft saved** only with three acknowledged picks. Preview rendered and
+  inactive review listed blue, green and red in order. Discard restored
+  blue alone. Lost acknowledgement and concurrent deletion stopped the
+  queue with both local checks visible and no retry. Reload after the
+  lost reply showed only the committed green.
+- Reopening the converted draft retained the missing-draft warning.
+  Create opened a new editor. Rename on another draft posted to
+  `/presentations` with the previous-page cursor and showed the new name.
+
+The 320 CSS px run passed all four cases alongside ten tests from
+`test_presentations.py` and `test_photo_drafts.py`. A one-off repeat
+of the four browser cases with only the viewport widened to 1024 CSS px
+also passed. These checks cover the corrections only.

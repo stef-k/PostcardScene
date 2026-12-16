@@ -68,9 +68,9 @@ After a failed selection, **Stay and retry** keeps all pending photo choices.
 **Discard all unsaved selection changes** restores the last saved selection.
 After an uncertain save, check both lists before doing anything again.
 If another tab changed the draft, compare the latest version and manually
-reapply edits. Sign in
-and Resume after session expiry or restore. A restored backup includes
-only changes through its capture. Always preview again before saving.
+reapply edits. Sign in and Resume after session expiry or restore.
+A restored backup includes only changes through its capture. Always
+preview again before saving.
 
 See [workspace and playback evidence](evidence/235-remote-photos.md#unified-workspace-252).
 
