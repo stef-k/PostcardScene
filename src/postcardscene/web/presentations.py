@@ -77,6 +77,15 @@ def cursor():
     return Summary(key, "", "", moment)
 
 
+def page_params(anchor):
+    if not anchor:
+        return {}
+    params = dict(at=anchor.modified_ns, key=anchor.id)
+    if "previous" in request.args:
+        params["previous"] = 1
+    return params
+
+
 @presentations.get("")
 @login_required
 def index():
@@ -109,6 +118,7 @@ def manager(book, error=None):
         active=active,
         roots=book.policy.allowed_roots,
         drafts=page,
+        manage=url_for(".manage", **page_params(anchor)),
         error=error,
         previous=bool(anchor and not backward or backward and len(page) == PAGE_SIZE),
         following=bool(backward or len(page) == PAGE_SIZE),
@@ -143,12 +153,7 @@ def manage():
             following = request.form.get("next", "")
             focus = "draft-" + following if TOKEN.fullmatch(following) else "create"
             anchor = cursor()
-            params = {}
-            if anchor:
-                params = dict(at=anchor.modified_ns, key=anchor.id)
-                if "previous" in request.args:
-                    params["previous"] = 1
-            return redirect(url_for(".index", _anchor=focus, **params))
+            return redirect(url_for(".index", _anchor=focus, **page_params(anchor)))
         else:
             abort(400)
     except ValueError as exc:

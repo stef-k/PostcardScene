@@ -36,7 +36,7 @@ function validate() {
   get("hint").textContent = hint;
   get("seconds").setAttribute("aria-invalid", String(hint.startsWith("Fix seconds")));
   get("name").setAttribute("aria-invalid", String(hint.startsWith("Enter a name")));
-  const pending = busy || dirty || stopped || Boolean(failed);
+  const pending = busy || dirty || pendingPicks.size > 0 || stopped || Boolean(failed);
   get("preview").disabled = pending || Boolean(hint);
   get("save").disabled = pending || !proof;
   get("check").disabled = pending || !get("choices").querySelector("article");
@@ -102,13 +102,12 @@ async function uncertain() {
   return { conflict: true, error: "Save result unknown." };
 }
 
-function problem(action, fields, data, write) {
+function problem(action, fields, data, write, fromListing) {
   if (data.expired || data.conflict) return stop(data.expired, data.error || "Session unavailable.");
   comparisonDue = false;
   nextAction = null;
   if (write) {
     failed = { action, fields };
-    pendingPicks.clear();
     get("status").textContent = "Changes not saved";
   }
   const target = {
@@ -117,6 +116,11 @@ function problem(action, fields, data, write) {
   };
   const link = data.index == null ? target[action] : "group-" + data.index;
   const retry = () => {
+    if (fromListing) {
+      failed = null;
+      get("error").hidden = true;
+      return flushPick();
+    }
     if (action === "settings") fields = Object.fromEntries(new FormData(settings));
     if (fields.exact) fields.exact = get("exact").value;
     run(action, fields);
@@ -134,6 +138,7 @@ function saved(data, action, fields) {
   revision = data.revision;
   blocked = data.blocked.length;
   render(data, folder);
+  reconcilePicks();
   if (data.low) get("low").hidden = false;
   acknowledgement = "Draft saved · " + new Date(data.modified).toLocaleString();
   if (!dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
@@ -185,7 +190,7 @@ function listing(data, action, fields) {
   }
 }
 
-async function run(action, fields = {}) {
+async function run(action, fields = {}, fromListing = false) {
   if (stopped) return;
   if (busy) {
     // A blur may have started a write immediately before the user's click.
@@ -211,7 +216,7 @@ async function run(action, fields = {}) {
   if (stopped) return;
   busy = false;
   get("busy").textContent = "";
-  if (data.error || data.expired) problem(action, fields, data, write);
+  if (data.error || data.expired) problem(action, fields, data, write, fromListing);
   else if (data.url) {
     stopped = true;
     location.assign(data.url);
@@ -265,7 +270,7 @@ settings.onsubmit = event => event.preventDefault();
 settings.oninput = event => {
   if (stopped) return;
   dirty = true;
-  if (failed?.action === "settings") failed = null;
+  if (failed?.action === "settings" && !pendingPicks.size) failed = null;
   if (failed) return;
   invalidate();
   clearTimeout(timer);
@@ -282,6 +287,7 @@ get("close").onclick = () => {
   else if (!busy) location.assign(workspace.dataset.home);
 };
 get("discard").onclick = () => {
+  pendingPicks.clear();
   failed = null;
   checks(folder);
   get("error").hidden = true;
@@ -320,24 +326,28 @@ workspace.addEventListener("submit", event => {
 });
 // Keep rapid checks in this listing only. Resolve removal positions against
 // the acknowledged summary, since unchecking the last pick removes a group.
-function flushPick() {
-  const [photo, wanted] = pendingPicks.entries().next().value;
-  pendingPicks.delete(photo);
-  const group = checks(folder);
-  const input = [...document.querySelectorAll("[name=pick]")].find(el => el.value === photo);
-  const changed = input.checked !== wanted;
-  input.checked = wanted;
+function reconcilePicks() {
+  // Keep the latest intent, including the in-flight pick, until acknowledged.
   for (const row of document.querySelectorAll("[name=pick]")) {
-    if (pendingPicks.has(row.value)) row.checked = pendingPicks.get(row.value);
+    if (!pendingPicks.has(row.value)) continue;
+    const wanted = pendingPicks.get(row.value);
+    if (row.checked === wanted) pendingPicks.delete(row.value);
+    else row.checked = wanted;
   }
-  if (!changed) {
-    // Rapid toggles may end at the already acknowledged value.
-    if (!pendingPicks.size) get("status").textContent = acknowledgement;
+}
+
+function flushPick() {
+  const group = checks(folder);
+  reconcilePicks();
+  if (!pendingPicks.size) {
+    if (!dirty) get("status").textContent = acknowledgement;
+    validate();
     drain();
     return;
   }
-  if (wanted) run("add", {...folder, pick: photo});
-  else run("remove", {index: group.dataset.index, photo});
+  const [photo, wanted] = pendingPicks.entries().next().value;
+  if (wanted) run("add", {...folder, pick: photo}, true);
+  else run("remove", {index: group.dataset.index, photo}, true);
 }
 
 workspace.addEventListener("change", event => {
@@ -373,7 +383,7 @@ workspace.addEventListener("click", event => {
   const data = button.dataset;
   const group = button.closest("article")?.dataset;
   if (failed) {
-    if (failed.action === "settings" || (data.remove == null && !data.photo)) return;
+    if (pendingPicks.size || failed.action === "settings" || (data.remove == null && !data.photo)) return;
     checks(folder);
   }
   if (data.root) run("browse", {kind: get("kind").value, path: data.root});

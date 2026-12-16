@@ -4,7 +4,7 @@
 {% macro saved(row) %}
 <div class="card card-body mb-3">
   <h3 class="h5">{{ row[1] }} · {{ row[2] }} {{ 'group' if row[2]==1 else 'groups' }}</h3>
-  <form method="post" class="d-flex flex-wrap gap-2">
+  <form method="post" action="{{ manage }}" class="d-flex flex-wrap gap-2">
     {{ csrf() }}<input type="hidden" name="original" value="{{ row[3] }}"><input type="hidden" name="source" value="{{ row[0] }}">
     <a class="btn btn-theme" href="{{ url_for('.review',identity=row[0]) }}" aria-label="Review {{ row[1] }}">Review</a>
     <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row[1] }}">Edit a copy</button>
@@ -19,7 +19,7 @@
 <p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a></p>
 {% else %}
 <p>Combine folders or individual photos. The frame keeps playing while you prepare.</p>
-<form method="post">{{ csrf() }}<button id="create" class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
+<form method="post" action="{{ manage }}">{{ csrf() }}<button id="create" class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
 {% endif %}
 <h2 class="h4 mt-3">Selected for the frame · {{ selected or 'None' }}</h2>
 <p>Actual playback is unverified.</p>
@@ -30,7 +30,7 @@
 <div class="card card-body mb-3">
   <h3 class="h5">{{ title }}</h3>
   <p>Modified {{ item.modified_ns|modified }}</p>
-  <form method="post" class="d-flex gap-2 flex-wrap align-items-start">
+  <form method="post" action="{{ manage }}" class="d-flex gap-2 flex-wrap align-items-start">
     {{ csrf() }}
     {% if loop.nextitem is defined %}<input type="hidden" name="next" value="{{ loop.nextitem.id }}">{% endif %}
     <input type="hidden" name="id" value="{{ item.id }}">

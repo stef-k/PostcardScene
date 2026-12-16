@@ -20,7 +20,7 @@
     <p id="reason"></p>
     <a id="problem" href="#selection">Review selection</a>
     <button class="btn btn-theme" id="retry">Stay and retry</button>
-    <button class="btn btn-theme" id="discard" hidden>Discard unsaved selection change</button>
+    <button class="btn btn-theme" id="discard" hidden>Discard all unsaved selection changes</button>
     <a id="reload" href="{{ request.path }}" target="_blank" rel="noopener">Reload latest in a new tab</a>
     <a href="{{ url_for('auth.login') }}" id="signin" target="_blank" rel="noopener">Sign in then Resume</a>
     <a id="leave" href="{{ url_for('.index') }}">Leave with last saved changes</a>
