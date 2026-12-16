@@ -187,13 +187,20 @@ silently rebind a changed or disabled pinned Source.
 
 Local entry excludes mounted locations declared by Sources (even disabled)
 or this draft, including descendants and recursive Local rules that would
-traverse them. Check declarations again under the conversion writer.
+traverse them. Check declarations again under the conversion writer, on
+saved review and copy, before live confirmation and in the activation writer.
 A nonrecursive Local parent and unrelated siblings remain selectable.
 
 If a provisional scope acquires a ready Source during review, commit the
 pin against the expected revision before probing. Persist removal of affected
 decisions when live or catalog evidence changes, even if conversion fails.
 Both edits advance the revision and retire earlier tickets and proofs.
+An interrupted check accounts for completed groups and the failing group.
+If an edit wins, discard obsolete decisions by evidence digest from the
+current draft while preserving its edits. Before any decision exists,
+changed evidence must still retire tickets and proofs permanently. Keep
+only a digest and random nonce per reviewed revision in the web process
+(up to 256 revisions). Eviction or restart requires fresh review.
 Use the returned `preview.summary` for subsequent operations. If `compare`
 changes the revision it raises a conflict. Resume after a conflict and
 review again before submitting a fresh decision.

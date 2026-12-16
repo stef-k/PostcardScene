@@ -291,6 +291,15 @@ def test_uncertain_provisional_overlap_and_last_removal(book, catalog, listener)
     assert not Image.open(io.BytesIO(base64.b64decode(result.samples[0][1]))).getpixel(
         (0, 0)
     )[0]
+    # No durable decision exists for uncertain overlap. Even a successful
+    # intervening observation must prevent reuse when the first file returns.
+    pick = root / "pick.jpg"
+    original = pick.rename(root.parent / "original.jpg")
+    Image.new("RGB", (32, 24), "blue").save(pick)
+    assert guided.preview(book, both.summary).proof
+    original.replace(pick)
+    with pytest.raises(Conflict):
+        guided.save(book, both.summary, result.proof)
     fill = book.change(both.summary, fit="cover")
     filled = guided.preview(book, fill.summary)
     assert (
@@ -535,7 +544,10 @@ def test_interrupted_overlap_review(book, catalog, listener, monkeypatch, case):
     if case == "autosave":
         assert current.content.seconds == "17"
     assert not current.content.decisions
-    with pytest.raises(Conflict):
-        guided.decide(book, expected, review.comparisons[0], "both")
     renewed = guided.preview(book, current.summary)
     assert not renewed.proof
+    with pytest.raises(Conflict):
+        guided.decide(book, expected, review.comparisons[0], "both")
+    if review.proof:
+        with pytest.raises(Conflict):
+            guided.save(book, expected, review.proof)
