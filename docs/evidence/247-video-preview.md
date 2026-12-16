@@ -3,7 +3,7 @@
 Design for review against `8e8c011ff8ec464e8282cef5b2a7791b7616c4dc`.
 No feature ships here. #246 is complete. #237 still owns integrated acceptance.
 
-**Propose opt-in direct HTTP only. Defer proxy video.** Use one authenticated
+**Support opt-in HTTPS and direct delivery.** Use one authenticated
 POST per start, one disposable setup reader and one short-lived browser Blob.
 Show up to two seconds from the beginning.
 For larger MP4s, include a fixed tail as well as the beginning. An ordinary
@@ -41,7 +41,7 @@ dependency, transcoding, media service, renderer URL or server-side lease.
 **Off on new and upgraded installations.** Keep #235 re-encoded photos
 unchanged. #22 MEDIA_ALLOWED_ROOTS authorizes storage access only. Make
 this separate administrator export capability available solely on a
-managed, directly connected #131 direct_http installation with the
+managed #131 installation with the
 qualified transport below. Otherwise explain unavailability in the summary,
 omit Start and reject authenticated video POSTs with 403 before IPC or
 discovery. Never infer consent from login, CSRF, a draft, a Source, the
@@ -57,15 +57,16 @@ and installation/recovery guidance with this procedure.
    data behind plausible signatures. The reviewer recovered coordinates
    and decoded AAC. Warn before Start. Mute, Stop and two seconds govern
    only the UI. Delivered bytes can be retained indefinitely.
-2. Keep loopback by default. Non-loopback additionally requires
+2. Keep loopback by default. A non-loopback direct bind additionally requires
    WEB_ALLOW_INSECURE_REMOTE_HTTP=True on a deliberately trusted private
    LAN. Passwords, sessions and originals all travel in plaintext.
    Never downgrade HTTPS to obtain preview or put a proxy in front of
    direct mode. Preserve trusted Hosts, cookie and forwarding rules.
 3. With both services stopped, explicitly create
    `/etc/postcardscene/video-export` as root:postcardscene 0640 containing
-   exactly one LF-terminated ASCII line, `direct-loopback` for loopback
-   or `direct-plaintext-lan` for a remote bind. Restart both. This single
+   exactly one LF-terminated ASCII line, `direct-loopback` for direct loopback,
+   `direct-plaintext-lan` for a remote direct bind
+   or `https-nginx-v1` for reverse_proxy_https only. Restart both. This single
    approval covers every current and future approved root. Remove it
    before changing roots, transport or restoring, then reassess locally.
    Exclude it from backups and provisioning defaults. To revoke, stop
@@ -165,7 +166,7 @@ nothing to HTTP on incomplete results. Close the pin before browser play.
 
 Keep one foreground Waitress process and its four threads. Use one
 nonblocking process-wide reservation across sessions, tabs and connections.
-After authentication, CSRF and host checks, reserve before draft lookup
+In web, after authentication, CSRF and host checks, reserve before draft lookup
 or IPC. Contention returns a small 409 busy with no work or automatic
 retry. Never queue another sample. Stop can leave Retry temporarily busy.
 
@@ -219,15 +220,126 @@ costs. This does not defend against general connection exhaustion.
 
 ### HTTPS proxy
 
-**Defer video in reverse_proxy_https.** Zero video slots, bytes, spill
-and delivery FDs. Enforce in both services regardless of approval, even
-on loopback with valid forwarding. Keep the existing one-hop HTTPS checks,
-Secure cookies, editor and photo preview. No alternate direct listener.
-A proxy can acknowledge, cache or spool an entire upstream response.
-Require a separate review before enabling any proxy profile, with one
-end-to-end reservation, no cache or spill, absolute downstream cutoff
-and measured socket retirement across starts. An operator promise to
-disable buffering or configure an idle timeout is insufficient.
+Require a supported secure remote path for #247. Use the same POST and
+Waitress reservation behind **one same-host nginx**. Limit this profile
+to Linux, HTTP/1.1 over TLS and a packaged dynamic admission module.
+Keep other #131 deployments working for ordinary controls and photos.
+Hide Start on missing enrollment. If the live guard is missing at POST,
+return 403 before discovery, explain the deployment mismatch inline and
+leave photo work available. Busy means another transfer is retiring,
+including a cancelled one. Unsupported media is a separate outcome.
+
+[Stock Caddy](https://caddyserver.com/docs/caddyfile/options#servers)
+can cap response write time. See the failed downstream measurement below.
+[nginx limit_conn](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)
+counts requests in processing. Its [send timeout and reset controls](https://nginx.org/en/docs/http/ngx_http_core_module.html#send_timeout)
+cover gaps between writes and selected closes. None establishes that an
+already completed response has left TCP before admitting another.
+I found no configuration-only solution in those facilities.
+
+Use nginx's [module and event lifecycle](https://nginx.org/en/docs/dev/development_guide.html).
+The [reproduction](247-tls-probe.md) includes the measured configuration
+and disposable module. nginx alone handles TLS, HTTP and proxying. No new
+listener, proxy fork, daemon, client receipt or browser protocol.
+
+1. Before request body buffering or forwarding, admit only a main HTTP/1.1
+   TLS POST on the exact sample route. Open a fixed, local, protected
+   zero-length file per attempt. Take exclusive nonblocking flock across
+   workers **and generations**. Fail closed on error. Return small 409
+   on contention without contacting Waitress. Pre-auth occupancy is one
+   slot for at most the same eight seconds, even with an incomplete body.
+   Repeated contenders can deny video availability. The slot grants no
+   login or media authority. Leave normal controls outside it.
+2. Disable reuse for this response. Duplicate the downstream socket once,
+   arm abortive linger and retain ownership outside the request pool.
+   Detach epoll interest before nginx recycles the connection. Clear the
+   live reference on connection pool destruction. Never use a saved numeric
+   nginx FD after close. A noncancelable worker timer checks every 20 ms,
+   including through graceful reload. At eight seconds trigger nginx's
+   connection error/close path, terminating upstream and downstream work.
+   Never unlock on a timer alone. If still live retain admission and
+   repeat termination. Require measured retirement by 8.25 s under load.
+3. After nginx disposal, disarm linger only on zero Linux TIOCOUTQ.
+   A terminal TCP_CLOSE after reset can retain a stale count. Otherwise
+   wait for drain or the original cutoff. Close the duplicate abortively
+   on reset, uncertainty at cutoff or outstanding bytes. Only then drop
+   the lock. A single worker crash closes its descriptors with abortive
+   linger still armed. Test forced exit and concurrent FD reuse before
+   shipping. TCP acknowledgement cannot retract data already delivered.
+4. Send the module's admission CLOCK_MONOTONIC milliseconds to Waitress.
+   Use the same clock namespace. Apply the earlier absolute deadline to
+   the upstream adapter, auth work and IPC. Reject late or malformed
+   starts before reads. Keep the upstream reservation through its own
+   teardown even if downstream dies first. A replacement can get busy
+   from either owner. No second body while either still holds one.
+
+### Secure deployment after implementation
+
+- Provision the existing [#131 HTTPS settings](../operations/runtime.md#production-control-plane-131)
+  with the exact external DNS name, 127.0.0.1:8080, insecure opt-in false.
+  Use the supplied standalone nginx site and ABI-matched module on the
+  same host. Replace the probe listener with the external address on 443,
+  localhost with that name, test certificate with the trusted chain and
+  private key, and both upstream ports with 8080. Use distro paths for
+  PID, temp directories and module. Run workers as the dedicated proxy
+  identity. Use the same exact /sample path in the module, site and app.
+  Keep access logging off and suppress request-bearing error logs at the
+  site. Never enable debug logging. No other virtual server, proxy chain,
+  HTTP/2, QUIC, redirects to the action, cache, retries, compression or
+  alternate upstream route.
+  HTTP/1.1 costs multiplexing for the entire administration origin.
+- Install an empty root:proxy-group 0640 lock at /etc/nginx/preview.lock in
+  the protected local directory (use the actual worker group). Never
+  replace its inode across reloads.
+  Use the packaged module built for this path. Stop old proxy generations
+  before first enrollment or changing profiles. Check nginx -t, start the
+  proxy, verify TLS trust and the guarded route, then enable the host
+  approval above. Reload unchanged profiles with HUP for certificate
+  renewals. For revocation fast-stop the proxy first, verify all workers
+  exited, revoke as above and restart the proxy for normal administration.
+- Treat the probe timestamp as timing evidence only. For shipment have
+  host enrollment generate a random 32-byte profile key readable only by
+  root, proxy and web via separate protected copies. Exclude from backups,
+  rotate on re-enrollment and never send the key. Have the module sign
+  profile version, exact method/path, timestamp and fresh nonce with
+  HMAC-SHA256 in the private guard header. Use canonical ASCII
+  `v1.POST./sample.<ms>.<nonce>` with unsigned decimal milliseconds,
+  16 random bytes as lowercase hex, then append a dot and lowercase hex
+  MAC. Compare in constant time. Strip client values on every
+  route. Require a valid fresh signature and reject replay under the web
+  reservation before IPC. Accept age in [0,8000) ms only. Retain accepted
+  nonces through expiry in a bounded set (256, refuse on overflow).
+  Refuse video for eight seconds on web restart. Suppress private headers in diagnostics. This binds the
+  opt-in to a provisioned proxy even if a generic proxy passes client
+  headers. Keep #131 one-hop forwarding, Host, Secure cookie, login,
+  origin and CSRF checks independently. No trust in the header alone.
+- Ship this setup as one host enrollment operation with the site and
+  module package. Operators should never build socket code. This adds
+  native packaging, key lifecycle and regression testing on each nginx
+  ABI/security update, including ARM64. Validate a matching package before
+  enabling video, keep security updates possible with video disabled and
+  require requalification on change. No stock-only or installed claim.
+
+### Aggregate HTTPS budget
+
+One 9 MiB body end to end. Preserve the upstream allowances above. Add one
+proxy upstream FD, one accepted TLS FD plus one duplicate and one lock FD.
+Thus three live server-side socket endpoints across two legs, four socket
+descriptors and one metadata FD including Waitress. Zero media file FDs
+or spill bytes. Require fixed Content-Length ≤4 KiB,
+reject chunked input before forwarding and prevent request-body spill. Use one 16 KiB
+nonbuffered proxy read buffer, 16 KiB SSL output buffer and bounded TLS
+record state. Budget the whole response again for upstream receive payload
+and cap downstream kernel send memory via the qualified host TCP settings
+(4 MiB tcp_wmem maximum in the probe, no send-buffer override). Include
+ciphertext overhead within socket accounting. Require installed socket
+memory measurements including kernel allocation overshoot, TLS library
+allocations and both process peaks. No bound on cumulative delivered copies.
+Empty TIME_WAIT and FIN_WAIT bookkeeping, small refusals, TLS handshakes
+and ordinary connections are separate host costs. Keep finite worker
+connection limits. Check tcp_wmem at enrollment and on changes. Reject
+unsupported hosts instead of tuning global network policy. No guarantee
+against general exhaustion or a frozen OS.
 
 ## Transport experiments
 
@@ -274,8 +386,8 @@ Lower watermarks can block workers and raising spill thresholds moves
 accumulation to RAM. A global connection cap also penalizes controls.
 Smaller samples still need transport ownership and sacrifice useful
 frames. Keep the measured windows below. Avoid another service, streaming
-framework or proxy-specific control protocol. If the narrow adapter fails
-qualification, defer video entirely and return to design review.
+framework or browser receipt protocol. A failed qualification blocks
+implementation acceptance. Secure remote preview remains required.
 
 ## Browser lifetime
 
@@ -364,11 +476,14 @@ forged scope, ranges, symlink, rename, decoy, mount loss and recovery.
 Test malformed packets, deadlines, cancellation during reads and decode,
 replacement races, blocked sends, peer loss, process shutdown and late
 results. Repeat with missing, malformed, revoked and restored host approval,
-both bind classes and HTTPS denial including forged requests. Verify zero
+both direct bind classes, positive HTTPS and unqualified HTTPS denial.
+Test forged, missing, expired and replayed guard values, alias paths,
+key mismatch, reload, crash and cross-worker concurrency. Repeat the
+[TLS matrix](247-tls-probe.md) including installed authorization. Verify zero
 unauthorized reads. Exercise headers, pipelining, control traffic, task
 errors, slow ACKs, trickle, disconnect and repeated starts on the installed
 stack. Measure callback latency, packet queues and resource peaks across
-both processes. The probes omit real authorization, IPC and load contention.
+web, runtime and proxy. The probes omit real authorization, IPC and load contention.
 Measure temporary output and FD counts through disconnect and recovery.
 
 Bound constrained-browser peak memory and disk use over repeated near-256
