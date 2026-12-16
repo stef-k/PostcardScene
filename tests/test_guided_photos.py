@@ -551,3 +551,87 @@ def test_interrupted_overlap_review(book, catalog, listener, monkeypatch, case):
     if review.proof:
         with pytest.raises(Conflict):
             guided.save(book, expected, review.proof)
+
+
+def overlap_draft(book, catalog):
+    db, source, root, policy = catalog
+    direct(catalog)
+    photo(root / "second.jpg")
+    reconcile_filesystem_source(db, source, policy)
+    whole = book.add(named(book), LOCAL, str(root))
+    return book.add(
+        whole.summary, LOCAL, str(root), picks=("available.jpg", "second.jpg")
+    )
+
+
+@pytest.mark.parametrize("case", ["disagreement", "interrupted", "partial"])
+def test_decision_committed_during_validation(
+    book, catalog, listener, monkeypatch, case
+):
+    db, source, root, policy = catalog
+    draft = overlap_draft(book, catalog)
+    (pair,) = guided.compare(book, draft.summary)
+    probe = guided.probe_groups
+
+    def decide_during_probe(*args):
+        accepted = guided.decide(book, draft.summary, pair, "broader")
+        book.rename(accepted.summary, "Winner")
+        return probe(*args)
+
+    missing = ["second.jpg"]
+    if case == "interrupted":
+        missing.append("available.jpg")
+    for name in missing:
+        (root / name).rename(root.parent / name)
+    if case == "partial":
+        reconcile_filesystem_source(db, source, policy)
+    with monkeypatch.context() as patch:
+        patch.setattr(guided, "probe_groups", decide_during_probe)
+        with pytest.raises((Conflict, GroupFailure)):
+            guided.preview(book, draft.summary)
+    for name in missing:
+        (root.parent / name).rename(root / name)
+    reconcile_filesystem_source(db, source, policy)
+    current = book.resume(draft.summary.id)
+    assert current.summary.name == "Winner"
+    assert current.content.groups == draft.content.groups
+    renewed = guided.preview(book, current.summary)
+    assert not renewed.proof and not current.content.decisions
+    fresh = guided.decide(book, current.summary, renewed.comparisons[0], "broader")
+    guided.save(book, fresh.summary, guided.preview(book, fresh.summary).proof)
+
+
+@pytest.mark.parametrize("authority", ["proof", "ticket", "decision"])
+def test_resume_retires_authority(book, catalog, listener, authority):
+    db, source, root, policy = catalog
+    draft = overlap_draft(book, catalog)
+    if authority == "proof":
+        draft = book.remove(draft.summary, 1)
+    if authority == "decision":
+        (pair,) = guided.compare(book, draft.summary)
+        draft = guided.decide(book, draft.summary, pair, "broader")
+    review = guided.preview(book, draft.summary)
+    for enabled in (False, True):
+        with db.transaction(write=True) as session:
+            d.update_source(
+                session,
+                source,
+                name="Photos",
+                kind=LOCAL,
+                configuration=dict(path=str(root), recursive=False),
+                enabled=enabled,
+            )
+        if not enabled:
+            assert book.resume(draft.summary.id).conflicts
+    reconcile_filesystem_source(db, source, policy)
+    current = book.resume(draft.summary.id)
+    assert not current.conflicts and current.content.groups == draft.content.groups
+    if authority == "ticket":
+        with pytest.raises(Conflict):
+            guided.decide(book, draft.summary, review.comparisons[0], "both")
+    else:
+        with pytest.raises(Conflict):
+            guided.save(book, draft.summary, review.proof)
+    assert not current.content.decisions
+    renewed = guided.preview(book, current.summary)
+    assert bool(renewed.proof) == (authority == "proof")
