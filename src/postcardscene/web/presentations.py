@@ -322,6 +322,8 @@ def review(identity):
     with database().transaction() as session:
         saved = saved_presentation(session, identity)
         reviewed = review_saved(session, identity)
+    if reviewed is None:
+        abort(409)
     reason = reviewed.reason
     marker = fingerprint(reviewed)
     if request.method == "POST" and not reason:

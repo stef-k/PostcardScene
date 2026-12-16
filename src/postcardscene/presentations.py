@@ -14,7 +14,15 @@ from postcardscene.image_selection import (
     list_selected_images,
     validate_image_configuration,
 )
-from postcardscene.photo_groups import MAX_GROUPS, MAX_TOTAL_PICKS, ready, review_groups
+from postcardscene.photo_groups import (
+    MAX_GROUPS,
+    MAX_TOTAL_PICKS,
+    Folder,
+    Group,
+    mounted_conflicts,
+    ready,
+    review_groups,
+)
 from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS
 from postcardscene.playback_configuration import (
     Eligibility,
@@ -45,6 +53,14 @@ class Presentation:
     membership_id: int
     scene_id: int
     instance: str
+
+    @property
+    def group(self):
+        choices = self.choices
+        folder = Folder(
+            self.source_id, self.kind, choices.path, choices.recursive, self.instance
+        )
+        return Group(folder, choices.picks)
 
 
 def presentation(session, sequence):
@@ -148,6 +164,8 @@ def review_saved(session, identity):
         if total > MAX_TOTAL_PICKS:
             return None
         groups.append(Prepared(saved, *preparation(session, saved)))
+    if mounted_conflicts(session, [item.saved.group for item in groups]):
+        return None
     return Review(
         identity, read_playback_settings(session).active_sequence_id, tuple(groups)
     )

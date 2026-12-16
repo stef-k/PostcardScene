@@ -2,8 +2,6 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from itertools import chain
-from pathlib import Path
 from time import time_ns
 
 from sqlalchemy import delete, func, select, tuple_, update
@@ -16,7 +14,7 @@ from postcardscene.catalog import MediaCatalogState
 from postcardscene.draft_snapshot import MAX_BYTES, Content, decode, encode
 from postcardscene.draft_store import PhotoDraft, new_token
 from postcardscene.filesystem_source import _absolute_path
-from postcardscene.photo_groups import Folder, Group, approved_folder
+from postcardscene.photo_groups import Folder, Group, approved_folder, mounted_conflicts
 from postcardscene.photo_picks import validate_picks
 from postcardscene.presentations import review_saved
 from postcardscene.resource_health import inspect_resource
@@ -68,35 +66,6 @@ def approved(path, policy):
     return str(folder)
 
 
-def mounted_conflicts(session, groups):
-    """Declared network locations remain reserved even when disabled or offline."""
-    local = {
-        i: (Path(g.folder.path), g.folder.recursive and g.picks is None)
-        for i, g in enumerate(groups)
-        if g.folder.kind == "local_directory"
-    }
-    if not local:
-        return set()
-    declared = select(d.Source.configuration["path"].as_string()).where(
-        d.Source.kind == "mounted_directory"
-    )
-    pending = (g.folder.path for g in groups if g.folder.kind == "mounted_directory")
-    conflicts = set()
-    for path in chain(pending, session.scalars(declared)):
-        try:
-            mount = _absolute_path(path)
-        except ValueError:
-            continue
-        for index, (folder, recursive) in local.items():
-            if (
-                folder.is_relative_to(mount)
-                or recursive
-                and mount.is_relative_to(folder)
-            ):
-                conflicts.add(index)
-    return conflicts
-
-
 def resolve(session, folder, policy):
     """Resolve provisional choices once per scope, never substitute a stale pin."""
     if approved(folder.path, policy) != folder.path:
@@ -141,16 +110,9 @@ def copy_content(review, policy):
             choices = saved.choices
             if (choices.fit, choices.dwell) != (first.fit, first.dwell):
                 return None
-            folder = Folder(
-                saved.source_id,
-                saved.kind,
-                approved(choices.path, policy),
-                choices.recursive,
-                saved.instance,
-            )
-            if folder.path != choices.path:
+            if approved(choices.path, policy) != choices.path:
                 return None
-            groups.append(Group(folder, choices.picks))
+            groups.append(saved.group)
         content = Content(
             ("Copy of " + first.name)[:128],
             str(first.dwell),
