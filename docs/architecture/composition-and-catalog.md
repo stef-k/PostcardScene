@@ -152,17 +152,16 @@ waiting for a lock. Only definitive misses permit another batch. Recheck
 the reviewed snapshot before checks and in the final selection transaction.
 Failure, timeout or stale evidence leaves the selection untouched.
 
-For #245, `sample_groups` uses each reviewed kind, path and recursion setting.
+The grouped reader uses each reviewed kind, path and recursion setting.
 Take one representative from each group. Probe exact names in eights until a
 match or exhaustion, independent of listing order and without substituting a
-sibling. `save_reviewed` repeats the live sample before calling `save_groups`.
-A later match never trims membership. `activate_photos` uses the reviewed
+sibling. `guided_photos.save` repeats the live sample before conversion.
+A later match never trims membership. `guided_photos.show` uses the reviewed
 Source kind for every catalog batch. Each of these operations gets one
 connection and deadline across locations. None reconciles the catalog.
 The last worker reply verifies mount continuity across all groups. Storage
 can still change after that observation and before commit. The SQLite writer
 rechecks only database state and performs no media or mount probes.
-The guided multi-folder editor remains #246.
 
 ### Picker scope and overlap (#246)
 
@@ -339,8 +338,7 @@ uncertainty about storage authority or changed review blocks conversion.
 Uncertain overlap alone permits saving both with a possible-repeat warning.
 Keep the draft on failure.
 
-Replace the single-local-folder filter on index, copy and review for
-supported guided results. Show every occurrence in saved review, including
+Index, copy and review support grouped guided results. Show every occurrence in saved review, including
 per-group readiness and missing names. Use bounded summaries on the index.
 Offer a copy only when the guided controls can faithfully represent the
 whole saved arrangement, including common fit and timing. Never flatten

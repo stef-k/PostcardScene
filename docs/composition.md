@@ -10,60 +10,67 @@ configures durable state. The browser does not preview or test the content when
 you save it. The separate runtime plays the active Sequence when managed playback
 is enabled. See [playback selection](#select-active-playback-and-fallback-dwell).
 
-## Prepare a local photo presentation
+## Prepare a photo presentation
 
-Log in and open **Presentations** from Overview. The installer must first
-[approve a local media root](sources.md#before-adding-a-filesystem-source).
-The runtime needs read and directory traversal access. Keep the web account
-separate. Use [managed playback](operations/runtime.md#playback-worker-capability-89)
-to display the selected content.
+Open **Presentations** from Overview. The installer must
+[approve media roots](sources.md#before-adding-a-filesystem-source) for both
+services and give the runtime read and traversal access. Use
+[managed playback](operations/runtime.md#playback-worker-capability-89)
+to display the selection. The web account needs no access to the photos.
 
-1. Choose **Create** or **Edit a copy**. Copies start with the saved name
-   prefixed with “Copy of”, folder, subfolder choice, fit, effective timing and
-   order. Editing and cancelling leave the original and the frame alone.
-2. Browse an approved root or enter an absolute local path. Opening a folder
-   selects it. Use normal directories without links. For the whole folder,
-   choose whether to include subfolders. Or select **Choose individual photos**
-   and check up to 64 photos in this folder. The list covers up to 512 entries.
-   For an unlisted photo, enter its exact file name including the extension
-   and choose **Add photo**. **Review picks** shows your choices. Uncheck
-   names to remove them or use **Browse photos** to add more. If you exceed
-   the limit, all picks stay checked so you can choose which to remove.
-3. Name the presentation, choose Fit (whole photo) or Fill (center crop),
-   set 1–86400 seconds per photo and choose ordered or shuffled playback.
-   **Preview photos** shows up to two oriented samples in a 16:9 frame here.
-   The display may have a different shape. With individual photos, only
-   checked names can appear in the preview or on the frame.
-4. **Save inactive** creates a separate presentation. If preparation is
-   pending, choose **Check again** after the runtime has indexed the folder.
-   To return later, open **Review and show**. For changed files or a failed
-   scan, check folder access and refresh under **Advanced → Sources**.
-5. Check the folder and settings, then confirm **Show on frame**. Selection
-   is separate from observed playback. Allow time for normal progression or
-   the idle retry. There may be a brief black frame. Scheduled Sleep still
-   applies and the selection does not resume paused playback.
+1. Choose **Create** or **Edit a copy**. Both start independent drafts.
+   Use a browser with JavaScript enabled. The original and the selected
+   presentation stay unchanged while you prepare.
+2. Choose **Local** or **Network (NAS)** for an already mounted SMB or NFS
+   folder. Open an approved root or enter an absolute path without links.
+   Opening, Up, Back and the path links only move the browser.
+3. Choose **Add folder** for all eligible photos directly inside it, or
+   select **Include subfolders** first. For individual photos use **Browse
+   photos** and check names. The list is limited. Enter the exact file name
+   with extension and choose **Add photo** to reach an unlisted photo.
+   Repeat across locations. Whole folders track additions after refresh.
+   Individual picks follow replacements at the same name. To exclude photos
+   from a folder, remove its rule and select the individual names you want.
+4. Open **Selection** for paths and removal. Expand individual groups and
+   page through long lists. One folder rule or one set of direct picks
+   counts as a group. Before combining, allow up to 16 groups and 2,048
+   individual photos, up to 768 per group.
+5. Set a name, 1–86400 seconds per photo, Fit (whole photo) or Fill
+   (center crop). In order takes one from each group in turn, advancing
+   within each on its next turn. Shuffle varies the order.
+6. **Preview photos** checks storage and shows one oriented 16:9 sample per
+   group. The next photo and screen shape may differ. If a check hits a
+   limit, try a more specific folder. Each group needs an eligible photo.
+7. **Save inactive** creates a separate presentation and consumes the draft.
+   Open **Review** later or use **Check again** after indexing. Restore
+   missing files at their original names and [refresh the catalog](sources.md#refresh-the-catalog).
+   Missing names stay selected and playback skips them until eligible again.
+8. Only **Show on frame** switches the selection. Allow time for the normal
+   playback boundary or idle retry and a possible brief black frame.
+   Selection does not verify playback, resume Pause or override Sleep.
+   Other arrangements remain available under **Advanced**.
 
-Whole folders include new eligible photos after refresh. Individual picks
-stay with their original folder and names, including in **Edit a copy**.
-After a successful refresh, **Review** marks missing or ineligible picks
-even on the selected presentation. Playback skips them. If all are missing,
-the presentation has no eligible photos. Restore the original names and
-refresh the Source.
-Replacing a file at the same name replaces the photo shown. To switch folders
-in a copy, clear the picks first.
+### Overlap and recovery
 
-This flow supports enabled local photo presentations with one ordinary image
-Widget in a single Scene occurring once and up to 64 individual picks.
-The composition service can also save larger groups and combine approved
-local and mounted Sources. The guided editor cannot create or copy those
-presentations yet. Find their Sequences under Advanced. In ordered playback,
-two groups alternate, each advancing to its next eligible photo on its turn.
-Restore missing files under their original names and refresh the affected
-Source. A new review requires an eligible photo in each group to confirm.
-An unchanged folder may share a ready catalog. Manually refresh after library
-changes. Preview and confirmation check a limited sample, so try a smaller
-folder with supported photos if the check cannot establish eligibility.
-See [software evidence](evidence/235-remote-photos.md).
+Review affected names and playback order before choosing **Use broader
+folder** or **Keep narrower choices**. Removing a broader rule restores
+the choices it covered. If combining would leave only unavailable picks,
+**Keep both** preserves separate turns. Photos may repeat, including when
+overlap is uncertain. After a change, check again and review new evidence.
+
+Wait for **Draft saved** and its timestamp. **Close draft** waits for
+pending changes. Closing the browser early can lose unacknowledged edits.
+Resume, rename or delete drafts from Presentations. Deletion leaves saved
+presentations and originals alone. Reopen even with storage offline, then
+reconnect and check again. Remove and reselect changed locations.
+
+On failure, correct the input or free space and retry. After an uncertain
+save, check both lists before doing anything again. If another tab changed
+the draft, compare the latest version and manually reapply edits. Sign in
+and Resume after session expiry or restore. A restored backup includes
+only changes through its capture. Always preview again before saving.
+
+See [workspace and playback evidence](evidence/235-remote-photos.md#unified-workspace-252).
 
 ## Configure a Widget
 
