@@ -4,14 +4,13 @@ import hmac
 import secrets
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, replace
-from functools import lru_cache, partial
-from threading import Lock
+from functools import partial
 from time import monotonic
 
 from postcardscene import domain as d
 from postcardscene.draft_snapshot import TOKEN, Decision
 from postcardscene.photo_client import PhotoClient, photos
-from postcardscene.photo_drafts import Conflict, Summary, approved
+from postcardscene.photo_drafts import Conflict, Summary, _without, approved, authority
 from postcardscene.photo_overlap import (
     GroupFailure,
     bindings,
@@ -55,33 +54,12 @@ def _matches(expected, supplied):
     )
 
 
-class _Authority:
-    """Process-local signatures expire even if earlier evidence returns."""
-
-    def __init__(self):
-        self.lock = Lock()
-        self.digest = None
-        self.nonce = None
-
-    def observe(self, digest):
-        with self.lock:
-            if digest != self.digest:
-                self.digest = digest
-                self.nonce = secrets.token_hex(32) if digest else None
-            return self.nonce
-
-
-@lru_cache(maxsize=256)
-def _authority(revision):
-    # No choices or media. Eviction, like restart, invalidates the signatures.
-    return _Authority()
-
-
 class _Changed(Conflict):
-    def __init__(self, content, indexes):
+    def __init__(self, content, indexes, valid=None):
         super().__init__("Review changed bindings or coverage.")
         self.content = content
         self.indexes = indexes
+        self.valid = valid
 
 
 def _read(book, session, expected):
@@ -100,8 +78,7 @@ def _guard_changes(book, expected):
     try:
         yield
     except _Changed as change:
-        content = change.content
-        _retire(book, expected, content, _without(content, change.indexes))
+        book.retire(expected, change.content, change.indexes, valid=change.valid)
         raise
 
 
@@ -116,13 +93,14 @@ def _refresh(session, rows, probes):
 
 
 @contextmanager
-def _verified(book, expected, content, rows, *, convert=False):
+def _verified(book, expected, content, rows, *, valid=None, convert=False):
     """Hold verified database state through conversion, never through media reads."""
     with _guard_changes(book, expected), ExitStack() as stack:
         if convert:
             session, owner, warning = stack.enter_context(book.writer(nowait=True))
         else:
-            session = stack.enter_context(book.database.transaction())
+            # Serialize nonce rotation with Decide after IPC. No durable writes.
+            session = stack.enter_context(book.database.transaction(write=True))
             owner = warning = None
         draft = book.load(session, expected.id)
         conflicts = (
@@ -131,44 +109,32 @@ def _verified(book, expected, content, rows, *, convert=False):
             else draft.conflicts
         )
         if conflicts:
-            raise _Changed(content, conflicts)
+            raise _Changed(content, conflicts, valid)
         current = bindings(session, content, book.policy)
         if current != rows:
             raise _Changed(
-                content, {i for i, row in enumerate(rows) if row != current[i]}
+                content, {i for i, row in enumerate(rows) if row != current[i]}, valid
             )
         if draft.summary.revision != expected.revision:
-            raise Conflict("Draft changed.")
+            raise _Changed(content, (), valid)
         yield session, owner, warning
 
 
-def _without(content, indexes):
-    return tuple(
-        item
-        for item in content.decisions
-        if item.broad not in indexes and item.narrow not in indexes
-    )
+def _validation(content, pairs, failed=None):
+    # Compare original choices, not positions. A concurrent removal may
+    # have shifted both indexes, and an earlier ticket may just have won.
+    positions = {group: i for i, group in enumerate(content.groups)}
+    evidence = {(p.broad, p.narrow): p.evidence for p in pairs}
 
+    def valid(broad, narrow, digest):
+        if broad not in positions or narrow not in positions:
+            return True
+        key = positions[broad], positions[narrow]
+        if failed is not None and min(key) > failed:
+            return True
+        return evidence.get(key) == digest
 
-def _retire(book, expected, content, retained):
-    # A winning edit already rotated the revision. Remove only decisions it
-    # inherited from the obsolete review, even if a removal shifted indexes.
-    obsolete = {d.evidence for d in content.decisions if d not in retained}
-    _authority(expected.revision).observe(None)
-    if not obsolete:
-        return expected, content
-    with book.writer(cleanup=True) as (session, owner, warning):
-        latest = book.load(session, expected.id)
-        stale = latest.summary.revision != expected.revision
-        decisions = tuple(
-            d for d in latest.content.decisions if d.evidence not in obsolete
-        )
-        if not stale or decisions != latest.content.decisions:
-            updated = replace(latest.content, decisions=decisions)
-            latest = book._replace(session, owner, latest.summary, updated, warning)
-    if stale:
-        raise Conflict("Draft changed. Resume and review again.")
-    return latest.summary, latest.content
+    return valid
 
 
 def _adopt(book, expected, content, rows):
@@ -193,23 +159,22 @@ def _observe(book, expected, content, rows, deadline):
         # Keep verified pairs and untouched choices. An interrupted pair cannot
         # substantiate an earlier decision from the completed half alone.
         pairs = comparisons(content, rows[: len(error.completed)], error.completed)
-        confirmed = {(p.broad, p.narrow) for p in pairs if p.choice}
-        retained = tuple(
-            d
-            for d in content.decisions
-            if (d.broad, d.narrow) in confirmed or min(d.broad, d.narrow) > error.index
-        )
-        _retire(book, expected, content, retained)
+        book.retire(expected, content, valid=_validation(content, pairs, error.index))
         raise
     pairs = comparisons(content, rows, probes)
-    confirmed = {(p.broad, p.narrow) for p in pairs if p.choice}
-    retained = tuple(d for d in content.decisions if (d.broad, d.narrow) in confirmed)
+    valid = _validation(content, pairs)
     disagreement = any(p.status == "disagreement" for p in pairs)
-    if disagreement or retained != content.decisions:
-        expected, content = _retire(book, expected, content, retained)
+    if disagreement or any(
+        not valid(content.groups[d.broad], content.groups[d.narrow], d.evidence)
+        for d in content.decisions
+    ):
+        latest, stale = book.retire(expected, content, valid=valid)
         if disagreement:
             raise Conflict("Catalog and live coverage disagree. Refresh and review.")
-    return expected, content, probes, pairs
+        if stale:
+            raise Conflict("Draft changed. Resume and review again.")
+        expected, content = latest.summary, latest.content
+    return expected, content, probes, pairs, valid
 
 
 def _review(book, expected, *, validate):
@@ -222,13 +187,14 @@ def _review(book, expected, *, validate):
         with _guard_changes(book, expected):
             draft = _adopt(book, expected, content, rows)
         expected, content = draft.summary, draft.content
-    expected, content, probes, observed = _observe(
+    expected, content, probes, observed, valid = _observe(
         book, expected, content, rows, deadline
     )
-    with _verified(book, expected, content, rows) as (session, _, _):
+    observation = _sign(book, rows, probes, observed)
+    with _verified(book, expected, content, rows, valid=valid) as (session, _, _):
         refresh = _refresh(session, rows, probes)
-    digest = _sign(book, rows, probes, observed, sorted(map(repr, refresh)))
-    nonce = _authority(expected.revision).observe(digest)
+        digest = _sign(book, observation, sorted(map(repr, refresh)))
+        nonce = authority(expected.revision).observe(digest)
     pairs = tuple(
         replace(pair, ticket=_sign(book, expected.id, expected.revision, nonce, pair))
         for pair in observed
@@ -272,7 +238,7 @@ def compare(book, expected):
 
 def decide(book, expected, pair, choice):
     """Keep narrower removes the broader intent. Other choices remain reversible."""
-    nonce = _authority(expected.revision).nonce
+    nonce = authority(expected.revision).nonce
     ticket = _sign(
         book, expected.id, expected.revision, nonce, replace(pair, ticket="")
     )
@@ -288,7 +254,7 @@ def decide(book, expected, pair, choice):
     decision = Decision(pair.broad, pair.narrow, choice, pair.evidence)
 
     def apply(session, content):
-        if _authority(expected.revision).nonce != nonce:
+        if authority(expected.revision).nonce != nonce:
             raise Conflict("Check overlap again.")
         if choice == "narrower":
             return content.remove(pair.broad)
@@ -321,7 +287,7 @@ def save(book, expected, proof):
                 content,
                 {i for i, row in enumerate(rows) if row.group.folder in changed},
             )
-        if _authority(expected.revision).nonce != nonce:
+        if authority(expected.revision).nonce != nonce:
             raise Conflict("Preview again.")
         identity = compose_groups(session, result.groups, refresh=refresh, **settings)
         book.consume(session, owner, expected)

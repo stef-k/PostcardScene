@@ -196,8 +196,13 @@ pin against the expected revision before probing. Persist removal of affected
 decisions when live or catalog evidence changes, even if conversion fails.
 Both edits advance the revision and retire earlier tickets and proofs.
 An interrupted check accounts for completed groups and the failing group.
-If an edit wins, discard obsolete decisions by evidence digest from the
-current draft while preserving its edits. Before any decision exists,
+If an edit wins, match the original groups against the latest draft and
+check even decisions committed during validation against the observed
+evidence. Preserve unrelated decisions and acknowledged edits. Resume
+and edits that detect binding conflicts also retire affected decisions
+and invalidate the revision’s tickets and proofs. Recovery cannot restore
+that authority. Serialize final review issuance with decision writes
+after media checks finish. Before any decision exists,
 changed evidence must still retire tickets and proofs permanently. Keep
 only a digest and random nonce per reviewed revision in the web process
 (up to 256 revisions). Eviction or restart requires fresh review.

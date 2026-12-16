@@ -2,6 +2,8 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from threading import Lock
 from time import time_ns
 
 from sqlalchemy import delete, func, select, tuple_, update
@@ -23,6 +25,28 @@ from postcardscene.settings import read_playback_settings
 PAGE_SIZE = 10
 # One existing listing fits the editor form even under percent encoding.
 MAX_ADDITION = 512
+
+
+class _Authority:
+    """Process-local signatures expire even if earlier evidence returns."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.digest = None
+        self.nonce = None
+
+    def observe(self, digest):
+        with self.lock:
+            if digest != self.digest:
+                self.digest = digest
+                self.nonce = new_token() if digest else None
+            return self.nonce
+
+
+@lru_cache(maxsize=256)
+def authority(revision):
+    # No choices or media. Eviction, like restart, invalidates the signatures.
+    return _Authority()
 
 
 class Conflict(d.DomainError):
@@ -126,6 +150,14 @@ def copy_content(review, policy):
         return None
 
 
+def _without(content, indexes):
+    return tuple(
+        item
+        for item in content.decisions
+        if item.broad not in indexes and item.narrow not in indexes
+    )
+
+
 class Drafts:
     """One authenticated caller. Supply the current revocable session on every request."""
 
@@ -202,7 +234,34 @@ class Drafts:
 
     def resume(self, identity):
         with self.database.transaction() as session:
-            return self.load(session, identity)
+            draft = self.load(session, identity)
+        if draft.conflicts:
+            latest, _ = self.retire(draft.summary, draft.content, draft.conflicts)
+            return latest
+        return draft
+
+    def retire(self, expected, content, indexes=(), *, valid=None):
+        """Apply observations to the latest choices, including racing decisions."""
+        authority(expected.revision).observe(None)
+        blocked = {content.groups[i] for i in indexes}
+        with self.writer(cleanup=True) as (session, owner, warning):
+            latest = self.load(session, expected.id)
+            groups = latest.content.groups
+            blocked.update(groups[i] for i in latest.conflicts)
+            authority(latest.summary.revision).observe(None)
+
+            def keep(item):
+                broad, narrow = groups[item.broad], groups[item.narrow]
+                if broad in blocked or narrow in blocked:
+                    return False
+                return valid is None or valid(broad, narrow, item.evidence)
+
+            decisions = tuple(filter(keep, latest.content.decisions))
+            stale = latest.summary.revision != expected.revision
+            if decisions != latest.content.decisions:
+                updated = replace(latest.content, decisions=decisions)
+                latest = self._replace(session, owner, latest.summary, updated, warning)
+            return latest, stale
 
     def create(self, *, copy=None):
         with self.writer() as (session, owner, warning):
@@ -249,13 +308,33 @@ class Drafts:
             self.consume(session, owner, expected)
 
     def _edit(self, expected, change, *, cleanup=False, nowait=False):
-        with self.writer(cleanup=cleanup, nowait=nowait) as (session, owner, warning):
-            original = self.load(session, expected.id, expected.revision)
-            content = change(session, original.content)
-            return self._replace(session, owner, expected, content, warning)
+        original = None
+        try:
+            with self.writer(cleanup=cleanup, nowait=nowait) as (
+                session,
+                owner,
+                warning,
+            ):
+                original = self.load(session, expected.id, expected.revision)
+                content = original.content
+                if original.conflicts:
+                    authority(expected.revision).observe(None)
+                    content = replace(
+                        content, decisions=_without(content, original.conflicts)
+                    )
+                updated = change(session, content)
+                return self._replace(session, owner, expected, updated, warning)
+        except d.DomainError:
+            if original and original.conflicts:
+                self.retire(expected, original.content, original.conflicts)
+            raise
 
     def _replace(self, session, owner, expected, content, warning):
         summary = Summary(expected.id, new_token(), content.name, time_ns())
+        draft = self._snapshot(session, summary, content, warning)
+        if draft.conflicts and content.decisions:
+            content = replace(content, decisions=_without(content, draft.conflicts))
+            draft = replace(draft, content=content)
         query = (
             update(PhotoDraft)
             .where(*self.match(owner, expected))
@@ -268,7 +347,7 @@ class Drafts:
         )
         if session.execute(query).rowcount != 1:
             raise Conflict("Draft changed or missing.")
-        return self._snapshot(session, summary, content, warning)
+        return draft
 
     def change(self, expected, **settings):
         if not settings or settings.keys() - {"name", "seconds", "fit", "mode"}:
