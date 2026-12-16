@@ -449,3 +449,93 @@ def test_late_binding_loses_to_rename(book, catalog, monkeypatch):
     current = book.resume(draft.summary.id)
     assert current.summary.name == "New title"
     assert current.content.groups == draft.content.groups
+
+
+@pytest.mark.parametrize("stage", ["review", "show", "writer"])
+def test_saved_local_rechecks_mount(book, catalog, listener, monkeypatch, stage):
+    db, _, root, _ = catalog
+    direct(catalog)
+    draft = book.add(named(book), LOCAL, str(root))
+    target, _ = guided.save(
+        book, draft.summary, guided.preview(book, draft.summary).proof
+    )
+    if stage == "review":
+        declare_mount(db, root)
+        with pytest.raises(Conflict):
+            guided.saved_review(book, target)
+        return
+    saved, proof = guided.saved_review(book, target)
+    if stage == "show":
+        declare_mount(db, root)
+    else:
+        check = guided.check_batch
+
+        def declare_after_check(*args):
+            result = check(*args)
+            assert result
+            declare_mount(db, root)
+            return result
+
+        monkeypatch.setattr(guided, "check_batch", declare_after_check)
+    with pytest.raises((Conflict, guided.ConfirmationError)):
+        guided.show(book, target, proof)
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id == saved.active
+
+
+@pytest.mark.parametrize("case", ["empty", "later", "ticket", "rename", "autosave"])
+def test_interrupted_overlap_review(book, catalog, listener, monkeypatch, case):
+    db, source, root, policy = catalog
+    direct(catalog)
+    photo(root / "second.jpg")
+    reconcile_filesystem_source(db, source, policy)
+    whole = book.add(named(book), LOCAL, str(root))
+    draft = book.add(
+        whole.summary, LOCAL, str(root), picks=("second.jpg", "available.jpg")
+    )
+    if case == "later":
+        extra = root / "extra"
+        extra.mkdir()
+        photo(extra / "last.jpg")
+        draft = book.add(draft.summary, LOCAL, str(extra))
+    (pair,) = guided.compare(book, draft.summary)
+    if case != "ticket":
+        draft = guided.decide(book, draft.summary, pair, "both")
+    expected = draft.summary
+    review = guided.preview(book, expected)
+    (root / "second.jpg").rename(root.parent / "away")
+    if case == "empty":
+        (root / "available.jpg").rename(root.parent / "other")
+    if case == "later":
+        (extra / "last.jpg").rename(root / "last")
+    if case in ("rename", "autosave"):
+        probe = guided.probe_groups
+
+        def race(*args):
+            result = probe(*args)
+            if case == "rename":
+                book.rename(expected, "Winner")
+            else:
+                book.change(expected, seconds="17")
+            return result
+
+        monkeypatch.setattr(guided, "probe_groups", race)
+    with pytest.raises(GroupFailure if case in ("empty", "later") else Conflict):
+        guided.preview(book, expected)
+    if case in ("rename", "autosave"):
+        monkeypatch.setattr(guided, "probe_groups", probe)
+    (root.parent / "away").rename(root / "second.jpg")
+    if case == "empty":
+        (root.parent / "other").rename(root / "available.jpg")
+    if case == "later":
+        (root / "last").rename(extra / "last.jpg")
+    current = book.resume(expected.id)
+    if case == "rename":
+        assert current.content.name == "Winner"
+    if case == "autosave":
+        assert current.content.seconds == "17"
+    assert not current.content.decisions
+    with pytest.raises(Conflict):
+        guided.decide(book, expected, review.comparisons[0], "both")
+    renewed = guided.preview(book, current.summary)
+    assert not renewed.proof
