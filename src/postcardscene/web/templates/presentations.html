@@ -1,25 +1,57 @@
 {% extends "base.html" %}
 {% block title %}Presentations{% endblock %}
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+{% macro saved(row) %}
+<div class="card card-body mb-3">
+  <h3 class="h5">{{ row[1] }} · {{ row[2] }} {{ 'group' if row[2]==1 else 'groups' }}</h3>
+  <form method="post" class="d-flex flex-wrap gap-2">
+    {{ csrf() }}<input type="hidden" name="source" value="{{ row[0] }}">
+    <a class="btn btn-theme" href="{{ url_for('.review',identity=row[0]) }}" aria-label="Review {{ row[1] }}">Review</a>
+    <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row[1] }}">Edit a copy</button>
+  </form>
+</div>
+{% endmacro %}
 {% block content %}
 <h1>Presentations</h1>
-<p>Selected for the frame · <strong>{{ selected or 'None' }}</strong>. Actual playback is unverified.</p>
+{% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
+{% if error %}<p role="alert" class="alert alert-warning">{{ error }} Check the latest drafts before trying again.</p>{% endif %}
 {% if not roots %}
-<p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them.</p>
+<p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. <a href="https://stef-k.github.io/PostcardScene/sources.html#before-adding-a-filesystem-source">Folder requirements</a></p>
 {% else %}
-<p>Start with one local photo folder. You can try changes here while the frame keeps playing.</p>
-<a class="btn btn-primary mb-4" href="{{ url_for('.edit') }}">Create {{ 'a' if rows else 'your first' }} presentation</a>
+<p>Combine folders or individual photos. The frame keeps playing while you prepare.</p>
+<form method="post">{{ csrf() }}<button id="create" class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
 {% endif %}
-<div class="row g-3">
-{% for row in rows %}
-<section class="col-md-6"><div class="card h-100"><div class="card-body p-4">
-  <h2 class="h4">{{ row.choices.name }}</h2>
-  <p>{{ row.choices.path }} · {{ 'Selected' if row.id == active else 'Inactive' }}</p>
-  <div class="d-flex flex-wrap gap-2">
-    <a class="btn btn-theme" href="{{ url_for('.edit',identity=row.id) }}">Edit a copy</a>
-    <a class="btn btn-theme" href="{{ url_for('.review',identity=row.id) }}">Review{% if row.id != active %} and show{% endif %}</a>
-  </div>
-</div></div></section>
-{% endfor %}
+<h2 class="h4 mt-3">Selected for the frame · {{ selected or 'None' }}</h2>
+<p>Actual playback is unverified.</p>
+{% for row in rows if row[0]==active %}{{ saved(row) }}{% endfor %}
+<h2 class="h4 mt-4" id="drafts" tabindex="-1">Drafts</h2>
+{% for item in drafts %}
+{% set title = item.name.strip() or 'Untitled draft' %}
+<div class="card card-body mb-3">
+  <h3 class="h5">{{ title }}</h3>
+  <p>Modified {{ item.modified_ns|modified }}</p>
+  <form method="post" class="d-flex gap-2 flex-wrap align-items-start">
+    {{ csrf() }}
+    <input type="hidden" name="id" value="{{ item.id }}">
+    <input type="hidden" name="revision" value="{{ item.revision }}">
+    <a class="btn btn-theme" href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
+    <details><summary class="btn btn-theme" aria-label="Rename {{ title }}">Rename</summary>
+      <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ item.name }}"></label>
+      <button class="btn btn-primary" name="action" value="rename">Apply</button>
+      <button type="button" class="btn btn-theme">Cancel</button>
+    </details>
+    <details><summary class="btn btn-theme" aria-label="Delete {{ title }}">Delete</summary>
+      <p class="my-2">Delete the {{ title }} draft? Saved presentations and original photos will stay.</p>
+      <button type="button" class="btn btn-theme">Cancel</button>
+      <button class="btn btn-danger" name="action" value="delete">Delete draft</button>
+    </details>
+  </form>
 </div>
-<p class="mt-4 text-body-secondary">Only enabled single-folder photo presentations appear here. Find other configurations under Advanced.</p>
+{% else %}<p>No drafts on this page. <a href="{{ url_for('.index') }}">Newest drafts</a></p>{% endfor %}
+{% if previous and drafts %}<a class="btn btn-theme" href="{{ url_for('.index',at=drafts[0].modified_ns,key=drafts[0].id,previous=1,_anchor='drafts') }}">Previous</a>{% endif %}
+{% if following and drafts %}<a class="btn btn-theme" href="{{ url_for('.index',at=drafts[-1].modified_ns,key=drafts[-1].id,_anchor='drafts') }}">Next</a>{% endif %}
+<h2 class="h4 mt-4">Saved · inactive</h2>
+{% for row in rows if row[0]!=active %}{{ saved(row) }}{% else %}<p>No inactive photo presentations.</p>{% endfor %}
+<p>Other arrangements remain under Advanced.</p>
+<script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% endblock %}

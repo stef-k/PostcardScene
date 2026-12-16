@@ -1,12 +1,6 @@
-"""Authenticated, tab-local photo preparation and explicit selection."""
+"""Authenticated draft management, read-only review and explicit selection."""
 
-from contextlib import closing
-from dataclasses import asdict
-from functools import partial
-from hashlib import sha256
-from itertools import batched
-from pathlib import Path
-from time import monotonic
+from datetime import UTC, datetime
 
 from flask import (
     Blueprint,
@@ -18,330 +12,171 @@ from flask import (
     request,
     url_for,
 )
-from flask_login import login_required
-from flask_wtf import FlaskForm
+from flask_login import current_user, login_required
 from sqlalchemy.exc import SQLAlchemyError
-from wtforms import IntegerField, SelectField, StringField
-from wtforms.validators import InputRequired, Length, NumberRange
 
-from postcardscene import domain
+from postcardscene import domain, guided_photos as guided
+from postcardscene.draft_snapshot import TOKEN
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
-from postcardscene.photo_client import PhotoClient, photos
-from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS, validate_picks
-from postcardscene.presentations import (
-    Choices,
-    ConfirmationError,
-    activate_review,
-    check_batch,
-    presentation,
-    review_saved,
-    save_groups,
-    save_inactive,
+from postcardscene.photo_drafts import (
+    PAGE_SIZE,
+    Conflict,
+    Drafts,
+    Summary,
+    copy_content,
 )
+from postcardscene.presentations import ConfirmationError, review_saved
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import database, database_error
+from postcardscene.web.photo_editor import editor, ERRORS
 
 presentations = Blueprint("presentations", __name__, url_prefix="/presentations")
 presentations.register_error_handler(DatabaseError, database_error)
 presentations.register_error_handler(SQLAlchemyError, database_error)
 
-ERRORS = {
-    "no_picks": "No eligible picks. Check for missing, renamed or unsupported photos. Restore the original names or change your choices.",
-    "runtime": "Photo setup is unavailable. Check that the runtime is running with the same approved roots.",
-    "invalid": "Check the approved folder path. Use a direct local path without links. For changed photos, refresh under Advanced → Sources.",
-    "unavailable": "Folder unavailable. Check the path and runtime read permissions.",
-    "empty": "No files found. Include subfolders or choose another folder.",
-    "unsupported": "No supported photos found in the sample. Try a folder with JPEG or PNG photos.",
-    "limit": "Sample limit reached. Try a smaller folder or smaller images.",
-    "timeout": "Photo setup took too long. Check storage and try again.",
-}
-CHANGED = "The presentation or selection changed. Review it again before confirming."
 
-
-class Editor(FlaskForm):
-    path = StringField(
-        "Local folder path", validators=[InputRequired(), Length(max=4096)]
-    )
-    recursive = SelectField(
-        "Include subfolders?",
-        choices=[
-            ("", "Choose…"),
-            ("no", "No, this folder only"),
-            ("yes", "Yes, include subfolders"),
-        ],
-        validators=[InputRequired()],
-    )
-    name = StringField(
-        "Presentation name",
-        validators=[InputRequired(), Length(min=1, max=128)],
-        filters=[lambda value: value.strip() if value else value],
-    )
-    fit = SelectField(
-        "Photo size",
-        choices=[
-            ("contain", "Fit · show the whole photo"),
-            ("cover", "Fill · crop to the frame"),
-        ],
-        validators=[InputRequired()],
-    )
-    dwell = IntegerField(
-        "Seconds per photo", validators=[InputRequired(), NumberRange(min=1, max=86400)]
-    )
-    mode = SelectField(
-        "Order",
-        choices=[("ordered", "In order"), ("shuffle", "Shuffle")],
-        validators=[InputRequired()],
-    )
-
-    picks = None
-
-    def choices(self):
-        return Choices(
-            self.name.data,
-            self.path.data,
-            self.recursive.data == "yes",
-            self.fit.data,
-            self.dwell.data,
-            self.mode.data,
-            self.picks,
-        )
-
-
-def roots():
+def drafts():
     try:
-        return PathPolicy(current_app.config["MEDIA_ALLOWED_ROOTS"]).allowed_roots
+        policy = PathPolicy(current_app.config["MEDIA_ALLOWED_ROOTS"])
     except InvalidSource:
-        return ()
+        policy = PathPolicy(())
+    return Drafts(database(), policy, current_user.get_id())
 
 
-def read_photos(
-    action,
-    path,
-    recursive=False,
-    candidates=None,
-    *,
-    kind="local_directory",
-    deadline=None,
-    client=None,
-):
-    if not path or not any(Path(path).is_relative_to(root) for root in roots()):
-        return {"error": "invalid"}
-    return photos(
-        action, path, recursive, candidates, kind=kind, deadline=deadline, client=client
-    )
+@presentations.app_template_filter()
+def modified(ns):
+    return datetime.fromtimestamp(ns / 1e9, UTC).strftime("%d %b %Y %H:%M:%S UTC")
 
 
-def saved_presentation(session, identity):
-    if identity > 2**63 - 1 or not (row := session.get(domain.Sequence, identity)):
-        abort(404)
-    saved = presentation(session, row)
-    if saved is None:
-        abort(409)
-    return saved
+def selected_name(session, active):
+    row = session.get(domain.Sequence, active) if active else None
+    return row.name if row else None
+
+
+def cursor():
+    if "at" not in request.args:
+        return None
+    moment = request.args.get("at", type=int)
+    key = request.args.get("key", "")
+    if not moment or not 0 < moment < 2**63 or not TOKEN.fullmatch(key):
+        abort(400)
+    return Summary(key, "", "", moment)
 
 
 @presentations.get("")
 @login_required
 def index():
-    with database().transaction() as session:
+    return manager(drafts())
+
+
+def manager(book, error=None):
+    anchor = cursor()
+    backward = "previous" in request.args
+    page = book.page(anchor, previous=backward)
+    rows = []
+    with book.database.transaction() as session:
         active = read_playback_settings(session).active_sequence_id
-        sequences = domain.list_sequences(session)
-        rows = [saved for row in sequences if (saved := presentation(session, row))]
-        selected = next((row.name for row in sequences if row.id == active), None)
+        selected = selected_name(session, active)
+        for sequence in domain.list_sequences(session):
+            review = review_saved(session, sequence.id)
+            if copy_content(review, book.policy):
+                rows.append((sequence.id, sequence.name, len(review.groups)))
     return render_template(
-        "presentations.html", rows=rows, selected=selected, active=active, roots=roots()
+        "presentations.html",
+        rows=rows,
+        selected=selected,
+        active=active,
+        roots=book.policy.allowed_roots,
+        drafts=page,
+        error=error,
+        previous=bool(anchor and not backward or backward and len(page) == PAGE_SIZE),
+        following=bool(backward or len(page) == PAGE_SIZE),
     )
 
 
-def fingerprint(value):
-    return sha256(repr(value).encode()).hexdigest()
-
-
-@presentations.route("/new", methods=["GET", "POST"])
-@presentations.get("/<int:identity>/copy")
+@presentations.post("")
 @login_required
-def edit(identity=None):
-    defaults = {}
-    with database().transaction() as session:
-        defaults["dwell"] = read_playback_settings(session).default_scene_dwell_seconds
-        if identity is not None:
-            choices = saved_presentation(session, identity).choices
-            defaults = asdict(choices)
-            defaults.update(
-                name="Copy of " + choices.name[:120],
-                recursive="yes" if choices.recursive else "no",
-            )
-    form = Editor(data=defaults)
-    if request.method == "GET":
-        form.picks = defaults.get("picks")
-        return editor_page(form)
-    return edit_folder(form)
-
-
-def edit_folder(form):
-    form.path.data = request.form.get("browse") or form.path.data
-    if form.path.data:
-        form.path.data = str(Path(form.path.data))
+def manage():
+    book = drafts()
     action = request.form.get("action")
-    if action == "whole":
-        return editor_page(form)
-    if action == "choose" or "explicit" in request.form or "pick" in request.form:
-        return edit_picks(form, action)
-    if "browse" in request.form:
-        reply = read_photos("browse", form.path.data)
-        if "folders" in reply:
-            parent = Path(form.path.data).parent
-            if any(parent.is_relative_to(r) for r in roots()):
-                reply["parent"] = parent
-        return editor_page(form, **reply)
-    return preview(form)
-
-
-def edit_picks(form, action):
-    form.recursive.data = "no"
-    form.picks = request.form.getlist("pick")
-    if not form.path.data or len(form.path.data) > 4096:
-        return editor_page(form, error="invalid")
     try:
-        form.picks = validate_picks(form.picks, limit=MAX_EDITOR_PICKS)
-    except ValueError:
-        return editor_page(
-            form,
-            notice=f"Choose up to {MAX_EDITOR_PICKS} distinct photos from this folder. Uncheck unwanted names and try again.",
+        if action in ("create", "copy"):
+            source = None
+            if action == "copy":
+                identity = request.form.get("source", type=int)
+                if not identity or not 0 < identity < 2**63:
+                    abort(400)
+                source, _ = guided.saved_review(book, identity)
+            draft = book.create(copy=source)
+            if draft.low_space:
+                flash("Database space is low. Free space soon.")
+            return redirect(url_for(".edit", identity=draft.summary.id))
+        summary = Summary(request.form["id"], request.form["revision"], "", 0)
+        if action == "rename":
+            if book.rename(summary, request.form["name"]).low_space:
+                flash("Database space is low. Free space soon.")
+        elif action == "delete":
+            book.delete(summary)
+        else:
+            abort(400)
+    except ValueError as exc:
+        return manager(book, str(exc)), 409
+    return redirect(url_for(".index", _anchor="drafts"))
+
+
+@presentations.route("/draft/<identity>", methods=["GET", "POST"])
+@login_required
+def edit(identity):
+    book = drafts()
+    if request.method == "POST":
+        return editor(book, identity)
+    try:
+        draft = book.resume(identity)
+    except ValueError as exc:
+        return manager(book, str(exc)), 409
+    with book.database.transaction() as session:
+        selected = selected_name(
+            session, read_playback_settings(session).active_sequence_id
         )
-    if action == "add":
-        name = request.form.get("exact", "")
-        reply = read_photos("lookup", form.path.data, candidates=name)
-        if "error" in reply:
-            return editor_page(form, exact=name, **reply)
-        if not reply["names"]:
-            return editor_page(
-                form, exact=name, notice="Photo not found. Check the exact file name."
-            )
-        if name not in form.picks:
-            form.picks = (*form.picks, name)
-        if len(form.picks) > MAX_EDITOR_PICKS:
-            return editor_page(
-                form,
-                notice=f"Choose up to {MAX_EDITOR_PICKS} photos. Uncheck unwanted names.",
-            )
-        return editor_page(form)
-    if action == "choose":
-        return editor_page(form, **read_photos("list_photos", form.path.data))
-    if not form.picks:
-        return editor_page(
-            form, notice="Choose at least one photo or switch to the whole folder."
-        )
-    if action == "review":
-        return editor_page(form)
-    return preview(form)
-
-
-def preview(form):
-    if not form.validate_on_submit():
-        return editor_page(form, notice="Check the highlighted fields.")
-    choices = form.choices()
-    if choices.picks is None:
-        reply = read_photos("sample", choices.path, choices.recursive)
-    else:
-        reply = read_photos("picks", choices.path, False, choices.picks)
-    if "error" in reply:
-        return editor_page(form, **reply)
-    marker = fingerprint(choices)
-    if request.form.get("action") == "save":
-        if request.form.get("preview") == marker:
-            identity = save_inactive(database(), choices, reply["images"][0]["item"])
-            flash("Saved inactive. The selection has not changed.")
-            return redirect(url_for(".review", identity=identity))
-        reply["notice"] = "Settings changed. Review the updated preview before saving."
-    return editor_page(form, preview=marker, choices=choices, **reply)
-
-
-def editor_page(form, **context):
     return render_template(
         "presentation_edit.html",
-        form=form,
-        max_picks=MAX_EDITOR_PICKS,
-        roots=roots(),
-        errors=ERRORS,
-        **context,
+        draft=draft,
+        selected=selected,
+        roots=book.policy.allowed_roots,
     )
-
-
-def sample_groups(selection):
-    """Preview one representative per reviewed group under one deadline."""
-    deadline = monotonic() + 5
-    with closing(PhotoClient()) as client:
-        samples = []
-        for group in selection.groups:
-            folder = group.folder
-            batches = (
-                (None,) if group.picks is None else batched(group.picks, CHECK_BATCH)
-            )
-            unsupported = False
-            for batch in batches:
-                reply = read_photos(
-                    "sample" if batch is None else "picks",
-                    folder.path,
-                    folder.recursive,
-                    batch,
-                    kind=folder.kind,
-                    client=client,
-                    deadline=deadline,
-                )
-                if reply.get("images"):
-                    samples.append(reply["images"][0])
-                    break
-                if reply["error"] != "no_picks":
-                    raise ConfirmationError(reply["error"])
-                unsupported |= bool(reply.get("unsupported"))
-            else:
-                raise ConfirmationError("unsupported" if unsupported else "no_picks")
-    return samples
-
-
-def save_reviewed(db, selection, **settings):
-    """Repeat live checks before the writer revalidates the Source bindings."""
-    sample_groups(selection)
-    return save_groups(db, selection, PathPolicy(roots()), **settings)
-
-
-def activate_photos(db, reviewed, *, deadline=None):
-    """Use one disposable runtime helper for the entire confirmation."""
-    with closing(PhotoClient()) as client:
-        activate_review(
-            db, reviewed, partial(check_batch, read_photos, client), deadline=deadline
-        )
 
 
 @presentations.route("/<int:identity>", methods=["GET", "POST"])
 @login_required
 def review(identity):
-    deadline = monotonic() + 5
-    with database().transaction() as session:
-        saved = saved_presentation(session, identity)
-        reviewed = review_saved(session, identity)
-    if reviewed is None:
-        abort(409)
-    reason = reviewed.reason
-    marker = fingerprint(reviewed)
-    if request.method == "POST" and not reason:
-        if request.form.get("confirm") != marker:
-            reason = CHANGED
+    if identity > 2**63 - 1:
+        abort(404)
+    book = drafts()
+    reason = None
+    if request.method == "POST":
+        try:
+            guided.show(book, identity, request.form.get("confirm"))
+        except (Conflict, ConfirmationError) as error:
+            reason = ERRORS.get(
+                str(error),
+                "The presentation or selection changed. Review it again before confirming.",
+            )
         else:
-            try:
-                activate_photos(database(), reviewed, deadline=deadline)
-            except ConfirmationError as error:
-                reason = ERRORS.get(str(error), CHANGED)
-            else:
-                flash("Selection saved. Playback has not been verified.")
-                return redirect(url_for(".review", identity=identity))
+            flash("Selected for the frame · playback unverified.")
+            return redirect(url_for(".review", identity=identity))
+    try:
+        saved, marker = guided.saved_review(book, identity)
+    except Conflict as exc:
+        return manager(book, str(exc)), 409
+    if not copy_content(saved, book.policy):
+        abort(409)
+    with book.database.transaction() as session:
+        selected = selected_name(session, saved.active)
     return render_template(
         "presentation_review.html",
-        saved=saved,
-        active=reviewed.active,
-        reason=reason,
-        unavailable=reviewed.groups[0].unavailable,
+        review=saved,
+        selected=selected,
+        reason=reason or saved.reason,
         marker=marker,
     )

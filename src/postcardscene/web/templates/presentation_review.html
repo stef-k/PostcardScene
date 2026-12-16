@@ -4,25 +4,26 @@
 {% block content %}
 <h1>Review presentation</h1>
 {% for message in get_flashed_messages() %}<p class="alert alert-success" role="status">{{ message }}</p>{% endfor %}
-<div class="card my-4"><div class="card-body p-4">
-  {% if unavailable and not reason %}
-  <p role="alert" class="alert alert-warning">Some picks are missing or ineligible. Restore the marked photos at their original names and refresh under Advanced → Sources.</p>
-  {% endif %}
-  {{ summary(saved.choices, unavailable) }}
-  {% if active == saved.id %}
-  <p>Selected for the frame. Actual playback is unverified.</p>
-  {% endif %}
-  {% if reason %}
-  <p role="alert" class="alert alert-warning">{{ reason }}</p>
-  <a class="btn btn-theme" href="{{ url_for('.review',identity=saved.id) }}">Check again</a>
-  {% elif active != saved.id %}
-  <p>Inactive. Confirm to replace the current selection at the next playback boundary. The frame may briefly go black.</p>
-  <form method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="btn btn-primary" name="confirm" value="{{ marker }}">Show on frame</button>
-  </form>
-  {% endif %}
-  <p class="mt-3 mb-0">If nothing appears, ask the installer to check managed playback. Scheduled Sleep still applies. <a href="{{ url_for('schedule.index') }}">Check schedule</a></p>
-</div></div>
+<h2>{{ review.groups[0].saved.choices.name }}</h2>
+{% if review.active == review.id %}<p>Selected for the frame. Actual playback is unverified.</p>{% endif %}
+{% if reason %}<p role="alert" class="alert alert-warning">{{ reason }}</p>{% endif %}
+{% for group in review.groups %}
+<section class="card card-body mb-3">
+  <h3 class="h5">{{ loop.index }} · {{ 'Local' if group.saved.kind=='local_directory' else 'Network (NAS)' }}</h3>
+  <p>{{ group.reason or 'Ready at last refresh' }}</p>
+  {% if group.unavailable %}<p>Some picks are missing or ineligible. Restore the original names and refresh under Advanced → Sources.</p>{% endif %}
+  {{ summary(group.saved.choices, group.unavailable) }}
+</section>
+{% endfor %}
+{% if not reason and review.active != review.id %}
+<p>Inactive. Show on frame replaces {{ selected or 'the empty selection' }} at a normal playback boundary. The frame may briefly go black. Pause and scheduled Sleep can prevent visible playback.</p>
+<form method="post" class="mb-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-primary" name="confirm" value="{{ marker }}">Show on frame</button>
+</form>
+{% endif %}
+<p>Check managed playback and the <a href="{{ url_for('schedule.index') }}">schedule</a> if nothing appears.</p>
+<a class="btn btn-theme" href="{{ url_for('.review',identity=review.id) }}">Check again</a>
 <a class="btn btn-theme" href="{{ url_for('.index') }}">Back to Presentations</a>
+<script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% endblock %}

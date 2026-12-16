@@ -23,7 +23,7 @@ from postcardscene.photo_groups import (
     ready,
     review_groups,
 )
-from postcardscene.photo_picks import CHECK_BATCH, MAX_EDITOR_PICKS
+from postcardscene.photo_picks import CHECK_BATCH
 from postcardscene.playback_configuration import (
     Eligibility,
     _read_scene,
@@ -61,21 +61,6 @@ class Presentation:
             self.source_id, self.kind, choices.path, choices.recursive, self.instance
         )
         return Group(folder, choices.picks)
-
-
-def presentation(session, sequence):
-    """Copy the effective values of a supported enabled composition."""
-    status, snapshot = _read_sequence(session, sequence.id, limit=2)
-    if status != Eligibility.READY or len(snapshot.memberships) != 1:
-        return None
-    saved = _read_group(session, sequence, snapshot.memberships[0])
-    if (
-        saved
-        and saved.kind == "local_directory"
-        and len(saved.choices.picks or ()) <= MAX_EDITOR_PICKS
-    ):
-        return saved
-    return None
 
 
 def _read_group(session, sequence, member):

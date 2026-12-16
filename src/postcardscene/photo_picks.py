@@ -6,7 +6,6 @@ from postcardscene.filesystem_source import (
 )
 
 MAX_MEMBERS = 768
-MAX_EDITOR_PICKS = 64
 CHECK_BATCH = 8
 
 

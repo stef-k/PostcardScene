@@ -204,7 +204,7 @@ class Drafts:
         except SQLAlchemyError:
             raise StorageError("Write failed. Reload before retrying.") from None
 
-    def page(self, after=None):
+    def page(self, after=None, *, previous=False):
         with self.database.transaction() as session:
             query = select(
                 PhotoDraft.id,
@@ -212,15 +212,16 @@ class Drafts:
                 PhotoDraft.name,
                 PhotoDraft.modified_ns,
             ).where(PhotoDraft.owner == self.owner(session))
+            key = tuple_(PhotoDraft.modified_ns, PhotoDraft.id)
             if after:
-                query = query.where(
-                    tuple_(PhotoDraft.modified_ns, PhotoDraft.id)
-                    < (after.modified_ns, after.id)
-                )
-            query = query.order_by(
-                PhotoDraft.modified_ns.desc(), PhotoDraft.id.desc()
-            ).limit(PAGE_SIZE)
-            return tuple(Summary(*row) for row in session.execute(query))
+                cursor = (after.modified_ns, after.id)
+                query = query.where(key > cursor if previous else key < cursor)
+            order = (PhotoDraft.modified_ns, PhotoDraft.id)
+            if not previous:
+                order = tuple(column.desc() for column in order)
+            rows = session.execute(query.order_by(*order).limit(PAGE_SIZE))
+            page = tuple(Summary(*row) for row in rows)
+            return page[::-1] if previous else page
 
     def _snapshot(self, session, summary, content, warning=False):
         conflicts = mounted_conflicts(session, content.groups)

@@ -56,8 +56,7 @@ def create_app(
     init_database(app)
     app.after_request(control_response)
 
-    # Set before CSRF parses the form. Even an over-limit draft can submit
-    # 512 listed names plus 64 prior picks, each up to 255 bytes before URL encoding.
+    # Bound one location delta before CSRF parses the request.
     @app.before_request
     def photo_form_limit():
         if request.endpoint == "presentations.edit" and request.method == "POST":
