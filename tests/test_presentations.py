@@ -513,6 +513,7 @@ def test_video_preserves_review(journey, monkeypatch):
             assert not video_preview._slot.locked()
     from postcardscene.settings import set_video_budget
 
+    (a / "video.mp4").write_bytes(clip)
     fetch = video_preview.video_ipc.fetch
 
     def downgrade(*args):
