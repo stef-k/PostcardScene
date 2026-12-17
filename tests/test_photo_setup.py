@@ -327,6 +327,7 @@ def test_video_empty_record_is_not_closure(refusal, extra):
 
 @pytest.mark.parametrize("restart", [True, False])
 def test_video_residual_admission(monkeypatch, restart):
+    import runpy
     from pathlib import Path
 
     from flask import Flask
@@ -359,17 +360,37 @@ def test_video_residual_admission(monkeypatch, restart):
 
     app = Flask(__name__)
     app.extensions["video_transport"] = "https-caddy-v1"
+    fresh = runpy.run_path(video_preview.__file__)["_headroom"]
     monkeypatch.setattr(Path, "read_text", counter)
     with app.app_context():
         assert video_preview._headroom(resolve(512))
+        check = video_preview._headroom
         charges["caddy.service"] += 75
         if restart:
             total += 75
             # A fresh web process has no earlier observations.
-            monkeypatch.setattr(video_preview, "_floor", None, raising=False)
+            check = fresh
         # Otherwise unrelated services freed the same amount.
-        assert not video_preview._headroom(resolve(512))
-        assert not video_preview._headroom(resolve(64))
+        assert not check(resolve(512))
+        assert not check(resolve(256))
         charges["caddy.service"] -= 75
         charges["user.slice"] += 75
-        assert not video_preview._headroom(resolve(512))
+        assert not check(resolve(512))
+        charges["user.slice"] -= 75
+        assert check(resolve(512))
+        charges["postcardscene-runtime.service"] += 75
+        assert not check(resolve(512))
+
+
+def test_video_terminal_needs_shutdown_before_deadline():
+    import socket
+
+    from postcardscene.video_ipc import receive
+    from postcardscene.video_policy import resolve
+
+    sender, receiver = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with sender, receiver, pytest.raises(TimeoutError):
+        sender.send(b'{"format":"mp4","size":4}')
+        sender.send(b"\0data")
+        sender.send(b"done")
+        receive(receiver, resolve(128), monotonic() + 0.05, io.BytesIO().write)

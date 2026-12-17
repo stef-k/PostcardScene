@@ -499,6 +499,7 @@ def test_video_preserves_review(journey, monkeypatch):
             (OSError, "storage", 140008),
             (TimeoutError, "timeout", 65538),
             (MemoryError, "memory", 65555),
+            (None, "storage", 65539),
         ]:
             (a / "video.mp4").write_bytes(clip[:8] + bytes(size - 8))
             faults.setattr(
@@ -535,8 +536,13 @@ def failing_video_worker(connection, roots, video, *, failure):
     read = os.pread
 
     def fail_second(fd, length, offset):
-        if offset:
+        if offset and failure:
             raise failure
+        if offset:
+            # Invalidate the pin after the short last read.
+            data = read(fd, length, offset)
+            os.truncate(f"/proc/self/fd/{fd}", 0)
+            return data
         return read(fd, length, offset)
 
     with patch("os.pread", fail_second):

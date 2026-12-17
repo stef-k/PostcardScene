@@ -4,7 +4,45 @@
 [accepted gates](247-video-preview.md#implementation-gates-after-review).
 The operator should leave export disabled. The database starts at 128 MiB.
 
-## ARM64 trial
+## Corrections after the independent review
+
+At [4953bc9](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6396320830)
+local probes reproduced admission after resetting the web baseline and
+separately after unrelated reclamation masked proxy growth. The authenticated
+route reported a changed selection after a second pread failed. Both success
+and refusal accepted an empty record as EOF. Chrome hid Stop at 375 px and
+lost keyboard focus after a delayed save.
+
+- Trial 3 removes the baseline. Charge full cgroup v2 memory.current and
+  memory.swap.current of web, runtime, Caddy on HTTPS and user.slice, plus
+  the common system.slice socket counter even where charges overlap.
+  This includes non-preview allocations and cache. Keep the existing host
+  and finite cgroup reserve checks. Assume the standard service layout and
+  all local setup browsers under user.slice. Missing accounting refuses.
+  Simulated counters check fresh web state, unchanged aggregate despite
+  retained proxy bytes, runtime and user-session charges and downgrade.
+- Always allow for a possible local browser. Add 128 MiB (above the earlier
+  observed Chrome peak increase) and two sample copies to the earlier
+  reader and delivery estimate. Before residuals that is 193.5, 222, 240
+  and 294 MiB respectively. **64 and the default 128 always refuse**.
+  Even 256 and 512 can refuse indefinitely. This deliberately conservative
+  gate does not establish a bound on browser internals or prove usable
+  profiles. Remeasure placement, Blob materialization and retention before
+  considering a less restrictive mapping.
+- Both private hops prefix each media record with one zero byte outside the
+  payload length. JSON aborts can replace any record. Linux SO_PASSCRED
+  distinguishes even zero-length records from EOF under the same deadline.
+  Spawned-reader faults exercise storage, timeout and allocation errors
+  through the authenticated route, including a short remainder. No partial
+  attachment. Protocol faults report reader unavailability. Two local
+  spawned readers exited cleanly without a traceback on disconnect before
+  the header and after one full packet with a 7 MiB plus 8 byte fixture.
+- Chrome with a generated WebM and intercepted video response exercises
+  keyboard start, advancing frames, 1280 to 375 px resize, touch Stop and
+  Enter then Space while a save reply is delayed. The matching control
+  retains focus and stopped status without another media request.
+
+## Historical ARM64 trial
 
 Product revision b5aac973d5efe1d92d0681140572cb91e0472dd2 on piserver,
 Ubuntu 26.04 ARM64, Python 3.14.4, installed Waitress 3.0.2 and extracted
@@ -45,10 +83,10 @@ The first 64 MiB experiment with 2 + 0.5 MiB reached 67,174,400 bytes
 over baseline on HTTPS. Reduced and repeated above. A 512 to 64 downgrade
 after earlier direct transfers refused in 11 ms. The revised 64 tier has
 little margin. At 512 the HTTPS socket counter overshot by 0.71 MiB even
-without deliberate stalls. Admission uses a trial allowance of 58 MiB plus
+without deliberate stalls. That build used a trial allowance of 58 MiB plus
 four times the sample cap and charges slice anonymous growth since the
-lowest observed start plus current socket usage. Other processes can mask
-growth or provoke refusal. A web restart loses the observed floor.
+lowest observed start plus current socket usage. Other processes could mask
+growth or provoke refusal. A web restart lost the observed floor.
 
 At 256 MiB repeat three cycles per mode with a 4096-byte receive buffer,
 read only 32 response bytes, immediately attempt a competing POST, wait

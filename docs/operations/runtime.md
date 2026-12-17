@@ -257,6 +257,12 @@ grants no access. See the [trial mappings and gaps](../evidence/247-implementati
 Changing the budget during a read discards stale results. Already released
 bytes keep their original bounds. Busy or memory refusals can persist while
 responses drain or allocations remain resident. Retry manually later.
+The current trial always budgets for a local browser. **64 and 128 MiB
+(including the default) always refuse.** Higher tiers also count full web,
+runtime, HTTPS proxy and user.slice usage including cache and swap.
+For qualification verify standard service placement and that any local
+setup browser runs under user.slice. Leave export off if uncertain.
+Missing counters prevent starts.
 
 Audit every approved root and writer. Any administrator or compromised
 session can repeatedly retrieve original windows from current and future

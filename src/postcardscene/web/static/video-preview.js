@@ -2,7 +2,7 @@ const workspace = document.getElementById("workspace");
 const policy = JSON.parse(workspace.dataset.policy);
 const messages = {
   busy: "Preview busy, try again later.",
-  memory: "Insufficient memory for preview. Try again later.",
+  memory: "Insufficient memory for preview. Check the preview budget in Settings.",
   timeout: "Preview timed out. Try again later.",
   storage: "Storage unavailable. Retry after it recovers.",
   unsupported: "No supported MP4 or WebM found.",

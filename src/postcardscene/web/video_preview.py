@@ -38,6 +38,17 @@ def editor_policy(database):
             return None
 
 
+def _capacity(path, required):
+    current = int((path / "memory.current").read_text())
+    if current <= 0:
+        return None
+    for name in ("memory.max", "memory.high"):
+        limit = (path / name).read_text().strip()
+        if limit != "max" and int(limit) - current < required:
+            return None
+    return current
+
+
 def _headroom(policy):
     prefix = "0::/system.slice/"
     membership = Path("/proc/self/cgroup").read_text().strip()
@@ -70,8 +81,8 @@ def _headroom(policy):
     if int(available.split()[1]) * 1024 < budget + reserve:
         return False
     for path in [SYSTEM, *scopes]:
-        current = int((path / "memory.current").read_text())
-        if current <= 0:
+        current = _capacity(path, budget + reserve)
+        if current is None:
             return False
         if path != SYSTEM:
             swap = int((path / "memory.swap.current").read_text())
@@ -79,10 +90,6 @@ def _headroom(policy):
                 return False
             charge += current + swap
             if charge > budget:
-                return False
-        for name in ("memory.max", "memory.high"):
-            limit = (path / name).read_text().strip()
-            if limit != "max" and int(limit) - current < budget + reserve:
                 return False
     return True
 

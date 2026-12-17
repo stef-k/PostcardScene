@@ -46,7 +46,7 @@
       <h2 class="h4">Advanced</h2>
       <form method="post" action="{{ url_for('settings.video_budget') }}">
         {{ video.hidden_tag() }}{{ field(video.budget) }}
-        <p>Extra appliance memory for a preview. Larger samples may play more clips and disclose more original bytes, including whole files. Decoding is not guaranteed. Saving reserves no memory and does not enable export.</p>
+        <p>Extra appliance memory for a preview. Larger samples may play more clips and disclose more original bytes, including whole files. Decoding is not guaranteed. Saving reserves no memory and does not enable export. This trial includes a possible local browser. At 64 or 128 MiB preview is unavailable. Larger budgets can also be refused under load.</p>
         <button class="btn btn-primary">Save preview budget</button>
       </form>
     </div></section>

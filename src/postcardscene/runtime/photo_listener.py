@@ -31,6 +31,7 @@ def _worker(connection, policy, video=None):
         if video:
             from postcardscene.video_sample import sample_video
 
+            connection.settimeout(0.25)
             sample_video(connection, policy, *video)
             return
         for _ in range(MAX_PACKETS):
@@ -166,7 +167,8 @@ class PhotoListener(PrivateListener):
         except MemoryError:
             send(b'{"error":"memory"}')
         except TimeoutError:
-            client.send(b'{"error":"timeout"}', socket.MSG_DONTWAIT)
+            client.setblocking(False)
+            client.send(b'{"error":"timeout"}')
 
     def _reply(self, parent, deadline):
         while not self.stop_event.is_set() and not self._closed.is_set():
