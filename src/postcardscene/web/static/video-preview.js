@@ -1,6 +1,6 @@
 const workspace = document.getElementById("workspace");
-const policy = JSON.parse(workspace.dataset.policy);
 const messages = {
+  retired: "Video preview unavailable. Choose a supported video preview memory budget in Settings → Advanced.",
   busy: "Preview busy, try again later.",
   memory: "Insufficient memory for preview. Check the preview budget in Settings.",
   timeout: "Preview timed out. Try again later.",
@@ -87,6 +87,7 @@ function play(a, blob, partial) {
 }
 
 async function sample(a, revision) {
+  const policy = JSON.parse(a.button.dataset.policy);
   const response = await fetch(workspace.dataset.videoUrl, {
     method: "POST", redirect: "error", signal: a.controller.signal,
     body: new URLSearchParams({draft: workspace.dataset.draft, revision,
@@ -134,7 +135,7 @@ export function readyVideo(revision, pending, failed) {
   if (!a || a.sent) return;
   const group = document.getElementById("group-" + a.row.index);
   const button = group?.querySelector("[data-video]");
-  if (!button || failed || !policy ||
+  if (!button || failed ||
       ["path","kind","recursive"].some(key => a.row[key] !== group.dataset[key])) {
     return stopVideo(messages.changed);
   }

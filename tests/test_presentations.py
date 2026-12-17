@@ -592,3 +592,34 @@ def failing_video_worker(connection, roots, video, *, failure):
 
     with patch("os.pread", fail_second):
         _worker(connection, roots, video)
+
+
+def test_retired_video_editor(journey, video_start, monkeypatch):
+    from postcardscene.persistence import DatabaseError
+    from postcardscene.settings import set_video_budget, video_policy
+    from postcardscene.web import video_preview
+
+    client, post, db, *_ = journey
+    start_video, _, url, page = video_start
+
+    def rows():
+        return client.get(url).text, post(
+            url, action="compare", revision=page.json["revision"]
+        ).json["html"]
+
+    set_video_budget(db, 64)
+    for html in rows():
+        assert "64 MiB" in html and "Settings" in html and "data-video " not in html
+    assert start_video().json == {"error": "retired"}
+    assert video_policy(db).mib == 64
+    with monkeypatch.context() as broken:
+
+        def unreadable(database):
+            raise DatabaseError("unavailable")
+
+        broken.setattr(video_preview, "video_policy", unreadable)
+        for html in rows():
+            assert "cannot read" in html and "data-video " not in html
+    post("/settings/video-budget", budget="256")
+    for html in rows():
+        assert "data-video " in html and video_policy(db).identity in html

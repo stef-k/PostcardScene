@@ -11,7 +11,7 @@ from postcardscene.photo_drafts import Conflict, StorageError, approved
 from postcardscene.photo_groups import Folder, Group, mounted_conflicts
 from postcardscene.photo_overlap import Binding, Comparison, GroupFailure, effective
 from postcardscene.presentations import ConfirmationError
-from postcardscene.web.video_preview import approved as video_enabled
+from postcardscene.web.video_preview import editor_policy
 
 ERRORS = {
     "no_picks": "No eligible picks. Check for missing, renamed or unsupported photos. Restore the original names or change your choices.",
@@ -129,7 +129,7 @@ def comparison(rows, pairs, pair):
     return pair, fields, order
 
 
-def selection(draft, pairs=()):
+def selection(book, draft, pairs=()):
     rows = [Binding(g, False, ()) for g in draft.content.groups]
     selected = effective(rows, pairs)
     count = sum(len(g.picks or ()) for _, g in selected)
@@ -146,7 +146,7 @@ def selection(draft, pairs=()):
         unresolved=sum(not p.resolved for p in pairs),
         html=render_template(
             "photo_selection.html",
-            video_enabled=video_enabled(),
+            **editor_policy(book.database),
             draft=draft,
             order=[i for i, _ in selected],
             comparisons=[comparison(rows, pairs, p) for p in pairs],
@@ -173,12 +173,12 @@ def operation(book, draft, action):
             flash("Database space is low. Free space soon.")
         return dict(url=url_for("presentations.review", identity=identity))
     if action == "compare":
-        return selection(draft, guided.compare(book, expected))
+        return selection(book, draft, guided.compare(book, expected))
     if action == "preview":
         result = guided.preview(book, expected)
         with book.database.transaction() as session:
             current = book.load(session, expected.id, result.summary.revision)
-        return selection(current, result.comparisons) | dict(
+        return selection(book, current, result.comparisons) | dict(
             proof=result.proof,
             preview=render_template(
                 "photo_preview.html",
@@ -186,7 +186,7 @@ def operation(book, draft, action):
             ),
         )
     changed = mutate(book, draft, action)
-    return selection(changed) | dict(
+    return selection(book, changed) | dict(
         duplicate=action == "add" and draft.content.groups == changed.content.groups
     )
 

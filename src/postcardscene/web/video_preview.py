@@ -37,11 +37,19 @@ def approved():
 
 
 def editor_policy(database):
-    if approved():
-        try:
-            return video_policy(database).browser
-        except (DatabaseError, SQLAlchemyError):
-            return None
+    if not approved():
+        return dict(
+            video_error="Host approval and a supported installation are required."
+        )
+    try:
+        policy = video_policy(database)
+    except (DatabaseError, SQLAlchemyError):
+        return dict(video_error="We cannot read the preview budget. Check Settings.")
+    if not policy.head:
+        return dict(
+            video_error=f"{policy.mib} MiB is retired. Choose a supported video preview memory budget in Settings → Advanced."
+        )
+    return dict(video_policy=policy.browser)
 
 
 def _capacity(path, required):
@@ -198,6 +206,8 @@ def preview(book):
     try:
         deadline = monotonic() + 5
         policy = video_policy(book.database)
+        if not policy.head:
+            raise video_ipc.Refused("retired")
         _reserve(policy)
         try:
             buffer = Sample(-1, policy.head + policy.tail, flags=mmap.MAP_PRIVATE)

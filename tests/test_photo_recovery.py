@@ -194,7 +194,7 @@ def test_video_stop(page, journey, monkeypatch):
         ]
     )
     identity = page.eval_on_selector(
-        "#workspace", "w => JSON.parse(w.dataset.policy).identity"
+        "[data-video]", "w => JSON.parse(w.dataset.policy).identity"
     )
     requests = []
 
