@@ -364,6 +364,7 @@ def test_video_residual_admission(video_counters):
             ("caddy.service", "memory.high"),
             ("postcardscene-runtime.service", "memory.max"),
             ("system.slice", "memory.high"),
+            ("system-postcardscene.slice", "memory.max"),
         ]:
             limit = counters[unit, name]
             counters[unit, name] = str(int(limit) - 1)
@@ -387,7 +388,8 @@ def test_video_terminal_needs_shutdown_before_deadline():
         receive(receiver, resolve(128), monotonic() + 0.05, io.BytesIO().write)
 
 
-def test_cold_cache_downgrade(video_counters):
+@pytest.mark.parametrize("recreated", [False, True])
+def test_cold_cache_downgrade(video_counters, recreated):
     from flask import Flask
 
     from postcardscene.video_policy import MIB, resolve
@@ -397,7 +399,9 @@ def test_cold_cache_downgrade(video_counters):
     app.extensions["video_transport"] = "https-caddy-v1"
     unit = "postcardscene-runtime.service"
     counters = video_counters
-    key = unit, "memory.stat"
+    parent = "system-postcardscene.slice"
+    owner = parent if recreated else unit
+    key = owner, "memory.stat"
     cold = (
         counters[key]
         .replace("inactive_file 0", f"inactive_file {145 * MIB}")
@@ -405,12 +409,13 @@ def test_cold_cache_downgrade(video_counters):
     )
     counters[key] = cold
     with app.app_context():
-        counters[unit, "memory.current"] = str(235 * MIB)
+        counters[owner, "memory.current"] = str((325 if recreated else 235) * MIB)
         assert not _headroom(resolve(128))
         for limit in ("memory.high", "memory.max"):
             counters[unit, limit] = str(900 * MIB)
             counters["web.service", limit] = str(100 * MIB)
             counters["system.slice", limit] = str(2000 * MIB)
+            counters[parent, limit] = str(1000 * MIB)
         assert _headroom(resolve(128))
         for name in ("file_dirty", "file_writeback", "unevictable", "shmem", "kernel"):
             counters[key] = cold.replace(f"{name} 0", f"{name} {5 * MIB}")
@@ -423,3 +428,16 @@ def test_cold_cache_downgrade(video_counters):
         assert not _headroom(resolve(128))
         counters["proc", "vmstat"] = "nr_foll_pin_acquired 4\nnr_foll_pin_released 4"
         assert _headroom(resolve(128))
+
+        # The parent includes live charges. After recreation only the
+        # parent still sees the predecessor's cache and kernel memory.
+        counters[parent, "memory.stat"] = cold.replace("kernel 0", f"kernel {3 * MIB}")
+        if not recreated:
+            counters[unit, "memory.stat"] = counters[parent, "memory.stat"]
+        assert _headroom(resolve(128))
+        counters[parent, "memory.swap.current"] = str(2 * MIB)
+        assert not _headroom(resolve(128))
+        counters[parent, "memory.swap.current"] = "0"
+        assert _headroom(resolve(128))
+        counters["self", "cgroup"] = "0::/system.slice/web.service"
+        assert not _headroom(resolve(128))

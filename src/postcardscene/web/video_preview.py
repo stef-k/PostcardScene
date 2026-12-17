@@ -2,6 +2,7 @@
 
 import mmap
 import threading
+from collections import Counter
 from pathlib import Path
 from time import monotonic
 
@@ -12,11 +13,12 @@ from waitress.buffers import ReadOnlyFileBasedBuffer
 from postcardscene import configuration, video_ipc
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import video_policy
-from postcardscene.video_policy import MIB, PACKET, residual_bytes
+from postcardscene.video_policy import MIB, PACKET, residual_charges
 
 _slot = threading.Lock()
 _next_start = 0
 SYSTEM = Path("/sys/fs/cgroup/system.slice")
+SLICE = SYSTEM / "system-postcardscene.slice"
 
 
 class Sample(mmap.mmap):
@@ -75,11 +77,11 @@ def _owner_cost(path, demand, ceiling):
         raise ValueError
     if not _capacity(path, demand + swapped):
         raise ValueError
-    return swapped, residual_bytes(stats)
+    return swapped, residual_charges(stats)
 
 
 def _headroom(policy):
-    prefix = "0::/system.slice/"
+    prefix = f"0::/system.slice/{SLICE.name}/"
     membership = Path("/proc/self/cgroup").read_text().strip()
     if not membership.startswith(prefix):
         return False
@@ -101,12 +103,22 @@ def _headroom(policy):
     acquired = int(pins["nr_foll_pin_acquired"])
     if acquired < 0 or acquired != int(pins["nr_foll_pin_released"]):
         return False
-    swap = residual = 0
+    swap = 0
+    residual = Counter()
     try:
         for name, demand, ceiling in services:
-            swapped, cost = _owner_cost(SYSTEM / name, demand, ceiling)
+            swapped, cost = _owner_cost(SLICE / name, demand, ceiling)
             swap += swapped
-            residual += cost
+            residual.update(cost)
+        # A stopped unit can leave charges in the hierarchy. Take the
+        # larger reading per category, since the slice includes live units
+        # and hierarchical counters may lag the service samples.
+        parent = _counters(SLICE / "memory.stat")
+        residual |= residual_charges(parent)
+        parent_swap = int((SLICE / "memory.swap.current").read_text())
+        if parent_swap < 0:
+            return False
+        swap = max(swap, parent_swap)
     except ValueError:
         return False
     additional = web + runtime + proxy
@@ -121,8 +133,11 @@ def _headroom(policy):
         unit == "kB"
         and int(value) * 1024 >= required
         and _capacity(SYSTEM, required)
+        and _capacity(SLICE, required)
         and policy.admits(
-            additional, int(_counters(SYSTEM / "memory.stat")["sock"]), swap + residual
+            additional,
+            int(_counters(SYSTEM / "memory.stat")["sock"]),
+            swap + residual.total(),
         )
     )
 

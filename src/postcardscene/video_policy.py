@@ -1,5 +1,6 @@
 """Experimental qualification profiles. No allocation until an admitted read."""
 
+from collections import Counter
 from dataclasses import dataclass
 
 MIB = 1 << 20
@@ -18,7 +19,7 @@ class VideoPolicy:
 
     @property
     def identity(self):
-        return f"trial5-{self.mib}"
+        return f"trial6-{self.mib}"
 
     @property
     def browser(self):
@@ -77,7 +78,7 @@ def resolve(value: int) -> VideoPolicy:
     return PROFILES[value]
 
 
-def residual_bytes(stats):
+def residual_charges(stats) -> Counter[str]:
     """Charge kernel and potentially non-reclaimable file pages in each owner."""
 
     def count(name):
@@ -88,11 +89,12 @@ def residual_bytes(stats):
 
     # Only ordinary file LRU pages may qualify. Counters can overlap or lag.
     outside_lru = count("file") - count("active_file") - count("inactive_file")
-    uncertain = count("unevictable") + count("shmem")
-    return (
-        count("kernel")
-        + count("file_dirty")
-        + count("file_writeback")
-        + max(outside_lru, 0)
-        + uncertain
+    # Shmem is file-backed but on the anonymous LRU. A lock may also
+    # cover anonymous pages, so keep unevictable as a separate bound.
+    return Counter(
+        kernel=count("kernel"),
+        dirty=count("file_dirty"),
+        writeback=count("file_writeback"),
+        off_list=max(outside_lru, count("shmem")),
+        locked=count("unevictable"),
     )
