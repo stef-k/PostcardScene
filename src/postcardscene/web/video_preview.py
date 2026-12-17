@@ -1,6 +1,6 @@
 """One authenticated export, held until Waitress disposes of its backing buffer."""
 
-import io
+import mmap
 import threading
 from pathlib import Path
 from time import monotonic
@@ -12,14 +12,20 @@ from waitress.buffers import ReadOnlyFileBasedBuffer
 from postcardscene import configuration, video_ipc
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import video_policy
-from postcardscene.video_policy import MIB
+from postcardscene.video_policy import MIB, PACKET
 
 _slot = threading.Lock()
 _next_start = 0
 SYSTEM = Path("/sys/fs/cgroup/system.slice")
 
 
-class Sample(io.BytesIO):
+class Sample(mmap.mmap):
+    """Release the body on wrapper disposal, independent of allocator retention."""
+
+    def read(self, size=-1):
+        # Waitress can request the full socket send buffer on each flush.
+        return super().read(min(size, PACKET) if size >= 0 else size)
+
     def close(self):
         if not self.closed:
             super().close()
@@ -118,9 +124,7 @@ def _folder(book):
         return group.folder
 
 
-def _export(book, buffer, deadline):
-    policy = video_policy(book.database)
-    _reserve(policy)
+def _export(book, buffer, policy, deadline):
     folder = _folder(book)
     format, size = video_ipc.fetch(folder, policy, deadline, buffer)
     if (
@@ -134,6 +138,7 @@ def _export(book, buffer, deadline):
     length = buffer.tell()
     if length != sum(n for _, n in policy.windows(format, size)):
         raise video_ipc.Refused("runtime")
+    buffer.resize(length)
     buffer.seek(0)
     return Response(
         ReadOnlyFileBasedBuffer(buffer),
@@ -181,14 +186,17 @@ def preview(book):
         return {"error": "runtime"}, 503
     if not _slot.acquire(False):
         return {"error": "busy"}, 409
-    try:
-        buffer = Sample()
-    except MemoryError:
-        _slot.release()
-        return {"error": "memory"}, 503
+    buffer = None
     transferred = False
     try:
-        result = _export(book, buffer, monotonic() + 5)
+        deadline = monotonic() + 5
+        policy = video_policy(book.database)
+        _reserve(policy)
+        try:
+            buffer = Sample(-1, policy.head + policy.tail, flags=mmap.MAP_PRIVATE)
+        except OSError:
+            raise MemoryError from None
+        result = _export(book, buffer, policy, deadline)
         transferred = True
         return result
     except video_ipc.Refused as error:
@@ -202,5 +210,7 @@ def preview(book):
     except ValueError:
         return {"error": "changed"}, 409
     finally:
-        if not transferred:
+        if buffer is None:
+            _slot.release()
+        elif not transferred:
             buffer.close()
