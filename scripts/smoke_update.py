@@ -128,8 +128,8 @@ def update_drill(
     pairs = {p: p.read_bytes() for p in destination.iterdir()}
     invoke(target, destination)
     upgraded = json.loads(expected)
-    # 0013 appends the override revision and 0014 the compatibility guard.
-    upgraded["application_settings"][0].extend((0, 0))
+    # Revisions 0013, 0014 and 0017 append override, handoff and preview budget.
+    upgraded["application_settings"][0].extend((0, 0, 128))
     for widget in upgraded["widget"]:
         widget.append("whole")
     actual = json.loads(state("snapshot"))
