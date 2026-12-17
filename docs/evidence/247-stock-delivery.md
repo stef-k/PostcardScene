@@ -103,7 +103,9 @@ interval. A stalled client can temporarily deny video to everyone.
 The HTTPS peak differences against comparison were 29 and 55 MiB
 rounded. These are differences of sampled maxima with noisy subprocess
 timing. The comparison itself grew during administration. Neither 8 MiB
-socket admission nor the proposed 32–64 MiB total increment is a ceiling.
+socket admission nor the historical 32–64 MiB estimate is a ceiling.
+The [qualification plan](247-video-preview.md#aggregate-qualification)
+retires that estimate. These workloads qualify no memory profile.
 There was no matched direct baseline.
 
 ## Repeated pressure and recovery

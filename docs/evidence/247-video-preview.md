@@ -36,6 +36,45 @@ dependency, transcoding, media service, renderer URL or server-side lease.
   unsupported first candidate.
   Offer a narrower folder for limits and retry after storage recovery.
 
+## Video preview memory budget
+
+Add one labelled **Video preview memory budget** selector under **Settings →
+Advanced**. Propose 64, 128, 256 and 512 MiB with 128 MiB intended for new
+and upgraded installations, subject to qualification. Explain that this is
+an incremental appliance memory budget. Larger samples may play more clips
+and disclose more original bytes, including more whole files. They cannot
+guarantee decoding. Saving neither allocates memory nor enables export.
+
+Reuse the login-protected, CSRF-checked FlaskForm and separate save action
+pattern in `web/settings.py` and `settings.html`. Show the saved choice,
+accessible errors and save confirmation. Reject missing, repeated or
+unknown choices without changing any settings. Persist only the selected
+integer MiB in the singleton `ApplicationSettings` via `settings.py` and
+short transactions. Use an explicit Alembic migration with a constrained
+integer and qualified default. Verify fresh install, upgrade, restart and
+restore preserve valid choices and unrelated state. Never repair on startup.
+
+Use one Flask-independent typed policy beside those settings. Own the
+default, allowed values, strict integer validation and immutable derived
+limits there. Generate form choices and live model constraints from it.
+Check the frozen migration against it at introduction. No second setting
+in operator config, per-limit controls, generic registry or JS limit table.
+Keep export permission, supported deployment constraints and playback
+reserve under trusted host control through `configuration.py`. A restored
+choice cannot authorize export or override host limits.
+
+For each start, web reads the policy under the slot before discovery.
+Send its identity (choice and mapping version) internally with the scope.
+The listener independently resolves the current setting and requires a
+match before spawn. Pass the snapshot to the worker. Recheck in web before
+release. Reject invalid, missing, stale or incompatible policy without
+falling back to a larger allowance. Discard changed results and invite a
+fresh start. Saves apply to subsequent starts without restart. Already
+released responses retain their bounds. Supply browser caps from the same
+policy in the editor and reject stale policy identity on response headers
+before consuming the body. Refresh stale editor limits before retry.
+Never accept limits or a profile selector from a preview request.
+
 ## Host permission for original bytes
 
 **Off on new and upgraded installations.** Keep #235 re-encoded photos
@@ -126,16 +165,27 @@ Do not start a child inside the daemon worker. Reuse these existing seams.
    with another candidate. Same-size in-place edits preserving timestamps
    remain outside freshness guarantees.
 
-## Fixed response and limits
+## Response derived from the budget
 
-| Candidate | Bytes allowed in one attempt |
+For each qualified profile publish a measured mapping to maximum sample
+bytes, MP4 head and tail, WebM prefix, original and logical Blob ceilings,
+start spacing, socket refusal threshold and required free headroom.
+Keep windows packet-aligned and within the sample cap. Derive read and
+packet counts from the windows and packet size. Enforce the same lengths
+at the pin, both IPC hops, HTTP wrapper and browser. Keep discovery,
+deadlines, worker isolation and concurrency bounds independent of budget.
+
+| Eligible candidate | Bytes allowed in one attempt |
 | --- | --- |
-| MP4 through 9 MiB | Entire file once |
-| MP4 above 9 through 256 MiB | First 8 MiB and last 1 MiB, disjoint |
-| WebM through 256 MiB | First 8 MiB or EOF, whichever comes first |
+| MP4 fitting head plus tail | Entire file once |
+| Larger MP4 within both ceilings | Fixed head and tail, disjoint |
+| WebM within original ceiling | Prefix through EOF or prefix cap, within Blob ceiling |
 
-Larger files exceed the sample limit. Use at most 144 positional reads of
-up to 64 KiB, counting signature bytes once. No offset input, seeking,
+Reject larger candidates. Count signature bytes once. The experiments
+used 8 MiB head or prefix, 1 MiB tail, 9 MiB maximum response, 256 MiB
+original and logical ceiling and at most 144 reads of up to 64 KiB.
+These are reference inputs only. No profile inherits them by default.
+No offset input, seeking,
 continuation, automatic second fetch or fallback to another transport.
 Send one bounded JSON status (at most 1 KiB, format and original size on
 success), then exactly the implied binary seqpackets of 64 KiB except
@@ -177,8 +227,14 @@ socket retirement establish that the client discarded the sample.
   across all sessions with a small 409 and inline “Preview busy, try again
   later”. Never queue, poll or automatically retry. Keep POST input within
   4 KiB, headers out within 8 KiB and typed errors within 1 KiB.
-- Under that slot check monotonic start spacing and aggregate socket
-  pressure. The [stock transport experiment](247-stock-delivery.md)
+- Under that slot enforce the derived spacing and socket limit. Require
+  qualified host capacity and current headroom for the worst additional
+  cost plus playback reserve within both host and service limits. Include
+  residual preview memory against the selected budget even after a downgrade.
+  Allocate only as work proceeds. Refuse before discovery on pressure or
+  uncertain headroom. On allocation failure abort, clean up and explain
+  insufficient memory without retrying or displacing playback.
+  The [stock transport experiment](247-stock-delivery.md)
   starts with two seconds between admissions and refuses at 8 MiB of
   charged socket memory, including earlier responses. On refusal release
   immediately without discovery. Reserve spacing even for failed reads.
@@ -190,7 +246,7 @@ socket retirement establish that the client discarded the sample.
   of outstanding output and access as the installed web UID at qualification.
   Missing or invalid accounting disables video. Keep the parent through
   restarts and test that charges remain visible. Never grant extra privilege.
-  This single pressure check avoids tracking connections. It may refuse
+  Aggregate socket accounting avoids tracking connections. It may refuse
   video during unrelated network load. A sampled counter can lag and one
   admitted response can overshoot it.
 - Carry the remaining five-second web deadline from reservation through
@@ -235,10 +291,13 @@ It cannot authenticate proxy software or detect silent operator drift.
 Never treat a client header as approval. Refuse missing or mismatched
 consent and unqualified configurations. Verify the secure journey again
 after changes, including certificate renewal and service restarts.
+With the lab admin endpoint disabled, use restart for certificate or site
+changes. Verify actual service membership and accounting for web and
+Caddy under load across restarts. A readable counter alone is insufficient.
 
 ### Aggregate qualification
 
-Hard application bounds are one setup producer, one body up to 9 MiB,
+Hard application bounds are one setup producer, one profile-bounded body,
 one packet in transit per relay direction outside bounded socket queues,
 no media spool or retained file FD after IPC. Waitress buffer closure
 can precede downstream completion. Count overlapping upstream and TLS
@@ -248,10 +307,22 @@ runtime, spawned reader, IPC and web peaks. Account separately for the
 setup browser. Keep ordinary connection and request limits. General
 connection exhaustion is outside this preview guarantee.
 
-Treat **32–64 MiB additional appliance memory** as a hypothesis. Compare
-with equivalent administration and playback without preview. Before
-acceptance establish numerical budgets for total incremental peak and
-steady memory, socket overshoot, FDs, spill, refusal and recovery latency
+The [independent review](https://github.com/stef-k/PostcardScene/pull/255#pullrequestreview-6395047176)
+found roughly 75 MiB extra Python anonymous residency after repeated
+synthetic HTTPS delivery. Retire the 32–64 MiB estimate. Neither allocator
+diagnostics nor short runs establish a safe default or exclude leaks.
+
+Qualify each proposed mapping on installed ARM64 in both modes against
+paired no-preview and matched refusal loads. Measure interval peaks and
+post-warm-up trends by component. Include near-threshold residual queues
+followed by maximum bodies, counter lag, clustered completions and restarts.
+For local setup include the setup browser in the appliance budget, with
+fetch copies, Blob materialization, decoding surfaces and delayed cleanup.
+Allow for overlapping tabs and recently stopped samples. Measure remote
+clients separately. Budget for local use whenever placement is uncertain.
+
+Before acceptance establish numerical budgets for total incremental peak and
+steady memory within the chosen profile, socket overshoot, FDs, spill, refusal and recovery latency
 on the target with playback headroom. Require no media spill, no sustained
 growth across repeated pressure and recovery cycles, prompt busy responses,
 successful ordinary controls with latency compared to baseline and no
@@ -311,7 +382,7 @@ below are samples, not installed acceptance.
 Lower watermarks can block workers and raising spill thresholds moves
 accumulation to RAM. A global connection cap also penalizes controls.
 Smaller samples still need transport ownership and sacrifice useful
-frames. Keep the measured windows below. Avoid another service, streaming
+frames. Use the measured windows below as a comparison. Avoid another service, streaming
 framework or browser receipt protocol. A failed qualification blocks
 implementation acceptance. Secure remote preview remains required.
 
@@ -403,7 +474,7 @@ Test malformed packets, deadlines, cancellation during reads and decode,
 replacement races, blocked sends, peer loss, process shutdown and late
 results. Repeat with missing, malformed, revoked and restored host approval,
 both direct bind classes, positive HTTPS and unqualified HTTPS denial.
-Test forged forwarding, alias paths, certificate renewal, reload, crash,
+Test forged forwarding, alias paths, certificate renewal, restart, crash,
 concurrent clients, protocol negotiation and restart under pressure.
 Repeat the [stock load cases](247-stock-delivery.md) with installed ARM64
 services and real authorization. Verify zero unauthorized reads,
@@ -417,8 +488,18 @@ peaks across web, runtime and proxy. Synthetic delivery omits preview
 authorization and IPC.
 Measure temporary output and FD counts through disconnect and recovery.
 
-Bound constrained-browser peak memory and disk use over repeated near-256
-MiB logical Blobs, including decoder surfaces, backing storage and delayed
+Verify Settings authorization and persistence, damaged values, mixed
+versions, changes during IPC, stale tabs, downgrade under load and refusal
+with insufficient memory. Compare the same representative recordings
+across profiles, including high bitrates, late first frames and large
+end indexes. Report additional clips reaching sustained muted motion
+within deadlines and failures by cause. Require meaningful demonstrated
+compatibility gains to justify higher tiers. Revise and remeasure unsafe
+or ineffective mappings before shipping. Publish the qualified default,
+limits, host requirements and trade-offs in operator guidance.
+
+Bound constrained-browser peak memory and disk use over repeated logical
+Blobs near each profile ceiling (include the 256 MiB reference in lab tests), including decoder surfaces, backing storage and delayed
 reclamation. Verify real browser start, motion, silence and retirement on desktop
 and narrow layouts, including keyboard and touch Stop during autosave,
 fetch and decode, focus, announced errors, no late restart and retained
