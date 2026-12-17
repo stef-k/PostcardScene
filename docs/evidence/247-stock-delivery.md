@@ -105,3 +105,51 @@ rounded. These are differences of sampled maxima with noisy subprocess
 timing. The comparison itself grew during administration. Neither 8 MiB
 socket admission nor the proposed 32–64 MiB total increment is a ceiling.
 There was no matched direct baseline.
+
+## Repeated pressure and recovery
+
+Keep the same processes for six cycles. Each HTTPS cycle used 80 large
+starts over 20 seconds, GET every other start, then the same disconnect,
+four-second wait and three full retries with GETs. In 184 seconds, each
+cycle admitted three slow clients, returned 77 busy replies and completed
+all three retries. Busy p95 was 47.22 ms. All 258 authenticated GETs
+succeeded (61.15 ms p95, 151.82 ms maximum). The software endpoint
+received 138 ordered images with unchanged selection. The longest observed
+unchanged count spanned 1.34 s.
+
+| Cycle | Scope peak MiB | End MiB | Socket peak MiB | Peak server FDs |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 198.8 | 159.0 | 12.0 | 47 |
+| 2 | 222.0 | 172.7 | 10.3 | 43 |
+| 3 | 230.1 | 204.5 | 10.5 | 43 |
+| 4 | 231.7 | 199.2 | 10.3 | 43 |
+| 5 | 235.8 | 184.5 | 10.2 | 43 |
+| 6 | 239.7 | 186.5 | 10.4 | 44 |
+
+Socket charge returned to zero each cycle. No deleted-file bytes observed.
+End memory fell after cycle three but sampled peaks continued to rise.
+A nine-second write timeout and bounded body count do not establish an
+appliance memory limit. There is no matched 184-second control run.
+
+To isolate transport, replace the application with plain Flask returning
+a fixed small control response, omit runtime and playback and run six
+cycles of 48 large starts over 12 seconds, two seconds disconnected and
+three full retries as above. HTTPS scope peaks were 111.0, 119.5, 121.1,
+120.6, 121.9 and 121.3 MiB. Peak FDs stayed at 24. Direct peaks were
+100.6, 104.2, 113.7, 117.1, 116.6 and 127.4 MiB with at most 13 FDs.
+All 18 full retries per mode completed. Socket charges returned to zero
+each cycle. The final direct increase warranted a longer repetition check.
+
+In a fresh isolated direct run repeat 20 shorter cycles of eight large
+starts over two seconds, close, wait 150 ms, fully read one large retry,
+GET and pause 2.1 s. Each cycle admitted one slow body and refused seven.
+All 20 retries completed. Peaks stepped up from 82.5 MiB in cycle one
+to 127.6 in cycle eleven, then stayed between 130.5 and 131.1 MiB for
+the last nine. End socket charge was zero and end FD count 11 each time.
+
+These short runs demonstrate transport stability after warm-up under the
+specified loads. Require longer matched installed runs to resolve combined
+peak growth, include real IPC, reader and decoder costs, exercise service
+cgroup placement across restarts and set acceptance budgets. A software
+endpoint checks scheduled progression only. No physical display, browser
+preview, audio, live mount or installed privilege evidence here.
