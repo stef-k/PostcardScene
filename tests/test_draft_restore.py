@@ -20,6 +20,7 @@ from postcardscene.backup.files import DB_NAME, BackupError
 from postcardscene.catalog_reconciliation import reconcile_filesystem_source
 from postcardscene.persistence import Database
 from postcardscene.photo_drafts import Conflict, Drafts
+from postcardscene.settings import set_video_budget, video_policy
 from postcardscene.web import create_app
 
 
@@ -168,6 +169,7 @@ def test_restore_draft_authority(
     browser_state = capture_browser(
         database, root, draft.summary, monkeypatch, installation_secret
     )
+    set_video_budget(database, 256)
     archive = publish_snapshot(scratch, restorable)
     later = original.change(draft.summary, seconds="9")
     original.delete(later.summary)
@@ -191,6 +193,7 @@ def test_restore_draft_authority(
         engine.restore_archive(archive)
         assert capture.KEY.read_bytes() == (scratch / "session.key").read_bytes()
         restored = Database(capture.DATABASE)
+        assert video_policy(restored).mib == 256
         fresh = account(restored, policy)
         assert fresh.login not in logins
         logins.add(fresh.login)

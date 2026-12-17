@@ -193,3 +193,36 @@ def test_cec_enrollment_requires_protected_managed_config(tmp_path, monkeypatch)
     config.symlink_to(tmp_path / "indirect.py")
     with pytest.raises(OSError):
         load_runtime_config()
+
+
+def test_video_consent_is_bound_to_host_mode(tmp_path, monkeypatch):
+    config = tmp_path / "config.py"
+    managed_config_at(monkeypatch, config)
+    monkeypatch.setattr(configuration, "_require_root_owned", lambda info: None)
+    monkeypatch.setattr(
+        configuration.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=os.getgid())
+    )
+    config.write_text("TRUSTED_HOSTS=['frame.example']\n")
+    direct = load_runtime_config()["VIDEO_TRANSPORT"]
+    assert direct == "direct-loopback" and not configuration.video_approved(direct)
+    approval = tmp_path / "video-export"
+    approval.write_text("direct-loopback\n")
+    approval.chmod(0o640)
+    assert configuration.video_approved(direct)
+    lan = configuration.video_transport(
+        dict(WEB_BIND_HOST="0.0.0.0", WEB_ALLOW_INSECURE_REMOTE_HTTP=True)
+    )
+    assert lan == "direct-plaintext-lan" and not configuration.video_approved(lan)
+    tls = dict(
+        WEB_TRANSPORT_MODE="reverse_proxy_https", TRUSTED_HOSTS=["frame.example"]
+    )
+    approval.write_text("https-caddy-v1\n")
+    assert configuration.video_approved(configuration.video_transport(tls))
+    assert not configuration.video_approved(
+        configuration.video_transport(tls | dict(WEB_BIND_PORT=8090))
+    )
+    approval.chmod(0o644)
+    assert not configuration.video_approved("https-caddy-v1")
+    approval.rename(tmp_path / "file")
+    approval.symlink_to(tmp_path / "file")
+    assert not configuration.video_approved("https-caddy-v1")

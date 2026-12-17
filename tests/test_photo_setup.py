@@ -280,3 +280,19 @@ def test_video_windows(catalog, listener, monkeypatch):
     settings.set_video_budget(db, 64)
     with pytest.raises(video_ipc.Refused, match="changed"):
         video_ipc.fetch(folder, policy, monotonic() + 5, io.BytesIO())
+
+
+def test_video_rejects_truncated_or_trailing_packets():
+    import socket
+
+    from postcardscene.video_ipc import receive
+    from postcardscene.video_policy import resolve
+
+    for packets in ((b"too long", b"done"), (b"data",), (b"data", b"done", b"extra")):
+        sender, receiver = socket.socketpair(type=socket.SOCK_SEQPACKET)
+        with receiver, pytest.raises(ValueError):
+            with sender:
+                sender.sendall(b'{"format":"mp4","size":4}')
+                for part in packets:
+                    sender.sendall(part)
+            receive(receiver, resolve(128), monotonic() + 1, io.BytesIO().write)
