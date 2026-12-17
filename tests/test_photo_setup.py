@@ -226,3 +226,36 @@ def test_local_activation_capacity(catalog, listener, sizes, book):
     guided.show(book, target, guided.saved_review(book, target)[1])
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id == target
+
+
+def test_video_windows(catalog, listener, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    from postcardscene import video_ipc, settings
+    from postcardscene.photo_groups import Folder
+
+    db, _, root, *_ = catalog
+    listener.database = db
+    monkeypatch.setattr(
+        photo_listener.configuration, "video_approved", lambda mode: True
+    )
+    monkeypatch.setattr(
+        photo_listener.pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=os.getuid())
+    )
+    folder = Folder(None, "local_directory", str(root), True, None)
+    policy = settings.video_policy(db)
+    clip = root / "clip.MP4"
+    with clip.open("wb") as stream:
+        stream.write(b"0000ftyp")
+        stream.seek(8 << 20)
+        stream.write(b"end")
+    output = io.BytesIO()
+    assert video_ipc.fetch(folder, policy, monotonic() + 5, output) == (
+        "mp4",
+        clip.stat().st_size,
+    )
+    assert output.tell() == policy.head + policy.tail
+    assert output.getvalue().endswith(b"end")
+    settings.set_video_budget(db, 64)
+    with pytest.raises(video_ipc.Refused, match="changed"):
+        video_ipc.fetch(folder, policy, monotonic() + 5, io.BytesIO())

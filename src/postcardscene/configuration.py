@@ -1,5 +1,7 @@
 """Trusted operator Python configuration shared by control and runtime."""
 
+import grp
+import ipaddress
 import os
 import stat
 from pathlib import Path
@@ -26,7 +28,7 @@ def _execute_config(path, source):
     return {key: value for key, value in namespace.items() if key.isupper()}
 
 
-def _read_managed_file(path, limit):
+def _read_managed_file(path, limit, *, approval=False):
     # Pin every component so the bytes read are from the file we checked.
     directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -47,6 +49,11 @@ def _read_managed_file(path, limit):
             _require_root_owned(info)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise ValueError("Invalid managed runtime configuration file.")
+            if approval and (
+                stat.S_IMODE(info.st_mode) != 0o640
+                or info.st_gid != grp.getgrnam("postcardscene").gr_gid
+            ):
+                raise ValueError("Invalid export approval.")
             source = stream.read(limit + 1)
         if len(source) > limit:
             raise ValueError("Managed runtime configuration is too large.")
@@ -110,6 +117,7 @@ def load_runtime_config():
     if provision and not approved:
         cec = None
     return {
+        "VIDEO_TRANSPORT": video_transport(config) if managed else None,
         "PANEL_POWER_RUNTIME_ENABLED": enabled,
         "CEC_DEVICE": cec,
         "CEC_PROVISION_PLAYBACK": approved,
@@ -122,3 +130,47 @@ def load_runtime_config():
             "PLAYBACK_LAUNCH", os.environ.get("POSTCARDSCENE_PLAYBACK_LAUNCH", False)
         ),
     }
+
+
+def video_transport(config):
+    """Match the actual startup mode to a single host enrollment class."""
+    if os.environ.get("POSTCARDSCENE_CONFIG") != str(MANAGED_CONFIG):
+        return None
+    mode = config.get("WEB_TRANSPORT_MODE", "direct_http")
+    host = config.get("WEB_BIND_HOST", "127.0.0.1")
+    insecure = config.get("WEB_ALLOW_INSECURE_REMOTE_HTTP", False)
+    hosts = config.get("TRUSTED_HOSTS")
+    try:
+        _read_managed_file(MANAGED_CONFIG, 65536)
+        if mode == "direct_http":
+            if ipaddress.ip_address(host).is_loopback:
+                return "direct-loopback"
+            if insecure is True:
+                return "direct-plaintext-lan"
+        if (
+            mode == "reverse_proxy_https"
+            and host == "127.0.0.1"
+            and config.get("WEB_BIND_PORT", 8080) == 8080
+            and insecure is False
+            and isinstance(hosts, (tuple, list))
+            and len(hosts) == 1
+            and isinstance(hosts[0], str)
+            and not hosts[0].startswith(".")
+        ):
+            return "https-caddy-v1"
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def video_approved(transport):
+    if transport not in ("direct-loopback", "direct-plaintext-lan", "https-caddy-v1"):
+        return False
+    try:
+        return (
+            _read_managed_file(
+                MANAGED_CONFIG.with_name("video-export"), 32, approval=True
+            )
+            == (transport + "\n").encode()
+        )
+    except (OSError, KeyError, ValueError):
+        return False
