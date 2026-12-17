@@ -69,6 +69,11 @@ The [operator guide](composition.md#prepare-a-photo-presentation)
 describes the unified workspace delivered by #252. **Opening a folder
 only browses**. Add whole folders explicitly and mix them with exact picks.
 
+When [export is authorized](operations/runtime.md#original-video-samples-247),
+each acknowledged whole folder offers one muted sample. The same button
+becomes Stop during autosave, fetch and playback. Announce results inline.
+Keep photo review, removal and inactive Save independent of video.
+
 ### Interaction research
 
 These are comparisons of documented workflows, without hands-on usability

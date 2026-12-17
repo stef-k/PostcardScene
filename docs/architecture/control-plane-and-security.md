@@ -380,6 +380,24 @@ Cleanup failure requires runtime recovery and is never retried from Flask. Gener
 IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).
 See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
 
+## Folder video export (#247)
+
+The authenticated same-origin POST to /presentations/video takes only CSRF,
+draft identity, revision and ordinal with a 4 KiB input ceiling. Require
+[host consent](../operations/runtime.md#original-video-samples-247) before
+discovery. Resolve a whole folder in a short fresh draft read before and after
+IPC, including owner, session identity, Source instance and mounted conflicts.
+The private listener checks consent, installed web UID and current budget
+identity independently. Only the isolated reader opens media. One process-wide
+slot lasts through Waitress file-wrapper close. Refuse on contention, spacing,
+missing accounting or insufficient reserve before looking up the folder.
+The five-second operation includes the four-second runtime budget.
+Neither bound covers downstream drain. A slow reader can hold admission.
+
+Return only a no-store binary attachment after complete framed delivery,
+freshness checks and renewed authorization. Browser Stop cannot recall
+exported data. See [measurements and remaining gates](../evidence/247-implementation.md).
+
 ## Authentication, network exposure, and secrets
 
 Initial authentication should be simple and appropriate to a self-hosted appliance.
@@ -514,10 +532,11 @@ shared NAT clients share a budget and IP churn can evict histories. This is boun
 appliance abuse resistance, not distributed or Internet-scale protection.
 
 One response hook covers control/login/static/error responses with `nosniff`,
-`Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and Permissions-Policy
+`Referrer-Policy: no-referrer` (same-origin on HTTPS and the draft editor for CSRF and Origin checks), `X-Frame-Options: DENY`, and Permissions-Policy
 camera/microphone/geolocation/payment denials. CSP uses `default-src 'self'`,
 self-only scripts/styles/fonts/connections, `object-src 'none'`, `base-uri 'none'`,
 `frame-ancestors 'none'`, `form-action 'self'`, and no frames or workers.
+Only the draft editor GET permits `media-src blob:`.
 Images allow only self and `data:` for vendored Bootstrap's embedded SVG controls.
 The template inventory has no inline script/style/event handlers; first-party
 control.js and Bootstrap/CSS need no nonce, hash or unsafe-inline exception.

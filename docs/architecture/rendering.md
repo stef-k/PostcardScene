@@ -242,6 +242,17 @@ row-ID pagination here defines none of those behaviors. #72 owns file authority.
 #73–#75 inform active-player controls and audio. End-user playback is not
 implemented by #71. Physical claims remain gated by #66/#76.
 
+### Preparation-only sample (#247)
+
+The setup reader uses the pinned regular-file opener below with the selected
+folder's explicit storage kind, recursion and runtime roots. Walk up to 512
+entries, 16 levels and eight video candidates. Check mount continuity, literal
+descriptor path, inode, size and mtime around reads. A signature check filters
+obvious mismatches. Transfer whole small MP4s, fixed head and tail windows for
+larger MP4s or a WebM prefix. The editor reconstructs offsets with zero Blob
+slices. No renderer authority or playback changes. See the
+[delivery contract](../evidence/247-video-preview.md).
+
 ### Pinned video file authority (#72)
 
 Call `video_file.capture_video_source(session, selected)` in a short transaction

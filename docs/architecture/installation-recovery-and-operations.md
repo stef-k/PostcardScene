@@ -693,6 +693,10 @@ kill-pending worker. Successful scratch lifetime belongs to the restore caller.
 
 ### Guided identities and restore (#246)
 
+Revision `0017_video_budget` adds a constrained singleton integer for the
+preview budget, initially 128 MiB. Database restore carries this preference.
+The target host alone owns video-export consent outside the archive.
+
 Packaged revision `0016_photo_drafts` adds the draft table and a unique,
 non-null, immutable instance token on Source. It adds the column in place
 to preserve incoming foreign keys. A trigger rejects the SQLite migration

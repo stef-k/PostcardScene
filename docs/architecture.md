@@ -208,6 +208,11 @@ For guided setup #235 adds a separate [read-only photo socket](architecture/cont
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
 uses ordinary Sequence occurrences and existing Source authority. The setup
 socket supports approved local and already-mounted SMB/NFS folders (#245).
+#247 adds a separately [host-approved](operations/runtime.md#original-video-samples-247)
+video action on that socket. Selection, photo review and playback remain
+independent. The [trial limits](evidence/247-implementation.md) require
+qualification before deployment.
+
 The [unified picker](ui-design.md#prepare-photos-246-design) uses #251
 services to keep
 [durable unfinished configuration](architecture/control-plane-and-security.md#guided-draft-lifetime-246)

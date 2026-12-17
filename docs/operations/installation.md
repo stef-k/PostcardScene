@@ -658,6 +658,14 @@ and report a fixed category if cleanup is uncertain. No services are stopped and
 current config, DB, key or catalog state is replaced by preparation.
 
 
+## Video export and recovery
+
+New and upgraded systems have no export permission by default. Before restore
+or changes to transport or roots, stop both services and revoke
+[video export](runtime.md#original-video-samples-247). Never copy the approval
+file from another installation. Verify the restored budget and audit all
+approved storage before considering new local authorization.
+
 ## Managed same-version restore (#170)
 
 On an existing managed host, or after a clean installation of the **exact matching

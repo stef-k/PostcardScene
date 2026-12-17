@@ -249,6 +249,42 @@ is automatically moved or regenerated. #27 owns sensitive backup/restore of this
 secret and administrator DB state. These are software contracts, not evidence of
 installed two-UID operation or physical Raspberry Pi/network validation.
 
+## Original video samples (#247)
+
+**Experimental. Leave disabled outside qualification.** The Advanced video
+preview memory budget affects the next start. It reserves no memory and
+grants no access. See the [trial mappings and gaps](../evidence/247-implementation.md).
+Changing the budget during a read discards stale results. Already released
+bytes keep their original bounds. Busy or memory refusals can persist while
+responses drain or allocations remain resident. Retry manually later.
+
+Audit every approved root and writer. Any administrator or compromised
+session can repeatedly retrieve original windows from current and future
+roots before saving anything. Files can contain audio, location, unrelated
+bytes or entire recordings. Mute and Stop govern browser playback only.
+
+1. For secure access use one exact external trusted Host and one same-host
+   stock Caddy site with the [HTTP/1.1 profile](../evidence/247-stock-delivery.md#stock-profile).
+   Substitute the external name and address, port 443, trusted chain, protected
+   key and upstream 127.0.0.1:8080. Use reverse_proxy_https without insecure
+   opt-in. Disable request logs and suppress request-bearing diagnostics.
+   Validate forwarding, TLS trust and system.slice accounting for both
+   services and Caddy. Restart and revalidate after certificate changes.
+   No other proxy, cache, buffering layer or alternate route is covered.
+2. Keep direct HTTP on loopback. A remote direct bind requires
+   WEB_ALLOW_INSECURE_REMOTE_HTTP=True on a deliberately trusted private
+   LAN. Credentials, cookies and originals travel in plaintext. Never put
+   a proxy in front of direct mode or downgrade HTTPS for preview.
+3. For an isolated trial stop both services. As root create
+   `/etc/postcardscene/video-export` as root:postcardscene 0640 with exactly
+   one ASCII line ending in LF. Use `https-caddy-v1`, `direct-loopback` or
+   `direct-plaintext-lan` matching the actual deployment. Restart runtime
+   then web. The file attests operator verification. The application cannot
+   detect silent proxy changes.
+4. To revoke, stop web, remove the file and restart runtime then web.
+   Revoke before changing roots, transport or restoring. Exclude approval
+   from backups and provisioning. Previously delivered bytes cannot be recalled.
+
 ## Owned storage snapshot (#123)
 
 Authenticated **Overview** shows one **Owned storage** row for durable state
