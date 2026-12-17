@@ -696,6 +696,18 @@ kill-pending worker. Successful scratch lifetime belongs to the restore caller.
 Revision `0017_video_budget` adds a constrained singleton integer for the
 preview budget, initially 128 MiB. Database restore carries this preference.
 The target host alone owns video-export consent outside the archive.
+The web and runtime fragments select system-postcardscene.slice directly.
+The implicit slice needs no managed file, installation action or teardown.
+Graphics and backup stay outside it. The operator owns external Caddy.
+Preserve exact wheel assets and the sole permissions.conf per managed
+drop-in directory throughout the existing versioned lifecycle.
+
+Both services recheck transport, kernel boot ID, slice inode and inode
+plus change time of the active venv link and config.py. Service restarts
+preserve this identity. Committed activation replaces the link. Restore
+and raw rollback republish config. A pending update phase or unreadable
+identity disables export. Require fresh [local enrollment](../operations/runtime.md#original-video-samples-247)
+after invalidation. Never migrate approval.
 
 Packaged revision `0016_photo_drafts` adds the draft table and a unique,
 non-null, immutable instance token on Source. It adds the column in place

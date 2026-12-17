@@ -412,8 +412,10 @@ full current charges for capacity. Retain the largest predecessor allowance
 across web restarts and budget changes. Bound residuals at the persistent
 system-postcardscene.slice as well as the live owners. Check each service's
 additional demand and protect playback on the runtime, that slice,
-system.slice and host. Keep system.slice socket accounting as
-[measured separately](../evidence/247-implementation.md#trial-4-admission).
+system.slice and host. Charge sockets once at the maximum of
+system.slice, the dedicated slice and summed live owners. Missing or
+negative readings refuse admission. Simultaneous lag and overshoot
+remain [qualification risks](../evidence/247-implementation.md#trial-4-admission).
 Use a private anonymous mapping for the sample. Both hops distinguish tagged media
 from typed aborts and require peer shutdown after the terminal record.
 The five-second operation includes the four-second runtime budget.

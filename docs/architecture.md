@@ -211,6 +211,8 @@ socket supports approved local and already-mounted SMB/NFS folders (#245).
 #247 adds a separately [host-approved](operations/runtime.md#original-video-samples-247)
 video action on that socket. Trial admission requires a persistent systemd
 slice for the participating services so charges survive unit replacement.
+Packaged web and runtime units select the implicit slice. Trial consent
+is bound to the boot, slice and managed installation generation.
 Only the isolated qualification trial restricts
 video to remote browsers. Local administration remains available. Mixed
 use requires a [local-inclusive budget](architecture/control-plane-and-security.md#folder-video-export-247)

@@ -278,16 +278,16 @@ Require observable cgroup v2 and host pin counters and exclude untracked
 pinning in the lab. Dirty pages, locks, kernel costs and even unrelated
 pins may prevent starts. Check pressure and retry only after recovery.
 
-For this trial place web, runtime and, for HTTPS, stock Caddy together
-under `system.slice`. Use root-managed systemd drop-ins with
-`Slice=system-postcardscene.slice` in each service's `[Service]` section.
-Keep the slice active even when all units stop. Set `StopWhenUnneeded=no`
-in its `[Unit]` section and verify its cgroup inode survives service
-replacement. Apply before first video use after boot. Verify ControlGroup
-paths, memory accounting and limits after daemon reload and service restart.
-The packaged flat layout alone cannot admit video. If the slice was lost,
-placement changed or earlier charges are uncertain, keep export off until
-a fresh boot with stable placement. Ordinary administration is unaffected.
+Managed web and runtime services already specify
+`Slice=system-postcardscene.slice`. systemd creates this child of
+`system.slice` implicitly. Leave it active even with no members
+(default `StopWhenUnneeded=no`). Never edit managed units or their
+drop-ins. Only for HTTPS, the host operator must set the same
+`Slice=` in a `[Service]` drop-in for external `caddy.service`, reload
+systemd and restart Caddy before enrolling. Verify each participating
+unit's `ControlGroup` with `systemctl show` after restart. Each must
+be directly under `/system.slice/system-postcardscene.slice/`.
+Check memory accounting and limits. Reload alone cannot move processes.
 
 Audit every approved root and writer. Any administrator or compromised
 session can repeatedly retrieve original windows from current and future
@@ -306,16 +306,24 @@ bytes or entire recordings. Mute and Stop govern browser playback only.
    WEB_ALLOW_INSECURE_REMOTE_HTTP=True on a deliberately trusted private
    LAN. Credentials, cookies and originals travel in plaintext. Never put
    a proxy in front of direct mode or downgrade HTTPS for preview.
-3. For an isolated trial stop both services. As root create
-   `/etc/postcardscene/video-export` as root:postcardscene 0640 with exactly
-   one ASCII line ending in LF. Use `https-caddy-v1 trial-remote-video`,
-   `direct-loopback trial-remote-video` or
-   `direct-plaintext-lan trial-remote-video` matching the deployment. Restart runtime
-   then web. Old approvals are invalid. The application cannot
-   detect silent proxy changes.
+3. For an isolated trial, start from a clean boot with verified placement.
+   Stop web and runtime, leaving the slice active. Obtain the current
+   generation with `/opt/postcardscene/venv/bin/python -IB -c 'from postcardscene.configuration import video_generation; print(video_generation())'`.
+   As root create `/etc/postcardscene/video-export` as root:postcardscene
+   0640 with one LF-terminated ASCII line. Join the matching transport
+   (`https-caddy-v1`, `direct-loopback` or `direct-plaintext-lan`),
+   the literal `trial-remote-video` and that exact output with single spaces.
+   Restart runtime then web and verify placement again.
 4. To revoke, stop web, remove the file and restart runtime then web.
-   Revoke before changing video isolation, roots, transport or restoring. Exclude approval
+   Revoke before changing isolation, roots or transport and before
+   [maintenance](installation.md#video-export-and-recovery). Exclude approval
    from backups and provisioning. Previously delivered bytes cannot be recalled.
+
+Reboot, slice replacement or managed activation changes invalidate approval.
+If placement changed, the slice disappeared or history is uncertain,
+revoke and boot cleanly before reassessing isolation and enrolling again.
+Never regenerate approval automatically. Old approval formats fail closed.
+Silent proxy changes cannot be detected by the application.
 
 ## Owned storage snapshot (#123)
 

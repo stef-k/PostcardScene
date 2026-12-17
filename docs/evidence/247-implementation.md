@@ -4,6 +4,31 @@
 [accepted gates](247-video-preview.md#implementation-gates-after-review).
 The operator should leave export disabled. The database starts at 128 MiB.
 
+## Managed placement correction
+
+Reproduced [the deployment blocker](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6398651949)
+on the original validators. Simulated loaded units passed with canonical
+drop-ins. Adding slice.conf yielded `managed_service_authority_invalid`
+and `restore_host_invalid`. Both validators remain unchanged. The packaged
+web and runtime fragments now select the implicit slice. See
+[maintenance](../operations/installation.md#video-export-and-recovery)
+and [trial enrollment](../operations/runtime.md#original-video-samples-247).
+
+On Linux x86-64 three transient systemd user services stood in for the
+owners. The implicit slice had StopWhenUnneeded=no. Inode 20506 survived
+restart, stopping all three, daemon reload and replacement with new
+service cgroups. Explicit stop and recreation produced 20953. In a separate
+run with real boot and cgroup observations, mapped paths and simulated
+file ownership, video_approved stayed true through service restart and
+idle on 21446, then refused loss and replacement at 21585. No host reboot
+or installed ARM64 inference. File fixtures exercised changed boot ID,
+pending phase, active link replacement and config republication.
+
+With a simulated stale zero at system.slice, 4 MiB at the slice or
+2 MiB each at web and Caddy now refuse 128. Use the maximum across
+both ancestors and summed live sockets. Concurrent lag can still hide
+pressure. Shared-slice contention needs installed playback qualification.
+
 ## Trial 6 accounting
 
 Reproduced [the blocked review](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6398237415)
