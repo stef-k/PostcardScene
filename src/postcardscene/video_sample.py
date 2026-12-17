@@ -10,7 +10,7 @@ from postcardscene.filesystem_source import (
     classify_media_candidate,
     validate_source,
 )
-from postcardscene.photo_sample import ReadBudget, Folder
+from postcardscene.photo_sample import Folder, ReadBudget
 
 
 def _choose(folder, fd, policy):

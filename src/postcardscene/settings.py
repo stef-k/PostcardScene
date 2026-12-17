@@ -7,9 +7,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from postcardscene.video_policy import DEFAULT, PROFILES, resolve
 from postcardscene.domain import Sequence
 from postcardscene.persistence import Base, Database, DatabaseError
+from postcardscene.video_policy import DEFAULT, PROFILES, resolve
 
 
 class ApplicationSettings(Base):

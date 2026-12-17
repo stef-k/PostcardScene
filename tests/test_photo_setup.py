@@ -231,7 +231,8 @@ def test_local_activation_capacity(catalog, listener, sizes, book):
 def test_video_windows(catalog, listener, monkeypatch):
     import os
     from types import SimpleNamespace
-    from postcardscene import video_ipc, settings
+
+    from postcardscene import settings, video_ipc
     from postcardscene.photo_groups import Folder
 
     db, _, root, *_ = catalog

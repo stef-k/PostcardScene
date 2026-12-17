@@ -48,7 +48,7 @@ def receive(source, policy, deadline, write, peer=None, stopping=lambda: False):
 
     header = read(1024)
     status = decode_packet(header)
-    if type(status) != dict:
+    if type(status) is not dict:
         raise ValueError
     if set(status) == {"error"} and status["error"] in ERRORS:
         if read(1):

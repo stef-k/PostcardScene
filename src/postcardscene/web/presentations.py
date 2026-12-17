@@ -33,6 +33,7 @@ from postcardscene.photo_drafts import (
 )
 from postcardscene.presentations import ConfirmationError, review_saved
 from postcardscene.settings import read_playback_settings
+from postcardscene.web import video_preview
 from postcardscene.web.composition_forms import database, database_error
 from postcardscene.web.photo_editor import ERRORS, editor
 
@@ -177,6 +178,8 @@ def edit(identity):
         )
     return render_template(
         "presentation_edit.html",
+        video_enabled=video_preview.approved(),
+        video_policy=video_preview.editor_policy(book.database),
         draft=draft,
         selected=selected,
         roots=book.policy.allowed_roots,
@@ -218,3 +221,9 @@ def review(identity):
         reason=reason or saved.reason,
         marker=marker,
     )
+
+
+@presentations.post("/video")
+@login_required
+def video():
+    return video_preview.preview(drafts())

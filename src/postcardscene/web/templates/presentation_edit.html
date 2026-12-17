@@ -6,7 +6,7 @@
 <p>Selected when opened · <strong>{{ selected or 'None' }}</strong> · Playback unverified</p>
 {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
 <noscript>Enable JavaScript for browsing and autosave.</noscript>
-<div id="workspace" data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">
+<div id="workspace" data-draft="{{ draft.summary.id }}" data-video-url="{{ url_for('.video') }}" data-policy='{{ video_policy|tojson }}' data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">
   <nav class="sticky-top bg-body py-2 border-bottom mb-3 d-flex gap-2 flex-wrap align-items-center" aria-label="Photo workspace">
     <button class="btn btn-theme" id="toggle" aria-controls="selection" aria-expanded="true">Selection · <span id="counts" aria-live="polite">{{ content.groups|length }} groups</span></button>
     <a class="btn btn-theme px-2" href="#browse">Browse</a>

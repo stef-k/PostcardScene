@@ -445,3 +445,51 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     assert "No eligible picks" not in response.text
     assert "Selected for the frame · playback unverified" in response.text
     assert snapshot(db, target)[1].active_sequence_id == target
+
+
+def test_video_preserves_review(journey, monkeypatch):
+    import os
+    from types import SimpleNamespace
+
+    from waitress.buffers import ReadOnlyFileBasedBuffer
+
+    from postcardscene.runtime import photo_listener
+    from postcardscene.web import video_preview
+
+    client, post, db, host, _, a, _ = journey
+    clip = b"0000ftyp" + bytes(90000)
+    (a / "video.mp4").write_bytes(clip)
+    url, page = preview(post, draft(a))
+    data = dict(
+        draft=url.split("/")[-1],
+        revision=page.json["revision"],
+        index="0",
+        csrf_token=field(client.get("/presentations"), "csrf_token"),
+    )
+
+    def start_video(**headers):
+        return client.post(
+            "/presentations/video",
+            data=data,
+            headers={"Origin": "http://localhost", **headers},
+            environ_overrides={"wsgi.file_wrapper": ReadOnlyFileBasedBuffer},
+        )
+
+    assert start_video().status_code == 403
+    monkeypatch.setattr(
+        photo_listener.configuration, "video_approved", lambda mode: True
+    )
+    monkeypatch.setattr(
+        photo_listener.pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=os.getuid())
+    )
+    monkeypatch.setattr(video_preview, "_headroom", lambda policy: True)
+    monkeypatch.setattr(video_preview, "_next_start", 0)
+    assert start_video(Range="bytes=0-1").status_code == 400
+    assert start_video(Origin="https://elsewhere").status_code == 400
+    response = start_video()
+    assert response.status_code == 200, response.data
+    assert start_video().json == {"error": "busy"}
+    assert response.data == clip
+    response.close()
+    assert not video_preview._slot.locked()
+    assert convert(post, url, page).json["url"]

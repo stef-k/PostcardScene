@@ -1,19 +1,20 @@
 """Read-only photo setup. No panel messages or playback resources."""
 
 import json
+import pwd
 import socket
 import struct
-import pwd
-from sqlalchemy.exc import SQLAlchemyError
-from postcardscene import configuration, video_ipc
-from postcardscene.settings import video_policy
-from postcardscene.persistence import DatabaseError
-from postcardscene.panel_client import decode_packet
 from multiprocessing import get_context
 from time import monotonic
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from postcardscene import configuration, video_ipc
+from postcardscene.panel_client import decode_packet
+from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import REPLY_LIMIT, REQUEST_LIMIT, SOCKET_PATH
 from postcardscene.runtime.private_listener import PrivateListener
+from postcardscene.settings import video_policy
 
 # 2,048 exact names in eights plus one partial or whole batch per group.
 MAX_PACKETS = 272

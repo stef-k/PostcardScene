@@ -36,6 +36,15 @@
       {% endfor %}
     </details>
   {% else %}<p>All photos · {{ 'Including subfolders' if folder.recursive else 'This folder only' }} · New photos after refresh</p>{% endif %}
+  {% if group.picks is none and i not in draft.conflicts %}
+    <div data-sample>
+      {% if video_enabled %}
+      <p>Only photos play on the frame. Preview sends original bytes, possibly a whole file with sound and location data. Anyone receiving it can keep it after Stop.</p>
+      <button type="button" class="btn btn-theme" data-video aria-label="Preview one video muted in {{ folder.path }}">Preview one video muted</button>
+      <p role="status"></p>
+      {% else %}<p>Video preview unavailable. Host approval and a supported installation are required. Only photos play on the frame.</p>{% endif %}
+    </div>
+  {% endif %}
   <div class="d-flex flex-wrap gap-2">
     <button class="btn btn-theme" data-open aria-label="Open group {{ i+1 }} {{ folder.path }}">Open</button>
     <button class="btn btn-theme" data-remove aria-label="Remove group {{ i+1 }} {{ folder.path }}">Remove group</button>

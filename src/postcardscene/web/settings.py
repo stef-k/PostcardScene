@@ -18,16 +18,15 @@ from wtforms.validators import InputRequired, NumberRange, ValidationError
 from postcardscene import domain as d
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import (
-    video_policy,
-    set_video_budget,
     get_playback_settings,
     get_timezone,
     set_active_sequence,
     set_default_scene_dwell,
     set_timezone,
+    set_video_budget,
     validate_timezone,
+    video_policy,
 )
-
 from postcardscene.video_policy import PROFILES
 
 

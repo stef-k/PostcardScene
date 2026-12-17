@@ -61,6 +61,8 @@ def create_app(
     def photo_form_limit():
         if request.endpoint == "presentations.edit" and request.method == "POST":
             request.max_content_length = 480 * 1024
+        if request.endpoint == "presentations.video":
+            request.max_content_length = 4096
 
     init_auth(app)
     app.register_blueprint(control)

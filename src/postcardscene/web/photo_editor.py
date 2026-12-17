@@ -11,6 +11,7 @@ from postcardscene.photo_drafts import Conflict, StorageError, approved
 from postcardscene.photo_groups import Folder, Group, mounted_conflicts
 from postcardscene.photo_overlap import Binding, Comparison, GroupFailure, effective
 from postcardscene.presentations import ConfirmationError
+from postcardscene.web.video_preview import approved as video_enabled
 
 ERRORS = {
     "no_picks": "No eligible picks. Check for missing, renamed or unsupported photos. Restore the original names or change your choices.",
@@ -145,6 +146,7 @@ def selection(draft, pairs=()):
         unresolved=sum(not p.resolved for p in pairs),
         html=render_template(
             "photo_selection.html",
+            video_enabled=video_enabled(),
             draft=draft,
             order=[i for i, _ in selected],
             comparisons=[comparison(rows, pairs, p) for p in pairs],
