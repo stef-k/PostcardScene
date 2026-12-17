@@ -209,7 +209,9 @@ The [grouped photo service](architecture/composition-and-catalog.md#grouped-phot
 uses ordinary Sequence occurrences and existing Source authority. The setup
 socket supports approved local and already-mounted SMB/NFS folders (#245).
 #247 adds a separately [host-approved](operations/runtime.md#original-video-samples-247)
-video action on that socket. Only the isolated qualification trial restricts
+video action on that socket. Trial admission requires a persistent systemd
+slice for the participating services so charges survive unit replacement.
+Only the isolated qualification trial restricts
 video to remote browsers. Local administration remains available. Mixed
 use requires a [local-inclusive budget](architecture/control-plane-and-security.md#folder-video-export-247)
 and local setup uses #239's supervised browser.

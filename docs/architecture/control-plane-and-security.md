@@ -406,11 +406,13 @@ ownership and confirmed teardown of #239's runtime-supervised ephemeral
 browser may narrow that allowance. Preserve outstanding charges on uncertain
 exit or restart. Keep the same authenticated workflow and local-only entry.
 
-The [trial accounting](../evidence/247-implementation.md#trial-5-accounting)
+The [trial accounting](../evidence/247-implementation.md#trial-6-accounting)
 separates clean Linux file cache from the incremental limit while retaining
 full current charges for capacity. Retain the largest predecessor allowance
-across web restarts and budget changes. Check each service's additional
-demand and protect playback on the runtime, system.slice and host as
+across web restarts and budget changes. Bound residuals at the persistent
+system-postcardscene.slice as well as the live owners. Check each service's
+additional demand and protect playback on the runtime, that slice,
+system.slice and host. Keep system.slice socket accounting as
 [measured separately](../evidence/247-implementation.md#trial-4-admission).
 Use a private anonymous mapping for the sample. Both hops distinguish tagged media
 from typed aborts and require peer shutdown after the terminal record.

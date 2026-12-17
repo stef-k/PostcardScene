@@ -271,12 +271,23 @@ TLS, a namespace and the approval file cannot prove placement or history.
 If local video is possible or earlier samples may still be held locally,
 leave export off. Mixed use awaits #239 and local-inclusive qualification.
 
-[Trial accounting](../evidence/247-implementation.md#trial-5-accounting)
+[Trial accounting](../evidence/247-implementation.md#trial-6-accounting)
 allows clean file cache outside the incremental budget. It can still
 consume service headroom and delay playback. Do not drop caches to retry.
 Require observable cgroup v2 and host pin counters and exclude untracked
 pinning in the lab. Dirty pages, locks, kernel costs and even unrelated
 pins may prevent starts. Check pressure and retry only after recovery.
+
+For this trial place web, runtime and, for HTTPS, stock Caddy together
+under `system.slice`. Use root-managed systemd drop-ins with
+`Slice=system-postcardscene.slice` in each service's `[Service]` section.
+Keep the slice active even when all units stop. Set `StopWhenUnneeded=no`
+in its `[Unit]` section and verify its cgroup inode survives service
+replacement. Apply before first video use after boot. Verify ControlGroup
+paths, memory accounting and limits after daemon reload and service restart.
+The packaged flat layout alone cannot admit video. If the slice was lost,
+placement changed or earlier charges are uncertain, keep export off until
+a fresh boot with stable placement. Ordinary administration is unaffected.
 
 Audit every approved root and writer. Any administrator or compromised
 session can repeatedly retrieve original windows from current and future

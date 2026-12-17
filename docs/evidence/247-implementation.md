@@ -4,6 +4,74 @@
 [accepted gates](247-video-preview.md#implementation-gates-after-review).
 The operator should leave export disabled. The database starts at 128 MiB.
 
+## Trial 6 accounting
+
+Reproduced [the blocked review](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6398237415)
+at `a7af6d4075873876afc591aadf5ba265542ce0ec`. Linux 7.0.0-44 x86-64,
+ext4, temporary systemd user services in one surviving slice. Feed real
+service and slice counters and host pin totals to `_headroom`. Map system
+paths and web membership to those units and select HTTPS. Use Python
+ballast for web and Caddy, a counting sink for `sample_video` and 800/900
+MiB service high/max. This isolates accounting from transport and IPC.
+
+1. Sync a fresh 18 MiB MP4-signature file, advise DONTNEED only on it,
+   read with 512 and require 18 MiB plus done. All 18 MiB inactive file,
+   128 admitted. From outside the slice map shared and mlock the file.
+   With 17.875 MiB unevictable, 128 refused before and after removing
+   32 MiB unrelated sibling ballast.
+2. Hold the lock, stop runtime, verify cgroup disappearance and recreate
+   the same unit without rereading. Inode 17057 became 17101. Service file
+   and unevictable both zero. Parent still reported 18 MiB file and
+   17.875 MiB unevictable. **Trial 5 incorrectly admitted 128.**
+
+### Stable accounting boundary
+
+Require [persistent placement](../operations/runtime.md#original-video-samples-247)
+under system.slice for this isolated trial. Use one system-postcardscene.slice
+for web, runtime and participating Caddy. No additional process. The flat
+layout refuses video. Charging all system.slice residuals would have
+included about 50 MiB kernel and 45 MiB shmem here, far beyond the
+4 MiB HTTPS default margin. Never subtract an estimated idle cost.
+
+Take the greater of the hierarchical reading and summed live readings
+separately for kernel, dirty, writeback, unevictable, off-list file and
+swap. Bound off-list by at least shmem since shmem normally sits outside
+the file LRUs. A lock may cover anonymous pages, so retain possible
+overlap with off-list file. Keep trial 5's clean-cache exception, pins,
+retention and service ceilings. Check full current at both limits on
+each service and both ancestors. Keep system.slice sockets and host
+availability. Bump policy identity so mixed versions reject starts.
+
+### Corrected recreation and pressure run
+
+Repeat with 55/24/75 MiB ballast in web/proxy/runtime, real host availability
+and outer system.slice socket and capacity readings. The user slice models
+the nested slice, with no actual system-service installation.
+
+- Clean 128 admitted with 214.906 MiB parent anonymous and 1.051 MiB
+  kernel. Locked 128 refused through sibling release and runtime
+  replacement (18266 to 18310). Stop **all** test services and verify
+  the slice inode survives. Recreate all three. Still 17.875 MiB locked,
+  128 refused and 512 fit. After munlock and unmap, zero unevictable
+  and 18 MiB inactive file, 128 admitted.
+- Restart the reader, deliver 18 MiB at 512, then twice check 128 and
+  deliver 6 MiB plus done with over two seconds between checks. Parent
+  anonymous about 177 MiB, kernel 0.871 MiB. No global cache drop.
+- Set slice high/max to 800/900 MiB and touch 230 MiB more in a sibling.
+  Both refused. The first heavier run unexpectedly still refused after
+  release. Repeated with current measured at 195.828 MiB after release,
+  leaving less than the required 608 MiB at high for 128. Raising only
+  trial high to 840 MiB restored admission. A lighter run recovered
+  without changing limits. This tests capacity refusal, not sustained load.
+
+Counters can lag and are sampled separately. The gate cannot establish
+slice history after removal. Keep placement stable since boot. Simulated
+tests cover dirty, writeback, kernel, shmem, swap and off-list residuals
+after replacement. Only the lock case demonstrates real surviving file
+charges here. No profile qualified. Installed ARM64 sustained pressure,
+actual UID and deployment boundaries, physical playback, browser resource
+qualification and #237 integrated acceptance remain open.
+
 ## Trial 5 accounting
 
 [Review at 417b8ee](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6397748928)
