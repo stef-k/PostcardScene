@@ -163,8 +163,10 @@ class PhotoListener(PrivateListener):
             video_ipc.receive(parent, policy, deadline, send, client, stopping)
         except video_ipc.Refused as error:
             send(json.dumps({"error": str(error)}).encode())
+        except MemoryError:
+            send(b'{"error":"memory"}')
         except TimeoutError:
-            client.sendall(b'{"error":"timeout"}')
+            client.send(b'{"error":"timeout"}', socket.MSG_DONTWAIT)
 
     def _reply(self, parent, deadline):
         while not self.stop_event.is_set() and not self._closed.is_set():

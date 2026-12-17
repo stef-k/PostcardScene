@@ -18,7 +18,7 @@ class VideoPolicy:
 
     @property
     def identity(self):
-        return f"trial2-{self.mib}"
+        return f"trial3-{self.mib}"
 
     @property
     def browser(self):
@@ -28,8 +28,12 @@ class VideoPolicy:
 
     @property
     def admission_bytes(self):
-        # Trial reader allowance plus transient sample and delivery copies.
-        return 58 * MIB + 4 * (self.head + self.tail)
+        # Placement is unknown even on forwarded connections. Include a local
+        # decoder and fetch/Blob copies in addition to reader and delivery.
+        sample = self.head + self.tail
+        server = 58 * MIB + 4 * sample
+        browser = 128 * MIB + 2 * sample
+        return server + browser
 
     def windows(self, format, size):
         if type(size) is not int or not 0 < size <= self.ceiling:

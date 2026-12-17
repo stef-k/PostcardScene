@@ -77,7 +77,7 @@ def _read(folder, policy, send):
                 ):
                     return "unsupported"
                 send(json.dumps(dict(format=format, size=size)).encode())
-            send(data)
+            send(b"\0" + data)
         _check_pin(folder, relative, info, fd)
         folder.recheck_root()
         folder.budget.refresh_mounts()
@@ -94,8 +94,14 @@ def sample_video(connection, roots, request, policy):
         folder = Folder(roots, kind, config, ReadBudget())
         folder.has_video = False
         error = _read(folder, policy, connection.sendall)
+    except TimeoutError:
+        error = "timeout"
     except MemoryError:
         error = "memory"
     except (OSError, ValueError, TypeError, SourceUnavailable):
         error = "storage"
-    connection.sendall(json.dumps({"error": error}).encode() if error else b"done")
+    try:
+        connection.sendall(json.dumps({"error": error}).encode() if error else b"done")
+    except BrokenPipeError:
+        # The listener already retired this request.
+        return

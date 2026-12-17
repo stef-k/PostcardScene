@@ -288,7 +288,11 @@ def test_video_rejects_truncated_or_trailing_packets():
     from postcardscene.video_ipc import receive
     from postcardscene.video_policy import resolve
 
-    for packets in ((b"too long", b"done"), (b"data",), (b"data", b"done", b"extra")):
+    for packets in (
+        (b"too long", b"done"),
+        (b"\0data",),
+        (b"\0data", b"done", b"extra"),
+    ):
         sender, receiver = socket.socketpair(type=socket.SOCK_SEQPACKET)
         with receiver, pytest.raises(ValueError):
             with sender:
@@ -296,3 +300,76 @@ def test_video_rejects_truncated_or_trailing_packets():
                 for part in packets:
                     sender.sendall(part)
             receive(receiver, resolve(128), monotonic() + 1, io.BytesIO().write)
+
+
+@pytest.mark.parametrize("refusal", [True, False])
+@pytest.mark.parametrize("extra", [False, True])
+def test_video_empty_record_is_not_closure(refusal, extra):
+    import socket
+
+    from postcardscene.video_ipc import receive
+    from postcardscene.video_policy import resolve
+
+    sender, receiver = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with sender, receiver, pytest.raises(ValueError):
+        if refusal:
+            sender.send(b'{"error":"storage"}')
+        else:
+            sender.send(b'{"format":"mp4","size":4}')
+            sender.send(b"\0data")
+            sender.send(b"done")
+        sender.send(b"")
+        if extra:
+            sender.send(b"X")
+            sender.shutdown(socket.SHUT_WR)
+        receive(receiver, resolve(128), monotonic() + 1, io.BytesIO().write)
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_video_residual_admission(monkeypatch, restart):
+    from pathlib import Path
+
+    from flask import Flask
+
+    from postcardscene.video_policy import MIB, resolve
+    from postcardscene.web import video_preview
+
+    charges = {
+        "web.service": 60,
+        "postcardscene-runtime.service": 90,
+        "caddy.service": 30,
+        "user.slice": 10,
+    }
+    total = 1000
+
+    def counter(path):
+        unit = path.parent.name
+        if path.name == "cgroup":
+            return "0::/system.slice/web.service"
+        if path.name == "meminfo":
+            return "MemAvailable: 4000000 kB"
+        if path.name == "memory.stat":
+            anon = total if unit == "system.slice" else charges[unit]
+            return f"anon {anon * MIB}\nshmem 0\nsock 0"
+        if path.name == "memory.current":
+            return str(charges.get(unit, total) * MIB)
+        if path.name == "memory.swap.current":
+            return "0"
+        return "max"
+
+    app = Flask(__name__)
+    app.extensions["video_transport"] = "https-caddy-v1"
+    monkeypatch.setattr(Path, "read_text", counter)
+    with app.app_context():
+        assert video_preview._headroom(resolve(512))
+        charges["caddy.service"] += 75
+        if restart:
+            total += 75
+            # A fresh web process has no earlier observations.
+            monkeypatch.setattr(video_preview, "_floor", None, raising=False)
+        # Otherwise unrelated services freed the same amount.
+        assert not video_preview._headroom(resolve(512))
+        assert not video_preview._headroom(resolve(64))
+        charges["caddy.service"] -= 75
+        charges["user.slice"] += 75
+        assert not video_preview._headroom(resolve(512))

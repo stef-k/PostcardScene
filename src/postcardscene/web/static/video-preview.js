@@ -15,6 +15,10 @@ const messages = {
 };
 let active;
 
+export function previewActive() {
+  return Boolean(active);
+}
+
 function label(attempt, text) {
   attempt.button.textContent = text;
   attempt.button.setAttribute("aria-label", text + " in " + attempt.row.path);
@@ -137,7 +141,6 @@ export function readyVideo(revision, pending, failed) {
   if (button !== a.button) {
     a.button = button;
     label(a, "Stop");
-    button.focus({preventScroll:true});
   }
   if (pending) return;
   a.sent = true;

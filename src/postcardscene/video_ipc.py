@@ -37,7 +37,9 @@ def _receive(source, maximum, deadline, peer, stopping):
             raise ConnectionError
         if source in ready:
             data, _, flags, _ = source.recvmsg(maximum)
-            if flags or monotonic() >= deadline:
+            if monotonic() >= deadline:
+                raise TimeoutError
+            if flags:
                 raise ValueError
             return data
 
@@ -46,14 +48,26 @@ def receive(source, policy, deadline, write, peer=None, stopping=lambda: False):
     def read(limit):
         return _receive(source, limit, deadline, peer, stopping)
 
-    header = read(1024)
-    status = decode_packet(header)
-    if type(status) is not dict:
-        raise ValueError
-    if set(status) == {"error"} and status["error"] in ERRORS:
+    def closure():
+        # Linux attaches credentials to every record, even an empty one.
+        # With no ancillary buffer that sets MSG_CTRUNC. Only EOF has no flags.
+        source.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
         if read(1):
             raise ValueError
-        raise Refused(status["error"])
+
+    def status_packet(packet):
+        if len(packet) > 1024:
+            raise ValueError
+        status = decode_packet(packet)
+        if type(status) is not dict:
+            raise ValueError
+        if set(status) == {"error"} and status["error"] in ERRORS:
+            closure()
+            raise Refused(status["error"])
+        return status
+
+    header = read(1024)
+    status = status_packet(header)
     if set(status) != {"format", "size"}:
         raise ValueError
     format, size = status["format"], status["size"]
@@ -61,22 +75,18 @@ def receive(source, policy, deadline, write, peer=None, stopping=lambda: False):
     if peer:
         write(header)
     for _, length in policy.packets(format, size):
-        data = read(length)
-        if len(data) != length:
+        packet = read(max(length + 1, 1024))
+        if not packet.startswith(b"\0"):
+            status_packet(packet)
             raise ValueError
-        write(data)
+        if len(packet) != length + 1:
+            raise ValueError
+        write(packet if peer else packet[1:])
     terminal = read(1024)
-    if read(1):
-        raise ValueError
     if terminal != b"done":
-        status = decode_packet(terminal)
-        if (
-            isinstance(status, dict)
-            and set(status) == {"error"}
-            and status["error"] in ERRORS
-        ):
-            raise Refused(status["error"])
+        status_packet(terminal)
         raise ValueError
+    closure()
     if peer:
         write(b"done")
     return format, size
@@ -99,4 +109,7 @@ def fetch(folder, policy, deadline, buffer):
         client.connect(photo_client.SOCKET_PATH)
         client.settimeout(min(0.25, photo_client._remaining(deadline)))
         client.sendall(packet)
-        return receive(client, policy, deadline, buffer.write)
+        try:
+            return receive(client, policy, deadline, buffer.write)
+        except ValueError:
+            raise Refused("runtime") from None

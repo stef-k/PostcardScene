@@ -492,6 +492,24 @@ def test_video_preserves_review(journey, monkeypatch):
     assert response.data == clip
     response.close()
     assert not video_preview._slot.locked()
+    from functools import partial
+
+    with monkeypatch.context() as faults:
+        for failure, cause, size in [
+            (OSError, "storage", 140008),
+            (TimeoutError, "timeout", 65538),
+            (MemoryError, "memory", 65555),
+        ]:
+            (a / "video.mp4").write_bytes(clip[:8] + bytes(size - 8))
+            faults.setattr(
+                photo_listener,
+                "_worker",
+                partial(failing_video_worker, failure=failure),
+            )
+            faults.setattr(video_preview, "_next_start", 0)
+            refused = start_video()
+            assert refused.json == {"error": cause}
+            assert not video_preview._slot.locked()
     from postcardscene.settings import set_video_budget
 
     fetch = video_preview.video_ipc.fetch
@@ -506,3 +524,20 @@ def test_video_preserves_review(journey, monkeypatch):
     assert start_video().json == {"error": "changed"}
     assert not video_preview._slot.locked()
     assert convert(post, url, page).json["url"]
+
+
+def failing_video_worker(connection, roots, video, *, failure):
+    import os
+    from unittest.mock import patch
+
+    from postcardscene.runtime.photo_listener import _worker
+
+    read = os.pread
+
+    def fail_second(fd, length, offset):
+        if offset:
+            raise failure
+        return read(fd, length, offset)
+
+    with patch("os.pread", fail_second):
+        _worker(connection, roots, video)

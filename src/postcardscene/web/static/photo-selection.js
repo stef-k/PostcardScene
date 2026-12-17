@@ -1,3 +1,5 @@
+import {previewActive} from "./video-preview.js";
+
 const selection = document.querySelector("#selection");
 const toggle = document.querySelector("#toggle");
 const choices = document.querySelector("#choices");
@@ -27,7 +29,7 @@ toggle.onclick = () => {
   if (!selection.hidden && narrow.matches) back();
   else reveal(selection);
 };
-narrow.onchange = () => expand(!narrow.matches);
+narrow.onchange = () => expand(!narrow.matches || previewActive());
 expand(!narrow.matches);
 
 function page(group, number) {
@@ -91,7 +93,15 @@ export function render(data, folder) {
   }
   checks(folder);
   count(data.folders, data.count);
-  if (index >= 0) {
+  if (active.matches("[data-video]")) {
+    const next = groupAt(group.dataset, false, group.dataset.recursive === "1");
+    const button = next?.querySelector("[data-video]");
+    if (button && next.id === group.id) {
+      button.parentElement.querySelector("[role=status]").textContent =
+        active.parentElement.querySelector("[role=status]").textContent;
+      button.focus({preventScroll:true});
+    } else selection.focus();
+  } else if (index >= 0) {
     const buttons = choices.querySelectorAll(controls);
     const next = buttons[Math.min(index, buttons.length - 1)];
     if (next?.dataset.photo) {

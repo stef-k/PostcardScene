@@ -16,7 +16,6 @@ from postcardscene.video_policy import MIB
 
 _slot = threading.Lock()
 _next_start = 0
-_floor = None
 SYSTEM = Path("/sys/fs/cgroup/system.slice")
 
 
@@ -40,7 +39,6 @@ def editor_policy(database):
 
 
 def _headroom(policy):
-    global _floor
     prefix = "0::/system.slice/"
     membership = Path("/proc/self/cgroup").read_text().strip()
     if not membership.startswith(prefix):
@@ -52,14 +50,17 @@ def _headroom(policy):
         line.split() for line in (SYSTEM / "memory.stat").read_text().splitlines()
     )
     sockets = int(stats["sock"])
-    anon = int(stats["anon"])
-    if not 0 <= sockets < policy.socket_limit or anon <= 0:
+    if not 0 <= sockets < policy.socket_limit:
         return False
-    _floor = min(_floor or anon, anon)
     budget = policy.mib * MIB
-    # Charge all growth in the shared slice, including allocator retention.
-    if anon - _floor + sockets + policy.admission_bytes > budget:
-        return False
+    services = [group, "postcardscene-runtime.service"]
+    if current_app.extensions["video_transport"] == "https-caddy-v1":
+        services.append("caddy.service")
+    # Charge outstanding allocations in full. No baseline can prove which
+    # bytes retired across service restarts or unrelated reclamation.
+    scopes = [SYSTEM / service for service in services]
+    scopes.append(SYSTEM.parent / "user.slice")
+    charge = policy.admission_bytes + sockets
     reserve = configuration.VIDEO_PLAYBACK_RESERVE
     available = next(
         line
@@ -68,11 +69,17 @@ def _headroom(policy):
     )
     if int(available.split()[1]) * 1024 < budget + reserve:
         return False
-    services = [group, "postcardscene-runtime.service"]
-    if current_app.extensions["video_transport"] == "https-caddy-v1":
-        services.append("caddy.service")
-    for path in [SYSTEM, *(SYSTEM / service for service in services)]:
+    for path in [SYSTEM, *scopes]:
         current = int((path / "memory.current").read_text())
+        if current <= 0:
+            return False
+        if path != SYSTEM:
+            swap = int((path / "memory.swap.current").read_text())
+            if swap < 0:
+                return False
+            charge += current + swap
+            if charge > budget:
+                return False
         for name in ("memory.max", "memory.high"):
             limit = (path / name).read_text().strip()
             if limit != "max" and int(limit) - current < budget + reserve:
@@ -119,7 +126,7 @@ def _export(book, buffer, deadline):
         raise TimeoutError
     length = buffer.tell()
     if length != sum(n for _, n in policy.windows(format, size)):
-        raise ValueError
+        raise video_ipc.Refused("runtime")
     buffer.seek(0)
     return Response(
         ReadOnlyFileBasedBuffer(buffer),

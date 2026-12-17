@@ -38,7 +38,9 @@ def page(journey):
     ):
         base = f"http://127.0.0.1:{server.server_port}"
         chrome = pw.chromium.launch(channel="chrome")
-        tab = chrome.new_page(base_url=base, viewport={"width": 320, "height": 800})
+        tab = chrome.new_page(
+            base_url=base, has_touch=True, viewport={"width": 320, "height": 800}
+        )
         tab.set_default_timeout(5000)
         thread = Thread(target=server.serve_forever)
         thread.start()
@@ -159,3 +161,78 @@ def test_consumed_draft_manager(page, journey):
     form.locator("[name=name]").fill("Still editable")
     form.locator("[value=rename]").click()
     page.get_by_role("heading", name="Still editable").wait_for()
+
+
+def test_video_stop(page, journey, monkeypatch):
+    import shutil
+    import subprocess
+
+    from postcardscene.web import video_preview
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("Generating browser motion requires ffmpeg")
+    monkeypatch.setattr(
+        video_preview.configuration, "video_approved", lambda mode: True
+    )
+    url, _ = preview(journey[1], draft(journey[5]))
+    page.set_viewport_size(dict(width=1280, height=800))
+    page.goto(url)
+    clip = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=d=3",
+            "-c:v",
+            "libvpx",
+            "-f",
+            "webm",
+            "-",
+        ]
+    )
+    identity = page.eval_on_selector(
+        "#workspace", "w => JSON.parse(w.dataset.policy).identity"
+    )
+    requests = []
+
+    def video(route):
+        requests.append(route.request.url)
+        route.fulfill(
+            body=clip,
+            content_type="application/octet-stream",
+            headers={
+                "X-Preview-Policy": identity,
+                "X-Preview-Size": str(len(clip)),
+                "X-Preview-Format": "webm",
+            },
+        )
+
+    page.route("**/presentations/video", video)
+    button = page.locator("[data-video]")
+    button.press("Enter")
+    page.get_by_text("Playing muted.").wait_for()
+    page.set_viewport_size(dict(width=375, height=800))
+    page.wait_for_timeout(150)
+    assert button.is_visible()
+    button.tap()
+    assert not page.locator("video").count()
+
+    page.evaluate("""() => {
+        const original = window.fetch;
+        window.fetch = async (...args) => {
+            const response = await original(...args);
+            await new Promise(resolve => setTimeout(resolve, 400));
+            return response;
+        };
+    }""")
+    old = button.element_handle()
+    page.fill("#name", "Renamed")
+    button.press("Enter")
+    button.press("Space")
+    page.wait_for_function("old => !old.isConnected", arg=old)
+    assert button.evaluate("b => document.activeElement === b")
+    assert page.get_by_text("Preview stopped.").is_visible()
+    assert len(requests) == 1 and not page.locator("video").count()
