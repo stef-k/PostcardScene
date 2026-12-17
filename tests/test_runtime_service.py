@@ -31,6 +31,7 @@ def test_packaged_runtime_service_contract():
             "StartLimitBurst": "5",
         },
         "Service": {
+            "Slice": "system-postcardscene.slice",
             "Type": "exec",
             "User": "postcardscene",
             "Group": "postcardscene",

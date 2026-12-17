@@ -248,6 +248,7 @@ def bootstrap_runner(installer, args, **options):
 
 def service_smoke(installer, runtime, web):
     installer.command(("/usr/bin/systemctl", "daemon-reload"))
+    accounting = Path("/sys/fs/cgroup/system.slice/system-postcardscene.slice")
     for unit, uid in (
         ("postcardscene-runtime.service", runtime),
         ("postcardscene-web.service", web),
@@ -261,6 +262,7 @@ def service_smoke(installer, runtime, web):
         )
         pid = int(result.stdout.strip())
         assert Path(f"/proc/{pid}").stat().st_uid == uid
+        assert str(pid) in (accounting / unit / "cgroup.procs").read_text().split()
         result = subprocess.run(
             ["systemctl", "show", unit, "--property=UMask", "--value"],
             capture_output=True,
@@ -291,7 +293,9 @@ def service_smoke(installer, runtime, web):
             "postcardscene-web.service",
         )
     )
+    identity = accounting.stat()
     installer.command(("/usr/bin/systemctl", "stop", *installer.SERVICES))
+    assert os.path.samestat(identity, accounting.stat())
     print(
         "Canonical runtime/web units ran under distinct installed UIDs; graphics hardware unverified."
     )

@@ -58,6 +58,31 @@ def test_clean_preflight_rejects_existing_auxiliary_or_foreign(unit):
     assert pf.preflight(observer).reasons == ("existing_service_unrecognized",)
 
 
+def test_managed_placement_requires_canonical_dropins(monkeypatch):
+    from postcardscene.backup import restore_host
+    from postcardscene.backup.files import BackupError
+
+    extra = ""
+
+    def systemctl(command, unit, *_):
+        if command != "show":
+            return ""
+        base = f"/etc/systemd/system/{unit}"
+        paths = f"{base}.d/permissions.conf{extra}" if unit in host.SERVICES[1:] else ""
+        return f"FragmentPath={base}\nDropInPaths={paths}\nLoadState=loaded\n"
+
+    monkeypatch.setattr(restore_host, "systemctl", systemctl)
+    observer = SimpleNamespace(command=lambda args: (0, systemctl(*args[1:])))
+    preflight = SimpleNamespace(Host=lambda: observer, unit_names=lambda _: set())
+    host.service_authority(preflight)
+    restore_host.unit_authority()
+    extra = " /etc/systemd/system/postcardscene-runtime.service.d/slice.conf"
+    with pytest.raises(host.InstallError, match="managed_service_authority_invalid"):
+        host.service_authority(preflight)
+    with pytest.raises(BackupError, match="restore_host_invalid"):
+        restore_host.unit_authority()
+
+
 @pytest.mark.parametrize(
     "damage", [None, "dropin", "foreign", "timer_disabled", "oneshot_enabled"]
 )

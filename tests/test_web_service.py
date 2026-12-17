@@ -30,6 +30,7 @@ def test_packaged_web_service_contract_and_independent_lifetimes():
             "StartLimitBurst": "5",
         },
         "Service": {
+            "Slice": "system-postcardscene.slice",
             "Type": "exec",
             "User": "postcardscene-web",
             "Group": "postcardscene",
