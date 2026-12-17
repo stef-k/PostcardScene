@@ -57,8 +57,8 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
                     rows = [(*row, "whole") for row in rows]
                 if table == "application_settings":
                     rows = [
-                        (*row, 0, 0) for row in rows
-                    ]  # Override revision and handoff.
+                        (*row, 0, 0, 128) for row in rows
+                    ]  # Override revision, handoff and video budget.
                 assert (
                     connection.exec_driver_sql(f'SELECT * FROM "{table}"').all() == rows
                 )

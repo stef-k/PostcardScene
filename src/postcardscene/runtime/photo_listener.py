@@ -108,7 +108,9 @@ class PhotoListener(PrivateListener):
                 return
             video = (request, policy)
         process = get_context("spawn").Process(
-            target=_worker, args=(child, self.policy, video), daemon=True
+            target=_worker,
+            args=(child, self.policy, video) if video else (child, self.policy),
+            daemon=True,
         )
         process.start()
         self.child = process
