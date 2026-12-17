@@ -65,7 +65,17 @@ def receive(source, policy, deadline, write, peer=None, stopping=lambda: False):
         if len(data) != length:
             raise ValueError
         write(data)
-    if read(4) != b"done" or read(1):
+    terminal = read(1024)
+    if read(1):
+        raise ValueError
+    if terminal != b"done":
+        status = decode_packet(terminal)
+        if (
+            isinstance(status, dict)
+            and set(status) == {"error"}
+            and status["error"] in ERRORS
+        ):
+            raise Refused(status["error"])
         raise ValueError
     if peer:
         write(b"done")

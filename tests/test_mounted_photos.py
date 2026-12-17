@@ -23,7 +23,7 @@ from postcardscene.runtime import photo_listener
 _worker = photo_listener._worker
 
 
-def mounted_worker(connection, policy, *, failure=None):
+def mounted_worker(connection, policy, video=None, *, failure=None):
     root = policy.allowed_roots[0] / "share"
     local = _mount_line("/", "ext4")
     network = local + _mount_line(root, "cifs", 2)
@@ -49,7 +49,7 @@ def mounted_worker(connection, policy, *, failure=None):
         return local if lost else network
 
     with patch.object(Path, "read_text", read):
-        _worker(connection, policy)
+        _worker(connection, policy, video)
 
 
 def stalled_worker(connection, policy):

@@ -492,4 +492,17 @@ def test_video_preserves_review(journey, monkeypatch):
     assert response.data == clip
     response.close()
     assert not video_preview._slot.locked()
+    from postcardscene.settings import set_video_budget
+
+    fetch = video_preview.video_ipc.fetch
+
+    def downgrade(*args):
+        result = fetch(*args)
+        set_video_budget(db, 64)
+        return result
+
+    monkeypatch.setattr(video_preview.video_ipc, "fetch", downgrade)
+    monkeypatch.setattr(video_preview, "_next_start", 0)
+    assert start_video().json == {"error": "changed"}
+    assert not video_preview._slot.locked()
     assert convert(post, url, page).json["url"]

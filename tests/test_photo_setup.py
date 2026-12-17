@@ -257,6 +257,26 @@ def test_video_windows(catalog, listener, monkeypatch):
     )
     assert output.tell() == policy.head + policy.tail
     assert output.getvalue().endswith(b"end")
+    from functools import partial
+
+    from test_mounted_photos import mounted_worker
+
+    share = root / "share"
+    share.mkdir()
+    (share / "clip.webm").write_bytes(b"\x1aE\xdf\xa3test")
+    mounted = Folder(None, "mounted_directory", str(share), False, None)
+    with pytest.raises(video_ipc.Refused, match="storage"):
+        video_ipc.fetch(mounted, policy, monotonic() + 5, io.BytesIO())
+    monkeypatch.setattr(
+        photo_listener, "_worker", partial(mounted_worker, failure="loss")
+    )
+    with pytest.raises(video_ipc.Refused, match="storage"):
+        video_ipc.fetch(mounted, policy, monotonic() + 5, io.BytesIO())
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    assert video_ipc.fetch(mounted, policy, monotonic() + 5, io.BytesIO()) == (
+        "webm",
+        8,
+    )
     settings.set_video_budget(db, 64)
     with pytest.raises(video_ipc.Refused, match="changed"):
         video_ipc.fetch(folder, policy, monotonic() + 5, io.BytesIO())
