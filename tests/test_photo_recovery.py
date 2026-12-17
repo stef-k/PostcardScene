@@ -167,6 +167,7 @@ def test_video_stop(page, journey, monkeypatch):
     import shutil
     import subprocess
 
+    from postcardscene.settings import set_video_budget
     from postcardscene.web import video_preview
 
     if not shutil.which("ffmpeg"):
@@ -176,7 +177,13 @@ def test_video_stop(page, journey, monkeypatch):
     )
     url, _ = preview(journey[1], draft(journey[5]))
     page.set_viewport_size(dict(width=1280, height=800))
+    set_video_budget(journey[2], 64)
     page.goto(url)
+    page.get_by_text("64 MiB is retired", exact=False).wait_for()
+    assert not page.locator("[data-video]").count()
+    set_video_budget(journey[2], 128)
+    page.fill("#name", "Recovered")
+    page.locator("[data-video]").wait_for()
     clip = subprocess.check_output(
         [
             "ffmpeg",
@@ -236,3 +243,9 @@ def test_video_stop(page, journey, monkeypatch):
     assert button.evaluate("b => document.activeElement === b")
     assert page.get_by_text("Preview stopped.").is_visible()
     assert len(requests) == 1 and not page.locator("video").count()
+
+    set_video_budget(journey[2], 256)
+    page.fill("#name", "Changed budget")
+    button.press("Enter")
+    page.get_by_text("Selection or budget changed.", exact=False).wait_for()
+    assert len(requests) == 1

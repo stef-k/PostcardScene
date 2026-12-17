@@ -35,7 +35,10 @@ independent acceptance before qualification. Keep the table below provisional.
   policy on initial render and every selection refresh. Restored 64 shows
   Settings guidance and no Start. An unreadable policy has separate feedback.
   The authenticated regression failed before correction and recovered
-  after explicitly saving 256 without restarting.
+  after explicitly saving 256 without restarting. Chrome also recovered
+  from 64 to 128 on autosave, played intercepted WebM muted, preserved
+  Stop and focus, and cancelled a pending start when a later autosave
+  returned a different policy. No second sample request.
 
 ### Cold reads under competing playback
 

@@ -87,7 +87,7 @@ function play(a, blob, partial) {
 }
 
 async function sample(a, revision) {
-  const policy = JSON.parse(a.button.dataset.policy);
+  const policy = a.policy;
   const response = await fetch(workspace.dataset.videoUrl, {
     method: "POST", redirect: "error", signal: a.controller.signal,
     body: new URLSearchParams({draft: workspace.dataset.draft, revision,
@@ -141,6 +141,7 @@ export function readyVideo(revision, pending, failed) {
   }
   if (button !== a.button) {
     a.button = button;
+    if (JSON.parse(button.dataset.policy).identity !== a.policy.identity) return stopVideo(messages.changed);
     label(a, "Stop");
   }
   if (pending) return;
@@ -153,7 +154,7 @@ export function toggleVideo(button) {
   const previous = active?.button;
   stopVideo();
   if (button === previous) return;
-  active = {button, row: {...button.closest("article").dataset},
+  active = {button, policy: JSON.parse(button.dataset.policy), row: {...button.closest("article").dataset},
     controller: new AbortController(), start: performance.now()};
   label(active, "Stop");
   status(active, "Waiting for draft…");
