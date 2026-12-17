@@ -41,9 +41,11 @@ def editor_policy(database):
 
 def _headroom(policy):
     global _floor
-    group = (
-        Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/system.slice/")
-    )
+    prefix = "0::/system.slice/"
+    membership = Path("/proc/self/cgroup").read_text().strip()
+    if not membership.startswith(prefix):
+        return False
+    group = membership.removeprefix(prefix)
     if "/" in group or not group.endswith(".service"):
         return False
     stats = dict(
@@ -56,10 +58,9 @@ def _headroom(policy):
     _floor = min(_floor or anon, anon)
     budget = policy.mib * MIB
     # Charge all growth in the shared slice, including allocator retention.
-    cost = 48 * MIB + 4 * (policy.head + policy.tail)
-    if anon - _floor + sockets + cost > budget:
+    if anon - _floor + sockets + policy.admission_bytes > budget:
         return False
-    reserve = 512 * MIB
+    reserve = configuration.VIDEO_PLAYBACK_RESERVE
     available = next(
         line
         for line in Path("/proc/meminfo").read_text().splitlines()

@@ -11,6 +11,7 @@ from postcardscene.graphics.output_probe import CONNECTOR
 from postcardscene.persistence import DEFAULT_DATABASE_PATH
 from postcardscene.power.cec import DEVICE
 
+VIDEO_PLAYBACK_RESERVE = 512 << 20
 MANAGED_CONFIG = Path("/etc/postcardscene/config.py")
 
 

@@ -18,13 +18,18 @@ class VideoPolicy:
 
     @property
     def identity(self):
-        return f"trial1-{self.mib}"
+        return f"trial2-{self.mib}"
 
     @property
     def browser(self):
         return dict(
             identity=self.identity, head=self.head, tail=self.tail, ceiling=self.ceiling
         )
+
+    @property
+    def admission_bytes(self):
+        # Trial reader allowance plus transient sample and delivery copies.
+        return 58 * MIB + 4 * (self.head + self.tail)
 
     def windows(self, format, size):
         if type(size) is not int or not 0 < size <= self.ceiling:
@@ -46,7 +51,7 @@ class VideoPolicy:
 PROFILES = {
     p.mib: p
     for p in (
-        VideoPolicy(64, 2 * MIB, MIB // 2, 32 * MIB, 2, 2 * MIB),
+        VideoPolicy(64, MIB, MIB // 4, 32 * MIB, 2, 2 * MIB),
         VideoPolicy(128, 5 * MIB, MIB, 96 * MIB, 2, 4 * MIB),
         VideoPolicy(256, 8 * MIB, MIB, 256 * MIB, 3, 8 * MIB),
         VideoPolicy(512, 16 * MIB, 2 * MIB, 384 * MIB, 4, 8 * MIB),
