@@ -17,8 +17,8 @@ from postcardscene.video_policy import MIB, PACKET, residual_charges
 
 _slot = threading.Lock()
 _next_start = 0
-SYSTEM = Path("/sys/fs/cgroup/system.slice")
-SLICE = SYSTEM / "system-postcardscene.slice"
+SLICE = configuration.VIDEO_SLICE
+SYSTEM = SLICE.parent
 
 
 class Sample(mmap.mmap):
@@ -121,6 +121,11 @@ def _headroom(policy):
         swap = max(swap, parent_swap)
     except ValueError:
         return False
+    outer = int(_counters(SYSTEM / "memory.stat")["sock"])
+    if outer < 0:
+        return False
+    # Sockets have a separate admission limit. Count them only once.
+    sockets = max(outer, residual.pop("sock", 0))
     additional = web + runtime + proxy
     required = additional + reserve + swap
     available = next(
@@ -136,7 +141,7 @@ def _headroom(policy):
         and _capacity(SLICE, required)
         and policy.admits(
             additional,
-            int(_counters(SYSTEM / "memory.stat")["sock"]),
+            sockets,
             swap + residual.total(),
         )
     )

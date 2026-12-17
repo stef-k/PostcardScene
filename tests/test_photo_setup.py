@@ -358,6 +358,19 @@ def test_video_residual_admission(video_counters):
         assert not fresh(resolve(128))
         counters["caddy.service", "memory.swap.current"] = "0"
         assert fresh(resolve(128))
+        # A stale outer reading must not hide slice or aggregate live sockets.
+        for units in [
+            ("system-postcardscene.slice",),
+            ("web.service", "caddy.service"),
+        ]:
+            original = counters.copy()
+            for unit in units:
+                key = unit, "memory.stat"
+                counters[key] = counters[key].replace(
+                    "sock 0", f"sock {4 * MIB // len(units)}"
+                )
+            assert not fresh(resolve(128))
+            counters.update(original)
         counters.update(limits)
         for unit, name in [
             ("web.service", "memory.max"),

@@ -212,7 +212,51 @@ def test_video_consent_is_bound_to_host_mode(tmp_path, monkeypatch):
     approval.write_text("direct-loopback remote-only-since-boot\n")
     assert not configuration.video_approved(direct)
     approval.write_text("direct-loopback trial-remote-video\n")
-    assert configuration.video_approved(direct)
+    assert not configuration.video_approved(direct)
+    boot = tmp_path / "boot_id"
+    boot.write_text("6adc0545-71e2-439d-8dd1-0c334b7de005\n")
+    parent = tmp_path / "system-postcardscene.slice"
+    parent.mkdir()
+    active = tmp_path / "venv"
+    active.symlink_to("old/venv")
+    monkeypatch.setattr(configuration, "BOOT_ID", boot)
+    monkeypatch.setattr(configuration, "VIDEO_SLICE", parent)
+    monkeypatch.setattr(configuration, "ACTIVE_ENV", active)
+
+    def enroll(mode):
+        approval.write_text(
+            f"{mode} trial-remote-video {configuration.video_generation()}\n"
+        )
+        assert configuration.video_approved(mode)
+
+    enroll(direct)
+    parent.rename(tmp_path / "previous")
+    assert not configuration.video_approved(direct)
+    parent.mkdir()
+    assert not configuration.video_approved(direct)
+    enroll(direct)
+    boot.write_text("e6315762-dd53-402b-8c28-1a707e065dea\n")
+    assert not configuration.video_approved(direct)
+    enroll(direct)
+    phase = tmp_path / "update-state.json"
+    phase.write_text("prepared")
+    assert not configuration.video_approved(direct)
+    active.unlink()
+    active.symlink_to("new/venv")
+    phase.unlink()
+    assert not configuration.video_approved(direct)
+    enroll(direct)
+    # Same-version restore and rollback both republish config, even for equal bytes.
+    for _ in range(2):
+        restored = tmp_path / "replacement"
+        restored.write_bytes(config.read_bytes())
+        restored.replace(config)
+        assert not configuration.video_approved(direct)
+        enroll(direct)
+    approval.unlink()
+    assert not configuration.video_approved(direct)
+    approval.touch(mode=0o640)
+    enroll(direct)
     lan = configuration.video_transport(
         dict(WEB_BIND_HOST="0.0.0.0", WEB_ALLOW_INSECURE_REMOTE_HTTP=True)
     )
@@ -220,7 +264,7 @@ def test_video_consent_is_bound_to_host_mode(tmp_path, monkeypatch):
     tls = dict(
         WEB_TRANSPORT_MODE="reverse_proxy_https", TRUSTED_HOSTS=["frame.example"]
     )
-    approval.write_text("https-caddy-v1 trial-remote-video\n")
+    enroll("https-caddy-v1")
     assert configuration.video_approved(configuration.video_transport(tls))
     assert not configuration.video_approved(
         configuration.video_transport(tls | dict(WEB_BIND_PORT=8090))

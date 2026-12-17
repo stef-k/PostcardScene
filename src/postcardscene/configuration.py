@@ -5,12 +5,16 @@ import ipaddress
 import os
 import stat
 from pathlib import Path
+from uuid import UUID
 
 from postcardscene.graphics.hdmi_audio import HDMI_CARDS
 from postcardscene.graphics.output_probe import CONNECTOR
 from postcardscene.persistence import DEFAULT_DATABASE_PATH
 from postcardscene.power.cec import DEVICE
 
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+ACTIVE_ENV = Path("/opt/postcardscene/venv")
+VIDEO_SLICE = Path("/sys/fs/cgroup/system.slice/system-postcardscene.slice")
 VIDEO_PLAYBACK_RESERVE = 512 << 20
 MANAGED_CONFIG = Path("/etc/postcardscene/config.py")
 
@@ -163,16 +167,38 @@ def video_transport(config):
         return None
 
 
+def video_generation():
+    """Identify the boot, accounting hierarchy and managed activation for enrollment."""
+    try:
+        ACTIVE_ENV.with_name("update-state.json").lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise ValueError("Update in progress.")
+    boot = UUID(BOOT_ID.read_text().strip())
+    # Activation replaces the symlink. Restore and rollback republish config,
+    # even when restoring identical bytes and timestamps (except ctime).
+    active = ACTIVE_ENV.lstat()
+    config = MANAGED_CONFIG.lstat()
+    if not stat.S_ISLNK(active.st_mode) or not stat.S_ISREG(config.st_mode):
+        raise ValueError("Invalid managed activation.")
+    return (
+        f"{boot} {VIDEO_SLICE.stat().st_ino} "
+        f"{active.st_ino}:{active.st_ctime_ns} {config.st_ino}:{config.st_ctime_ns}"
+    )
+
+
 def video_approved(transport):
     """Check transport consent for the isolated remote video trial only."""
     if transport not in ("direct-loopback", "direct-plaintext-lan", "https-caddy-v1"):
         return False
     try:
+        approval = _read_managed_file(
+            MANAGED_CONFIG.with_name("video-export"), 256, approval=True
+        )
         return (
-            _read_managed_file(
-                MANAGED_CONFIG.with_name("video-export"), 64, approval=True
-            )
-            == (transport + " trial-remote-video\n").encode()
+            approval
+            == f"{transport} trial-remote-video {video_generation()}\n".encode()
         )
     except (OSError, KeyError, ValueError):
         return False

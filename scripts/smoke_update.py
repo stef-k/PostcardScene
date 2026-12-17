@@ -141,6 +141,9 @@ def update_drill(
     assert len(list(destination.glob("*.tar.gz"))) >= 1
     version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
     assert host.classify(version, wheel, preflight) == "installed_managed"
+    accounting = Path("/sys/fs/cgroup/system.slice/system-postcardscene.slice")
+    for unit in host.SERVICES[1:]:
+        assert (accounting / unit / "cgroup.procs").read_text().split()
     assert host.preserved_identities() == identities
     runtime = pwd.getpwnam("postcardscene")
     assert runtime.pw_dir == "/home/postcardscene"

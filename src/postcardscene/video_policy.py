@@ -92,6 +92,7 @@ def residual_charges(stats) -> Counter[str]:
     # Shmem is file-backed but on the anonymous LRU. A lock may also
     # cover anonymous pages, so keep unevictable as a separate bound.
     return Counter(
+        sock=count("sock"),
         kernel=count("kernel"),
         dirty=count("file_dirty"),
         writeback=count("file_writeback"),
