@@ -391,8 +391,24 @@ The private listener checks consent, installed web UID and current budget
 identity independently. Only the isolated reader opens media. One process-wide
 slot lasts through Waitress file-wrapper close. Refuse on contention, spacing,
 missing accounting or insufficient reserve before looking up the folder.
-Require host enforcement of remote-only setup since boot. Local, mixed
-and unknown placement cannot enroll. Retain the largest predecessor allowance
+
+Separate export consent from placement. Only the temporary trial requires
+remote-only **video** since boot. Local administration without video creates
+no preview charge. The application cannot determine browser placement
+from HTTP, a client flag, a namespace or the consent file. Require external
+isolation for this experiment. Without it leave video disabled.
+
+For ordinary mixed or uncertain use qualify one local-inclusive allowance
+on every start, even a later remote start. Cover actual browser scope
+capacity, prior larger samples, overlapping tabs, delayed Blob, decoder
+and storage cleanup. Refuse video alone until it fits. Only proven exclusive
+ownership and confirmed teardown of #239's runtime-supervised ephemeral
+browser may narrow that allowance. Preserve outstanding charges on uncertain
+exit or restart. Keep the same authenticated workflow and local-only entry.
+
+The [trial accounting](../evidence/247-implementation.md#trial-5-accounting)
+separates clean Linux file cache from the incremental limit while retaining
+full current charges for capacity. Retain the largest predecessor allowance
 across web restarts and budget changes. Check each service's additional
 demand and protect playback on the runtime, system.slice and host as
 [measured separately](../evidence/247-implementation.md#trial-4-admission).

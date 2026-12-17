@@ -4,6 +4,75 @@
 [accepted gates](247-video-preview.md#implementation-gates-after-review).
 The operator should leave export disabled. The database starts at 128 MiB.
 
+## Trial 5 accounting
+
+[Review at 417b8ee](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6397748928)
+showed 145 MiB resident after eight cold reads. This experiment proposes
+a **narrower incremental limit** than total residency. Exclude only the
+estimated clean reclaimable Linux filesystem cache remaining between
+starts. Continue reporting total residency separately. This change needs
+independent acceptance before qualification. Keep the table below provisional.
+
+- Keep trial 4's full additional demand (including the new read), 28 MiB
+  retention across downgrades and restarts, live common sockets and all
+  participating swap. Add each owner's entire kernel, dirty, writeback,
+  unevictable and shmem charges plus positive file bytes outside active
+  and inactive file LRUs. Accept double counting. Reject missing accounting
+  and unmatched host FOLL_PIN acquisition/release totals. These counters
+  cannot establish that every page is reclaimable. Exclude environments
+  with untracked pins or uncertain storage behavior from qualification.
+- Never subtract cache from memory.current at high or max. Preserve the
+  service checks, host MemAvailable and 512 MiB playback reserve. The
+  128 MiB HTTPS case has just 4 MiB left for sockets, swap and all new
+  residual charges combined. Real deployments could stay blocked.
+  Owner anonymous ceilings do not prove 28 MiB combined retention.
+  Require matched installed measurements of that allowance, reader and
+  SceneCanvas coexistence, readahead, kernel and socket overshoot and all
+  margins before acceptance. Keep export disabled outside isolated trials.
+- [Trial enrollment](../operations/runtime.md#original-video-samples-247)
+  now restricts video alone. Local non-video administration does not
+  require revocation or reboot. The editor checks approval and the saved
+  policy on initial render and every selection refresh. Restored 64 shows
+  Settings guidance and no Start. An unreadable policy has separate feedback.
+  The authenticated regression failed before correction and recovered
+  after explicitly saving 256 without restarting.
+
+### Cold reads under competing playback
+
+Linux 7.0.0-44 x86-64, ext4. Temporary systemd user unit with MemoryHigh
+320 MiB, MemoryMax 400 MiB and swap disabled. One combined pytest scope
+with the authenticated presentation journey, CSRF, listener, spawned
+reader, native Waitress wrapper consumed to disposal and three ordered
+one-second photos on scheduled software endpoints. Simulated UID, consent,
+HTTPS selection, socket, host availability and service layout. No network
+delivery. Feed combined memory.stat as runtime and real host pin readings
+into trial 5. Other owners use fixture counters. The real pressure limit
+is separate from simulated service admission.
+
+1. Write distinct 20 MiB MP4-signature fixtures at the selected path.
+   Sync each new fixture, advise DONTNEED only on that fixture, require
+   zero initial mincore residency. Retain old inodes under non-video names.
+   Wait 4.1 s after each disposal. Eight 512 starts delivered 18 MiB each
+   in 445–480 ms per request. Fixture residency grew by 18.125 MiB each.
+2. Select 128 and reload the admission module. Include 145 MiB cache in
+   simulated runtime current. One byte short of 582 MiB free refused.
+   At equality, mlock of 6 MiB of the first file refused, then after
+   unlock a separate dirty file (6.008 MiB dirty total) refused. After
+   fsync and 500 ms, 0.012 MiB dirty, zero unevictable, 1.445 MiB kernel.
+   The 6 MiB sample succeeded in 451 ms. Residency reached 151.125 MiB.
+3. Touch 138 MiB anonymous in the same scope. Allocation took 41 ms.
+   Fixture residency immediately measured 79.125 MiB, then 33.75 MiB
+   after a three-second hold and release. Peak 320.2 MiB, 460 high
+   events, zero max or OOM events. All 34 deliveries in order, two
+   during pressure. An earlier run with simulated residuals took 39 ms,
+   falling to 86.375 then 41.125 MiB with 33 ordered deliveries.
+
+These are allocation times under reclaim, not isolated reclaim latency
+or proof of uninterrupted physical playback. Repeat this distinct-file
+downgrade alongside matched controls under installed finite limits with
+actual restarts, pinned and dirty samples, per-owner peaks, reclaim stalls,
+frame deadlines and recovery. No shared cache eviction or idle subtraction.
+
 ## Trial 4 admission
 
 At [a7d6a0d](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6396868189)
@@ -12,12 +81,8 @@ the authenticated presentation journey, with the real gate, 8 GiB available,
 The 128 MiB default cost at least 222 MiB.
 
 Trial 4 supersedes the transport-only enrollment and BytesIO in the design.
-Require [remote-only setup since boot](../operations/runtime.md#original-video-samples-247)
-for every transport. The trusted administrator must enforce isolation
-continuously. Old approvals, local or uncertain placement cannot qualify.
-A later remote client cannot clear local debt. Reboot after isolating
-before changing from local use. No endpoint, header or JS signal can opt
-out. Local setup awaits #239 and actual browser bounds.
+Its remote-only setup restriction is superseded by trial 5. Earlier
+measurements do not validate the new residual checks.
 
 | Budget MiB | MP4 head + tail MiB | Source / Blob MiB | Spacing s | Refuse sock MiB ≥ | Extra direct / TLS MiB |
 | --- | --- | --- | --- | --- | --- |

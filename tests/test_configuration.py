@@ -210,6 +210,8 @@ def test_video_consent_is_bound_to_host_mode(tmp_path, monkeypatch):
     approval.chmod(0o640)
     assert not configuration.video_approved(direct)
     approval.write_text("direct-loopback remote-only-since-boot\n")
+    assert not configuration.video_approved(direct)
+    approval.write_text("direct-loopback trial-remote-video\n")
     assert configuration.video_approved(direct)
     lan = configuration.video_transport(
         dict(WEB_BIND_HOST="0.0.0.0", WEB_ALLOW_INSECURE_REMOTE_HTTP=True)
@@ -218,7 +220,7 @@ def test_video_consent_is_bound_to_host_mode(tmp_path, monkeypatch):
     tls = dict(
         WEB_TRANSPORT_MODE="reverse_proxy_https", TRUSTED_HOSTS=["frame.example"]
     )
-    approval.write_text("https-caddy-v1 remote-only-since-boot\n")
+    approval.write_text("https-caddy-v1 trial-remote-video\n")
     assert configuration.video_approved(configuration.video_transport(tls))
     assert not configuration.video_approved(
         configuration.video_transport(tls | dict(WEB_BIND_PORT=8090))
