@@ -66,7 +66,7 @@ and installation/recovery guidance with this procedure.
    `/etc/postcardscene/video-export` as root:postcardscene 0640 containing
    exactly one LF-terminated ASCII line, `direct-loopback` for direct loopback,
    `direct-plaintext-lan` for a remote direct bind
-   or `https-nginx-v1` for reverse_proxy_https only. Restart both. This single
+   or `https-caddy-v1` for reverse_proxy_https only. Restart both. This single
    approval covers every current and future approved root. Remove it
    before changing roots, transport or restoring, then reassess locally.
    Exclude it from backups and provisioning defaults. To revoke, stop
@@ -164,184 +164,110 @@ nothing to HTTP on incomplete results. Close the pin before browser play.
 
 ## Outstanding delivery contract
 
-Keep one foreground Waitress process and its four threads. Use one
-nonblocking process-wide reservation across sessions, tabs and connections.
-In web, after authentication, CSRF and host checks, reserve before draft lookup
-or IPC. Contention returns a small 409 busy with no work or automatic
-retry. Never queue another sample. Stop can leave Retry temporarily busy.
+Keep stock Waitress 3.0.2 and four threads for both modes. Keep stock
+same-host Caddy for HTTPS. The product needs bounded resource use,
+responsive administration and continued playback. Bytes already handed to
+a client or TCP can outlive Stop. Neither TCP acknowledgements nor exact
+socket retirement establish that the client discarded the sample.
 
-### Direct HTTP
+### One application admission rule
 
-Use a narrow Linux adapter for locked Waitress 3.0.2. Keep ordinary
-requests unchanged. Fail video closed without the adapter or on an
-unqualified version. Requalify before changing the lock.
-
-1. Use create_server with an HTTPChannel subclass selecting a WSGITask
-   subclass. Expose a private reservation callable via get_environment.
-   Associate ownership with this task and channel object, never a reused
-   FD number. Require HTTP/1.1, no pending output or other queued request
-   at admission, default zero lookahead and forced close on finish.
-   Arm zero-time SO_LINGER before output to discard unsent data on abort.
-2. Assemble verified packets directly in one seekable BytesIO. Rewind
-   and transfer ownership via the native wsgi.file_wrapper and Flask
-   direct_passthrough. Require exact Content-Length. No iterator wrapping,
-   compression, slicing middleware or fallback. WSGITask.execute hands
-   this buffer to HTTPChannel.write_soon. The channel closes it on drain
-   or teardown. Avoid a second 9 MiB copy or a Waitress spill file.
-3. In task service cleanup after writes finish, hold at most one thread.
-   Keep a stable socket object reference and treat concurrent close as
-   disconnect. Check channel total_outbufs_len and Linux SIOCOUTQ every 20 ms while
-   connected. Only both zero permit graceful close (disarm linger).
-   TCP acknowledgement proves no remaining sender queue, never playback
-   or client consumption. Disconnect, error or expiry takes the abort path.
-   Use server.trigger.pull_trigger(callback) for event-loop handle_close
-   on that channel if still connected. Release only after producer cleanup,
-   buffer disposal and socket close, including already disconnected cases.
-   If retirement cannot be confirmed keep video busy. Never close from
-   a worker or while constructing the select set.
-4. Use one absolute monotonic eight seconds from reservation including
-   the five-second IPC sublimit and fresh authorization. Propagate remaining
-   time to DB waits and IPC. Refuse late results. Progress never extends
-   time. Require retirement by 8.25 s under supported load including poll
-   and callback latency. This is a validation target, not a real-time OS
-   guarantee. A blocked process cannot promise timely callbacks. Keep
-   admission closed through delays and abort outstanding delivery on exit.
-
-Aggregate video output budget: one 9 MiB body plus at most 8 KiB response
-headers, zero spill bytes, zero file FDs and one existing accepted TCP FD.
-Unsent plus unacknowledged unique bytes fit that response. Budget separately
-for up to another response worth of kernel payload while BytesIO remains
-live, transient send chunks (cap at 64 KiB in the adapter), socket overhead
-and IPC. Retain at most one packet per relay direction outside bounded
-socket queues. Close the IPC socket before delivery. This is not an RSS
-bound. Keep video POST bodies within 4 KiB and typed errors within 1 KiB.
-Normal connection, input buffering and rejected-request costs remain #131
-costs. This does not defend against general connection exhaustion.
-
-### HTTPS proxy
-
-Require a supported secure remote path for #247. Use the same POST and
-Waitress reservation behind **one same-host nginx**. Limit this profile
-to Linux, HTTP/1.1 over TLS and a packaged dynamic admission module.
-Keep other #131 deployments working for ordinary controls and photos.
-Hide Start on missing enrollment. If the live guard is missing at POST,
-return 403 before discovery, explain the deployment mismatch inline and
-leave photo work available. Busy means another transfer is retiring,
-including a cancelled one. Unsupported media is a separate outcome.
-
-[Stock Caddy](https://caddyserver.com/docs/caddyfile/options#servers)
-can cap response write time. See the failed downstream measurement below.
-[nginx limit_conn](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)
-counts requests in processing. Its [send timeout and reset controls](https://nginx.org/en/docs/http/ngx_http_core_module.html#send_timeout)
-cover gaps between writes and selected closes. None establishes that an
-already completed response has left TCP before admitting another.
-I found no configuration-only solution in those facilities.
-
-Use nginx's [module and event lifecycle](https://nginx.org/en/docs/dev/development_guide.html).
-The [reproduction](247-tls-probe.md) includes the measured configuration
-and disposable module. nginx alone handles TLS, HTTP and proxying. No new
-listener, proxy fork, daemon, client receipt or browser protocol.
-
-1. Before request body buffering or forwarding, admit only a main HTTP/1.1
-   TLS POST on the exact sample route. Open a fixed, local, protected
-   zero-length file per attempt. Take exclusive nonblocking flock across
-   workers **and generations**. Fail closed on error. Return small 409
-   on contention without contacting Waitress. Pre-auth occupancy is one
-   slot for at most the same eight seconds, even with an incomplete body.
-   Repeated contenders can deny video availability. The slot grants no
-   login or media authority. Leave normal controls outside it.
-2. Disable reuse for this response. Duplicate the downstream socket once,
-   arm abortive linger and retain ownership outside the request pool.
-   Detach epoll interest before nginx recycles the connection. Clear the
-   live reference on connection pool destruction. Never use a saved numeric
-   nginx FD after close. A noncancelable worker timer checks every 20 ms,
-   including through graceful reload. At eight seconds trigger nginx's
-   connection error/close path, terminating upstream and downstream work.
-   Never unlock on a timer alone. If still live retain admission and
-   repeat termination. Require measured retirement by 8.25 s under load.
-3. After nginx disposal, disarm linger only on zero Linux TIOCOUTQ.
-   A terminal TCP_CLOSE after reset can retain a stale count. Otherwise
-   wait for drain or the original cutoff. Close the duplicate abortively
-   on reset, uncertainty at cutoff or outstanding bytes. Only then drop
-   the lock. A single worker crash closes its descriptors with abortive
-   linger still armed. Test forced exit and concurrent FD reuse before
-   shipping. TCP acknowledgement cannot retract data already delivered.
-4. Send the module's admission CLOCK_MONOTONIC milliseconds to Waitress.
-   Use the same clock namespace. Apply the earlier absolute deadline to
-   the upstream adapter, auth work and IPC. Reject late or malformed
-   starts before reads. Keep the upstream reservation through its own
-   teardown even if downstream dies first. A replacement can get busy
-   from either owner. No second body while either still holds one.
+- After login, CSRF, origin, host approval and input checks, take one
+  nonblocking process-wide slot before draft lookup or IPC. Reject contention
+  across all sessions with a small 409 and inline “Preview busy, try again
+  later”. Never queue, poll or automatically retry. Keep POST input within
+  4 KiB, headers out within 8 KiB and typed errors within 1 KiB.
+- Under that slot check monotonic start spacing and aggregate socket
+  pressure. The [stock transport experiment](247-stock-delivery.md)
+  starts with two seconds between admissions and refuses at 8 MiB of
+  charged socket memory, including earlier responses. On refusal release
+  immediately without discovery. Reserve spacing even for failed reads.
+  These are qualification inputs. Tune against the installed results.
+- On Linux read the hierarchical `sock` field of cgroup v2
+  `memory.stat` at a stable common ancestor of web and proxy
+  (system.slice for the standard system services, also for direct).
+  Include other traffic there conservatively. Confirm placement, accounting
+  of outstanding output and access as the installed web UID at qualification.
+  Missing or invalid accounting disables video. Keep the parent through
+  restarts and test that charges remain visible. Never grant extra privilege.
+  This single pressure check avoids tracking connections. It may refuse
+  video during unrelated network load. A sampled counter can lag and one
+  admitted response can overshoot it.
+- Carry the remaining five-second web deadline from reservation through
+  draft checks, IPC and final authorization. Discard late results. Assemble
+  directly in one seekable BytesIO, rewind and hand off via the native
+  `wsgi.file_wrapper` and Flask direct_passthrough with exact Content-Length.
+  Require that wrapper unchanged. No generator fallback or filtering.
+  Before transfer close on every error. After transfer release the slot
+  exactly once on backing buffer close after drain or teardown. Verify
+  exception paths and early disconnects with the locked server. Never wait
+  for drain on a request thread or release on a timer while data is retained.
+- Start qualification with Waitress channel_timeout 12 s and
+  cleanup_interval 1 s. These are service-wide inactivity settings.
+  Verify ordinary uploads, forms and persistent connections. Even an unread
+  direct response held the slot for 90 seconds. Maintenance marks an
+  idle channel for close but write readiness can be delayed indefinitely.
+  Never promise a disposal deadline or rely on idle expiry for capacity.
+  Leave photo setup and
+  controls usable and recover on disposal. Stop ends browser use immediately.
+  No custom task, channel, socket polling or close callback in the event loop.
 
 ### Secure deployment after implementation
 
-- Provision the existing [#131 HTTPS settings](../operations/runtime.md#production-control-plane-131)
-  with the exact external DNS name, 127.0.0.1:8080, insecure opt-in false.
-  Use the supplied standalone nginx site and ABI-matched module on the
-  same host. Replace the probe listener with the external address on 443,
-  localhost with that name, test certificate with the trusted chain and
-  private key, and both upstream ports with 8080. Use distro paths for
-  PID, temp directories and module. Run workers as the dedicated proxy
-  identity. Use the same exact /sample path in the module, site and app.
-  Keep access logging off and suppress request-bearing error logs at the
-  site. Never enable debug logging. No other virtual server, proxy chain,
-  HTTP/2, QUIC, redirects to the action, cache, retries, compression or
-  alternate upstream route.
-  HTTP/1.1 costs multiplexing for the entire administration origin.
-- Install an empty root:proxy-group 0640 lock at /etc/nginx/preview.lock in
-  the protected local directory (use the actual worker group). Never
-  replace its inode across reloads.
-  Use the packaged module built for this path. Stop old proxy generations
-  before first enrollment or changing profiles. Check nginx -t, start the
-  proxy, verify TLS trust and the guarded route, then enable the host
-  approval above. Reload unchanged profiles with HUP for certificate
-  renewals. For revocation fast-stop the proxy first, verify all workers
-  exited, revoke as above and restart the proxy for normal administration.
-- Treat the probe timestamp as timing evidence only. For shipment have
-  host enrollment generate a random 32-byte profile key readable only by
-  root, proxy and web via separate protected copies. Exclude from backups,
-  rotate on re-enrollment and never send the key. Have the module sign
-  profile version, exact method/path, timestamp and fresh nonce with
-  HMAC-SHA256 in the private guard header. Use canonical ASCII
-  `v1.POST./sample.<ms>.<nonce>` with unsigned decimal milliseconds,
-  16 random bytes as lowercase hex, then append a dot and lowercase hex
-  MAC. Compare in constant time. Strip client values on every
-  route. Require a valid fresh signature and reject replay under the web
-  reservation before IPC. Accept age in [0,8000) ms only. Retain accepted
-  nonces through expiry in a bounded set (256, refuse on overflow).
-  Refuse video for eight seconds on web restart. Suppress private headers in diagnostics. This binds the
-  opt-in to a provisioned proxy even if a generic proxy passes client
-  headers. Keep #131 one-hop forwarding, Host, Secure cookie, login,
-  origin and CSRF checks independently. No trust in the header alone.
-- Ship this setup as one host enrollment operation with the site and
-  module package. Operators should never build socket code. This adds
-  native packaging, key lifecycle and regression testing on each nginx
-  ABI/security update, including ARM64. Validate a matching package before
-  enabling video, keep security updates possible with video disabled and
-  require requalification on change. No stock-only or installed claim.
+Use [#131](../operations/runtime.md#production-control-plane-131)
+reverse_proxy_https with exact external trusted Host, insecure opt-in false,
+loopback 127.0.0.1:8080 and one dedicated distribution Caddy site.
+Supply the tested [configuration](247-stock-delivery.md#stock-profile)
+with the real external name, address, port 443, trusted chain and protected
+key. Validate the site and TLS trust before granting host consent.
+Use HTTP/1.1 initially across the origin, sacrificing multiplexing.
+Keep bounded read, write and idle times. No extra listener, second hop,
+alternate route, compression, response buffering to disk, cache or replay.
+Suppress request-bearing diagnostics and access logs. Keep security updates
+possible with preview disabled.
 
-### Aggregate HTTPS budget
+Replace inbound forwarding values with actual client IP, external Host and
+HTTPS scheme. Preserve exactly one trusted loopback hop, application-visible
+HTTPS, Host validation and Secure cookies. Require the host operator to
+verify this profile at enrollment and revoke before changing it. The
+approval attests deployment under #131's existing trusted-host boundary.
+It cannot authenticate proxy software or detect silent operator drift.
+Never treat a client header as approval. Refuse missing or mismatched
+consent and unqualified configurations. Verify the secure journey again
+after changes, including certificate renewal and service restarts.
 
-One 9 MiB body end to end. Preserve the upstream allowances above. Add one
-proxy upstream FD, one accepted TLS FD plus one duplicate and one lock FD.
-Thus three live server-side socket endpoints across two legs, four socket
-descriptors and one metadata FD including Waitress. Zero media file FDs
-or spill bytes. Require fixed Content-Length ≤4 KiB,
-reject chunked input before forwarding and prevent request-body spill. Use one 16 KiB
-nonbuffered proxy read buffer, 16 KiB SSL output buffer and bounded TLS
-record state. Budget the whole response again for upstream receive payload
-and cap downstream kernel send memory via the qualified host TCP settings
-(4 MiB tcp_wmem maximum in the probe, no send-buffer override). Include
-ciphertext overhead within socket accounting. Require installed socket
-memory measurements including kernel allocation overshoot, TLS library
-allocations and both process peaks. No bound on cumulative delivered copies.
-Empty TIME_WAIT and FIN_WAIT bookkeeping, small refusals, TLS handshakes
-and ordinary connections are separate host costs. Keep finite worker
-connection limits. Check tcp_wmem at enrollment and on changes. Reject
-unsupported hosts instead of tuning global network policy. No guarantee
-against general exhaustion or a frozen OS.
+### Aggregate qualification
 
-## Transport experiments
+Hard application bounds are one setup producer, one body up to 9 MiB,
+one packet in transit per relay direction outside bounded socket queues,
+no media spool or retained file FD after IPC. Waitress buffer closure
+can precede downstream completion. Count overlapping upstream and TLS
+responses, both legs' socket memory including orphan queues, transient
+send copies, allocator retention, TLS state and descriptors. Include
+runtime, spawned reader, IPC and web peaks. Account separately for the
+setup browser. Keep ordinary connection and request limits. General
+connection exhaustion is outside this preview guarantee.
+
+Treat **32–64 MiB additional appliance memory** as a hypothesis. Compare
+with equivalent administration and playback without preview. Before
+acceptance establish numerical budgets for total incremental peak and
+steady memory, socket overshoot, FDs, spill, refusal and recovery latency
+on the target with playback headroom. Require no media spill, no sustained
+growth across repeated pressure and recovery cycles, prompt busy responses,
+successful ordinary controls with latency compared to baseline and no
+missed playback transitions. Include repeated full successes as well as
+stalls. If measurements fail, adjust admission or profile and remeasure.
+Keep secure preview mandatory. Revisit transport internals only for a
+demonstrated unmet product requirement.
+
+## Historical transport experiments
+
+The [superseded design](https://github.com/stef-k/PostcardScene/blob/b7a86b3a3b2964e461170e2fc15ce398020d5d31/docs/evidence/247-video-preview.md)
+and [nginx lab](https://github.com/stef-k/PostcardScene/blob/b7a86b3a3b2964e461170e2fc15ce398020d5d31/docs/evidence/247-tls-probe.md)
+preserve the prior mechanisms and reproduction. The module retired six
+slow TLS starts in 8.006–8.014 seconds but required native packaging and
+cross-worker coordination for a guarantee the product does not need.
+Neither that module nor the direct adapter below is proposed.
 
 Disposable loopback probes on Linux 7.0 x86-64, Python 3.12 and the
 repository Waitress 3.0.2. Synthetic bytes, no product route. Observations
@@ -477,13 +403,18 @@ Test malformed packets, deadlines, cancellation during reads and decode,
 replacement races, blocked sends, peer loss, process shutdown and late
 results. Repeat with missing, malformed, revoked and restored host approval,
 both direct bind classes, positive HTTPS and unqualified HTTPS denial.
-Test forged, missing, expired and replayed guard values, alias paths,
-key mismatch, reload, crash and cross-worker concurrency. Repeat the
-[TLS matrix](247-tls-probe.md) including installed authorization. Verify zero
-unauthorized reads. Exercise headers, pipelining, control traffic, task
+Test forged forwarding, alias paths, certificate renewal, reload, crash,
+concurrent clients, protocol negotiation and restart under pressure.
+Repeat the [stock load cases](247-stock-delivery.md) with installed ARM64
+services and real authorization. Verify zero unauthorized reads,
+zero discovery on busy, simultaneous starts, incomplete requests,
+client resets, lost accounting, unrelated network pressure and recovery
+after clients release. Check Stop through the entire busy interval.
+Exercise headers, pipelining, control traffic, task
 errors, slow ACKs, trickle, disconnect and repeated starts on the installed
-stack. Measure callback latency, packet queues and resource peaks across
-web, runtime and proxy. The probes omit real authorization, IPC and load contention.
+stack. Measure admission and cleanup latency, packet queues and resource
+peaks across web, runtime and proxy. Synthetic delivery omits preview
+authorization and IPC.
 Measure temporary output and FD counts through disconnect and recovery.
 
 Bound constrained-browser peak memory and disk use over repeated near-256
