@@ -4,6 +4,9 @@
 [accepted gates](247-video-preview.md#implementation-gates-after-review).
 The operator should leave export disabled. The database starts at 128 MiB.
 
+See the [reviewed-head qualification](247-qualification.md) for updated
+ARM64, CIFS, playback and browser evidence, including a browser OOM kill.
+
 ## Managed placement correction
 
 Reproduced [the deployment blocker](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6398651949)
