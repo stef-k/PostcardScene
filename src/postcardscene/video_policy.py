@@ -18,7 +18,7 @@ class VideoPolicy:
 
     @property
     def identity(self):
-        return f"trial4-{self.mib}"
+        return f"trial5-{self.mib}"
 
     @property
     def browser(self):
@@ -33,13 +33,13 @@ class VideoPolicy:
         sample = self.head + self.tail
         return 8 * MIB + sample, 64 * MIB + sample, 12 * MIB if https else 0
 
-    def admits(self, additional, sockets, swap):
+    def admits(self, additional, sockets, residual):
         # Always carry the largest predecessor's shared-owner allowance.
         # Neither wrapper disposal nor empty sockets prove allocator retirement.
         retained = 28 * MIB
         return (
             0 <= sockets < self.socket_limit
-            and additional + retained + sockets + swap <= self.mib * MIB
+            and additional + retained + sockets + residual <= self.mib * MIB
         )
 
     def windows(self, format, size):
@@ -75,3 +75,24 @@ def resolve(value: int) -> VideoPolicy:
     if type(value) is not int or value not in PROFILES:
         raise ValueError("Invalid video preview budget.")
     return PROFILES[value]
+
+
+def residual_bytes(stats):
+    """Charge kernel and potentially non-reclaimable file pages in each owner."""
+
+    def count(name):
+        value = int(stats[name])
+        if value < 0:
+            raise ValueError
+        return value
+
+    # Only ordinary file LRU pages may qualify. Counters can overlap or lag.
+    outside_lru = count("file") - count("active_file") - count("inactive_file")
+    uncertain = count("unevictable") + count("shmem")
+    return (
+        count("kernel")
+        + count("file_dirty")
+        + count("file_writeback")
+        + max(outside_lru, 0)
+        + uncertain
+    )

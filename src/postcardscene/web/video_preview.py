@@ -12,7 +12,7 @@ from waitress.buffers import ReadOnlyFileBasedBuffer
 from postcardscene import configuration, video_ipc
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import video_policy
-from postcardscene.video_policy import MIB, PACKET
+from postcardscene.video_policy import MIB, PACKET, residual_bytes
 
 _slot = threading.Lock()
 _next_start = 0
@@ -63,11 +63,19 @@ def _capacity(path, required):
     return True
 
 
-def _counter(path, key):
-    stats = dict(
-        line.split() for line in (path / "memory.stat").read_text().splitlines()
-    )
-    return int(stats[key])
+def _counters(path):
+    return dict(line.split() for line in path.read_text().splitlines())
+
+
+def _owner_cost(path, demand, ceiling):
+    stats = _counters(path / "memory.stat")
+    swapped = int((path / "memory.swap.current").read_text())
+    anon = int(stats["anon"])
+    if swapped < 0 or anon <= 0 or anon + swapped > ceiling:
+        raise ValueError
+    if not _capacity(path, demand + swapped):
+        raise ValueError
+    return swapped, residual_bytes(stats)
 
 
 def _headroom(policy):
@@ -89,16 +97,18 @@ def _headroom(policy):
     ]
     if https:
         services.append(("caddy.service", proxy, 48 * MIB))
-    swap = 0
-    for name, demand, ceiling in services:
-        path = SYSTEM / name
-        swapped = int((path / "memory.swap.current").read_text())
-        anon = _counter(path, "anon")
-        if swapped < 0 or anon <= 0 or anon + swapped > ceiling:
-            return False
-        if not _capacity(path, demand + swapped):
-            return False
-        swap += swapped
+    pins = _counters(Path("/proc/vmstat"))
+    acquired = int(pins["nr_foll_pin_acquired"])
+    if acquired < 0 or acquired != int(pins["nr_foll_pin_released"]):
+        return False
+    swap = residual = 0
+    try:
+        for name, demand, ceiling in services:
+            swapped, cost = _owner_cost(SYSTEM / name, demand, ceiling)
+            swap += swapped
+            residual += cost
+    except ValueError:
+        return False
     additional = web + runtime + proxy
     required = additional + reserve + swap
     available = next(
@@ -111,7 +121,9 @@ def _headroom(policy):
         unit == "kB"
         and int(value) * 1024 >= required
         and _capacity(SYSTEM, required)
-        and policy.admits(additional, _counter(SYSTEM, "sock"), swap)
+        and policy.admits(
+            additional, int(_counters(SYSTEM / "memory.stat")["sock"]), swap + residual
+        )
     )
 
 

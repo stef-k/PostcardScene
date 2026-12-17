@@ -345,11 +345,14 @@ def test_video_residual_admission(video_counters):
         counters.update(dict.fromkeys(limits, "max"))
         assert check(resolve(512))
         # Unrelated reclamation keeps the common total constant.
-        counters["caddy.service", "memory.stat"] = f"anon {105 * MIB}"
+        proxy = counters["caddy.service", "memory.stat"]
+        counters["caddy.service", "memory.stat"] = proxy.replace(
+            str(30 * MIB), str(105 * MIB)
+        )
         assert not check(resolve(512))
         fresh = runpy.run_path(video_preview.__file__)["_headroom"]
         assert not fresh(resolve(128))
-        counters["caddy.service", "memory.stat"] = f"anon {30 * MIB}"
+        counters["caddy.service", "memory.stat"] = proxy
         counters["caddy.service", "memory.swap.current"] = str(5 * MIB)
         assert fresh(resolve(512))
         assert not fresh(resolve(128))
@@ -382,3 +385,41 @@ def test_video_terminal_needs_shutdown_before_deadline():
         sender.send(b"\0data")
         sender.send(b"done")
         receive(receiver, resolve(128), monotonic() + 0.05, io.BytesIO().write)
+
+
+def test_cold_cache_downgrade(video_counters):
+    from flask import Flask
+
+    from postcardscene.video_policy import MIB, resolve
+    from postcardscene.web.video_preview import _headroom
+
+    app = Flask(__name__)
+    app.extensions["video_transport"] = "https-caddy-v1"
+    unit = "postcardscene-runtime.service"
+    counters = video_counters
+    key = unit, "memory.stat"
+    cold = (
+        counters[key]
+        .replace("inactive_file 0", f"inactive_file {145 * MIB}")
+        .replace("\nfile 0", f"\nfile {145 * MIB}")
+    )
+    counters[key] = cold
+    with app.app_context():
+        counters[unit, "memory.current"] = str(235 * MIB)
+        assert not _headroom(resolve(128))
+        for limit in ("memory.high", "memory.max"):
+            counters[unit, limit] = str(900 * MIB)
+            counters["web.service", limit] = str(100 * MIB)
+            counters["system.slice", limit] = str(2000 * MIB)
+        assert _headroom(resolve(128))
+        for name in ("file_dirty", "file_writeback", "unevictable", "shmem", "kernel"):
+            counters[key] = cold.replace(f"{name} 0", f"{name} {5 * MIB}")
+            assert _headroom(resolve(512))
+            assert not _headroom(resolve(128))
+        counters[key] = cold.replace(f"inactive_file {145 * MIB}", "inactive_file 0")
+        assert not _headroom(resolve(128))
+        counters[key] = cold
+        counters["proc", "vmstat"] = "nr_foll_pin_acquired 4\nnr_foll_pin_released 3"
+        assert not _headroom(resolve(128))
+        counters["proc", "vmstat"] = "nr_foll_pin_acquired 4\nnr_foll_pin_released 4"
+        assert _headroom(resolve(128))
