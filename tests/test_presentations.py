@@ -447,7 +447,8 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     assert snapshot(db, target)[1].active_sequence_id == target
 
 
-def test_video_preserves_review(journey, monkeypatch):
+@pytest.fixture
+def video_start(journey, monkeypatch):
     import os
     from types import SimpleNamespace
 
@@ -482,8 +483,42 @@ def test_video_preserves_review(journey, monkeypatch):
     monkeypatch.setattr(
         photo_listener.pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=os.getuid())
     )
-    monkeypatch.setattr(video_preview, "_headroom", lambda policy: True)
     monkeypatch.setattr(video_preview, "_next_start", 0)
+    return start_video, clip, url, page
+
+
+@pytest.mark.parametrize(
+    "transport", ["direct-loopback", "direct-plaintext-lan", "https-caddy-v1"]
+)
+def test_video_admission(journey, video_start, video_counters, monkeypatch, transport):
+    from postcardscene.settings import set_video_budget
+    from postcardscene.video_policy import PROFILES
+    from postcardscene.web import video_preview
+
+    client, _, db, *_ = journey
+    client.application.extensions["video_transport"] = transport
+    start_video, clip, *_ = video_start
+    for key in video_counters:
+        if key[1] in ("memory.high", "memory.max"):
+            video_counters[key] = "max"
+    for policy in PROFILES.values():
+        if not policy.head:
+            continue
+        set_video_budget(db, policy.mib)
+        monkeypatch.setattr(video_preview, "_next_start", 0)
+        check_video_transfer(start_video, clip, video_counters, policy, monkeypatch)
+
+
+def check_video_transfer(start_video, clip, video_counters, policy, monkeypatch):
+    from postcardscene.web import video_preview
+
+    with monkeypatch.context() as pressure:
+        pressure.setattr(
+            video_preview, "_folder", lambda book: pytest.fail("discovery")
+        )
+        video_counters["system.slice", "memory.stat"] = f"sock {policy.socket_limit}"
+        assert start_video().json == {"error": "memory"}
+    video_counters["system.slice", "memory.stat"] = f"sock {policy.socket_limit - 1}"
     assert start_video(Range="bytes=0-1").status_code == 400
     assert start_video(Origin="https://elsewhere").status_code == 400
     response = start_video()
@@ -492,8 +527,17 @@ def test_video_preserves_review(journey, monkeypatch):
     assert response.data == clip
     response.close()
     assert not video_preview._slot.locked()
+
+
+def test_video_preserves_review(journey, video_start, monkeypatch, video_counters):
     from functools import partial
 
+    from postcardscene.runtime import photo_listener
+    from postcardscene.web import video_preview
+
+    client, post, db, _, _, a, _ = journey
+    client.application.extensions["video_transport"] = "https-caddy-v1"
+    start_video, clip, url, page = video_start
     with monkeypatch.context() as faults:
         for failure, cause, size in [
             (OSError, "storage", 140008),

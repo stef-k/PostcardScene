@@ -325,61 +325,49 @@ def test_video_empty_record_is_not_closure(refusal, extra):
         receive(receiver, resolve(128), monotonic() + 1, io.BytesIO().write)
 
 
-@pytest.mark.parametrize("restart", [True, False])
-def test_video_residual_admission(monkeypatch, restart):
+def test_video_residual_admission(video_counters):
     import runpy
-    from pathlib import Path
 
     from flask import Flask
 
     from postcardscene.video_policy import MIB, resolve
     from postcardscene.web import video_preview
 
-    charges = {
-        "web.service": 60,
-        "postcardscene-runtime.service": 90,
-        "caddy.service": 30,
-        "user.slice": 10,
-    }
-    total = 1000
-
-    def counter(path):
-        unit = path.parent.name
-        if path.name == "cgroup":
-            return "0::/system.slice/web.service"
-        if path.name == "meminfo":
-            return "MemAvailable: 4000000 kB"
-        if path.name == "memory.stat":
-            anon = total if unit == "system.slice" else charges[unit]
-            return f"anon {anon * MIB}\nshmem 0\nsock 0"
-        if path.name == "memory.current":
-            return str(charges.get(unit, total) * MIB)
-        if path.name == "memory.swap.current":
-            return "0"
-        return "max"
-
+    counters = video_counters
     app = Flask(__name__)
     app.extensions["video_transport"] = "https-caddy-v1"
-    fresh = runpy.run_path(video_preview.__file__)["_headroom"]
-    monkeypatch.setattr(Path, "read_text", counter)
     with app.app_context():
-        assert video_preview._headroom(resolve(512))
         check = video_preview._headroom
-        charges["caddy.service"] += 75
-        if restart:
-            total += 75
-            # A fresh web process has no earlier observations.
-            check = fresh
-        # Otherwise unrelated services freed the same amount.
-        assert not check(resolve(512))
-        assert not check(resolve(256))
-        charges["caddy.service"] -= 75
-        charges["user.slice"] += 75
-        assert not check(resolve(512))
-        charges["user.slice"] -= 75
+        assert check(resolve(128))
+        limits = {
+            k: v for k, v in counters.items() if k[1] in ("memory.high", "memory.max")
+        }
+        counters.update(dict.fromkeys(limits, "max"))
         assert check(resolve(512))
-        charges["postcardscene-runtime.service"] += 75
+        # Unrelated reclamation keeps the common total constant.
+        counters["caddy.service", "memory.stat"] = f"anon {105 * MIB}"
         assert not check(resolve(512))
+        fresh = runpy.run_path(video_preview.__file__)["_headroom"]
+        assert not fresh(resolve(128))
+        counters["caddy.service", "memory.stat"] = f"anon {30 * MIB}"
+        counters["caddy.service", "memory.swap.current"] = str(5 * MIB)
+        assert fresh(resolve(512))
+        assert not fresh(resolve(128))
+        counters["caddy.service", "memory.swap.current"] = "0"
+        assert fresh(resolve(128))
+        counters.update(limits)
+        for unit, name in [
+            ("web.service", "memory.max"),
+            ("caddy.service", "memory.high"),
+            ("postcardscene-runtime.service", "memory.max"),
+            ("system.slice", "memory.high"),
+        ]:
+            limit = counters[unit, name]
+            counters[unit, name] = str(int(limit) - 1)
+            assert not fresh(resolve(128))
+            counters[unit, name] = limit
+        counters["proc", "meminfo"] = "MemAvailable: 622591 kB"
+        assert not fresh(resolve(128))
 
 
 def test_video_terminal_needs_shutdown_before_deadline():

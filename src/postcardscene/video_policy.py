@@ -18,22 +18,29 @@ class VideoPolicy:
 
     @property
     def identity(self):
-        return f"trial3-{self.mib}"
+        return f"trial4-{self.mib}"
 
     @property
     def browser(self):
+        if not self.head:
+            return None
         return dict(
             identity=self.identity, head=self.head, tail=self.tail, ceiling=self.ceiling
         )
 
-    @property
-    def admission_bytes(self):
-        # Placement is unknown even on forwarded connections. Include a local
-        # decoder and fetch/Blob copies in addition to reader and delivery.
+    def demands(self, https):
+        """Additional web, reader and proxy bytes, including socket overshoot."""
         sample = self.head + self.tail
-        server = 58 * MIB + 4 * sample
-        browser = 128 * MIB + 2 * sample
-        return server + browser
+        return 8 * MIB + sample, 64 * MIB + sample, 12 * MIB if https else 0
+
+    def admits(self, additional, sockets, swap):
+        # Always carry the largest predecessor's shared-owner allowance.
+        # Neither wrapper disposal nor empty sockets prove allocator retirement.
+        retained = 28 * MIB
+        return (
+            0 <= sockets < self.socket_limit
+            and additional + retained + sockets + swap <= self.mib * MIB
+        )
 
     def windows(self, format, size):
         if type(size) is not int or not 0 < size <= self.ceiling:
@@ -55,7 +62,8 @@ class VideoPolicy:
 PROFILES = {
     p.mib: p
     for p in (
-        VideoPolicy(64, MIB, MIB // 4, 32 * MIB, 2, 2 * MIB),
+        # Keep saved trial choices readable without silently increasing consent.
+        VideoPolicy(64, 0, 0, 0, 0, 0),
         VideoPolicy(128, 5 * MIB, MIB, 96 * MIB, 2, 4 * MIB),
         VideoPolicy(256, 8 * MIB, MIB, 256 * MIB, 3, 8 * MIB),
         VideoPolicy(512, 16 * MIB, 2 * MIB, 384 * MIB, 4, 8 * MIB),

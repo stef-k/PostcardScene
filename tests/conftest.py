@@ -87,3 +87,34 @@ def source_post(sources_ui):
         )
 
     return post
+
+
+@pytest.fixture
+def video_counters(monkeypatch):
+    from pathlib import Path
+
+    from postcardscene.video_policy import MIB
+
+    counters = {
+        ("self", "cgroup"): "0::/system.slice/web.service",
+        ("proc", "meminfo"): "MemAvailable: 8388608 kB",
+    }
+    for unit, current, spare in [
+        ("system.slice", 1000, 608),
+        ("web.service", 60, 14),
+        ("postcardscene-runtime.service", 90, 582),
+        ("caddy.service", 30, 12),
+    ]:
+        counters[unit, "memory.stat"] = f"anon {current * MIB}\nsock 0"
+        counters[unit, "memory.current"] = str(current * MIB)
+        counters[unit, "memory.swap.current"] = "0"
+        for limit in ("memory.max", "memory.high"):
+            counters[unit, limit] = str((current + spare) * MIB)
+    original = Path.read_text
+
+    def read(path, *args, **kwargs):
+        key = path.parent.name, path.name
+        return counters[key] if key in counters else original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    return counters

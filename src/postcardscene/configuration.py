@@ -164,14 +164,15 @@ def video_transport(config):
 
 
 def video_approved(transport):
+    """Require host-enforced remote-only setup since boot, even on loopback."""
     if transport not in ("direct-loopback", "direct-plaintext-lan", "https-caddy-v1"):
         return False
     try:
         return (
             _read_managed_file(
-                MANAGED_CONFIG.with_name("video-export"), 32, approval=True
+                MANAGED_CONFIG.with_name("video-export"), 64, approval=True
             )
-            == (transport + "\n").encode()
+            == (transport + " remote-only-since-boot\n").encode()
         )
     except (OSError, KeyError, ValueError):
         return False

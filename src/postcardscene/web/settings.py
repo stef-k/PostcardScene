@@ -33,7 +33,7 @@ from postcardscene.video_policy import PROFILES
 class VideoForm(FlaskForm):
     budget = SelectField(
         "Video preview memory budget",
-        choices=[(str(m), f"{m} MiB") for m in PROFILES],
+        choices=[(str(m), f"{m} MiB") for m, policy in PROFILES.items() if policy.head],
         validators=[InputRequired()],
     )
 
@@ -92,6 +92,15 @@ def index():
             set_video_budget(database, int(video.budget.data))
             flash("Video preview memory budget saved.")
             return redirect(url_for("settings.index"))
+        if not saved.head:
+            video.budget.choices = [
+                (
+                    str(saved.mib),
+                    f"{saved.mib} MiB (retired, choose another budget)",
+                    {"disabled": True},
+                ),
+                *video.budget.choices,
+            ]
         video.budget.data = str(saved.mib)
         with database.transaction() as session:
             active_form.active_sequence_id.choices = [(0, "None / Idle")] + [

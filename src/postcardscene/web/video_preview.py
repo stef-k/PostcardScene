@@ -47,12 +47,19 @@ def editor_policy(database):
 def _capacity(path, required):
     current = int((path / "memory.current").read_text())
     if current <= 0:
-        return None
+        return False
     for name in ("memory.max", "memory.high"):
         limit = (path / name).read_text().strip()
         if limit != "max" and int(limit) - current < required:
-            return None
-    return current
+            return False
+    return True
+
+
+def _counter(path, key):
+    stats = dict(
+        line.split() for line in (path / "memory.stat").read_text().splitlines()
+    )
+    return int(stats[key])
 
 
 def _headroom(policy):
@@ -63,41 +70,41 @@ def _headroom(policy):
     group = membership.removeprefix(prefix)
     if "/" in group or not group.endswith(".service"):
         return False
-    stats = dict(
-        line.split() for line in (SYSTEM / "memory.stat").read_text().splitlines()
-    )
-    sockets = int(stats["sock"])
-    if not 0 <= sockets < policy.socket_limit:
-        return False
-    budget = policy.mib * MIB
-    services = [group, "postcardscene-runtime.service"]
-    if current_app.extensions["video_transport"] == "https-caddy-v1":
-        services.append("caddy.service")
-    # Charge outstanding allocations in full. No baseline can prove which
-    # bytes retired across service restarts or unrelated reclamation.
-    scopes = [SYSTEM / service for service in services]
-    scopes.append(SYSTEM.parent / "user.slice")
-    charge = policy.admission_bytes + sockets
+    https = current_app.extensions["video_transport"] == "https-caddy-v1"
+    web, runtime, proxy = policy.demands(https)
     reserve = configuration.VIDEO_PLAYBACK_RESERVE
+    # Reject owners outside the trial's residency envelope. Never deduct
+    # presumed idle bytes or use another owner's reclamation as credit.
+    services = [
+        (group, web, 96 * MIB),
+        ("postcardscene-runtime.service", runtime + reserve, 160 * MIB),
+    ]
+    if https:
+        services.append(("caddy.service", proxy, 48 * MIB))
+    swap = 0
+    for name, demand, ceiling in services:
+        path = SYSTEM / name
+        swapped = int((path / "memory.swap.current").read_text())
+        anon = _counter(path, "anon")
+        if swapped < 0 or anon <= 0 or anon + swapped > ceiling:
+            return False
+        if not _capacity(path, demand + swapped):
+            return False
+        swap += swapped
+    additional = web + runtime + proxy
+    required = additional + reserve + swap
     available = next(
         line
         for line in Path("/proc/meminfo").read_text().splitlines()
         if line.startswith("MemAvailable:")
     )
-    if int(available.split()[1]) * 1024 < budget + reserve:
-        return False
-    for path in [SYSTEM, *scopes]:
-        current = _capacity(path, budget + reserve)
-        if current is None:
-            return False
-        if path != SYSTEM:
-            swap = int((path / "memory.swap.current").read_text())
-            if swap < 0:
-                return False
-            charge += current + swap
-            if charge > budget:
-                return False
-    return True
+    _, value, unit = available.split()
+    return (
+        unit == "kB"
+        and int(value) * 1024 >= required
+        and _capacity(SYSTEM, required)
+        and policy.admits(additional, _counter(SYSTEM, "sock"), swap)
+    )
 
 
 def _reserve(policy):

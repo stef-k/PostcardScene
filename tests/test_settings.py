@@ -224,7 +224,7 @@ def test_video_budget(client, app):
     token = csrf(client)
     path = "/settings/video-budget"
     assert client.post(path, data={"budget": "256"}).status_code == 400
-    for value in ([], ["64", "512"], ["65"], ["+64"]):
+    for value in ([], ["64"], ["128", "512"], ["65"], ["+64"]):
         response = client.post(path, data={"csrf_token": token, "budget": value})
         assert response.status_code == 200
         assert video_policy(db).mib == 128

@@ -104,7 +104,7 @@ class PhotoListener(PrivateListener):
                 client.sendall(b'{"error":"runtime"}')
                 return
             policy = video_policy(self.database)
-            if policy.identity != request["policy"]:
+            if not policy.head or policy.identity != request["policy"]:
                 client.sendall(b'{"error":"changed"}')
                 return
             video = (request, policy)
