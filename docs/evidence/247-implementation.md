@@ -4,6 +4,104 @@
 [accepted gates](247-video-preview.md#implementation-gates-after-review).
 The operator should leave export disabled. The database starts at 128 MiB.
 
+## Trial 4 admission
+
+At [a7d6a0d](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6396868189)
+the authenticated presentation journey, with the real gate, 8 GiB available,
+1 MiB per scope and zero sockets, returned 409 memory instead of the sample.
+The 128 MiB default cost at least 222 MiB.
+
+Trial 4 supersedes the transport-only enrollment and BytesIO in the design.
+Require [remote-only setup since boot](../operations/runtime.md#original-video-samples-247)
+for every transport. The trusted administrator must enforce isolation
+continuously. Old approvals, local or uncertain placement cannot qualify.
+A later remote client cannot clear local debt. Reboot after isolating
+before changing from local use. No endpoint, header or JS signal can opt
+out. Local setup awaits #239 and actual browser bounds.
+
+| Budget MiB | MP4 head + tail MiB | Source / Blob MiB | Spacing s | Refuse sock MiB ≥ | Extra direct / TLS MiB |
+| --- | --- | --- | --- | --- | --- |
+| 128 | 5 + 1 | 96 | 2 | 4 | 84 / 96 |
+| 256 | 8 + 1 | 256 | 3 | 8 | 90 / 102 |
+| 512 | 16 + 2 | 384 | 4 | 8 | 108 / 120 |
+
+WebM uses only the head. Retire 64 from Settings because even the cold
+reader leaves too little room for delivery. Keep 0017 and restored choices
+readable. No export at 64 or automatic increase.
+
+- One private anonymous mapping up to the sample cap, committed on write,
+  shrunk to verified length, released on native wrapper close. Limit each
+  Waitress read to one 64 KiB packet. No new disk spool or proxy changes.
+- For a maximum sample of S MiB allow S + 8 web, S + 64 runtime including
+  reader and file reads, and 12 for Caddy on HTTPS. These include provision
+  for new socket charges above the starting gate. Always add 28 MiB for
+  shared retention including prior 512 starts, plus live system.slice sock
+  and all participating service swap to the incremental comparison.
+  No idle subtraction, credit from unrelated reclamation or reset when
+  sockets empty. The allowance is over twice the roughly 12 MiB combined
+  post-transfer growth in the initial revised TLS series below.
+- Reject outside the trial's pre-start anonymous plus swap ranges, even
+  with unlimited cgroups. Web 96, runtime 160, Caddy 48 MiB ceilings
+  accommodate the observed idle services (including about 132 MiB anonymous
+  in the separate installed runtime) with margin. These conservative
+  exclusions can block unrelated heavy users. They do not measure ownership.
+- Check actual memory.current under both high and max against each owner's
+  additional demand plus its swap. Require 512 MiB extra for playback on
+  runtime, system.slice and host. Check the combined additional demand and
+  swap at system.slice and host MemAvailable. Require standard system units
+  and accounting. Counters are samples, not reservations. The margins are
+  trial assumptions requiring sustained installed validation.
+
+### ARM64 paired trials
+
+Ubuntu 26.04.1 ARM64, Python 3.14.4 on piserver. Same isolated UID and
+listener arrangement as the historical trial, under /run/pcs256. No access
+to the 0600 clip as web. Temporary system.slice services in a loopback-only
+network namespace. Production Waitress options, separate managed config,
+approval, DB and socket, installed interpreter and checkout source.
+Used stock Caddy 2.6.2 with the linked HTTP/1.1 site on 443, upstream 8080,
+verified temporary IP certificate. A separate Python client in that namespace
+logged in, created a whole-folder draft and saved budgets with CSRF. LAN
+mode bound 0.0.0.0 but clients used loopback. No setup browser on the host.
+
+FFmpeg testsrc2, 1080p30, five seconds at 48 Mbit/s target, ultrafast H.264
+MP4, 23,518,488 bytes. Sample service memory.current and common sock every
+10 ms through 600 ms after completion. Read 64 KiB chunks or stop after
+32 bytes, compete, GET Settings, hold three seconds then disconnect.
+
+1. For sizing only, bypassed admission. Direct BytesIO web grew from
+   71.58 MiB to 109.95 after full and stalled transfers through 512,
+   still 110.05 after downgrade. With the new mapping, control then full
+   and stalled at each tier, repeat 512 and return to 128. Web went from
+   71.84 to 73.90 direct and 70.66 to 72.69 HTTPS. HTTPS runtime went
+   from 55.97 to 63.77 and proxy 26.31 to 28.07 MiB. Cold reader increase
+   about 60 MiB. Largest observed HTTPS web and proxy increases per
+   attempt under 23 and 6 MiB respectively.
+2. Restored admission with trial 4 logic at 5c32bd9, substituting only
+   temporary unit names in the gate. In loopback, LAN bind and HTTPS,
+   memory.high 8 MiB above web usage refused 128. After restoring capacity
+   each delivered 6,291,456, 9,437,184 and 18,874,368 bytes at the
+   respective tiers. Concurrent requests during stalled 512 returned busy,
+   Settings worked and retry delivered 18 MiB. Early downgrade still busy
+   within four seconds. In a further HTTPS series a Settings control and
+   pressure refusal each added at most 0.10 MiB sampled per service.
+   Three full 512 transfers interleaved with two stalls peaked at
+   97.34 / 117.90 / 32.86 MiB web / runtime / proxy, sock 8.55 MiB.
+   After spacing, downgrade delivered 6 MiB.
+3. Restarted just the HTTPS web unit after 512. With unrelated TCP
+   queues at 5.32–6.75 MiB five downgraded attempts refused memory.
+   Recovery at 0.01 MiB delivered 6 MiB. Another run admitted full and
+   stalled 128 at 3.84 MiB, peaked at 10.54 MiB sock, refused twice at
+   4.41 MiB and recovered. This demonstrates overshoot, not a hard cap.
+
+Separately, a local authenticated software playback probe held 18 then
+6 MiB responses open for 3.5 seconds each with competing busy requests.
+A single static image gave no progression signal. With three distinct
+images, two then three further ordered deliveries occurred with unchanged
+active state. Simulated counters and UID. No installed playback claim.
+These short trials cannot establish long-term retention, cold filesystem
+cache behavior, arbitrary restart overlap or physical playback safety.
+
 ## Corrections after the independent review
 
 At [4953bc9](https://github.com/stef-k/PostcardScene/pull/256#pullrequestreview-6396320830)

@@ -257,12 +257,20 @@ grants no access. See the [trial mappings and gaps](../evidence/247-implementati
 Changing the budget during a read discards stale results. Already released
 bytes keep their original bounds. Busy or memory refusals can persist while
 responses drain or allocations remain resident. Retry manually later.
-The current trial always budgets for a local browser. **64 and 128 MiB
-(including the default) always refuse.** Higher tiers also count full web,
-runtime, HTTPS proxy and user.slice usage including cache and swap.
-For qualification verify standard service placement and that any local
-setup browser runs under user.slice. Leave export off if uncertain.
-Missing counters prevent starts.
+Only hosts restricted to **remote-only setup since boot** can enroll.
+The default 128 MiB allows up to 6 MiB of original bytes. 256 and 512
+allow 9 and 18 MiB. A restored 64 MiB choice disables samples until
+you explicitly select another budget. Missing accounting prevents starts.
+
+Exclude **all** on-device setup browsers, including other accounts, tunnels
+back to this host and the display session. Enforce this outside the app,
+for example with an isolated control network namespace accessible only
+from a separate administration machine and no local interactive clients.
+Loopback requires a restricted remote tunnel. Verify the restriction has
+held continuously since boot. After any local use or uncertainty, revoke,
+isolate and reboot before enrolling. A web restart cannot retire browser
+data. Never approve mixed placement. The host attests this restriction,
+which the application cannot infer or enforce from a request.
 
 Audit every approved root and writer. Any administrator or compromised
 session can repeatedly retrieve original windows from current and future
@@ -283,12 +291,13 @@ bytes or entire recordings. Mute and Stop govern browser playback only.
    a proxy in front of direct mode or downgrade HTTPS for preview.
 3. For an isolated trial stop both services. As root create
    `/etc/postcardscene/video-export` as root:postcardscene 0640 with exactly
-   one ASCII line ending in LF. Use `https-caddy-v1`, `direct-loopback` or
-   `direct-plaintext-lan` matching the actual deployment. Restart runtime
+   one ASCII line ending in LF. Use `https-caddy-v1 remote-only-since-boot`,
+   `direct-loopback remote-only-since-boot` or
+   `direct-plaintext-lan remote-only-since-boot` matching the deployment. Restart runtime
    then web. The file attests operator verification. The application cannot
    detect silent proxy changes.
 4. To revoke, stop web, remove the file and restart runtime then web.
-   Revoke before changing roots, transport or restoring. Exclude approval
+   Revoke before changing placement, roots, transport or restoring. Exclude approval
    from backups and provisioning. Previously delivered bytes cannot be recalled.
 
 ## Owned storage snapshot (#123)

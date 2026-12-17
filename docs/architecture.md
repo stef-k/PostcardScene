@@ -209,7 +209,8 @@ The [grouped photo service](architecture/composition-and-catalog.md#grouped-phot
 uses ordinary Sequence occurrences and existing Source authority. The setup
 socket supports approved local and already-mounted SMB/NFS folders (#245).
 #247 adds a separately [host-approved](operations/runtime.md#original-video-samples-247)
-video action on that socket. Selection, photo review and playback remain
+video action on that socket for hosts restricted to remote setup since boot.
+Selection, photo review and playback remain
 independent. The [trial limits](evidence/247-implementation.md) require
 qualification before deployment.
 

@@ -391,9 +391,12 @@ The private listener checks consent, installed web UID and current budget
 identity independently. Only the isolated reader opens media. One process-wide
 slot lasts through Waitress file-wrapper close. Refuse on contention, spacing,
 missing accounting or insufficient reserve before looking up the folder.
-Charge the full service and user-session allocations described in the
-[trial accounting](../evidence/247-implementation.md#corrections-after-the-independent-review)
-without subtracting a process baseline. Both hops distinguish tagged media
+Require host enforcement of remote-only setup since boot. Local, mixed
+and unknown placement cannot enroll. Retain the largest predecessor allowance
+across web restarts and budget changes. Check each service's additional
+demand and protect playback on the runtime, system.slice and host as
+[measured separately](../evidence/247-implementation.md#trial-4-admission).
+Use a private anonymous mapping for the sample. Both hops distinguish tagged media
 from typed aborts and require peer shutdown after the terminal record.
 The five-second operation includes the four-second runtime budget.
 Neither bound covers downstream drain. A slow reader can hold admission.
