@@ -57,11 +57,12 @@ def page(journey):
             chrome.close()
 
 
-def rapid_checks(page):
-    # Both events reach the editor before the first fetch can resolve.
+def rapid_checks_and_up(page):
+    # All three events reach the editor before the first fetch can resolve.
     page.evaluate("""() => {
         for (const name of ['green.png', 'red.png'])
             document.querySelector('[name=pick][value="' + name + '"]').click();
+        document.querySelector('#back + [data-browse]').click();
     }""")
 
 
@@ -82,8 +83,11 @@ def test_selection_recovery(page, journey):
                 "CREATE TRIGGER reject AFTER UPDATE ON photo_draft "
                 "BEGIN SELECT RAISE(ABORT,'reject'); END"
             )
-        rapid_checks(page)
+        rapid_checks_and_up(page)
         page.wait_for_selector("#retry")
+        assert "Folder unchanged" in page.inner_text("#reason")
+        assert page.inner_text("#location") == f"Local · {folder}"
+        assert page.is_disabled("#back")
         assert picks.count() == 3 and page.is_disabled("#preview")
         with db.engine.begin() as conn:
             conn.exec_driver_sql("DROP TRIGGER reject")
@@ -131,8 +135,11 @@ def test_stopped_queue(page, journey, failure):
         page.route("**/draft/*", lose_reply, times=1)
     else:
         post(action="delete", id=url.split("/")[-1], revision=revision)
-    rapid_checks(page)
+    rapid_checks_and_up(page)
     page.wait_for_selector("#reload")
+    assert "Folder unchanged" in page.inner_text("#reason")
+    assert page.inner_text("#location") == f"Local · {folder}"
+    assert page.is_disabled("#back")
     assert page.is_hidden("#retry") and page.is_disabled("#preview")
     assert page.locator("[name=pick]:checked").count() == 2
     page.reload()
@@ -398,7 +405,8 @@ def test_pending_navigation(page, journey, move):
     url, revision = start(post)
     for path in (previous, previous / "one", previous / "two", folder):
         path.mkdir(exist_ok=True)
-        (path / "blue.png").write_bytes((folder / "blue.png").read_bytes())
+        if path != folder:
+            (path / "blue.png").write_bytes((folder / "blue.png").read_bytes())
         revision = post(
             url,
             action="add",
@@ -428,7 +436,7 @@ def test_pending_navigation(page, journey, move):
         page.get_by_role("button", name=move, exact=True).click()
     browser.expect(page.locator("#busy")).to_contain_text("Waiting")
     assert page.is_disabled("#back") and page.is_disabled("#path")
-    page.eval_on_selector("[data-root]", "button => button.click()")
+    page.eval_on_selector("#open", "form => form.requestSubmit()")
     held[0].continue_()
     location = page.locator("#location")
     browser.expect(location).to_have_text(f"Local · {destination}")
@@ -440,3 +448,44 @@ def test_pending_navigation(page, journey, move):
     else:
         page.click("#back")
         browser.expect(location).to_have_text(f"Local · {folder}")
+
+
+def test_navigation_during_overlap(page, journey):
+    _, post, _, _, _, folder, _ = journey
+    url, revision = start(post)
+    post(
+        url,
+        action="add",
+        revision=revision,
+        kind="local_directory",
+        path=str(folder),
+        scope="direct",
+    )
+    page.goto(url)
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    held = []
+
+    def delay_compare(route):
+        if not held and b"\r\n\r\ncompare\r\n" in route.request.post_data_buffer:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/draft/*", delay_compare)
+    page.select_option("#scope", "recursive")
+    page.click("#add-folder")
+    browser.expect(page.locator("#busy")).to_contain_text("Checking overlap")
+    page.click("[data-root]")
+    browser.expect(page.locator("#busy")).to_contain_text("Waiting for overlap")
+    held[0].continue_()
+    browser.expect(page.locator("#error")).to_be_focused()
+    assert "Folder unchanged" in page.inner_text("#reason")
+    assert page.inner_text("#problem") == "Review overlap"
+    assert page.locator("#choices article").count() == 2
+    assert page.is_disabled("#back")
+    page.click("#problem")
+    page.click('[value="narrower"]')
+    browser.expect(page.locator("#choices article")).to_have_count(1)
+    assert page.inner_text("#location") == f"Local · {folder}"
+    assert page.locator("#choices article").get_attribute("data-recursive") == "0"

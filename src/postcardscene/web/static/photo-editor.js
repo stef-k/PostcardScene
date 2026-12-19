@@ -6,6 +6,7 @@ const get = id => document.getElementById(id);
 const workspace = get("workspace");
 const settings = get("settings");
 const history = [];
+const folderButtons = "[data-root], [data-browse], [data-open], #back";
 let folder = {};
 let retireVideo;
 let revision = workspace.dataset.revision;
@@ -69,7 +70,8 @@ function message(text, target = "selection", retry = null, expired = false) {
   get("reload").hidden = !stopped || expired;
   get("signin").hidden = !expired;
   get("error").hidden = false;
-  get("error").focus();
+  get("error").focus({preventScroll: true});
+  get("error").scrollIntoView({block: "start", behavior: "instant"});
 }
 
 function stop(expired, reason) {
@@ -116,6 +118,7 @@ async function uncertain() {
 }
 
 function problem(action, fields, data, write, fromListing) {
+  if (action === "browse") data.error = "Folder unchanged. " + (data.error || "Session unavailable.");
   if (data.expired || data.conflict) return stop(data.expired, data.error || "Session unavailable.");
   comparisonDue = false;
   nextAction = null;
@@ -138,7 +141,6 @@ function problem(action, fields, data, write, fromListing) {
     if (fields.exact) fields.exact = get("exact").value;
     run(action, fields);
   };
-  if (action === "browse") data.error += " Folder unchanged. Check the path and storage, then retry.";
   if (action === "save") {
     invalidate();
     data.error += " Check the draft and preview again before saving.";
@@ -339,7 +341,7 @@ window.addEventListener("pageshow", event => {
 function navigationControls() {
   const opening = Boolean(destination) || busy === "browse";
   const locked = opening || stopped || closing || busy === "save";
-  for (const control of workspace.querySelectorAll("#open button, #kind, #path, [data-browse], [data-open], #back")) {
+  for (const control of workspace.querySelectorAll("#open button, #kind, #path, " + folderButtons)) {
     control.disabled = locked || (control.id === "back" && !history.length);
   }
   get("close").disabled = opening;
@@ -350,8 +352,10 @@ function navigationControls() {
   };
   let progress = labels[busy] || "";
   if (destination) {
-    progress = busy === "compare" ? "Waiting for overlap check to open folder…" :
-      "Waiting for draft changes to open folder…";
+    const reason = {
+      compare: "overlap check", list_photos: "photo list", preview: "preview",
+    };
+    progress = "Waiting for " + (reason[busy] || "draft changes") + " to open folder…";
   }
   if (get("busy").textContent !== progress) get("busy").textContent = progress;
 }
@@ -366,7 +370,7 @@ function navigate(fields) {
 }
 
 workspace.addEventListener("click", event => {
-  const button = event.target.closest("[data-root], [data-browse], [data-open], #back");
+  const button = event.target.closest(folderButtons);
   if (!button) return;
   const data = button.dataset;
   const group = button.closest("article")?.dataset;
