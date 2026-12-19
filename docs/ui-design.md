@@ -201,7 +201,9 @@ Name [Summer] Seconds [10]
 Use one summary in the DOM, ahead of the browser in reading order.
 Keep its count/jump control in reach while
 scrolling. Selection focuses the summary at its beginning, with the heading
-and first group below the sticky bar. Preserve group disclosures. Browse
+and first group below the sticky bar. Resizing keeps the start aligned until
+the user scrolls away. Preserve group disclosures. A new jump from below
+the summary uses the visible listing as its return position. Browse
 and Back to browsing restore the originating control and position, or a
 nearby row in the same list if it disappeared. On narrow screens expand
 inline and collapse on return. Wrap full paths, names and

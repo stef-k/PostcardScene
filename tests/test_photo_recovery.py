@@ -282,10 +282,11 @@ def test_delayed_inspection(page, journey, logout):
     browser.expect(page.locator("#photo-status")).to_contain_text(guidance)
 
 
-def test_selection_round_trip(page, journey):
+@pytest.fixture
+def listing(page, journey):
     _, post, _, _, _, folder, _ = journey
     url, revision = start(post)
-    names = [f"IMG_{i:03}.png" for i in range(50)]
+    names = [f"IMG{i:03}.png" for i in range(90)]
     for name in names:
         (folder / name).touch()
     added = post(
@@ -301,12 +302,17 @@ def test_selection_round_trip(page, journey):
     page.fill("#path", str(folder))
     page.press("#path", "Enter")
     page.click("#list")
-    view = page.locator('[data-inspect="IMG_040.png"]')
+    view = page.locator('[data-inspect="IMG060.png"]')
     view.wait_for()
     page.eval_on_selector("#choices details", "e => e.open = true")
     view.evaluate(
         'e => {e.focus({preventScroll:true}); e.scrollIntoView({block:"center", behavior:"instant"})}'
     )
+    return view
+
+
+def test_selection_round_trip(page, listing):
+    view = listing
     top = view.bounding_box()["y"]
     page.click("#toggle")
     bar = page.locator("#workspace > nav").bounding_box()
@@ -320,4 +326,34 @@ def test_selection_round_trip(page, journey):
     browser.expect(page.locator("#selection h2")).to_be_in_viewport(ratio=1)
     view.evaluate('e => e.closest(".photo-row").remove()')
     page.click("#return")
-    assert page.evaluate("document.activeElement.dataset.inspect") == "IMG_041.png"
+    assert page.evaluate("document.activeElement.dataset.inspect") == "IMG061.png"
+
+
+def test_selection_resize(page, listing):
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.click("#toggle")
+    page.mouse.move(150, 500)
+    page.mouse.wheel(0, 1450)
+    browser.expect(page.locator("#selection h2")).not_to_be_in_viewport()
+    top = page.evaluate("scrollY")
+    page.set_viewport_size({"width": 355, "height": 800})
+    page.evaluate(
+        "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    assert page.evaluate("scrollY") == pytest.approx(top, abs=1)
+
+
+def test_selection_repeat(page, listing):
+    page.set_viewport_size({"width": 1366, "height": 768})
+    listing.evaluate('e => e.scrollIntoView({block:"center", behavior:"instant"})')
+    page.click("#toggle")
+    row = page.locator('[data-inspect="IMG033.png"]')
+    page.mouse.move(300, 500)
+    page.mouse.wheel(0, round(row.bounding_box()["y"] - 75))
+    browser.expect(row).to_be_in_viewport(ratio=1)
+    browser.expect(page.locator("#selection h2")).not_to_be_in_viewport()
+    top = page.evaluate("scrollY")
+    page.click("#toggle")
+    page.click('[href="#browse"]')
+    assert page.evaluate("scrollY") == pytest.approx(top, abs=1)
+    browser.expect(page.locator("[name=pick]:focus")).to_be_in_viewport()

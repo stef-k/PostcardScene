@@ -6,13 +6,23 @@ const browse = document.querySelector("#browse");
 const bar = toggle.parentElement;
 let lastControl;
 let origin;
+let selectionStart;
 
-new ResizeObserver(() => {
+function alignSelection() {
+  selection.scrollIntoView({block: "start", behavior: "instant"});
+  selectionStart = window.scrollY;
+}
+
+function updateBar() {
   document.querySelector("#workspace").style.setProperty("--workspace-bar", bar.offsetHeight + "px");
-  if (document.activeElement === selection) {
-    selection.scrollIntoView({block: "start", behavior: "instant"});
-  }
-}).observe(bar);
+  // Wheel and touch scrolling can leave focus on Selection long after the jump.
+  if (document.activeElement !== selection || window.scrollY !== selectionStart) return;
+  const margin = parseFloat(getComputedStyle(selection).scrollMarginTop);
+  if (Math.abs(selection.getBoundingClientRect().top - margin) > 1) alignSelection();
+}
+new ResizeObserver(updateBar).observe(bar);
+// Switching between static and sticky changes the margin without resizing the bar.
+matchMedia("(height > 480px)").onchange = updateBar;
 
 function expand(open) {
   selection.hidden = !open;
@@ -22,7 +32,7 @@ function expand(open) {
 export function reveal(target) {
   expand(true);
   target.focus({preventScroll: target === selection});
-  if (target === selection) selection.scrollIntoView({block: "start", behavior: "instant"});
+  if (target === selection) alignSelection();
 }
 
 function inView(control) {
@@ -34,7 +44,10 @@ function rememberBrowse() {
   // Scrolling by touch or wheel can leave focus many screens away.
   const picks = [...browse.querySelectorAll("[name=pick]")];
   const control = inView(lastControl) ? lastControl : picks.find(inView);
-  if (!control) return;
+  if (!control) {
+    origin = null;
+    return;
+  }
   const pick = control.closest(".photo-row")?.querySelector("[name=pick]");
   origin = {
     control, top: control.getBoundingClientRect().top,
@@ -79,7 +92,10 @@ browse.addEventListener("focusin", event => {
 });
 toggle.onclick = event => {
   if (!selection.hidden && narrow.matches) return back(event);
-  if (!origin) rememberBrowse();
+  // On desktop the listing can continue below the entire summary.
+  if (!origin || selection.getBoundingClientRect().bottom <= bar.getBoundingClientRect().bottom) {
+    rememberBrowse();
+  }
   reveal(selection);
 };
 narrow.onchange = () => {
