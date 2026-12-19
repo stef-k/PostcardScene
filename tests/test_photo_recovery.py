@@ -446,7 +446,11 @@ def test_pending_navigation(page, journey, move):
     if move == "Back":
         assert page.is_disabled("#back")
     else:
+        page.route("**/draft/*", lambda route: route.abort(), times=1)
         page.click("#back")
+        browser.expect(page.locator("#reason")).to_contain_text("Check the connection")
+        assert location.inner_text() == f"Local · {destination}"
+        page.click("#retry")
         browser.expect(location).to_have_text(f"Local · {folder}")
 
 

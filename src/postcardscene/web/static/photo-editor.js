@@ -102,19 +102,21 @@ async function post(action, fields, token = revision, signal = AbortSignal.timeo
   return data;
 }
 
-async function uncertain() {
-  get("status").textContent = "Checking save status…";
+async function uncertain(action) {
+  const opening = action === "browse";
+  get("status").textContent = opening ? "Checking draft…" : "Checking save status…";
   try {
     const state = await post("status", {});
     if (state.revision === revision) {
       get("status").textContent = acknowledgement;
+      if (opening) return {error: "Couldn’t load the folder. Check the connection and try again."};
       return {error: "No new revision confirmed."};
     }
     if (state.expired) return state;
   } catch {
     // No reliable acknowledgement. Never replay a possibly committed operation.
   }
-  return { conflict: true, error: "Save result unknown." };
+  return { conflict: true, error: opening ? "Couldn’t verify the draft." : "Save result unknown." };
 }
 
 function problem(action, fields, data, write, fromListing) {
@@ -262,7 +264,7 @@ async function submit(action, fields) {
     }
     return data;
   } catch {
-    return uncertain();
+    return uncertain(action);
   }
 }
 
