@@ -89,7 +89,9 @@ async function post(action, fields, token = revision, signal = AbortSignal.timeo
     method: "POST", body, signal,
   });
   if (response.redirected || [400, 401, 403].includes(response.status)) return { expired: true };
-  return response.json();
+  const data = await response.json();
+  if (!response.ok && !data.error) throw new Error("Unexpected editor response");
+  return data;
 }
 
 async function uncertain() {
@@ -194,7 +196,7 @@ function listing(data, action, fields) {
     candidates.onclick = event => {
       const button = event.target.closest("[data-inspect]");
       if (button && !stopped) {
-        inspectPhoto(button, (exact, signal) => post("inspect", {...folder, exact}, revision, signal));
+        inspectPhoto(button, folder, revision, post);
       }
     };
     candidates.hidden = false;

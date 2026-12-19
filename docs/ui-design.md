@@ -247,7 +247,10 @@ and fresh selection, even when the path looks unchanged.
 - Show subfolders and direct photo candidates with distinct labels. A
   bounded **Browse photos** disclosure may load the latter on demand.
   **View** opens only that photo in a dialog, even before selection.
-  Close or Escape returns to the same row. Inspection preserves the draft
+  After decoding, confirm the session and original draft revision before
+  showing the photo. If verification fails, clear the image and explain
+  how to recover. Close or Escape returns to the same row.
+  Inspection preserves the draft
   and the representative **Preview photos** sample with its Fit/Fill setting.
   Check to add immediately, uncheck to remove. **Add photo** verifies a
   direct name with extension even beyond the list. Reopening derives checks

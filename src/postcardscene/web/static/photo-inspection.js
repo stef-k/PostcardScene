@@ -1,5 +1,5 @@
 // Keep read-only inspection out of the save and presentation preview queue.
-export async function inspectPhoto(button, read) {
+export async function inspectPhoto(button, folder, revision, post) {
   const dialog = document.getElementById("inspection");
   const status = dialog.querySelector("[role=status]");
   const image = dialog.querySelector("img");
@@ -7,11 +7,14 @@ export async function inspectPhoto(button, read) {
   const controller = new AbortController();
   dialog.querySelector("h2").textContent = exact;
   status.textContent = "Loading photo…";
-  function close() {
-    controller.abort();
+  function clearImage() {
     image.hidden = true;
     image.removeAttribute("src");
     image.alt = "";
+  }
+  function close() {
+    controller.abort();
+    clearImage();
     dialog.close();
   }
   dialog.querySelector("button").onclick = close;
@@ -19,22 +22,35 @@ export async function inspectPhoto(button, read) {
   window.addEventListener("pagehide", close, {signal: controller.signal});
   button.focus({preventScroll: true});
   dialog.showModal();
-  try {
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
-    const data = await read(exact, signal);
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
+  function refuse(data = {}) {
     if (controller.signal.aborted) return;
+    clearImage();
     if (data.expired) status.textContent = "Sign in and resume this draft.";
     else if (data.conflict) status.textContent = "Draft changed. Check the latest draft and try again.";
-    else if (data.error) status.textContent = data.error;
-    else {
-      image.alt = exact;
-      image.src = "data:image/jpeg;base64," + data.photo;
-      await image.decode();
-      if (controller.signal.aborted) return;
-      image.hidden = false;
-      status.textContent = "";
+    else status.textContent = data.error || "Could not load photo. Check the connection and try again.";
+  }
+  const timeout = () => refuse();
+  signal.addEventListener("abort", timeout);
+  try {
+    const data = await post("inspect", {...folder, exact}, revision, signal);
+    signal.throwIfAborted();
+    if (!data.photo || data.error || data.expired || data.conflict) return refuse(data);
+    image.alt = exact;
+    image.src = "data:image/jpeg;base64," + data.photo;
+    await image.decode();
+    signal.throwIfAborted();
+    // The authorized response may have waited in transit or in the decoder.
+    const current = await post("status", {}, revision, signal);
+    signal.throwIfAborted();
+    if (!revision || current.revision !== revision || current.error || current.expired || current.conflict) {
+      return refuse(current);
     }
+    image.hidden = false;
+    status.textContent = "";
   } catch {
-    if (!controller.signal.aborted) status.textContent = "Could not load photo. Check the connection and try again.";
+    refuse();
+  } finally {
+    signal.removeEventListener("abort", timeout);
   }
 }

@@ -38,7 +38,9 @@ def page(journey):
     ):
         base = f"http://127.0.0.1:{server.server_port}"
         chrome = pw.chromium.launch(channel="chrome")
-        tab = chrome.new_context(base_url=base, viewport={"width": 320, "height": 800}).new_page()
+        tab = chrome.new_context(
+            base_url=base, viewport={"width": 320, "height": 800}
+        ).new_page()
         tab.set_default_timeout(5000)
         thread = Thread(target=server.serve_forever)
         thread.start()
