@@ -27,6 +27,12 @@ def selection(sources_ui, listener):
     form = dict(
         csrf_token=token, kind="local_directory", path=str(root), name=item.name
     )
+    editor = client.post(
+        "/presentations",
+        data=dict(action="create", csrf_token=token),
+        follow_redirects=True,
+    )
+    form["draft"] = editor.request.path.split("/")[-1]
     result = client.post("/setup/video", data=form)
     assert result.status_code == 200
     return client, item, form, result.json["url"]
@@ -194,10 +200,17 @@ def verify_video_stall(root, client, post, progress, wait_for, monkeypatch):
     share = root / "share"
     item = share / "clip.mp4"
     item.write_bytes(b"recording")
+    from test_presentations import start
+
+    draft = start(post)[0].split("/")[-1]
     with monkeypatch.context() as patcher, ThreadPoolExecutor(1) as pool:
         patcher.setattr(preview_workers, "read_video", mounted_video)
         url = post(
-            "/setup/video", kind="mounted_directory", path=str(share), name=item.name
+            "/setup/video",
+            draft=draft,
+            kind="mounted_directory",
+            path=str(share),
+            name=item.name,
         ).json["url"]
         patcher.setattr(preview_workers, "read_video", stalled_video)
         result = pool.submit(client.get, url)
@@ -214,3 +227,18 @@ def verify_video_stall(root, client, post, progress, wait_for, monkeypatch):
         assert client.get(url, headers={"Range": "bytes=-2"}).status_code == 409
     # Same path and inode now covered by the real local mount.
     assert client.get(url).status_code == 503
+
+
+def test_mounted_declaration_revokes_local_preview(selection, catalog):
+    from test_guided_photos import declare_mount
+
+    client, item, form, url = selection
+    with client.get(url, buffered=False) as active:
+        declare_mount(catalog[0], item.parent)
+        assert client.post("/setup/video", data=form).status_code == 409
+        assert client.get(url).status_code == 409
+        assert client.head(url).status_code == 409
+        assert client.get(url, headers={"Range": "bytes=0-3"}).status_code == 409
+        network = form | dict(kind="mounted_directory")
+        assert client.post("/setup/video", data=network).status_code == 503
+        assert len(active.data) == 65536

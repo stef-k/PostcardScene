@@ -215,3 +215,25 @@ def test_video_reflow(page, journey, pick):
     video.evaluate("v => v.play()")
     assert video.evaluate("v => !v.paused")
     stop.click()
+
+
+def test_play_from_listing_after_mount_declaration(page, journey):
+    from test_canvas_video_browser import media_fixture
+    from test_guided_photos import declare_mount
+
+    _, post, db, _, _, folder, _ = journey
+    media_fixture(folder / "clip.webm")
+    page.goto(start(post)[0])
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    page.wait_for_selector("[data-video]")
+    declare_mount(db, folder)
+    page.click("#list")
+    browser.expect(
+        page.get_by_text("Choose Network for mounted folders.", exact=False).first
+    ).to_be_visible()
+    with page.expect_response("**/setup/video") as selection:
+        page.click("[data-video]")
+    video = page.locator("[data-video-preview] video")
+    assert selection.value.status == 409
+    assert video.evaluate("v => v.paused && !v.hasAttribute('src')")
