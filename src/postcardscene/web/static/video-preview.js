@@ -25,6 +25,11 @@ export function videoPreview(panel, folder, csrf) {
     retire(message, status);
   }
 
+  function outsideViewport() {
+    return video.getBoundingClientRect().top < 0 ||
+      stop.getBoundingClientRect().bottom > window.innerHeight;
+  }
+
   async function play(name, trigger) {
     retire();
     const controller = new AbortController();
@@ -36,6 +41,16 @@ export function videoPreview(panel, folder, csrf) {
     video.muted = true;
     stop.focus();
     video.scrollIntoView({block: "center", behavior: "instant"});
+    // Check after responsive layout changes without pulling the user back.
+    let resized = false;
+    window.addEventListener("resize", () => {
+      resized = true;
+      requestAnimationFrame(() => {
+        if (!signal.aborted && !video.paused && !document.fullscreenElement && outsideViewport()) {
+          video.pause();
+        }
+      });
+    }, {signal});
     try {
       const response = await fetch(panel.dataset.videoPreview, {
         method: "POST",
@@ -57,7 +72,11 @@ export function videoPreview(panel, folder, csrf) {
       video.addEventListener("waiting", () => { status.textContent = "Buffering " + name + "…"; }, {signal});
       video.addEventListener("ended", () => { status.textContent = name + " ended. Use Play to replay."; }, {signal});
       video.src = url;
-      if (document.activeElement === stop) video.focus();
+      if (document.activeElement === stop) video.focus({preventScroll: true});
+      if (resized && outsideViewport()) {
+        status.textContent = "Use Play in the video controls.";
+        return;
+      }
       await video.play();
     } catch (error) {
       if (signal.aborted || error.name === "AbortError") return;
