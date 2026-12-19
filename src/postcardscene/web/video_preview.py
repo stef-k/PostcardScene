@@ -6,7 +6,7 @@ from collections import OrderedDict
 from contextlib import ExitStack
 from secrets import token_urlsafe
 from threading import BoundedSemaphore, Lock
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 from flask import Blueprint, Response, request, session, url_for
@@ -80,11 +80,11 @@ def _pull(client, start, end):
     return data[1:]
 
 
-def _body(client, first, start, end, disconnected, resources):
+def _body(client, first, start, end, resources):
     try:
         yield first
         start += len(first)
-        while start < end and not disconnected():
+        while start < end:
             data = _pull(client, start, end)
             start += len(data)
             yield data
@@ -120,7 +120,6 @@ def _response(client, size, name, resources):
             first,
             start,
             end,
-            request.environ.get("waitress.client_disconnected", lambda: False),
             resources,
         )
     return Response(
@@ -135,6 +134,18 @@ def _owner():
     return current_user.id, session.get("csrf_token")
 
 
+def _open_preview(client, packet):
+    # A previous response may have finished just before its reader exits.
+    # Retry only refused admissions, off the serial photo listener.
+    start = monotonic()
+    while True:
+        result = json.loads(client.exchange(packet, start + 5))
+        if result.get("error") != "busy" or monotonic() >= start + 0.25:
+            return result
+        client.close()
+        sleep(0.025)
+
+
 def _request(choice, identity=None):
     packet = PREFIX + json.dumps([*choice, identity], ensure_ascii=False).encode()
     if len(packet) > REQUEST_LIMIT:
@@ -143,12 +154,14 @@ def _request(choice, identity=None):
         return {"error": "busy"}, 503
     resources = ExitStack()
     resources.callback(_slots.release)
-    client = PhotoClient()
+    client = PhotoClient(
+        disconnected=request.environ.get("waitress.client_disconnected")
+    )
     resources.callback(client.close)
     streaming = False
 
     try:
-        result = json.loads(client.exchange(packet, monotonic() + 5))
+        result = _open_preview(client, packet)
         if error := result.get("error"):
             return result, {"invalid": 400, "stale": 409, "timeout": 504}.get(
                 error, 503

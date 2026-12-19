@@ -5,6 +5,7 @@ import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from time import monotonic
 from unittest.mock import patch
 
 import pytest
@@ -112,19 +113,61 @@ def test_replacement_and_authority(selection):
 
 def test_backpressure_and_cancel(selection, listener):
     client, item, _, url = selection
-    with (
-        client.get(url, buffered=False) as first,
-        client.get(url, buffered=False) as second,
-    ):
-        assert first.status_code == second.status_code == 200
-        assert client.get(url).json == {"error": "busy"}
-
-        assert photos("browse", str(item.parent))["folders"] == []
+    with client.get(url, buffered=False) as first:
+        for i in range(10):
+            with client.get(url, headers={"Range": f"bytes={i}-{i + 2}"}) as seek:
+                assert seek.status_code == 206
+                assert seek.data == bytes(range(i, i + 3))
+        with client.get(url, buffered=False) as second:
+            assert first.status_code == second.status_code == 200
+            assert client.get(url).json == {"error": "busy"}
+            assert photos("browse", str(item.parent))["folders"] == []
     for job in listener.previews.jobs:
         job.join(1)
         assert not job.is_alive()
     with client.get(url, headers={"Range": "bytes=-1"}) as result:
         assert result.data == b"\xff"
+
+
+def blocked_reader(connection, policy, packet, *, stage):
+    root = policy.allowed_roots[0]
+    pread = os.pread
+
+    def block(*args):
+        if stage == "later" and args[2] == 0:
+            return pread(*args)
+        (root / "waiting").touch()
+        with (root / "fifo").open("rb"):
+            raise AssertionError
+
+    target = "postcardscene.preview_reader._pin" if stage == "open" else "os.pread"
+    with patch(target, block):
+        read_video(connection, policy, packet)
+
+
+@pytest.mark.parametrize("stage", ["open", "first", "later"])
+def test_disconnect_during_storage(selection, listener, monkeypatch, stage):
+    from postcardscene.runtime import preview_workers
+
+    client, item, _, url = selection
+    os.mkfifo(item.parent / "fifo")
+    waiting = item.parent / "waiting"
+    monkeypatch.setattr(
+        preview_workers, "read_video", partial(blocked_reader, stage=stage)
+    )
+    start = monotonic()
+    with client.get(
+        url, environ_overrides={"waitress.client_disconnected": waiting.exists}
+    ) as response:
+        if stage == "later":
+            assert len(response.data) == 65536
+        else:
+            assert response.status_code == 503
+    assert waiting.exists()
+    for job in listener.previews.jobs:
+        job.join(1)
+        assert not job.active()
+    assert monotonic() - start < 3
 
 
 def mounted_video(connection, policy, packet, *, failure=None):
