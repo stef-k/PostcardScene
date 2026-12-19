@@ -246,6 +246,9 @@ and fresh selection, even when the path looks unchanged.
   Never apply an old listing or exact-name input to another folder.
 - Show subfolders and direct photo candidates with distinct labels. A
   bounded **Browse photos** disclosure may load the latter on demand.
+  **View** opens only that photo in a dialog, even before selection.
+  Close or Escape returns to the same row. Inspection preserves the draft
+  and the representative **Preview photos** sample with its Fit/Fill setting.
   Check to add immediately, uncheck to remove. **Add photo** verifies a
   direct name with extension even beyond the list. Reopening derives checks
   from the draft. Removing the last name drops that group and leaves an
