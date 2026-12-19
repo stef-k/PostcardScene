@@ -249,6 +249,14 @@ class Drafts:
         summary = Summary(row.id, row.revision, row.name, row.modified_ns)
         return self._snapshot(session, summary, decode(row.name, row.payload))
 
+    def current(self, session, identity, cached):
+        """Reuse decoded content only while owner and revision still match."""
+        if cached is not None and cached.summary.id == identity:
+            match = self.match(self.owner(session), cached.summary)
+            if session.scalar(select(PhotoDraft.id).where(*match)):
+                return cached
+        return self.load(session, identity)
+
     def resume(self, identity):
         with self.database.transaction() as session:
             draft = self.load(session, identity)

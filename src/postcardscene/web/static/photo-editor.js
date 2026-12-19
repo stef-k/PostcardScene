@@ -183,7 +183,7 @@ function listing(data, action, fields) {
     get("path").value = folder.path;
     get("kind").value = folder.kind;
     get("folder").innerHTML = data.html;
-    retireVideo = videoPreview(get("folder").querySelector("[data-video-preview]"), folder, workspace.dataset.csrf);
+    retireVideo = videoPreview(get("folder").querySelector("[data-video-preview]"), {...folder, draft: workspace.dataset.draft}, workspace.dataset.csrf);
     get("location").prepend(folder.kind === "local_directory" ? "Local · " : "Network · ");
     get("back").disabled = !history.length;
     get("location").focus();

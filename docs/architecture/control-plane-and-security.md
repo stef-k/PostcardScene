@@ -402,7 +402,12 @@ service or manage third-party memory. Verify seeking, slow clients and
 cancellation through the actual serving stack.
 
 A CSRF-protected `POST /setup/video` selects a directory (`kind`, `path`)
-and one direct video `name`. The process retains the last 64 opaque
+and one direct video `name` in an owner-checked `draft`. Recheck mounted
+Sources and that draft’s current declarations at selection, on GET and
+HEAD, and before reading and releasing each block. A newly reserved Local
+folder returns 409 or ends an already-started response early. Keep database
+transactions separate from IPC and streaming.
+The process retains the last 64 opaque
 references, bound to the login and session CSRF identity. A restart or
 eviction requires reselection. GET and HEAD use the returned URL. Reject
 conflicting browser origin metadata and prohibit cross-origin resource
