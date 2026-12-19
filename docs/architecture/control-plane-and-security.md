@@ -136,7 +136,7 @@ rejection. Browse, sample, save
 and confirmation use POST. The web UID never opens media. It asks RuntimeHost
 through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
-The panel protocol stays unchanged. Each Linux seqpacket exchange carries
+The panel protocol stays unchanged. Each photo seqpacket exchange carries
 one UTF-8 JSON request and reply capped at 32 KiB in and 128 KiB out.
 Each request names the storage kind, absolute path and recursion choice.
 Browse and direct listing use separate exchanges. Grouped preview, save recheck and confirmation each reuse
@@ -286,7 +286,7 @@ It cannot recover later acknowledgements.
 
 Authenticate every request and scope every lookup to the administrator.
 A new login by that account can resume. An ID alone grants nothing.
-Require CSRF-protected POST for changes and media reads. Serve no-store
+Require CSRF-protected POST for changes and photo reads. Serve no-store
 responses. Keep draft contents out of cookies, persistent browser storage,
 URLs, diagnostics and logs. Reload by opaque reference without replay.
 Recheck revocable login identity under the short SQLite writer on every
@@ -400,6 +400,24 @@ application resources on disconnect, cancellation, failure or completion.
 Do not cap recording size or duration, assemble samples, transcode, add a
 service or manage third-party memory. Verify seeking, slow clients and
 cancellation through the actual serving stack.
+
+A CSRF-protected `POST /setup/video` selects a directory (`kind`, `path`)
+and one direct video `name`. The process retains the last 64 opaque
+references, bound to the login and session CSRF identity. A restart or
+eviction requires reselection. GET and HEAD use the returned URL. Reject
+conflicting browser origin metadata and prohibit cross-origin resource
+use. GET accepts a single byte range. Malformed or multiple ranges return
+400 and unsatisfiable ranges return 416 with the current length.
+
+After peer verification the photo listener hands off `video:` requests
+to at most two supervised readers. Each reopens through the shared pinned
+file boundary. Recheck directory, file and covering mount identities before
+returning each requested block (up to 64 KiB). Allow four seconds per open
+or read and fifteen seconds between pulls. A late failure truncates the
+declared response so the client detects incomplete delivery. Waitress uses
+a 512 KiB output high watermark and one request of lookahead for disconnect
+detection. Backpressure can suspend WSGI iteration until the client drains
+or disconnects. The runtime reader expires independently.
 
 ## Authentication, network exposure, and secrets
 

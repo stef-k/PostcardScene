@@ -64,13 +64,14 @@ def _pin(policy, kind, path, name):
         info = folder.info(root, name)
         if not stat.S_ISREG(info.st_mode):
             raise InvalidSource
+        # Use the same no-follow pin as #72 inside this already isolated worker.
         with _open_media_item(
             kind, config, policy, name, info.st_size, info.st_mtime_ns
         ) as stream:
             fd = stream.fileno()
-            if not os.path.samestat(info, os.fstat(fd)) or not os.path.samestat(
-                os.fstat(root), os.stat(folder.root, follow_symlinks=False)
-            ):
+            folder.root_info = os.fstat(root)
+            folder.recheck_root()
+            if not os.path.samestat(info, os.fstat(fd)):
                 raise SourceUnavailable
             yield folder, fd, info.st_size
 

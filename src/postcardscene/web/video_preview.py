@@ -3,6 +3,7 @@
 import json
 import re
 from collections import OrderedDict
+from contextlib import ExitStack
 from secrets import token_urlsafe
 from threading import BoundedSemaphore, Lock
 from time import monotonic
@@ -79,10 +80,10 @@ def _pull(client, start, end):
     return data[1:]
 
 
-def _body(client, first, start, end, disconnected):
-    yield first
-    start += len(first)
+def _body(client, first, start, end, disconnected, resources):
     try:
+        yield first
+        start += len(first)
         while start < end and not disconnected():
             data = _pull(client, start, end)
             start += len(data)
@@ -90,9 +91,11 @@ def _body(client, first, start, end, disconnected):
     except OSError:
         # Headers are committed. Waitress closes a short Content-Length response.
         return
+    finally:
+        resources.close()
 
 
-def _response(client, size, name):
+def _response(client, size, name, resources):
     header = (
         request.headers.get("Range")
         if request.method == "GET" and "If-Range" not in request.headers
@@ -118,6 +121,7 @@ def _response(client, size, name):
             start,
             end,
             request.environ.get("waitress.client_disconnected", lambda: False),
+            resources,
         )
     return Response(
         body,
@@ -137,12 +141,11 @@ def _request(choice, identity=None):
         return {"error": "invalid"}, 400
     if not _slots.acquire(False):
         return {"error": "busy"}, 503
+    resources = ExitStack()
+    resources.callback(_slots.release)
     client = PhotoClient()
+    resources.callback(client.close)
     streaming = False
-
-    def release():
-        client.close()
-        _slots.release()
 
     try:
         result = json.loads(client.exchange(packet, monotonic() + 5))
@@ -157,9 +160,10 @@ def _request(choice, identity=None):
                 if len(_choices) > 64:
                     _choices.popitem(last=False)
             return {"url": url_for(".stream", key=key)}
-        response = _response(client, result["size"], choice[2])
+        response = _response(client, result["size"], choice[2], resources)
         if isinstance(response, Response) and response.is_streamed:
-            response.call_on_close(release)
+            # WSGI may close without ever starting the body iterator.
+            response.call_on_close(resources.close)
             streaming = True
         return response
     except TimeoutError:
@@ -168,7 +172,7 @@ def _request(choice, identity=None):
         return {"error": "unavailable"}, 503
     finally:
         if not streaming:
-            release()
+            resources.close()
 
 
 @video_preview.post("/setup/video")

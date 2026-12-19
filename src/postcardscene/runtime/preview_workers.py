@@ -2,7 +2,7 @@
 
 import socket
 from multiprocessing import get_context
-from select import select
+from multiprocessing.connection import wait
 from threading import Thread
 from time import monotonic
 
@@ -15,12 +15,12 @@ class PreviewWorkers:
         self.jobs = []
 
     def submit(self, client, packet):
-        self.jobs = [job for job in self.jobs if job.is_alive()]
+        self.jobs = [job for job in self.jobs if job.active()]
         if len(self.jobs) >= 2:
             client.sendall(b'{"error":"busy"}')
             return
         duplicate = client.dup()
-        thread = Thread(target=self._run, args=(duplicate, packet), daemon=True)
+        thread = PreviewJob(self.owner, duplicate, packet)
         try:
             thread.start()
         except RuntimeError:
@@ -31,13 +31,25 @@ class PreviewWorkers:
     def join(self):
         for thread in self.jobs:
             thread.join(1)
-            if thread.is_alive():
+            if thread.active():
                 raise RuntimeError("Video helper could not stop.")
+
+
+class PreviewJob(Thread):
+    """Keep admission charged for a kernel-blocked reader even after SIGKILL."""
+
+    def __init__(self, owner, client, packet):
+        super().__init__(target=self._run, args=(client, packet), daemon=True)
+        self.owner = owner
+        self.pending = None
+
+    def active(self):
+        return self.is_alive() or (self.pending is not None and self.pending.is_alive())
 
     def _wait(self, peers, timeout):
         deadline = monotonic() + timeout
         while not self.owner._closed.is_set() and not self.owner.stop_event.is_set():
-            ready, _, _ = select(peers, [], [], 0.1)
+            ready = wait(peers, 0.1)
             if monotonic() >= deadline:
                 raise TimeoutError
             if ready:
@@ -80,8 +92,11 @@ class PreviewWorkers:
                         process.join(0.05)
                         if process.is_alive():
                             process.kill()
-                            # Keep this slot charged until the kernel reaps the reader.
-                            process.join()
+                            process.join(0.4)
+                        if process.is_alive():
+                            self.pending = process
+                        else:
+                            process.close()
             except TimeoutError:
                 try:
                     client.sendall(b'{"error":"timeout"}')
