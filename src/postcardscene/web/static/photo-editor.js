@@ -1,3 +1,4 @@
+import { videoPreview } from "./video-preview.js";
 import { checks, groupAt, render, reveal } from "./photo-selection.js";
 
 const get = id => document.getElementById(id);
@@ -5,6 +6,7 @@ const workspace = get("workspace");
 const settings = get("settings");
 const history = [];
 let folder = {};
+let retireVideo;
 let revision = workspace.dataset.revision;
 let acknowledgement = get("status").textContent;
 let blocked = Number(workspace.dataset.blocked);
@@ -64,7 +66,9 @@ function message(text, target = "selection", retry = null, expired = false) {
 }
 
 function stop(expired, reason) {
+  get("folder").inert = true;
   stopped = true;
+  retireVideo?.();
   clearTimeout(timer);
   invalidate();
   get("status").textContent = "Saving stopped";
@@ -179,6 +183,7 @@ function listing(data, action, fields) {
     get("path").value = folder.path;
     get("kind").value = folder.kind;
     get("folder").innerHTML = data.html;
+    retireVideo = videoPreview(get("folder").querySelector("[data-video-preview]"), folder, workspace.dataset.csrf);
     get("location").prepend(folder.kind === "local_directory" ? "Local · " : "Network · ");
     get("back").disabled = !history.length;
     get("location").focus();
@@ -200,6 +205,10 @@ async function run(action, fields = {}, fromListing = false) {
     return;
   }
   busy = action;
+  if (action === "browse" || action === "save") {
+    retireVideo?.();
+    get("folder").inert = true;
+  }
   failed = null;
   get("error").hidden = true;
   get("discard").hidden = true;
@@ -215,6 +224,7 @@ async function run(action, fields = {}, fromListing = false) {
   const data = await submit(action, fields);
   if (stopped) return;
   busy = false;
+  get("folder").inert = false;
   get("busy").textContent = "";
   if (data.error || data.expired) problem(action, fields, data, write, fromListing);
   else if (data.url) {
@@ -304,6 +314,7 @@ window.addEventListener("beforeunload", event => {
 });
 window.addEventListener("pagehide", () => {
   stopped = true;
+  retireVideo?.();
   invalidate();
 });
 window.addEventListener("pageshow", event => {

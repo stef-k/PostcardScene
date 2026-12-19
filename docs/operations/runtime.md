@@ -231,8 +231,14 @@ runtime directory. Grant media access to the runtime only.
 For mounted Sources, arrange the SMB/NFS mount on the host before use.
 Check that the runtime sees the expected mount at the configured path.
 Keep local roots separate from mountpoints and use literal paths without
-symlinks. The private reader supports mounted photos. The current guided
-editor still accepts local folders only. If a share disappears, restore
+symlinks. In **Prepare photos**, choose **Network (NAS)** for mounted
+folders. Under **Videos**, use **Play** or enter an exact video file name
+if the listing is partial. Playback starts muted in your browser. Use its
+controls to seek, unmute or replay, and **Stop** to release the recording.
+Format support depends on your browser. Videos never join the photo
+selection or change playback on the frame.
+
+If a share disappears, restore
 the mount and refresh under **Advanced → Sources**. Never switch its kind
 to local to bypass a failed check. A timeout or sample limit leaves
 eligibility unresolved. Retry after checking storage or narrow the sample.
