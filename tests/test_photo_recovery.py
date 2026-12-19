@@ -159,3 +159,59 @@ def test_consumed_draft_manager(page, journey):
     form.locator("[name=name]").fill("Still editable")
     form.locator("[value=rename]").click()
     page.get_by_role("heading", name="Still editable").wait_for()
+
+
+@pytest.mark.parametrize("pick", [False, True])
+def test_video_reflow(page, journey, pick):
+    from test_canvas_video_browser import media_fixture
+
+    _, post, _, _, _, folder, _ = journey
+    media_fixture(folder / "clip.webm")
+    desktop = {"width": 1366, "height": 800}
+    mobile = {"width": 360, "height": 680}
+    page.set_viewport_size(desktop)
+    page.goto(start(post)[0])
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    page.click("#list")
+    if pick:
+        page.check('[value="blue.png"]')
+        page.wait_for_selector('[data-photo="blue.png"]', state="attached")
+    video = page.locator("[data-video-preview] video")
+    stop = page.locator("[data-stop]")
+    settled = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    for viewport in (mobile, desktop):
+        page.click("[data-video]")
+        browser.expect(video).to_have_js_property("readyState", 4)
+        assert video.evaluate("v => v.controls && v.muted && !v.paused")
+        video.evaluate("v => v.muted = false")
+        browser.expect(video).to_be_in_viewport()
+        browser.expect(stop).to_be_in_viewport()
+        page.set_viewport_size(viewport)
+        page.evaluate(settled)
+        if not video.evaluate("v => v.paused"):
+            for control in (video, stop):
+                browser.expect(control).to_be_in_viewport(ratio=1)
+        stop.click()
+        assert video.evaluate("v => v.paused && !v.hasAttribute('src')")
+        assert page.locator("[name=pick]:checked").count() == int(pick)
+
+    # Fullscreen can restore the inline layout without another resize.
+    page.click("[data-video]")
+    browser.expect(video).to_have_js_property("readyState", 4)
+    if not pick:
+        video.evaluate("v => v.muted = false")
+    video.evaluate("v => v.requestFullscreen()")
+    page.set_viewport_size(mobile)
+    page.evaluate(settled)
+    assert video.evaluate("v => document.fullscreenElement === v && !v.paused")
+    page.evaluate("document.exitFullscreen()")
+    browser.expect(video).to_have_js_property("paused", True, timeout=1000)
+    assert video.evaluate(
+        "v => !v.ended && v.getBoundingClientRect().top > innerHeight"
+    )
+    browser.expect(video).to_be_focused()
+    video.scroll_into_view_if_needed()
+    video.evaluate("v => v.play()")
+    assert video.evaluate("v => !v.paused")
+    stop.click()

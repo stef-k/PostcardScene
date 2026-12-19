@@ -51,22 +51,38 @@ def _remaining(deadline):
 class PhotoClient:
     """One lazy connection per operation, closed even on partial confirmation."""
 
-    def __init__(self):
+    def __init__(self, *, disconnected=None):
+        self.disconnected = disconnected
         self.connection = None
 
     def close(self):
         if self.connection is not None:
             self.connection.close()
+            self.connection = None
 
     def exchange(self, packet, deadline):
+        if self.disconnected and self.disconnected():
+            raise ConnectionAbortedError
         if self.connection is None:
             self.connection = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
             self.connection.settimeout(_remaining(deadline))
             self.connection.connect(SOCKET_PATH)
         self.connection.settimeout(_remaining(deadline))
         self.connection.sendall(packet)
-        self.connection.settimeout(_remaining(deadline))
-        return self.connection.recv(REPLY_LIMIT + 1)
+        # A stalled reader sends nothing. Check cancellation between bounded
+        # waits without resending the packet or extending its deadline.
+        while True:
+            remaining = _remaining(deadline)
+            self.connection.settimeout(
+                min(remaining, 0.05) if self.disconnected else remaining
+            )
+            try:
+                return self.connection.recv(REPLY_LIMIT + 1)
+            except TimeoutError:
+                if not self.disconnected:
+                    raise
+                if self.disconnected():
+                    raise ConnectionAbortedError
 
 
 def _request(client, action, kind, path, recursive, candidates, deadline):

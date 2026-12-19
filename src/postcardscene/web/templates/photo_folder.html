@@ -26,6 +26,7 @@
 </form>
 <button class="btn btn-theme mt-2" id="list" aria-expanded="false" aria-controls="candidates">Browse photos</button>
 <div id="candidates" hidden></div>
+{% include "video_preview.html" %}
 {% else %}
 {% if partial %}<p>Partial list. Add unlisted photos by exact name.</p>{% endif %}
 {% for name in names %}

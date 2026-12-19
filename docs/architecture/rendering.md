@@ -242,6 +242,14 @@ row-ID pagination here defines none of those behaviors. #72 owns file authority.
 #73–#75 inform active-player controls and audio. End-user playback is not
 implemented by #71. Physical claims remain gated by #66/#76.
 
+### Setup playback (#247)
+
+The setup browser plays the selected recording in a native HTML video
+element. Keep this independent of SceneCanvas, its private endpoints and
+presentation audio. Reuse the pinned file authority below for
+[authenticated streaming](control-plane-and-security.md#individual-video-preview-247).
+Stop and replacement must release the media source and cancel pending reads.
+
 ### Pinned video file authority (#72)
 
 Call `video_file.capture_video_source(session, selected)` in a short transaction

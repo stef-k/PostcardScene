@@ -159,6 +159,7 @@ def test_https_cookie_configuration(app):
     app.config["SESSION_COOKIE_SECURE"] = True
     client = app.test_client()
     response = client.get("/login", base_url="https://localhost")
+    assert response.headers["Referrer-Policy"] == "same-origin"
     assert "; Secure;" in response.headers["Set-Cookie"]
 
 

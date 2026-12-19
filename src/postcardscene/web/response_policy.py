@@ -14,7 +14,8 @@ def control_response(response):
     response.headers.update(
         {
             "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer",
+            # Flask-WTF checks the Referer on HTTPS form submissions.
+            "Referrer-Policy": "same-origin" if request.is_secure else "no-referrer",
             "X-Frame-Options": "DENY",
             "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
             "Content-Security-Policy": CSP,

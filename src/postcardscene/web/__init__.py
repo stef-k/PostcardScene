@@ -22,6 +22,7 @@ from postcardscene.web.schedule import schedule
 from postcardscene.web.sequences import sequences
 from postcardscene.web.settings import settings
 from postcardscene.web.sources import sources
+from postcardscene.web.video_preview import video_preview
 from postcardscene.web.widgets import widgets
 
 
@@ -64,6 +65,7 @@ def create_app(
 
     init_auth(app)
     app.register_blueprint(control)
+    app.register_blueprint(video_preview)
     app.register_blueprint(presentations)
     app.register_blueprint(settings)
     app.register_blueprint(sources)

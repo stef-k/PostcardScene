@@ -217,3 +217,9 @@ main:focus-visible {
   outline: 3px solid var(--psc-focus);
   outline-offset: 3px;
 }
+
+[data-video-preview] video:not(:fullscreen) {
+  aspect-ratio: 16 / 9;
+  max-height: 55vh;
+  scroll-margin-top: 12rem;
+}

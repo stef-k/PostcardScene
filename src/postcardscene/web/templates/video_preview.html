@@ -1,0 +1,18 @@
+<section class="mt-4 border-top pt-3" data-video-preview="{{ url_for('video_preview.select_video') }}">
+  <h4 class="h6">Videos</h4>
+  <p>Preview only · Starts muted. Videos stay out of your photo selection.</p>
+  <p tabindex="-1" role="status" class="mb-2"></p>
+  <div hidden>
+    <video class="w-100 bg-black rounded" controls muted playsinline preload="none" tabindex="0"></video>
+    <button type="button" data-stop class="btn btn-theme mb-2">Stop</button>
+  </div>
+  {% for name in videos %}
+  <button type="button" class="btn btn-theme d-block mb-1 text-start" data-video="{{ name }}">Play {{ name }}</button>
+  {% else %}<p>No video candidates listed.</p>{% endfor %}
+  {% if partial %}<p>Partial list. Play an unlisted video by exact name.</p>{% endif %}
+  <form method="post" class="mt-2">
+    <label for="video-name">Exact video file name with extension</label>
+    <input class="form-control my-2" id="video-name" required>
+    <button class="btn btn-theme">Play video</button>
+  </form>
+</section>

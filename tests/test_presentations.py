@@ -189,6 +189,7 @@ def grouped_inactive(db, a, b, progress, client, post):
 
 def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     from test_mounted_photos import verify_stalled_reader
+    from test_video_preview import verify_video_stall
 
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, False, ())
@@ -222,6 +223,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
         )
         sleep(0.05)
     verify_stalled_reader(a.parent, host.photos, progress, wait_for, monkeypatch)
+    verify_video_stall(a.parent, client, post, progress, wait_for, monkeypatch)
     copy = post(
         action="copy",
         original=field(client.get("/presentations"), "original"),

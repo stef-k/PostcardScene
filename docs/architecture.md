@@ -208,6 +208,12 @@ For guided setup #235 adds a separate [read-only photo socket](architecture/cont
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
 uses ordinary Sequence occurrences and existing Source authority. The setup
 socket supports approved local and already-mounted SMB/NFS folders (#245).
+
+For #247, the [setup player](architecture/control-plane-and-security.md#individual-video-preview-247)
+uses authenticated HTTP byte ranges through Waitress and Caddy. Runtime
+owns storage reads. Remote preview leaves the active show running. Future
+local setup (#239) uses the same player under its own display hold.
+
 The [unified picker](ui-design.md#prepare-photos-246-design) uses #251
 services to keep
 [durable unfinished configuration](architecture/control-plane-and-security.md#guided-draft-lifetime-246)
