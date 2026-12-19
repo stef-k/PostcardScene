@@ -42,14 +42,18 @@ export function videoPreview(panel, folder, csrf) {
     stop.focus();
     video.scrollIntoView({block: "center", behavior: "instant"});
     // Check after responsive layout changes without pulling the user back.
-    let resized = false;
-    window.addEventListener("resize", () => {
-      resized = true;
+    let layoutChanged = false;
+    function checkLayout() {
+      layoutChanged = true;
       requestAnimationFrame(() => {
         if (!signal.aborted && !video.paused && !document.fullscreenElement && outsideViewport()) {
           video.pause();
         }
       });
+    }
+    window.addEventListener("resize", checkLayout, {signal});
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement) checkLayout();
     }, {signal});
     try {
       const response = await fetch(panel.dataset.videoPreview, {
@@ -73,7 +77,7 @@ export function videoPreview(panel, folder, csrf) {
       video.addEventListener("ended", () => { status.textContent = name + " ended. Use Play to replay."; }, {signal});
       video.src = url;
       if (document.activeElement === stop) video.focus({preventScroll: true});
-      if (resized && outsideViewport()) {
+      if (layoutChanged && outsideViewport()) {
         status.textContent = "Use Play in the video controls.";
         return;
       }
