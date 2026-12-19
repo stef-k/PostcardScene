@@ -9,16 +9,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from postcardscene.domain import Sequence
 from postcardscene.persistence import Base, Database, DatabaseError
-from postcardscene.video_policy import DEFAULT, PROFILES, resolve
 
 
 class ApplicationSettings(Base):
     __tablename__ = "application_settings"
     __table_args__ = (
-        CheckConstraint(
-            f"typeof(video_budget) = 'integer' AND video_budget IN {tuple(PROFILES)}",
-            name="video_budget_choice",
-        ),
         CheckConstraint("id = 1", name="single_settings"),
         CheckConstraint(
             "typeof(compatibility_handoff) = 'integer' AND compatibility_handoff IN (0, 1)",
@@ -66,7 +61,6 @@ class ApplicationSettings(Base):
         ),
     )
 
-    video_budget: Mapped[int] = mapped_column(server_default=str(DEFAULT))
     compatibility_handoff: Mapped[int] = mapped_column(server_default="0")
     display_power_backend: Mapped[str] = mapped_column(
         String(10), default="auto", server_default="auto"
@@ -261,21 +255,3 @@ def set_compatibility_handoff(
         if not pending and (authorize_clear is None or not authorize_clear()):
             raise DatabaseError("Panel handoff discharge superseded.")
         session.get(ApplicationSettings, 1).compatibility_handoff = int(pending)
-
-
-def video_policy(database):
-    with database.transaction() as session:
-        row = session.get(ApplicationSettings, 1)
-        try:
-            return resolve(row.video_budget if row else None)
-        except ValueError as error:
-            raise DatabaseError("Video budget unavailable.") from error
-
-
-def set_video_budget(database, value):
-    policy = resolve(value)
-    with database.transaction(write=True) as session:
-        row = session.get(ApplicationSettings, 1)
-        if not row:
-            raise DatabaseError("Missing settings.")
-        row.video_budget = policy.mib

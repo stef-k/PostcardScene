@@ -23,7 +23,7 @@ from postcardscene.runtime import photo_listener
 _worker = photo_listener._worker
 
 
-def mounted_worker(connection, policy, video=None, *, failure=None):
+def mounted_worker(connection, policy, *, failure=None):
     root = policy.allowed_roots[0] / "share"
     local = _mount_line("/", "ext4")
     network = local + _mount_line(root, "cifs", 2)
@@ -49,10 +49,10 @@ def mounted_worker(connection, policy, video=None, *, failure=None):
         return local if lost else network
 
     with patch.object(Path, "read_text", read):
-        _worker(connection, policy, video)
+        _worker(connection, policy)
 
 
-def stalled_worker(connection, policy, video=None):
+def stalled_worker(connection, policy):
     root = policy.allowed_roots[0] / "share"
 
     def stall(fd):
@@ -62,7 +62,7 @@ def stalled_worker(connection, policy, video=None):
             raise AssertionError
 
     with patch.object(os, "scandir", stall):
-        mounted_worker(connection, policy, video)
+        mounted_worker(connection, policy)
 
 
 def verify_stalled_reader(root, server, progress, wait_for, monkeypatch):
@@ -81,45 +81,6 @@ def verify_stalled_reader(root, server, progress, wait_for, monkeypatch):
         wait_for(lambda: not child.is_alive())
         assert monotonic() - start < 6
     assert photos("browse", str(root))["folders"]
-    verify_video_progress(share, server, progress, wait_for, monkeypatch)
-
-
-def verify_video_progress(share, server, progress, wait_for, monkeypatch):
-    from io import BytesIO
-    from types import SimpleNamespace
-
-    from postcardscene import settings, video_ipc
-    from postcardscene.photo_groups import Folder
-
-    (share / "started").unlink()
-    (share / "test.mp4").write_bytes(b"0000ftyp" + bytes(90000))
-    folder = Folder(None, "mounted_directory", str(share), False, None)
-    policy = settings.video_policy(server.database)
-    with monkeypatch.context() as patcher, ThreadPoolExecutor(1) as pool:
-        patcher.setattr(
-            photo_listener.configuration, "video_approved", lambda mode: True
-        )
-        patcher.setattr(
-            photo_listener.pwd,
-            "getpwnam",
-            lambda name: SimpleNamespace(pw_uid=os.getuid()),
-        )
-        patcher.setattr(photo_listener, "_worker", stalled_worker)
-        result = pool.submit(
-            video_ipc.fetch, folder, policy, monotonic() + 5, BytesIO()
-        )
-        wait_for(lambda: (share / "started").exists())
-        progress()
-        assert not result.done()
-        with pytest.raises(video_ipc.Refused, match="timeout"):
-            result.result(timeout=5)
-        wait_for(lambda: not server.child.is_alive())
-        patcher.setattr(photo_listener, "_worker", mounted_worker)
-        assert video_ipc.fetch(folder, policy, monotonic() + 5, BytesIO()) == (
-            "mp4",
-            90008,
-        )
-        progress()
 
 
 def test_mounted_reads(catalog, listener, monkeypatch):

@@ -289,17 +289,13 @@ class Folder:
             return dict(result, images=images)
         return dict(result, error="limit" if self.truncated else "no_picks")
 
-    def candidates(self, fd):
-        for relative, info in self.files(fd):
-            if classify_media_candidate(relative.name) == "image":
-                yield [str(relative), info.st_size, info.st_mtime_ns]
-
-    def files(self, fd, prefix=Path()):
+    def candidates(self, fd, prefix=Path()):
         for name, info in self.entries(fd, prefix):
             relative = prefix / name
             if stat.S_ISREG(info.st_mode):
                 self.has_files = True
-                yield relative, info
+                if classify_media_candidate(name) == "image":
+                    yield [str(relative), info.st_size, info.st_mtime_ns]
             elif stat.S_ISDIR(info.st_mode) and self.config["recursive"]:
                 if len(relative.parts) > MAX_DIRECTORY_DEPTH or not self.remaining:
                     self.truncated = True
@@ -312,7 +308,7 @@ class Folder:
                         self.truncated = True
                         continue
                     self.verify(self.root / relative, child)
-                    yield from self.files(child, relative)
+                    yield from self.candidates(child, relative)
 
     def sample(self, candidates):
         images = []

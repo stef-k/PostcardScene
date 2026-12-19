@@ -128,8 +128,8 @@ def update_drill(
     pairs = {p: p.read_bytes() for p in destination.iterdir()}
     invoke(target, destination)
     upgraded = json.loads(expected)
-    # Revisions 0013, 0014 and 0017 append override, handoff and preview budget.
-    upgraded["application_settings"][0].extend((0, 0, 128))
+    # 0013 appends the override revision and 0014 the compatibility guard.
+    upgraded["application_settings"][0].extend((0, 0))
     for widget in upgraded["widget"]:
         widget.append("whole")
     actual = json.loads(state("snapshot"))
@@ -141,9 +141,6 @@ def update_drill(
     assert len(list(destination.glob("*.tar.gz"))) >= 1
     version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
     assert host.classify(version, wheel, preflight) == "installed_managed"
-    accounting = Path("/sys/fs/cgroup/system.slice/system-postcardscene.slice")
-    for unit in host.SERVICES[1:]:
-        assert (accounting / unit / "cgroup.procs").read_text().split()
     assert host.preserved_identities() == identities
     runtime = pwd.getpwnam("postcardscene")
     assert runtime.pw_dir == "/home/postcardscene"
@@ -177,7 +174,7 @@ def main():
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
         assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
-        assert candidate["schema"]["alembic_head"] == "0017_video_budget"
+        assert candidate["schema"]["alembic_head"] == "0016_photo_drafts"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.

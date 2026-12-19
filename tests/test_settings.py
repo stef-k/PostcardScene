@@ -214,25 +214,3 @@ def test_overview_owned_storage_is_safe_and_current(client, monkeypatch, states,
         for _, root in health.INSTALLED_ROOTS:
             assert str(root) not in response.text
     assert calls == [root for _, root in health.INSTALLED_ROOTS] * 2
-
-
-def test_video_budget(client, app):
-    from postcardscene.settings import set_video_budget, video_policy
-
-    db = app.extensions["postcardscene.database"]
-    assert video_policy(db).mib == 128
-    token = csrf(client)
-    path = "/settings/video-budget"
-    assert client.post(path, data={"budget": "256"}).status_code == 400
-    for value in ([], ["64"], ["128", "512"], ["65"], ["+64"]):
-        response = client.post(path, data={"csrf_token": token, "budget": value})
-        assert response.status_code == 200
-        assert video_policy(db).mib == 128
-    set_video_budget(db, 64)
-    assert "64 MiB (retired" in client.get("/settings").text
-    assert video_policy(db).browser is None
-    assert (
-        client.post(path, data={"csrf_token": token, "budget": "256"}).status_code
-        == 302
-    )
-    assert video_policy(Database(db.path)).mib == 256

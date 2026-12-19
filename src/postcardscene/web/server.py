@@ -10,7 +10,7 @@ from datetime import timedelta
 from flask import request
 from waitress import serve
 
-from postcardscene.configuration import load_operator_config, video_transport
+from postcardscene.configuration import load_operator_config
 from postcardscene.web import create_app
 
 
@@ -47,8 +47,6 @@ def serving_options(config):
         ):
             raise ValueError("Invalid trusted Host.")
     options = dict(
-        channel_timeout=12,
-        cleanup_interval=1,
         host=str(address),
         port=port,
         trusted_proxy="127.0.0.1" if proxy else None,
@@ -81,7 +79,6 @@ def serving_options(config):
 def production_app(config):
     options, overrides = serving_options(config)
     app = create_app(overrides, operator_config=config)
-    app.extensions["video_transport"] = video_transport(config)
     if app.secret_key is None:
         raise ValueError("Signing authority unavailable.")
     if overrides["SESSION_COOKIE_SECURE"]:

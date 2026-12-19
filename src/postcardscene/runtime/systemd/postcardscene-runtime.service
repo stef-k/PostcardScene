@@ -6,7 +6,6 @@ StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
-Slice=system-postcardscene.slice
 Type=exec
 User=postcardscene
 Group=postcardscene

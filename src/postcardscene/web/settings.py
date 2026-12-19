@@ -23,24 +23,8 @@ from postcardscene.settings import (
     set_active_sequence,
     set_default_scene_dwell,
     set_timezone,
-    set_video_budget,
     validate_timezone,
-    video_policy,
 )
-from postcardscene.video_policy import PROFILES
-
-
-class VideoForm(FlaskForm):
-    budget = SelectField(
-        "Video preview memory budget",
-        choices=[(str(m), f"{m} MiB") for m, policy in PROFILES.items() if policy.head],
-        validators=[InputRequired()],
-    )
-
-    def validate_budget(self, field):
-        if len(field.raw_data) != 1:
-            raise ValidationError("Choose exactly one budget.")
-
 
 settings = Blueprint("settings", __name__)
 
@@ -73,7 +57,6 @@ class DwellForm(FlaskForm):
     )
 
 
-@settings.post("/settings/video-budget", endpoint="video_budget")
 @settings.route("/settings", methods=["GET", "POST"])
 @settings.post("/settings/active-sequence", endpoint="active_sequence")
 @settings.post("/settings/default-dwell", endpoint="default_dwell")
@@ -81,27 +64,11 @@ class DwellForm(FlaskForm):
 def index():
     database = current_app.extensions["postcardscene.database"]
     form = SettingsForm()
-    video = VideoForm()
     active_form = ActiveSequenceForm()
     dwell_form = DwellForm()
     error = None
     try:
         playback = get_playback_settings(database)
-        saved = video_policy(database)
-        if request.endpoint == "settings.video_budget" and video.validate_on_submit():
-            set_video_budget(database, int(video.budget.data))
-            flash("Video preview memory budget saved.")
-            return redirect(url_for("settings.index"))
-        if not saved.head:
-            video.budget.choices = [
-                (
-                    str(saved.mib),
-                    f"{saved.mib} MiB (retired, choose another budget)",
-                    {"disabled": True},
-                ),
-                *video.budget.choices,
-            ]
-        video.budget.data = str(saved.mib)
         with database.transaction() as session:
             active_form.active_sequence_id.choices = [(0, "None / Idle")] + [
                 (row.id, row.name + (" — Disabled" if not row.enabled else ""))
@@ -148,7 +115,6 @@ def index():
     return render_template(
         "settings.html",
         form=form,
-        video=video,
         active_form=active_form,
         dwell_form=dwell_form,
         error=error,

@@ -118,13 +118,7 @@ class RuntimeHost:
                 )
 
         self.photos = (
-            PhotoListener(
-                policy,
-                self.stop_event,
-                self.panel_control,
-                database=database,
-                transport=config.get("VIDEO_TRANSPORT"),
-            )
+            PhotoListener(policy, self.stop_event, self.panel_control)
             if config is not None and policy and policy.allowed_roots
             else None
         )

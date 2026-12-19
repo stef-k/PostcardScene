@@ -1,4 +1,3 @@
-import {readyVideo, toggleVideo} from "./video-preview.js";
 import { checks, groupAt, render, reveal } from "./photo-selection.js";
 
 const get = id => document.getElementById(id);
@@ -229,7 +228,6 @@ async function run(action, fields = {}, fromListing = false) {
   } else listing(data, action, fields);
   validate();
   drain();
-  syncVideo();
 }
 
 // A response can sit in transit while another tab edits or signs out.
@@ -401,15 +399,3 @@ workspace.addEventListener("click", event => {
   if (button.id === "list") togglePhotos();
 });
 validate();
-
-function syncVideo() {
-  readyVideo(revision, busy || dirty || comparisonDue || pendingPicks.size, stopped || failed || closing);
-}
-
-workspace.addEventListener("click", event => {
-  const button = event.target.closest("[data-video]");
-  if (!button) return;
-  toggleVideo(button);
-  flush();
-  syncVideo();
-});
