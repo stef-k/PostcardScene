@@ -73,7 +73,10 @@ def test_access_and_invalid_ranges(selection):
         .status_code
         == 401
     )
-    assert client.post("/setup/video").status_code == 400
+    assert (
+        client.post("/setup/video", data=form | dict(csrf_token="")).status_code == 400
+    )
+    assert client.post("/setup/video", data=form | dict(draft="")).status_code == 400
     for headers in [
         {"Sec-Fetch-Site": "cross-site"},
         {"Origin": "https://wrong.example"},
@@ -195,13 +198,13 @@ def stalled_video(connection, policy, packet):
 
 
 def verify_video_stall(root, client, post, progress, wait_for, monkeypatch):
+    from test_presentations import start
+
     from postcardscene.runtime import preview_workers
 
     share = root / "share"
     item = share / "clip.mp4"
     item.write_bytes(b"recording")
-    from test_presentations import start
-
     draft = start(post)[0].split("/")[-1]
     with monkeypatch.context() as patcher, ThreadPoolExecutor(1) as pool:
         patcher.setattr(preview_workers, "read_video", mounted_video)
@@ -242,3 +245,63 @@ def test_mounted_declaration_revokes_local_preview(selection, catalog):
         network = form | dict(kind="mounted_directory")
         assert client.post("/setup/video", data=network).status_code == 503
         assert len(active.data) == 65536
+
+
+def test_draft_reserves_descendants_but_allows_direct_parent_and_sibling(selection):
+    client, item, form, parent_url = selection
+    editor = "/presentations/draft/" + form["draft"]
+    revision = re.search(r'data-revision="(.*?)"', client.get(editor).text)[1]
+    share = item.parent / "share"
+    child, sibling = share / "child", item.parent / "share2"
+    for folder in (child, sibling):
+        folder.mkdir(parents=True)
+        shutil.copyfile(item, folder / item.name)
+    nested = form | dict(path=str(child))
+    url = client.post("/setup/video", data=nested).json["url"]
+    with client.get(url, buffered=False) as active:
+        changed = client.post(
+            editor,
+            data=form
+            | dict(
+                action="add",
+                revision=revision,
+                kind="mounted_directory",
+                path=str(share),
+                scope="direct",
+            ),
+        )
+        assert changed.status_code == 200
+        assert len(active.data) == 65536
+    assert client.post("/setup/video", data=nested).status_code == 409
+    assert client.head(url).status_code == 409
+    recursive = form | dict(
+        action="add", revision=changed.json["revision"], scope="recursive"
+    )
+    assert client.post(editor, data=recursive).status_code == 409
+    other = client.post("/setup/video", data=form | dict(path=str(sibling))).json["url"]
+    with client.get(parent_url) as parent, client.get(other) as adjacent:
+        assert parent.data == adjacent.data == item.read_bytes()
+    delete = form | dict(
+        action="delete", id=form["draft"], revision=changed.json["revision"]
+    )
+    assert client.post("/presentations", data=delete).status_code == 302
+    assert client.head(parent_url).status_code == 409
+
+
+def test_declaration_during_range_read(selection, catalog, monkeypatch):
+    from test_guided_photos import declare_mount
+
+    from postcardscene.photo_client import PhotoClient
+
+    client, item, _, url = selection
+    exchange = PhotoClient.exchange
+
+    def declare_after_read(self, *args):
+        reply = exchange(self, *args)
+        if reply.startswith(b"+"):
+            declare_mount(catalog[0], item.parent)
+        return reply
+
+    monkeypatch.setattr(PhotoClient, "exchange", declare_after_read)
+    result = client.get(url, headers={"Range": "bytes=-4"})
+    assert result.status_code == 409 and result.json == {"error": "stale"}
