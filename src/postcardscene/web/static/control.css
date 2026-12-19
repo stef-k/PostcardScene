@@ -179,8 +179,10 @@ main:focus-visible {
   min-height: 2.75rem;
   max-width: 100%;
 }
-#workspace :is(a, button, input, select, summary, [tabindex]) {
-  scroll-margin-top: 12rem;
+@media (height > 480px) {
+  #workspace :is(a, button, input, select, summary, [tabindex]):not(.sticky-top *) {
+    scroll-margin-top: calc(var(--workspace-bar, 0px) + 1rem);
+  }
 }
 #workspace .btn {
   overflow-wrap: anywhere;
@@ -196,9 +198,6 @@ main:focus-visible {
   }
   #selection, #playback {
     grid-column: 2;
-  }
-  #workspace :is(a, button, input, select, summary, [tabindex]) {
-    scroll-margin-top: 8rem;
   }
 }
 @media (max-height: 480px) {
