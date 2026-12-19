@@ -280,3 +280,44 @@ def test_delayed_inspection(page, journey, logout):
     image = page.locator("#inspection img")
     assert image.is_hidden() and image.get_attribute("src") is None
     browser.expect(page.locator("#photo-status")).to_contain_text(guidance)
+
+
+def test_selection_round_trip(page, journey):
+    _, post, _, _, _, folder, _ = journey
+    url, revision = start(post)
+    names = [f"IMG_{i:03}.png" for i in range(50)]
+    for name in names:
+        (folder / name).touch()
+    added = post(
+        url,
+        action="add",
+        revision=revision,
+        kind="local_directory",
+        path=str(folder),
+        pick=names[:20],
+    )
+    assert added.json["count"] == 20
+    page.goto(url)
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    page.click("#list")
+    view = page.locator('[data-inspect="IMG_040.png"]')
+    view.wait_for()
+    page.eval_on_selector("#choices details", "e => e.open = true")
+    view.evaluate(
+        'e => {e.focus({preventScroll:true}); e.scrollIntoView({block:"center", behavior:"instant"})}'
+    )
+    top = view.bounding_box()["y"]
+    page.click("#toggle")
+    bar = page.locator("#workspace > nav").bounding_box()
+    assert page.locator("#selection h2").bounding_box()["y"] >= bar["height"]
+    assert page.is_visible("#choices details[open]")
+    page.click('[href="#browse"]')
+    assert view.evaluate("e => e === document.activeElement")
+    assert view.bounding_box()["y"] == pytest.approx(top, abs=1)
+    page.click("#toggle")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    browser.expect(page.locator("#selection h2")).to_be_in_viewport(ratio=1)
+    view.evaluate('e => e.closest(".photo-row").remove()')
+    page.click("#return")
+    assert page.evaluate("document.activeElement.dataset.inspect") == "IMG_041.png"

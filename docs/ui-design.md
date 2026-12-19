@@ -200,8 +200,11 @@ Name [Summer] Seconds [10]
 
 Use one summary in the DOM, ahead of the browser in reading order.
 Keep its count/jump control in reach while
-scrolling, with space for focus below it. On narrow screens expand inline
-and return to the originating row on close. Wrap full paths, names and
+scrolling. Selection focuses the summary at its beginning, with the heading
+and first group below the sticky bar. Preserve group disclosures. Browse
+and Back to browsing restore the originating control and position, or a
+nearby row in the same list if it disappeared. On narrow screens expand
+inline and collapse on return. Wrap full paths, names and
 actions at 320 CSS px. Aim for 44 px touch rows. No nested scrolling trap,
 hover-only action or second mobile editor. Leave room alongside Close draft for
 #239's future **Return to presentation**. Remote pages never offer takeover.
