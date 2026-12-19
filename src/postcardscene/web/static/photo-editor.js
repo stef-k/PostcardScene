@@ -1,3 +1,4 @@
+import { inspectPhoto } from "./photo-inspection.js";
 import { videoPreview } from "./video-preview.js";
 import { checks, groupAt, render, reveal } from "./photo-selection.js";
 
@@ -188,8 +189,15 @@ function listing(data, action, fields) {
     get("back").disabled = !history.length;
     get("location").focus();
   } else {
-    get("candidates").innerHTML = data.html;
-    get("candidates").hidden = false;
+    const candidates = get("candidates");
+    candidates.innerHTML = data.html;
+    candidates.onclick = event => {
+      const button = event.target.closest("[data-inspect]");
+      if (button && !stopped) {
+        inspectPhoto(button, (exact, signal) => post("inspect", {...folder, exact}, revision, signal));
+      }
+    };
+    candidates.hidden = false;
     get("list").setAttribute("aria-expanded", "true");
     checks(folder);
   }
@@ -379,43 +387,6 @@ workspace.addEventListener("change", event => {
   if (!busy) flushPick();
 });
 
-// Keep read-only inspection out of the save and presentation preview queue.
-async function inspectPhoto(button) {
-  const dialog = get("inspection");
-  const status = get("photo-status");
-  const image = dialog.querySelector("img");
-  const exact = button.dataset.inspect;
-  const controller = new AbortController();
-  get("photo-name").textContent = exact;
-  status.textContent = "Loading photo…";
-  dialog.querySelector("button").onclick = () => dialog.close();
-  dialog.onclose = () => {
-    controller.abort();
-    image.hidden = true;
-    image.removeAttribute("src");
-    button.focus({preventScroll: true});
-  };
-  dialog.showModal();
-  try {
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
-    const data = await post("inspect", {...folder, exact}, revision, signal);
-    if (controller.signal.aborted) return;
-    if (data.expired) status.textContent = "Sign in and resume this draft.";
-    else if (data.conflict) status.textContent = "Draft changed. Check the latest draft and try again.";
-    else if (data.error) status.textContent = data.error;
-    else {
-      image.alt = exact;
-      image.src = "data:image/jpeg;base64," + data.photo;
-      await image.decode();
-      if (controller.signal.aborted) return;
-      image.hidden = false;
-      status.textContent = "";
-    }
-  } catch {
-    if (!controller.signal.aborted) status.textContent = "Could not load photo. Check the connection and try again.";
-  }
-}
-
 function togglePhotos() {
   const panel = get("candidates");
   if (!panel.children.length) run("list_photos", folder);
@@ -427,7 +398,6 @@ function togglePhotos() {
 
 workspace.addEventListener("click", event => {
   const button = event.target.closest("button");
-  if (button?.hasAttribute("data-inspect") && !stopped) return inspectPhoto(button);
   if (!button || stopped || (busy && busy !== "settings")) return;
   const data = button.dataset;
   const group = button.closest("article")?.dataset;
