@@ -11,9 +11,14 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, Response, request, session, url_for
 from flask_login import current_user
+from sqlalchemy.exc import SQLAlchemyError
 
+from postcardscene.draft_snapshot import TOKEN
+from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import REQUEST_LIMIT, PhotoClient
 from postcardscene.preview_reader import BLOCK, PREFIX, PULL
+from postcardscene.web.photo_editor import approved_path, check_location
+from postcardscene.web.presentations import drafts
 
 video_preview = Blueprint("video_preview", __name__)
 _slots = BoundedSemaphore(2)
@@ -80,22 +85,25 @@ def _pull(client, start, end):
     return data[1:]
 
 
-def _body(client, first, start, end, resources):
+def _body(client, first, start, end, resources, check):
     try:
+        check()
         yield first
         start += len(first)
         while start < end:
+            check()
             data = _pull(client, start, end)
             start += len(data)
+            check()
             yield data
-    except OSError:
+    except (OSError, ValueError, DatabaseError, SQLAlchemyError):
         # Headers are committed. Waitress closes a short Content-Length response.
         return
     finally:
         resources.close()
 
 
-def _response(client, size, name, resources):
+def _response(client, size, name, resources, check):
     header = (
         request.headers.get("Range")
         if request.method == "GET" and "If-Range" not in request.headers
@@ -115,13 +123,8 @@ def _response(client, size, name, resources):
     body = None
     if request.method == "GET" and end > start:
         first = _pull(client, start, end)
-        body = _body(
-            client,
-            first,
-            start,
-            end,
-            resources,
-        )
+        check()
+        body = _body(client, first, start, end, resources, check)
     return Response(
         body,
         206 if header else 200,
@@ -146,7 +149,24 @@ def _open_preview(client, packet):
         sleep(0.025)
 
 
-def _request(choice, identity=None):
+def _request(choice, draft_id, identity=None):
+    book = drafts()
+    kind, path, name = choice
+    try:
+        if not TOKEN.fullmatch(draft_id) or approved_path(book, kind, path) != path:
+            raise ValueError
+    except ValueError:
+        return {"error": "invalid"}, 400
+    draft = None
+
+    def check():
+        # Streaming outlives Flask's request context. Recheck in a short
+        # snapshot, never holding SQLite across IPC or a WSGI yield.
+        nonlocal draft
+        with book.database.transaction() as session:
+            draft = book.current(session, draft_id, draft)
+            check_location(session, draft, kind, path)
+
     packet = PREFIX + json.dumps([*choice, identity], ensure_ascii=False).encode()
     if len(packet) > REQUEST_LIMIT:
         return {"error": "invalid"}, 400
@@ -161,7 +181,9 @@ def _request(choice, identity=None):
     streaming = False
 
     try:
+        check()
         result = _open_preview(client, packet)
+        check()
         if error := result.get("error"):
             return result, {"invalid": 400, "stale": 409, "timeout": 504}.get(
                 error, 503
@@ -169,11 +191,11 @@ def _request(choice, identity=None):
         if identity is None:
             key = token_urlsafe(24)
             with _lock:
-                _choices[key] = (_owner(), choice, result["identity"])
+                _choices[key] = (_owner(), choice, draft_id, result["identity"])
                 if len(_choices) > 64:
                     _choices.popitem(last=False)
             return {"url": url_for(".stream", key=key)}
-        response = _response(client, result["size"], choice[2], resources)
+        response = _response(client, result["size"], name, resources, check)
         if isinstance(response, Response) and response.is_streamed:
             # WSGI may close without ever starting the body iterator.
             response.call_on_close(resources.close)
@@ -181,7 +203,9 @@ def _request(choice, identity=None):
         return response
     except TimeoutError:
         return {"error": "timeout"}, 504
-    except (OSError, ValueError):
+    except ValueError:
+        return {"error": "stale"}, 409
+    except (OSError, DatabaseError, SQLAlchemyError):
         return {"error": "unavailable"}, 503
     finally:
         if not streaming:
@@ -191,7 +215,8 @@ def _request(choice, identity=None):
 @video_preview.post("/setup/video")
 def select_video():
     return _request(
-        tuple(request.form.get(field) for field in ("kind", "path", "name"))
+        tuple(request.form.get(field) for field in ("kind", "path", "name")),
+        request.form["draft"],
     )
 
 
