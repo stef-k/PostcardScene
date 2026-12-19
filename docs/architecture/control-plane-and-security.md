@@ -380,50 +380,26 @@ Cleanup failure requires runtime recovery and is never retried from Flask. Gener
 IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).
 See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
 
-## Folder video export (#247)
+## Individual video preview (#247)
 
-The authenticated same-origin POST to /presentations/video takes only CSRF,
-draft identity, revision and ordinal with a 4 KiB input ceiling. Require
-[host consent](../operations/runtime.md#original-video-samples-247) before
-discovery. Resolve a whole folder in a short fresh draft read before and after
-IPC, including owner, session identity, Source instance and mounted conflicts.
-The private listener checks consent, installed web UID and current budget
-identity independently. Only the isolated reader opens media. One process-wide
-slot lasts through Waitress file-wrapper close. Refuse on contention, spacing,
-missing accounting or insufficient reserve before looking up the folder.
+The existing administrator session authorizes browsing and preview within
+the same local and mounted roots as photo setup. No extra credentials,
+consent, host enrollment or browser placement checks apply. Authenticate
+each request, including ranges. Preserve CSRF protection for mutations.
+Bind access to the chosen recording and session. Never serve arbitrary
+paths or expose renderer credentials. Keep responses private and uncached.
 
-Separate export consent from placement. Only the temporary trial requires
-remote-only **video** since boot. Local administration without video creates
-no preview charge. The application cannot determine browser placement
-from HTTP, a client flag, a namespace or the consent file. Require external
-isolation for this experiment. Without it leave video disabled.
+Keep filesystem access in runtime. Use isolated reads, no-follow traversal,
+pinned regular files and fresh checks of file identity and mount continuity.
+Reject replacements and lost mounts without falling back to local files.
+Keep the serial photo listener available throughout playback.
 
-For ordinary mixed or uncertain use qualify one local-inclusive allowance
-on every start, even a later remote start. Cover actual browser scope
-capacity, prior larger samples, overlapping tabs, delayed Blob, decoder
-and storage cleanup. Refuse video alone until it fits. Only proven exclusive
-ownership and confirmed teardown of #239's runtime-supervised ephemeral
-browser may narrow that allowance. Preserve outstanding charges on uncertain
-exit or restart. Keep the same authenticated workflow and local-only entry.
-
-The [trial accounting](../evidence/247-implementation.md#trial-6-accounting)
-separates clean Linux file cache from the incremental limit while retaining
-full current charges for capacity. Retain the largest predecessor allowance
-across web restarts and budget changes. Bound residuals at the persistent
-system-postcardscene.slice as well as the live owners. Check each service's
-additional demand and protect playback on the runtime, that slice,
-system.slice and host. Charge sockets once at the maximum of
-system.slice, the dedicated slice and summed live owners. Missing or
-negative readings refuse admission. Simultaneous lag and overshoot
-remain [qualification risks](../evidence/247-implementation.md#trial-4-admission).
-Use a private anonymous mapping for the sample. Both hops distinguish tagged media
-from typed aborts and require peer shutdown after the terminal record.
-The five-second operation includes the four-second runtime budget.
-Neither bound covers downstream drain. A slow reader can hold admission.
-
-Return only a no-store binary attachment after complete framed delivery,
-freshness checks and renewed authorization. Browser Stop cannot recall
-exported data. See [measurements and remaining gates](../evidence/247-implementation.md).
+Stream incrementally through stock Waitress and Caddy with backpressure,
+bounded buffers and controlled concurrency. Bound stalled reads and release
+application resources on disconnect, cancellation, failure or completion.
+Do not cap recording size or duration, assemble samples, transcode, add a
+service or manage third-party memory. Verify seeking, slow clients and
+cancellation through the actual serving stack.
 
 ## Authentication, network exposure, and secrets
 
@@ -559,11 +535,10 @@ shared NAT clients share a budget and IP churn can evict histories. This is boun
 appliance abuse resistance, not distributed or Internet-scale protection.
 
 One response hook covers control/login/static/error responses with `nosniff`,
-`Referrer-Policy: no-referrer` (same-origin on HTTPS and the draft editor for CSRF and Origin checks), `X-Frame-Options: DENY`, and Permissions-Policy
+`Referrer-Policy: no-referrer` (same-origin on HTTPS for Flask-WTF), `X-Frame-Options: DENY`, and Permissions-Policy
 camera/microphone/geolocation/payment denials. CSP uses `default-src 'self'`,
 self-only scripts/styles/fonts/connections, `object-src 'none'`, `base-uri 'none'`,
 `frame-ancestors 'none'`, `form-action 'self'`, and no frames or workers.
-Only the draft editor GET permits `media-src blob:`.
 Images allow only self and `data:` for vendored Bootstrap's embedded SVG controls.
 The template inventory has no inline script/style/event handlers; first-party
 control.js and Bootstrap/CSS need no nonce, hash or unsafe-inline exception.

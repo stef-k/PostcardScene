@@ -658,27 +658,6 @@ and report a fixed category if cleanup is uncertain. No services are stopped and
 current config, DB, key or catalog state is replaced by preparation.
 
 
-## Video export and recovery
-
-New and upgraded systems have no export permission by default. Before update,
-removal, restore or changes to transport or roots, revoke
-[video export](runtime.md#original-video-samples-247). Never copy the approval
-file from another installation. Verify the restored budget and audit all
-approved storage before considering new local authorization.
-
-For an earlier manual trial, undo only its web/runtime overrides first.
-Remove the trial placement files, restore the installed version's exact
-service fragments and sole `permissions.conf` in each drop-in directory,
-then run `systemctl daemon-reload`. Check `FragmentPath` and `DropInPaths`
-with `systemctl show`, restart both services and verify installed assets
-with doctor. Resolve any unknown modifications before maintenance.
-External Caddy remains host-owned.
-
-Leave flat predecessors intact. The updater replaces both fragments from
-the target wheel after commit. Follow [phase recovery](#update-downtime-and-interruption-recovery)
-on interruption. Restore uses the matching version's service files and
-schema. A retained release cannot roll back a committed update.
-
 ## Managed same-version restore (#170)
 
 On an existing managed host, or after a clean installation of the **exact matching

@@ -331,7 +331,10 @@ presentation, then changing content, checking what is playing or why it is not,
 setting the schedule and recovering from an unavailable source. The guided path
 uses one bounded picker to add whole folders or individual photos from multiple
 approved local or already-mounted SMB/NFS folders to a presentation. Provide
-representative preview and reuse the existing composition model. Autosave
+representative photo previews. Let administrators browse and play individual
+videos through completion in setup (#247). Adding individual videos to saved
+presentations remains [post-V0 work](https://github.com/stef-k/PostcardScene/issues/209).
+Reuse the existing composition model. Autosave
 unfinished work across sign-out and reboot. Let administrators resume, rename
 or delete drafts. Require explicit inactive save and protect the selected
 presentation against deletion. Preserve shared dependencies and original media. Show the

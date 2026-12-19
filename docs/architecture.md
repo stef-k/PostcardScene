@@ -208,18 +208,11 @@ For guided setup #235 adds a separate [read-only photo socket](architecture/cont
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
 uses ordinary Sequence occurrences and existing Source authority. The setup
 socket supports approved local and already-mounted SMB/NFS folders (#245).
-#247 adds a separately [host-approved](operations/runtime.md#original-video-samples-247)
-video action on that socket. Trial admission requires a persistent systemd
-slice for the participating services so charges survive unit replacement.
-Packaged web and runtime units select the implicit slice. Trial consent
-is bound to the boot, slice and managed installation generation.
-Only the isolated qualification trial restricts
-video to remote browsers. Local administration remains available. Mixed
-use requires a [local-inclusive budget](architecture/control-plane-and-security.md#folder-video-export-247)
-and local setup uses #239's supervised browser.
-Selection, photo review and playback remain
-independent. The [trial limits](evidence/247-implementation.md) require
-qualification before deployment.
+
+For #247, the [setup player](architecture/control-plane-and-security.md#individual-video-preview-247)
+uses authenticated HTTP byte ranges through Waitress and Caddy. Runtime
+owns storage reads. Remote preview leaves the active show running. Future
+local setup (#239) uses the same player under its own display hold.
 
 The [unified picker](ui-design.md#prepare-photos-246-design) uses #251
 services to keep

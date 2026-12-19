@@ -242,16 +242,13 @@ row-ID pagination here defines none of those behaviors. #72 owns file authority.
 #73–#75 inform active-player controls and audio. End-user playback is not
 implemented by #71. Physical claims remain gated by #66/#76.
 
-### Preparation-only sample (#247)
+### Setup playback (#247)
 
-The setup reader uses the pinned regular-file opener below with the selected
-folder's explicit storage kind, recursion and runtime roots. Walk up to 512
-entries, 16 levels and eight video candidates. Check mount continuity, literal
-descriptor path, inode, size and mtime around reads. A signature check filters
-obvious mismatches. Transfer whole small MP4s, fixed head and tail windows for
-larger MP4s or a WebM prefix. The editor reconstructs offsets with zero Blob
-slices. No renderer authority or playback changes. See the
-[delivery contract](../evidence/247-video-preview.md).
+The setup browser plays the selected recording in a native HTML video
+element. Keep this independent of SceneCanvas, its private endpoints and
+presentation audio. Reuse the pinned file authority below for
+[authenticated streaming](control-plane-and-security.md#individual-video-preview-247).
+Stop and replacement must release the media source and cancel pending reads.
 
 ### Pinned video file authority (#72)
 

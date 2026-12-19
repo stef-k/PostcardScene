@@ -69,10 +69,12 @@ The [operator guide](composition.md#prepare-a-photo-presentation)
 describes the unified workspace delivered by #252. **Opening a folder
 only browses**. Add whole folders explicitly and mix them with exact picks.
 
-When [export is authorized](operations/runtime.md#original-video-samples-247),
-each acknowledged whole folder offers one muted sample. The same button
-becomes Stop during autosave, fetch and playback. Announce results inline.
-Keep photo review, removal and inactive Save independent of video.
+For #247, let administrators browse and play any accessible recording
+without adding its folder. Start muted on deliberate Play. Provide responsive
+native controls for pause, seeking both ways, unmuting, replay and fullscreen
+where supported. Include Stop and allow playback through completion.
+Explain storage and format failures inline and keep photo choices usable.
+Preview never changes membership or activates a presentation.
 
 ### Interaction research
 

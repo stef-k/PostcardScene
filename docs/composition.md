@@ -35,11 +35,6 @@ to display the selection. The web account needs no access to the photos.
    page through long lists. One folder rule or one set of direct picks
    counts as a group. Before combining, allow up to 16 groups and 2,048
    individual photos, up to 768 per group.
-   If enabled, **Preview one video muted** sends original data to this
-   browser, possibly a whole file with sound and location. **Stop** ends
-   preview here. A limited sample may fail even when the file plays normally.
-   Only photos are eligible for this presentation.
-
 5. Set a name, 1–86400 seconds per photo, Fit (whole photo) or Fill
    (center crop). In order takes one from each group in turn, advancing
    within each on its next turn. Shuffle varies the order.
