@@ -38,7 +38,7 @@ def page(journey):
     ):
         base = f"http://127.0.0.1:{server.server_port}"
         chrome = pw.chromium.launch(channel="chrome")
-        tab = chrome.new_page(base_url=base, viewport={"width": 320, "height": 800})
+        tab = chrome.new_context(base_url=base, viewport={"width": 320, "height": 800}).new_page()
         tab.set_default_timeout(5000)
         thread = Thread(target=server.serve_forever)
         thread.start()
@@ -237,3 +237,44 @@ def test_play_from_listing_after_mount_declaration(page, journey):
     video = page.locator("[data-video-preview] video")
     assert selection.value.status == 409
     assert video.evaluate("v => v.paused && !v.hasAttribute('src')")
+
+
+@pytest.mark.parametrize("logout", [False, True], ids=["rename", "logout"])
+def test_delayed_inspection(page, journey, logout):
+    _, post, _, _, _, folder, _ = journey
+    url, revision = start(post)
+    page.goto(url)
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    page.click("#list")
+    view = page.locator('[data-inspect="red.png"]')
+    view.wait_for()
+    other = page.context.new_page()
+    other.set_default_timeout(5000)
+    other.set_viewport_size({"width": 1366, "height": 800})
+    other.goto(url)
+
+    def delay(route):
+        response = route.fetch()
+        assert response.ok and response.json()["photo"]
+        if logout:
+            other.get_by_text("Log out all sessions").click()
+            other.wait_for_url("**/login*")
+            assert other.request.get(url, max_redirects=0).status == 302
+        else:
+            with other.expect_response("**/draft/*") as saved:
+                other.fill("#name", "Changed elsewhere")
+            assert saved.value.json()["revision"] != revision
+            other.reload()
+            browser.expect(other.locator("#name")).to_have_value("Changed elsewhere")
+
+        route.fulfill(response=response)
+
+    page.route("**/draft/*", delay, times=1)
+    with page.expect_response("**/draft/*"):
+        view.click()
+    guidance = "Sign in" if logout else "Draft changed"
+    page.get_by_text("Loading photo…").wait_for(state="hidden")
+    image = page.locator("#inspection img")
+    assert image.is_hidden() and image.get_attribute("src") is None
+    browser.expect(page.locator("#photo-status")).to_contain_text(guidance)
