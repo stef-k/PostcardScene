@@ -21,7 +21,7 @@ let failed = null;
 let timer;
 let nextAction;
 let destination;
-let refusedAction;
+let folderRefusal;
 let comparisonDue = false;
 const pendingPicks = new Map();
 
@@ -53,12 +53,12 @@ function validate() {
 }
 
 function message(text, target = "selection", retry = null, {expired, refusal} = {}) {
-  refusedAction = refusal;
   closing = false;
   if (destination) {
     destination = null;
     text = "Folder unchanged. Resolve this and open the folder again. " + text;
   }
+  folderRefusal = refusal ? {action: refusal, reason: text} : null;
   get("reason").textContent = text;
   get("problem").href = "#" + target;
   get("problem").textContent = "Go to " + (target.startsWith("group-") ? "affected group" : target);
@@ -71,6 +71,10 @@ function message(text, target = "selection", retry = null, {expired, refusal} = 
   get("retry").onclick = retry;
   get("reload").hidden = !stopped || expired;
   get("signin").hidden = !expired;
+  showError();
+}
+
+function showError() {
   get("error").hidden = false;
   get("error").focus({preventScroll: true});
   get("error").scrollIntoView({block: "start", behavior: "instant"});
@@ -112,6 +116,7 @@ async function uncertain(action) {
     if (state.revision === revision) {
       get("status").textContent = acknowledgement;
       if (opening) return {error: "Couldn’t load the folder. Check the connection and try again."};
+      if (action === "compare") return {error: "Couldn’t confirm overlap. Check the connection."};
       return {error: "No new revision confirmed."};
     }
     if (state.expired) return state;
@@ -126,6 +131,15 @@ function problem(action, fields, data, write, fromListing) {
   if (data.expired || data.conflict) return stop(data.expired, data.error || "Session unavailable.");
   comparisonDue = false;
   nextAction = null;
+  // A later check owns only its detail, not the refused folder's recovery.
+  if (action === "compare" && folderRefusal) {
+    closing = false;
+    const reason = folderRefusal.action === "compare"
+      ? "Folder unchanged. Please open the folder again."
+      : folderRefusal.reason;
+    get("reason").textContent = reason + " Overlap check failed. " + data.error;
+    return showError();
+  }
   if (write) {
     failed = { action, fields };
     get("status").textContent = "Changes not saved";
@@ -136,7 +150,7 @@ function problem(action, fields, data, write, fromListing) {
   };
   const link = data.index == null ? target[action] : "group-" + data.index;
   const retry = () => {
-    refusedAction = null;
+    folderRefusal = null;
     if (fromListing) {
       failed = null;
       get("error").hidden = true;
@@ -165,9 +179,12 @@ function saved(data, action, fields) {
   if (data.low) get("low").hidden = false;
   acknowledgement = "Draft saved · " + new Date(data.modified).toLocaleString();
   if (!dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
-  if (refusedAction === "compare" && action === "compare") {
-    get("reason").textContent = "Folder unchanged. The first overlap check failed. The new check finished. Please open the folder again.";
-    get("retry").hidden = true;
+  if (folderRefusal && action === "compare") {
+    if (folderRefusal.action === "compare") {
+      get("reason").textContent = "Folder unchanged. The first overlap check failed. The new check finished. Please open the folder again.";
+      get("retry").hidden = true;
+      get("retry").onclick = null;
+    } else get("reason").textContent = folderRefusal.reason;
   }
   const notice = get("notice");
   if (action !== "compare") notice.replaceChildren();
@@ -239,7 +256,7 @@ async function run(action, fields = {}, fromListing = false) {
     get("folder").inert = true;
   }
   failed = null;
-  if (!refusedAction) get("error").hidden = true;
+  if (!folderRefusal) get("error").hidden = true;
   get("discard").hidden = true;
   const write = ["settings", "add", "remove", "decide"].includes(action);
   if (write) get("status").textContent = "Saving…";
@@ -376,8 +393,9 @@ function navigationControls() {
 function navigate(fields) {
   if (failed || stopped) return get("error").focus();
   if (destination || closing || busy === "browse" || busy === "save") return;
-  if (refusedAction) {
-    refusedAction = null;
+  if (folderRefusal) {
+    folderRefusal = null;
+    get("retry").onclick = null;
     get("error").hidden = true;
   }
   destination = fields;

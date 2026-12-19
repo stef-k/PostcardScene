@@ -513,9 +513,24 @@ def test_navigation_during_overlap(page, journey):
     assert page.locator("#choices article").get_attribute("data-recursive") == "0"
 
 
+def interrupt_check(page, held, name):
+    page.get_by_text("Checking overlap…").wait_for()
+    page.fill("#name", name)
+    held[-1].abort()
+    page.get_by_text("Saving…", exact=True).wait_for()
+    browser.expect(page.locator("#reason")).to_be_in_viewport(ratio=1)
+    detail = page.inner_text("#reason")
+    held[-1].continue_()
+    browser.expect(page.locator("#status")).to_contain_text("Draft saved")
+    browser.expect(page.locator("#busy")).to_be_empty()
+    assert "Folder unchanged" in detail and "Overlap check failed" in detail
+    assert "Overlap check failed" not in page.inner_text("#reason")
+
+
 def test_interrupted_navigation(page, four_groups):
     folder, previous = four_groups
-    held, browses = hold_actions(page, b"compare")
+    page.set_viewport_size({"width": 768, "height": 800})
+    held, browses = hold_actions(page, b"compare", b"compare", b"settings")
     page.check('[value="green.png"]')
     page.get_by_text("Checking overlap…").wait_for()
     page.get_by_role("button", name="Up", exact=True).click()
@@ -523,7 +538,7 @@ def test_interrupted_navigation(page, four_groups):
     page.check('[value="red.png"]')
     held[0].abort()
     browser.expect(page.locator("[data-photo]")).to_have_count(6)
-    browser.expect(page.locator("#busy")).to_be_empty()
+    interrupt_check(page, held, "Coast")
     assert not browses
     assert page.inner_text("#location") == f"Local · {folder}"
     assert page.inner_text("#status").startswith("Draft saved")
@@ -536,35 +551,34 @@ def test_interrupted_navigation(page, four_groups):
     assert page.is_hidden("#error") and page.is_disabled("#back")
     page.reload()
     assert page.locator("[data-photo]").count() == 6
+    assert page.input_value("#name") == "Coast"
 
 
-def test_unavailable_navigation(page, journey):
-    _, post, _, _, _, folder, network = journey
-    page.goto(start(post)[0])
-    page.fill("#path", str(folder))
-    page.press("#path", "Enter")
-    page.click("#list")
-    page.wait_for_selector("[name=pick]")
+def test_unavailable_navigation(page, four_groups):
+    folder, network = four_groups
     page.select_option("#kind", "mounted_directory")
     page.fill("#path", str(network))
-    held, browses = hold_actions(page, b"add", b"browse")
+    held, browses = hold_actions(page, b"add", b"browse", b"compare", b"settings")
     page.check('[value="green.png"]')
     page.press("#path", "Enter")
     page.get_by_text("Waiting for draft changes to open folder…").wait_for()
     held[0].continue_()
     page.get_by_text("Opening folder…").wait_for()
-    page.fill("#name", "Summer")
+    page.fill("#name", "Island")
     held[1].continue_()
-    page.locator("#status").filter(has_text="Draft saved").wait_for()
+    page.get_by_text("Checking overlap…").wait_for()
+    assert page.is_disabled("#retry")
+    interrupt_check(page, held, "Islands")
     assert page.inner_text("#location") == f"Local · {folder}"
-    assert page.is_disabled("#back")
     assert len(browses) == 1
     browser.expect(page.locator("#error")).to_be_focused()
     browser.expect(page.locator("#retry")).to_be_in_viewport(ratio=1)
     assert "Folder unchanged. Folder unavailable" in page.inner_text("#reason")
+    page.fill("#path", str(folder))
     page.click("#retry")
     browser.expect(page.locator("#error")).to_be_focused()
     assert len(browses) == 2
+    assert str(network).encode() in browses[-1].request.post_data_buffer
     page.reload()
-    assert page.input_value("#name") == "Summer"
-    assert page.locator("[data-photo]").count() == 1
+    assert page.input_value("#name") == "Islands"
+    assert page.locator("[data-photo]").count() == 5
