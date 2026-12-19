@@ -26,6 +26,8 @@ function updateBar() {
   }
 }
 new ResizeObserver(updateBar).observe(bar);
+// Viewport reflow can shift the aligned start without resizing the bar.
+window.addEventListener("resize", updateBar);
 // Switching between static and sticky changes the margin without resizing the bar.
 matchMedia("(height > 480px)").onchange = updateBar;
 

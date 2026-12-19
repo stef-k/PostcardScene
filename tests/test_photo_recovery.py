@@ -340,10 +340,12 @@ def test_selection_round_trip(page, listing):
 
 
 @pytest.mark.parametrize("height", [720, 800])
-def test_selection_sequential_resize(page, listing, height):
-    page.set_viewport_size({"width": 320, "height": height})
+@pytest.mark.parametrize("widths", [(320, 360, 768), (768, 991, 1366)])
+def test_selection_sequential_resize(page, listing, height, widths):
+    page.set_viewport_size({"width": widths[0], "height": height})
+    listing.evaluate('e => e.scrollIntoView({block:"center", behavior:"instant"})')
     page.click("#toggle")
-    for width in (320, 360, 768):
+    for width in widths:
         page.set_viewport_size({"width": width, "height": height})
         page.evaluate(
             "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
@@ -352,7 +354,9 @@ def test_selection_sequential_resize(page, listing, height):
         heading = page.locator("#selection h2").bounding_box()
         assert bar["y"] + bar["height"] <= heading["y"] <= height - heading["height"]
         assert page.evaluate("scrollY > 0 && document.activeElement.id === 'selection'")
-        assert page.is_visible("#choices details[open]")
+        assert page.locator("#choices details").evaluate_all(
+            "groups => groups.map(group => group.open)"
+        ) == [True, False, False, False, False]
 
 
 def test_selection_resize(page, listing):
