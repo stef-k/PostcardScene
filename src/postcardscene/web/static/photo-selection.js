@@ -2,7 +2,27 @@ const selection = document.querySelector("#selection");
 const toggle = document.querySelector("#toggle");
 const choices = document.querySelector("#choices");
 const narrow = matchMedia("(max-width: 991.98px)");
-let origin = null;
+const browse = document.querySelector("#browse");
+const bar = toggle.parentElement;
+let lastControl;
+let origin;
+let selectionStart;
+
+function alignSelection() {
+  selection.scrollIntoView({block: "start", behavior: "instant"});
+  selectionStart = window.scrollY;
+}
+
+function updateBar() {
+  document.querySelector("#workspace").style.setProperty("--workspace-bar", bar.offsetHeight + "px");
+  // Wheel and touch scrolling can leave focus on Selection long after the jump.
+  if (document.activeElement !== selection || window.scrollY !== selectionStart) return;
+  const margin = parseFloat(getComputedStyle(selection).scrollMarginTop);
+  if (Math.abs(selection.getBoundingClientRect().top - margin) > 1) alignSelection();
+}
+new ResizeObserver(updateBar).observe(bar);
+// Switching between static and sticky changes the margin without resizing the bar.
+matchMedia("(height > 480px)").onchange = updateBar;
 
 function expand(open) {
   selection.hidden = !open;
@@ -11,23 +31,77 @@ function expand(open) {
 
 export function reveal(target) {
   expand(true);
-  target.focus();
+  target.focus({preventScroll: target === selection});
+  if (target === selection) alignSelection();
 }
 
-function back() {
+function inView(control) {
+  const box = control?.getBoundingClientRect();
+  return box && box.height && box.top >= bar.getBoundingClientRect().bottom && box.bottom <= innerHeight;
+}
+
+function rememberBrowse() {
+  // Scrolling by touch or wheel can leave focus many screens away.
+  const picks = [...browse.querySelectorAll("[name=pick]")];
+  const control = inView(lastControl) ? lastControl : picks.find(inView);
+  if (!control) {
+    origin = null;
+    return;
+  }
+  const pick = control.closest(".photo-row")?.querySelector("[name=pick]");
+  origin = {
+    control, top: control.getBoundingClientRect().top,
+    list: pick?.closest("#candidates"), index: picks.indexOf(pick), name: pick?.value,
+  };
+}
+
+function returnTarget() {
+  if (!origin) return browse;
+  if (origin.control.checkVisibility() && !origin.control.disabled) return origin.control;
+  if (origin.list?.checkVisibility()) {
+    const picks = [...origin.list.querySelectorAll("[name=pick]")];
+    const pick = picks.find(input => input.value === origin.name) ??
+      picks[Math.min(origin.index, picks.length - 1)];
+    if (pick && origin.control.matches("[data-inspect]")) {
+      return pick.closest(".photo-row").querySelector("[data-inspect]") ?? pick;
+    }
+    if (pick) return pick;
+  }
+  return document.querySelector("#location") ?? browse;
+}
+
+function back(event) {
+  event.preventDefault();
   expand(!narrow.matches);
-  (origin?.isConnected ? origin : document.querySelector("#browse")).focus();
+  const target = returnTarget();
+  const top = origin?.top;
+  origin = null;
+  target.focus({preventScroll: true});
+  if (top !== undefined && target !== browse && target.id !== "location") {
+    window.scrollBy({top: target.getBoundingClientRect().top - top, behavior: "instant"});
+    if (inView(target)) return;
+  }
+  target.scrollIntoView({block: "start", behavior: "instant"});
 }
 
 document.querySelector("#return").onclick = back;
-document.querySelector("#browse").addEventListener("focusin", event => {
-  origin = event.target;
+bar.querySelector('[href="#browse"]').onclick = back;
+browse.addEventListener("focusin", event => {
+  lastControl = event.target;
+  origin = null;
 });
-toggle.onclick = () => {
-  if (!selection.hidden && narrow.matches) back();
-  else reveal(selection);
+toggle.onclick = event => {
+  if (!selection.hidden && narrow.matches) return back(event);
+  // On desktop the listing can continue below the entire summary.
+  if (!origin || selection.getBoundingClientRect().bottom <= bar.getBoundingClientRect().bottom) {
+    rememberBrowse();
+  }
+  reveal(selection);
 };
-narrow.onchange = () => expand(!narrow.matches);
+narrow.onchange = () => {
+  const reviewing = selection.contains(document.activeElement) || Boolean(origin);
+  expand(!narrow.matches || reviewing);
+};
 expand(!narrow.matches);
 
 function page(group, number) {
