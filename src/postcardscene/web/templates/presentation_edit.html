@@ -86,5 +86,14 @@
     <button class="btn btn-primary" id="save" disabled>Save inactive</button>
   </section>
 </div>
+<dialog id="inspection" class="rounded border p-3" aria-labelledby="photo-name" aria-describedby="photo-status">
+  <div class="d-flex align-items-center justify-content-between mb-2">
+    <strong>Individual photo</strong>
+    <button type="button" class="btn btn-theme" autofocus>Close</button>
+  </div>
+  <p id="photo-status" role="status" class="m-0"></p>
+  <img class="img-fluid mx-auto" alt="" hidden>
+  <h2 class="h6 mt-3 mb-0" id="photo-name"></h2>
+</dialog>
 <script type="module" src="{{ url_for('static',filename='photo-editor.js') }}"></script>
 {% endblock %}

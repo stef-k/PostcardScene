@@ -234,6 +234,21 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     data = draft(b, fit="cover", seconds="2")
     editor, page = preview(post, data)
     assert "yellow.png" in page.json["preview"]
+    inspection = dict(
+        action="inspect",
+        revision=page.json["revision"],
+        path=str(a),
+        kind="local_directory",
+    )
+    red = post(editor, exact="red.png", **inspection).json["photo"]
+    assert red != post(editor, exact="blue.png", **inspection).json["photo"]
+    assert post(editor, exact="../B/yellow.png", **inspection).status_code == 422
+    assert (
+        post(
+            editor, exact="red.png", **(inspection | {"kind": "mounted_directory"})
+        ).status_code
+        == 422
+    )
     progress()
     assert "Resume B" in client.get("/presentations").text
     progress()

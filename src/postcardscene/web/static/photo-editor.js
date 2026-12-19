@@ -1,3 +1,4 @@
+import { inspectPhoto } from "./photo-inspection.js";
 import { videoPreview } from "./video-preview.js";
 import { checks, groupAt, render, reveal } from "./photo-selection.js";
 
@@ -78,17 +79,19 @@ function stop(expired, reason) {
   message(reason + " " + recovery + " Compare this tab and reapply changes manually.", "selection", null, expired);
 }
 
-async function post(action, fields, token = revision) {
+async function post(action, fields, token = revision, signal = AbortSignal.timeout(12000)) {
   const body = new FormData();
   body.set("csrf_token", workspace.dataset.csrf);
   body.set("revision", token);
   body.set("action", action);
   for (const [key, value] of Object.entries(fields)) body.set(key, value);
   const response = await fetch(location.pathname, {
-    method: "POST", body, signal: AbortSignal.timeout(12000),
+    method: "POST", body, signal,
   });
   if (response.redirected || [400, 401, 403].includes(response.status)) return { expired: true };
-  return response.json();
+  const data = await response.json();
+  if (!response.ok && !data.error) throw new Error("Unexpected editor response");
+  return data;
 }
 
 async function uncertain() {
@@ -188,8 +191,15 @@ function listing(data, action, fields) {
     get("back").disabled = !history.length;
     get("location").focus();
   } else {
-    get("candidates").innerHTML = data.html;
-    get("candidates").hidden = false;
+    const candidates = get("candidates");
+    candidates.innerHTML = data.html;
+    candidates.onclick = event => {
+      const button = event.target.closest("[data-inspect]");
+      if (button && !stopped) {
+        inspectPhoto(button, folder, revision, post);
+      }
+    };
+    candidates.hidden = false;
     get("list").setAttribute("aria-expanded", "true");
     checks(folder);
   }

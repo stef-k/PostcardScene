@@ -1,12 +1,13 @@
 """Small versioned form deltas for the guided workspace."""
 
+from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 
 from flask import flash, render_template, request, url_for
 
 from postcardscene import guided_photos as guided
-from postcardscene.photo_client import photos
+from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_drafts import Conflict, StorageError, approved
 from postcardscene.photo_groups import Folder, Group, mounted_conflicts
 from postcardscene.photo_overlap import Binding, Comparison, GroupFailure, effective
@@ -64,6 +65,27 @@ def browse(book, draft, action):
         kind=kind,
         html=render_template("photo_folder.html", crumbs=crumbs, **reply),
     )
+
+
+def inspect_photo(book, draft):
+    kind, path = location(book, draft)
+    disconnected = request.environ.get("waitress.client_disconnected")
+    with closing(PhotoClient(disconnected=disconnected)) as client:
+        reply = photos(
+            "picks", path, candidates=[request.form["exact"]], kind=kind, client=client
+        )
+    with book.database.transaction() as session:
+        current = book.load(session, draft.summary.id, draft.summary.revision)
+        check_location(session, current, kind, path)
+    if reply.get("unsupported"):
+        raise ValueError("Unsupported or damaged photo. Try another image.")
+    if reply.get("error") == "no_picks":
+        raise ValueError(
+            "Photo missing or changed. Reopen this folder to refresh the list."
+        )
+    if "error" in reply:
+        raise ConfirmationError(reply["error"])
+    return dict(photo=reply["images"][0]["photo"])
 
 
 def add(book, draft):
@@ -173,6 +195,8 @@ def operation(book, draft, action):
         return dict(revision=expected.revision)
     if action in ("browse", "list_photos"):
         return browse(book, draft, action)
+    if action == "inspect":
+        return inspect_photo(book, draft)
     if action == "save":
         identity, low = guided.save(book, expected, request.form.get("proof"))
         flash("Saved inactive. The selection has not changed.")
