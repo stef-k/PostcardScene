@@ -389,3 +389,54 @@ def test_selection_repeat(page, listing):
     page.click('[href="#browse"]')
     assert page.evaluate("scrollY") == pytest.approx(top, abs=1)
     browser.expect(page.locator("[name=pick]:focus")).to_be_in_viewport()
+
+
+@pytest.mark.parametrize("move", ["Up", "Back", "path"])
+def test_pending_navigation(page, journey, move):
+    _, post, _, _, _, folder, previous = journey
+    page.set_viewport_size({"width": 768, "height": 1024})
+    url, revision = start(post)
+    for path in (previous, previous / "one", previous / "two", folder):
+        path.mkdir(exist_ok=True)
+        (path / "blue.png").write_bytes((folder / "blue.png").read_bytes())
+        revision = post(
+            url,
+            action="add",
+            revision=revision,
+            kind="local_directory",
+            path=str(path),
+            pick="blue.png",
+        ).json["revision"]
+    page.goto(url)
+    for path in (previous, folder):
+        page.fill("#path", str(path))
+        page.press("#path", "Enter")
+        browser.expect(page.locator("#location")).to_have_text(f"Local · {path}")
+    page.click("#list")
+    page.wait_for_selector("[name=pick]")
+    held = []
+    page.route("**/draft/*", held.append, times=1)
+    page.check('[value="green.png"]')
+    page.check('[value="red.png"]')
+    destination = {"Up": folder.parent, "Back": previous, "path": previous / "one"}[
+        move
+    ]
+    if move == "path":
+        page.fill("#path", str(destination))
+        page.press("#path", "Enter")
+    else:
+        page.get_by_role("button", name=move, exact=True).click()
+    browser.expect(page.locator("#busy")).to_contain_text("Waiting")
+    assert page.is_disabled("#back") and page.is_disabled("#path")
+    page.eval_on_selector("[data-root]", "button => button.click()")
+    held[0].continue_()
+    location = page.locator("#location")
+    browser.expect(location).to_have_text(f"Local · {destination}")
+    browser.expect(location).to_be_focused()
+    assert page.locator("[data-photo]").count() == 6
+    assert page.inner_text("#status").startswith("Draft saved")
+    if move == "Back":
+        assert page.is_disabled("#back")
+    else:
+        page.click("#back")
+        browser.expect(location).to_have_text(f"Local · {folder}")

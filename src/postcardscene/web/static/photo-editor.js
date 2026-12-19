@@ -19,6 +19,7 @@ let closing = false;
 let failed = null;
 let timer;
 let nextAction;
+let destination;
 let comparisonDue = false;
 const pendingPicks = new Map();
 
@@ -44,12 +45,17 @@ function validate() {
   get("save").disabled = pending || !proof;
   get("check").disabled = pending || !get("choices").querySelector("article");
   get("choices").ariaBusy = String(Boolean(busy));
-  workspace.ariaBusy = String(Boolean(busy));
+  get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
+  navigationControls();
   for (const field of settings.elements) field.disabled = busy === "save";
 }
 
 function message(text, target = "selection", retry = null, expired = false) {
   closing = false;
+  if (destination) {
+    destination = null;
+    text = "Folder unchanged. Resolve this and open the folder again. " + text;
+  }
   get("reason").textContent = text;
   get("problem").href = "#" + target;
   get("problem").textContent = "Go to " + (target.startsWith("group-") ? "affected group" : target);
@@ -132,6 +138,7 @@ function problem(action, fields, data, write, fromListing) {
     if (fields.exact) fields.exact = get("exact").value;
     run(action, fields);
   };
+  if (action === "browse") data.error += " Folder unchanged. Check the path and storage, then retry.";
   if (action === "save") {
     invalidate();
     data.error += " Check the draft and preview again before saving.";
@@ -188,7 +195,6 @@ function listing(data, action, fields) {
     get("folder").innerHTML = data.html;
     retireVideo = videoPreview(get("folder").querySelector("[data-video-preview]"), {...folder, draft: workspace.dataset.draft}, workspace.dataset.csrf);
     get("location").prepend(folder.kind === "local_directory" ? "Local · " : "Network · ");
-    get("back").disabled = !history.length;
     get("location").focus();
   } else {
     const candidates = get("candidates");
@@ -225,17 +231,11 @@ async function run(action, fields = {}, fromListing = false) {
   const write = ["settings", "add", "remove", "decide"].includes(action);
   if (write) get("status").textContent = "Saving…";
   if (action !== "browse" && action !== "list_photos" && action !== "save") invalidate();
-  const labels = {
-    browse: "Opening", list_photos: "Listing photos", preview: "Previewing photos",
-    compare: "Checking overlap", save: "Saving inactive",
-  };
-  get("busy").textContent = (labels[action] || "Updating draft") + "… " + (fields.path || "");
   validate();
   const data = await submit(action, fields);
   if (stopped) return;
   busy = false;
   get("folder").inert = false;
-  get("busy").textContent = "";
   if (data.error || data.expired) problem(action, fields, data, write, fromListing);
   else if (data.url) {
     stopped = true;
@@ -276,6 +276,10 @@ function drain() {
   else if (comparisonDue) {
     comparisonDue = false;
     run("compare");
+  } else if (destination) {
+    const target = destination;
+    destination = null;
+    run("browse", target);
   }
 }
 
@@ -303,6 +307,7 @@ settings.addEventListener("focusout", flush);
 get("close").onclick = () => {
   if (failed || stopped) return get("error").focus();
   closing = true;
+  validate();
   if (dirty) flush();
   else if (!busy) location.assign(workspace.dataset.home);
 };
@@ -331,10 +336,49 @@ window.addEventListener("pageshow", event => {
   if (event.persisted) stop(false, "This page was closed.");
 });
 
+function navigationControls() {
+  const opening = Boolean(destination) || busy === "browse";
+  const locked = opening || stopped || closing || busy === "save";
+  for (const control of workspace.querySelectorAll("#open button, #kind, #path, [data-browse], [data-open], #back")) {
+    control.disabled = locked || (control.id === "back" && !history.length);
+  }
+  get("close").disabled = opening;
+
+  const labels = {
+    browse: "Opening folder…", list_photos: "Listing photos…", preview: "Previewing photos…",
+    compare: "Checking overlap…", save: "Saving inactive…",
+  };
+  let progress = labels[busy] || "";
+  if (destination) {
+    progress = busy === "compare" ? "Waiting for overlap check to open folder…" :
+      "Waiting for draft changes to open folder…";
+  }
+  if (get("busy").textContent !== progress) get("busy").textContent = progress;
+}
+
+// Keep the first destination stable across summary replacements and rapid picks.
+function navigate(fields) {
+  if (failed || stopped) return get("error").focus();
+  if (destination || closing || busy === "browse" || busy === "save") return;
+  destination = fields;
+  if (!busy) return drain();
+  validate();
+}
+
+workspace.addEventListener("click", event => {
+  const button = event.target.closest("[data-root], [data-browse], [data-open], #back");
+  if (!button) return;
+  const data = button.dataset;
+  const group = button.closest("article")?.dataset;
+  if (data.root) return navigate({kind: get("kind").value, path: data.root});
+  if (data.browse) return navigate({...folder, path: data.browse});
+  if (data.open != null) return navigate({kind: group.kind, path: group.path});
+  if (button.id === "back") return navigate({...history.at(-1), back: true});
+});
+
 get("open").onsubmit = event => {
   event.preventDefault();
-  if (!failed) run("browse", {kind: get("kind").value, path: get("path").value});
-  else get("error").focus();
+  navigate({kind: get("kind").value, path: get("path").value});
 };
 workspace.addEventListener("submit", event => {
   event.preventDefault();
@@ -407,12 +451,8 @@ workspace.addEventListener("click", event => {
     if (pendingPicks.size || failed.action === "settings" || (data.remove == null && !data.photo)) return;
     checks(folder);
   }
-  if (data.root) run("browse", {kind: get("kind").value, path: data.root});
-  if (data.browse) run("browse", {...folder, path: data.browse});
-  if (data.open != null) run("browse", {kind: group.kind, path: group.path});
   if (data.remove != null) run("remove", {index: group.index});
   if (data.photo) run("remove", {index: group.index, photo: data.photo});
-  if (button.id === "back") run("browse", {...history.at(-1), back: true});
   if (button.id === "add-folder") run("add", {...folder, scope: get("scope").value});
   if (button.id === "check") run("compare");
   if (button.id === "preview") run("preview");

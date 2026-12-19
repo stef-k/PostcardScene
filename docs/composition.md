@@ -24,6 +24,10 @@ to display the selection. The web account needs no access to the photos.
 2. Choose **Local** or **Network (NAS)** for an already mounted SMB or NFS
    folder. Open an approved root or enter an absolute path without links.
    Opening, Up, Back and the path links only move the browser.
+   While changes save, the first folder request waits for the draft and
+   overlap check. You can keep checking photos until opening starts.
+   If a save fails or an overlap needs a decision, the folder stays put.
+   Follow the message, then open the folder again.
 3. Choose **Add folder** for all eligible photos directly inside it, or
    select **Include subfolders** first. For individual photos use **Browse
    photos** and check names. The list is limited. Enter the exact file name
