@@ -6,6 +6,7 @@ const get = id => document.getElementById(id);
 const workspace = get("workspace");
 const settings = get("settings");
 const history = [];
+const folderButtons = "[data-root], [data-browse], [data-open], #back";
 let folder = {};
 let retireVideo;
 let revision = workspace.dataset.revision;
@@ -19,6 +20,8 @@ let closing = false;
 let failed = null;
 let timer;
 let nextAction;
+let destination;
+let folderRefusal;
 let comparisonDue = false;
 const pendingPicks = new Map();
 
@@ -44,12 +47,18 @@ function validate() {
   get("save").disabled = pending || !proof;
   get("check").disabled = pending || !get("choices").querySelector("article");
   get("choices").ariaBusy = String(Boolean(busy));
-  workspace.ariaBusy = String(Boolean(busy));
+  get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
+  navigationControls();
   for (const field of settings.elements) field.disabled = busy === "save";
 }
 
-function message(text, target = "selection", retry = null, expired = false) {
+function message(text, target = "selection", retry = null, {expired, refusal} = {}) {
   closing = false;
+  if (destination) {
+    destination = null;
+    text = "Folder unchanged. Resolve this and open the folder again. " + text;
+  }
+  folderRefusal = refusal ? {action: refusal, reason: text} : null;
   get("reason").textContent = text;
   get("problem").href = "#" + target;
   get("problem").textContent = "Go to " + (target.startsWith("group-") ? "affected group" : target);
@@ -62,8 +71,13 @@ function message(text, target = "selection", retry = null, expired = false) {
   get("retry").onclick = retry;
   get("reload").hidden = !stopped || expired;
   get("signin").hidden = !expired;
+  showError();
+}
+
+function showError() {
   get("error").hidden = false;
-  get("error").focus();
+  get("error").focus({preventScroll: true});
+  get("error").scrollIntoView({block: "start", behavior: "instant"});
 }
 
 function stop(expired, reason) {
@@ -76,7 +90,7 @@ function stop(expired, reason) {
   const recovery = expired
     ? "Sign in and Resume. If a backup was restored, only changes through its capture are available."
     : "Check Drafts and saved presentations. Reload the latest draft if it still exists.";
-  message(reason + " " + recovery + " Compare this tab and reapply changes manually.", "selection", null, expired);
+  message(reason + " " + recovery + " Compare this tab and reapply changes manually.", "selection", null, {expired});
 }
 
 async function post(action, fields, token = revision, signal = AbortSignal.timeout(12000)) {
@@ -94,25 +108,38 @@ async function post(action, fields, token = revision, signal = AbortSignal.timeo
   return data;
 }
 
-async function uncertain() {
-  get("status").textContent = "Checking save status…";
+async function uncertain(action) {
+  const opening = action === "browse";
+  get("status").textContent = opening ? "Checking draft…" : "Checking save status…";
   try {
     const state = await post("status", {});
     if (state.revision === revision) {
       get("status").textContent = acknowledgement;
+      if (opening) return {error: "Couldn’t load the folder. Check the connection and try again."};
+      if (action === "compare") return {error: "Couldn’t confirm overlap. Check the connection."};
       return {error: "No new revision confirmed."};
     }
     if (state.expired) return state;
   } catch {
     // No reliable acknowledgement. Never replay a possibly committed operation.
   }
-  return { conflict: true, error: "Save result unknown." };
+  return { conflict: true, error: opening ? "Couldn’t verify the draft." : "Save result unknown." };
 }
 
 function problem(action, fields, data, write, fromListing) {
+  if (action === "browse") data.error = "Folder unchanged. " + (data.error || "Session unavailable.");
   if (data.expired || data.conflict) return stop(data.expired, data.error || "Session unavailable.");
   comparisonDue = false;
   nextAction = null;
+  // A later check owns only its detail, not the refused folder's recovery.
+  if (action === "compare" && folderRefusal) {
+    closing = false;
+    const reason = folderRefusal.action === "compare"
+      ? "Folder unchanged. Please open the folder again."
+      : folderRefusal.reason;
+    get("reason").textContent = reason + " Overlap check failed. " + data.error;
+    return showError();
+  }
   if (write) {
     failed = { action, fields };
     get("status").textContent = "Changes not saved";
@@ -123,6 +150,7 @@ function problem(action, fields, data, write, fromListing) {
   };
   const link = data.index == null ? target[action] : "group-" + data.index;
   const retry = () => {
+    folderRefusal = null;
     if (fromListing) {
       failed = null;
       get("error").hidden = true;
@@ -138,7 +166,9 @@ function problem(action, fields, data, write, fromListing) {
   }
   get("discard").hidden = !write || action === "settings";
   const path = data.index == null ? fields.path : get(link)?.dataset.path;
-  message((path ? path + " · " : "") + data.error, link, action === "save" ? null : retry);
+  // Focusing the alert can immediately flush a pending settings edit.
+  const refusal = action === "browse" || (destination && !write) ? action : null;
+  message((path ? path + " · " : "") + data.error, link, action === "save" ? null : retry, {refusal});
 }
 
 function saved(data, action, fields) {
@@ -149,6 +179,13 @@ function saved(data, action, fields) {
   if (data.low) get("low").hidden = false;
   acknowledgement = "Draft saved · " + new Date(data.modified).toLocaleString();
   if (!dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
+  if (folderRefusal && action === "compare") {
+    if (folderRefusal.action === "compare") {
+      get("reason").textContent = "Folder unchanged. The first overlap check failed. The new check finished. Please open the folder again.";
+      get("retry").hidden = true;
+      get("retry").onclick = null;
+    } else get("reason").textContent = folderRefusal.reason;
+  }
   const notice = get("notice");
   if (action !== "compare") notice.replaceChildren();
   if (data.duplicate) {
@@ -188,7 +225,6 @@ function listing(data, action, fields) {
     get("folder").innerHTML = data.html;
     retireVideo = videoPreview(get("folder").querySelector("[data-video-preview]"), {...folder, draft: workspace.dataset.draft}, workspace.dataset.csrf);
     get("location").prepend(folder.kind === "local_directory" ? "Local · " : "Network · ");
-    get("back").disabled = !history.length;
     get("location").focus();
   } else {
     const candidates = get("candidates");
@@ -220,22 +256,16 @@ async function run(action, fields = {}, fromListing = false) {
     get("folder").inert = true;
   }
   failed = null;
-  get("error").hidden = true;
+  if (!folderRefusal) get("error").hidden = true;
   get("discard").hidden = true;
   const write = ["settings", "add", "remove", "decide"].includes(action);
   if (write) get("status").textContent = "Saving…";
   if (action !== "browse" && action !== "list_photos" && action !== "save") invalidate();
-  const labels = {
-    browse: "Opening", list_photos: "Listing photos", preview: "Previewing photos",
-    compare: "Checking overlap", save: "Saving inactive",
-  };
-  get("busy").textContent = (labels[action] || "Updating draft") + "… " + (fields.path || "");
   validate();
   const data = await submit(action, fields);
   if (stopped) return;
   busy = false;
   get("folder").inert = false;
-  get("busy").textContent = "";
   if (data.error || data.expired) problem(action, fields, data, write, fromListing);
   else if (data.url) {
     stopped = true;
@@ -260,7 +290,7 @@ async function submit(action, fields) {
     }
     return data;
   } catch {
-    return uncertain();
+    return uncertain(action);
   }
 }
 
@@ -276,6 +306,10 @@ function drain() {
   else if (comparisonDue) {
     comparisonDue = false;
     run("compare");
+  } else if (destination) {
+    const target = destination;
+    destination = null;
+    run("browse", target);
   }
 }
 
@@ -303,6 +337,7 @@ settings.addEventListener("focusout", flush);
 get("close").onclick = () => {
   if (failed || stopped) return get("error").focus();
   closing = true;
+  validate();
   if (dirty) flush();
   else if (!busy) location.assign(workspace.dataset.home);
 };
@@ -331,10 +366,57 @@ window.addEventListener("pageshow", event => {
   if (event.persisted) stop(false, "This page was closed.");
 });
 
+function navigationControls() {
+  const opening = Boolean(destination) || busy === "browse";
+  const locked = opening || stopped || closing || busy === "save";
+  for (const control of workspace.querySelectorAll("#open button, #kind, #path, " + folderButtons)) {
+    control.disabled = locked || (control.id === "back" && !history.length);
+  }
+  get("close").disabled = opening;
+  get("retry").disabled = Boolean(busy || destination);
+
+  const labels = {
+    browse: "Opening folder…", list_photos: "Listing photos…", preview: "Previewing photos…",
+    compare: "Checking overlap…", save: "Saving inactive…",
+  };
+  let progress = labels[busy] || "";
+  if (destination) {
+    const reason = {
+      compare: "overlap check", list_photos: "photo list", preview: "preview",
+    };
+    progress = "Waiting for " + (reason[busy] || "draft changes") + " to open folder…";
+  }
+  if (get("busy").textContent !== progress) get("busy").textContent = progress;
+}
+
+// Keep the first destination stable across summary replacements and rapid picks.
+function navigate(fields) {
+  if (failed || stopped) return get("error").focus();
+  if (destination || closing || busy === "browse" || busy === "save") return;
+  if (folderRefusal) {
+    folderRefusal = null;
+    get("retry").onclick = null;
+    get("error").hidden = true;
+  }
+  destination = fields;
+  if (!busy) return drain();
+  validate();
+}
+
+workspace.addEventListener("click", event => {
+  const button = event.target.closest(folderButtons);
+  if (!button) return;
+  const data = button.dataset;
+  const group = button.closest("article")?.dataset;
+  if (data.root) return navigate({kind: get("kind").value, path: data.root});
+  if (data.browse) return navigate({...folder, path: data.browse});
+  if (data.open != null) return navigate({kind: group.kind, path: group.path});
+  if (button.id === "back") return navigate({...history.at(-1), back: true});
+});
+
 get("open").onsubmit = event => {
   event.preventDefault();
-  if (!failed) run("browse", {kind: get("kind").value, path: get("path").value});
-  else get("error").focus();
+  navigate({kind: get("kind").value, path: get("path").value});
 };
 workspace.addEventListener("submit", event => {
   event.preventDefault();
@@ -407,12 +489,8 @@ workspace.addEventListener("click", event => {
     if (pendingPicks.size || failed.action === "settings" || (data.remove == null && !data.photo)) return;
     checks(folder);
   }
-  if (data.root) run("browse", {kind: get("kind").value, path: data.root});
-  if (data.browse) run("browse", {...folder, path: data.browse});
-  if (data.open != null) run("browse", {kind: group.kind, path: group.path});
   if (data.remove != null) run("remove", {index: group.index});
   if (data.photo) run("remove", {index: group.index, photo: data.photo});
-  if (button.id === "back") run("browse", {...history.at(-1), back: true});
   if (button.id === "add-folder") run("add", {...folder, scope: get("scope").value});
   if (button.id === "check") run("compare");
   if (button.id === "preview") run("preview");

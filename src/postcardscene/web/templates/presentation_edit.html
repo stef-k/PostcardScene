@@ -12,9 +12,11 @@
     <a class="btn btn-theme px-2" href="#browse">Browse</a>
     <a class="btn btn-theme px-2" href="#playback">Playback</a>
     <button id="close" class="btn btn-theme px-2">Close draft</button>
-    <span role="status" id="status">Draft saved · {{ draft.summary.modified_ns|modified }}</span>
+    <div>
+      <span role="status" id="status">Draft saved · {{ draft.summary.modified_ns|modified }}</span>
+      <span class="d-block" id="busy" role="status"></span>
+    </div>
   </nav>
-  <p id="busy" role="status"></p>
   <p id="low" class="alert alert-warning" hidden>Database space is low. Free space soon.</p>
   <div id="error" class="alert alert-warning" tabindex="-1" role="alert" hidden>
     <p id="reason"></p>
