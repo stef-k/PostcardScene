@@ -290,15 +290,24 @@ def listing(page, journey):
     names[:20] = [f"Διακοπές στη θάλασσα — {name}" for name in names[:20]]
     for name in names:
         (folder / name).touch()
-    added = post(
-        url,
-        action="add",
-        revision=revision,
-        kind="local_directory",
-        path=str(folder),
-        pick=names[:20],
-    )
-    assert added.json["count"] == 20
+    groups = [(folder, names[:20])]
+    for index in range(4):
+        group = folder / f"Εκδρομή {index}"
+        group.mkdir()
+        for name in names[20:22]:
+            (group / name).touch()
+        groups.append((group, names[20:22]))
+    for path, picks in groups:
+        added = post(
+            url,
+            action="add",
+            revision=revision,
+            kind="local_directory",
+            path=str(path),
+            pick=picks,
+        )
+        revision = added.json["revision"]
+    assert added.json["count"] == 28
     page.goto(url)
     page.fill("#path", str(folder))
     page.press("#path", "Enter")
@@ -330,6 +339,22 @@ def test_selection_round_trip(page, listing):
     assert page.evaluate("document.activeElement.dataset.inspect") == "IMG061.png"
 
 
+@pytest.mark.parametrize("height", [720, 800])
+def test_selection_sequential_resize(page, listing, height):
+    page.set_viewport_size({"width": 320, "height": height})
+    page.click("#toggle")
+    for width in (320, 360, 768):
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate(
+            "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
+        bar = page.locator("#workspace > nav").bounding_box()
+        heading = page.locator("#selection h2").bounding_box()
+        assert bar["y"] + bar["height"] <= heading["y"] <= height - heading["height"]
+        assert page.evaluate("scrollY > 0 && document.activeElement.id === 'selection'")
+        assert page.is_visible("#choices details[open]")
+
+
 def test_selection_resize(page, listing):
     page.set_viewport_size({"width": 360, "height": 800})
     page.click("#toggle")
@@ -346,6 +371,7 @@ def test_selection_resize(page, listing):
 
 
 def test_selection_repeat(page, listing):
+    page.eval_on_selector("#choices details", "e => e.open = false")
     page.set_viewport_size({"width": 1366, "height": 768})
     listing.evaluate('e => e.scrollIntoView({block:"center", behavior:"instant"})')
     page.click("#toggle")
@@ -353,7 +379,7 @@ def test_selection_repeat(page, listing):
     page.mouse.move(300, 500)
     page.mouse.wheel(0, round(row.bounding_box()["y"] - 75))
     browser.expect(row).to_be_in_viewport(ratio=1)
-    browser.expect(page.locator("#selection h2")).not_to_be_in_viewport()
+    browser.expect(page.locator("#selection")).not_to_be_in_viewport()
     top = page.evaluate("scrollY")
     page.click("#toggle")
     page.click('[href="#browse"]')

@@ -15,10 +15,15 @@ function alignSelection() {
 
 function updateBar() {
   document.querySelector("#workspace").style.setProperty("--workspace-bar", bar.offsetHeight + "px");
-  // Wheel and touch scrolling can leave focus on Selection long after the jump.
-  if (document.activeElement !== selection || window.scrollY !== selectionStart) return;
+  if (document.activeElement !== selection) return;
   const margin = parseFloat(getComputedStyle(selection).scrollMarginTop);
-  if (Math.abs(selection.getBoundingClientRect().top - margin) > 1) alignSelection();
+  if (Math.abs(selection.getBoundingClientRect().top - margin) <= 1) {
+    // Reflow can change scrollY while keeping the start aligned.
+    selectionStart = window.scrollY;
+  } else if (window.scrollY === selectionStart) {
+    // Wheel and touch scrolling can leave focus on Selection after moving away.
+    alignSelection();
+  }
 }
 new ResizeObserver(updateBar).observe(bar);
 // Switching between static and sticky changes the margin without resizing the bar.
