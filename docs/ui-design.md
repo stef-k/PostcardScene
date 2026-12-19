@@ -248,6 +248,9 @@ and fresh selection, even when the path looks unchanged.
   successful location, and Open from the summary change only position.
   Preserve checks, settings (including invalid text) and summary on every
   move. Failed navigation keeps the prior location and the attempted input.
+  Keep the refusal and the next step visible through automatic saves and
+  overlap checks. A new folder request, explicit retry or higher-priority
+  recovery message replaces it. Never replay a cancelled request.
   Never apply an old listing or exact-name input to another folder.
 - Show subfolders and direct photo candidates with distinct labels. A
   bounded **Browse photos** disclosure may load the latter on demand.

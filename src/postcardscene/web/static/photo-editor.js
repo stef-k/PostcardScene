@@ -21,6 +21,7 @@ let failed = null;
 let timer;
 let nextAction;
 let destination;
+let refusedAction;
 let comparisonDue = false;
 const pendingPicks = new Map();
 
@@ -51,7 +52,8 @@ function validate() {
   for (const field of settings.elements) field.disabled = busy === "save";
 }
 
-function message(text, target = "selection", retry = null, expired = false) {
+function message(text, target = "selection", retry = null, {expired, refusal} = {}) {
+  refusedAction = refusal;
   closing = false;
   if (destination) {
     destination = null;
@@ -84,7 +86,7 @@ function stop(expired, reason) {
   const recovery = expired
     ? "Sign in and Resume. If a backup was restored, only changes through its capture are available."
     : "Check Drafts and saved presentations. Reload the latest draft if it still exists.";
-  message(reason + " " + recovery + " Compare this tab and reapply changes manually.", "selection", null, expired);
+  message(reason + " " + recovery + " Compare this tab and reapply changes manually.", "selection", null, {expired});
 }
 
 async function post(action, fields, token = revision, signal = AbortSignal.timeout(12000)) {
@@ -134,6 +136,7 @@ function problem(action, fields, data, write, fromListing) {
   };
   const link = data.index == null ? target[action] : "group-" + data.index;
   const retry = () => {
+    refusedAction = null;
     if (fromListing) {
       failed = null;
       get("error").hidden = true;
@@ -149,7 +152,9 @@ function problem(action, fields, data, write, fromListing) {
   }
   get("discard").hidden = !write || action === "settings";
   const path = data.index == null ? fields.path : get(link)?.dataset.path;
-  message((path ? path + " · " : "") + data.error, link, action === "save" ? null : retry);
+  // Focusing the alert can immediately flush a pending settings edit.
+  const refusal = action === "browse" || (destination && !write) ? action : null;
+  message((path ? path + " · " : "") + data.error, link, action === "save" ? null : retry, {refusal});
 }
 
 function saved(data, action, fields) {
@@ -160,6 +165,10 @@ function saved(data, action, fields) {
   if (data.low) get("low").hidden = false;
   acknowledgement = "Draft saved · " + new Date(data.modified).toLocaleString();
   if (!dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
+  if (refusedAction === "compare" && action === "compare") {
+    get("reason").textContent = "Folder unchanged. The first overlap check failed. The new check finished. Please open the folder again.";
+    get("retry").hidden = true;
+  }
   const notice = get("notice");
   if (action !== "compare") notice.replaceChildren();
   if (data.duplicate) {
@@ -230,7 +239,7 @@ async function run(action, fields = {}, fromListing = false) {
     get("folder").inert = true;
   }
   failed = null;
-  get("error").hidden = true;
+  if (!refusedAction) get("error").hidden = true;
   get("discard").hidden = true;
   const write = ["settings", "add", "remove", "decide"].includes(action);
   if (write) get("status").textContent = "Saving…";
@@ -347,6 +356,7 @@ function navigationControls() {
     control.disabled = locked || (control.id === "back" && !history.length);
   }
   get("close").disabled = opening;
+  get("retry").disabled = Boolean(busy || destination);
 
   const labels = {
     browse: "Opening folder…", list_photos: "Listing photos…", preview: "Previewing photos…",
@@ -366,6 +376,10 @@ function navigationControls() {
 function navigate(fields) {
   if (failed || stopped) return get("error").focus();
   if (destination || closing || busy === "browse" || busy === "save") return;
+  if (refusedAction) {
+    refusedAction = null;
+    get("error").hidden = true;
+  }
   destination = fields;
   if (!busy) return drain();
   validate();
