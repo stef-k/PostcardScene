@@ -105,6 +105,9 @@ def test_mounted_reads(catalog, listener, monkeypatch):
     (sample,) = read("sample", str(share), True)["images"]
     assert sample["item"][0] == "album/last.jpg"
     (album / "link.jpg").symlink_to(photo)
+    (album / "Trip.WEBM").touch()
+    (album / "link.mp4").symlink_to(photo)
+    assert read("browse", str(album))["videos"] == ["Trip.WEBM"]
     names = {f"{i}.jpg" for i in range(513)}
     for name in names:
         (album / name).touch()

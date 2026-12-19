@@ -216,14 +216,21 @@ class Folder:
 
     def browse(self, fd):
         folders = []
+        videos = []
         for name, info in self.entries(fd):
+            if stat.S_ISREG(info.st_mode) and classify_media_candidate(name) == "video":
+                if len(videos) == 32 or "\r" in name or "\n" in name:
+                    self.truncated = True
+                else:
+                    videos.append(name)
+                continue
             if not stat.S_ISDIR(info.st_mode):
                 continue
             if len(folders) == 32:
                 self.truncated = True
                 break
             folders.append(name)
-        return {"folders": folders, "partial": self.truncated}
+        return {"folders": folders, "videos": videos, "partial": self.truncated}
 
     def list_photos(self, fd):
         names = []
