@@ -54,6 +54,8 @@ def serving_options(config):
         log_untrusted_proxy_headers=False,
         log_socket_errors=False,
         expose_tracebacks=False,
+        outbuf_high_watermark=512 * 1024,
+        channel_request_lookahead=1,
     )
     if proxy:
         options.update(

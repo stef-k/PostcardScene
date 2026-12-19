@@ -1,0 +1,187 @@
+"""Authenticated native media requests. No source filesystem access here."""
+
+import json
+import re
+from collections import OrderedDict
+from secrets import token_urlsafe
+from threading import BoundedSemaphore, Lock
+from time import monotonic
+from urllib.parse import urlsplit
+
+from flask import Blueprint, Response, request, session, url_for
+from flask_login import current_user
+
+from postcardscene.photo_client import REQUEST_LIMIT, PhotoClient
+from postcardscene.preview_reader import BLOCK, PREFIX, PULL
+
+video_preview = Blueprint("video_preview", __name__)
+_slots = BoundedSemaphore(2)
+_choices = OrderedDict()
+_lock = Lock()
+_TYPES = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
+    ".mpg": "video/mpeg",
+    ".mpeg": "video/mpeg",
+    ".mts": "video/mp2t",
+    ".m2ts": "video/mp2t",
+}
+
+
+@video_preview.before_request
+def authorize():
+    if not current_user.is_authenticated:
+        return {"error": "login_required"}, 401
+    headers = request.headers
+    origin = request.host_url.rstrip("/")
+    if (
+        headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+        or headers.get("Origin", origin) != origin
+    ):
+        return {"error": "forbidden"}, 403
+    if "Referer" in headers:
+        try:
+            ref = urlsplit(headers["Referer"])
+            if f"{ref.scheme}://{ref.netloc}" != origin:
+                return {"error": "forbidden"}, 403
+        except ValueError:
+            return {"error": "forbidden"}, 403
+
+
+def _range(value, size):
+    if value is None:
+        return 0, size
+    match = re.fullmatch(r"bytes=([0-9]*)-([0-9]*)", value, re.I)
+    if not match or not any(match.groups()):
+        raise ValueError
+    # Clamp arbitrarily long decimal fields without large integer conversion.
+    first, last = (
+        int((s.lstrip("0") or "0")[:20]) if s else None for s in match.groups()
+    )
+    if first is None:
+        return max(0, size - last), size
+    if last is not None and last < first:
+        raise ValueError
+    return first, size if last is None else min(size, last + 1)
+
+
+def _pull(client, start, end):
+    count = min(BLOCK, end - start)
+    data = client.exchange(PULL.pack(start, count), monotonic() + 5)
+    if len(data) != count + 1 or not data.startswith(b"+"):
+        if data == b'{"error":"timeout"}':
+            raise TimeoutError
+        raise OSError
+    return data[1:]
+
+
+def _body(client, first, start, end, disconnected):
+    yield first
+    start += len(first)
+    try:
+        while start < end and not disconnected():
+            data = _pull(client, start, end)
+            start += len(data)
+            yield data
+    except OSError:
+        # Headers are committed. Waitress closes a short Content-Length response.
+        return
+
+
+def _response(client, size, name):
+    header = (
+        request.headers.get("Range")
+        if request.method == "GET" and "If-Range" not in request.headers
+        else None
+    )
+    try:
+        start, end = _range(header, size)
+    except ValueError:
+        return {"error": "invalid_range"}, 400
+    headers = {"Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "same-origin"}
+    if header is not None:
+        if start >= end:
+            headers["Content-Range"] = f"bytes */{size}"
+            return {"error": "unsatisfiable"}, 416, headers
+        headers["Content-Range"] = f"bytes {start}-{end - 1}/{size}"
+    headers["Content-Length"] = str(end - start)
+    body = None
+    if request.method == "GET" and end > start:
+        first = _pull(client, start, end)
+        body = _body(
+            client,
+            first,
+            start,
+            end,
+            request.environ.get("waitress.client_disconnected", lambda: False),
+        )
+    return Response(
+        body,
+        206 if header else 200,
+        headers,
+        mimetype=_TYPES["." + name.rsplit(".", 1)[-1].lower()],
+    )
+
+
+def _owner():
+    return current_user.id, session.get("csrf_token")
+
+
+def _request(choice, identity=None):
+    packet = PREFIX + json.dumps([*choice, identity], ensure_ascii=False).encode()
+    if len(packet) > REQUEST_LIMIT:
+        return {"error": "invalid"}, 400
+    if not _slots.acquire(False):
+        return {"error": "busy"}, 503
+    client = PhotoClient()
+    streaming = False
+
+    def release():
+        client.close()
+        _slots.release()
+
+    try:
+        result = json.loads(client.exchange(packet, monotonic() + 5))
+        if error := result.get("error"):
+            return result, {"invalid": 400, "stale": 409, "timeout": 504}.get(
+                error, 503
+            )
+        if identity is None:
+            key = token_urlsafe(24)
+            with _lock:
+                _choices[key] = (_owner(), choice, result["identity"])
+                if len(_choices) > 64:
+                    _choices.popitem(last=False)
+            return {"url": url_for(".stream", key=key)}
+        response = _response(client, result["size"], choice[2])
+        if isinstance(response, Response) and response.is_streamed:
+            response.call_on_close(release)
+            streaming = True
+        return response
+    except TimeoutError:
+        return {"error": "timeout"}, 504
+    except (OSError, ValueError):
+        return {"error": "unavailable"}, 503
+    finally:
+        if not streaming:
+            release()
+
+
+@video_preview.post("/setup/video")
+def select_video():
+    return _request(
+        tuple(request.form.get(field) for field in ("kind", "path", "name"))
+    )
+
+
+@video_preview.get("/setup/video/<key>")
+def stream(key):
+    with _lock:
+        entry = _choices.get(key)
+    if not entry or entry[0] != _owner():
+        return {"error": "stale"}, 404
+    return _request(*entry[1:])

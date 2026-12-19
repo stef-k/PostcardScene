@@ -6,6 +6,8 @@ from multiprocessing import get_context
 from time import monotonic
 
 from postcardscene.photo_client import REPLY_LIMIT, REQUEST_LIMIT, SOCKET_PATH
+from postcardscene.preview_reader import PREFIX
+from postcardscene.runtime.preview_workers import PreviewWorkers
 from postcardscene.runtime.private_listener import PrivateListener
 
 # 2,048 exact names in eights plus one partial or whole batch per group.
@@ -37,6 +39,7 @@ class PhotoListener(PrivateListener):
         super().__init__(stop_event, path, name="photo-setup", directory_owner=panel)
         self.policy = policy
         self.child = None
+        self.previews = PreviewWorkers(self)
 
     def start(self):
         import logging
@@ -58,6 +61,9 @@ class PhotoListener(PrivateListener):
                 return
             packet = client.recv(REQUEST_LIMIT + 1)
             if not packet or len(packet) > REQUEST_LIMIT:
+                return
+            if packet.startswith(PREFIX):
+                self.previews.submit(client, packet[len(PREFIX) :])
                 return
             parent, child = socket.socketpair(type=socket.SOCK_SEQPACKET)
             with parent, child:
@@ -114,5 +120,6 @@ class PhotoListener(PrivateListener):
 
     def join(self):
         self.stop()
+        self.previews.join()
         if self.child is not None and self.child.is_alive():
             raise RuntimeError("Photo helper could not stop.")
