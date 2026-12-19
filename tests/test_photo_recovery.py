@@ -287,6 +287,7 @@ def listing(page, journey):
     _, post, _, _, _, folder, _ = journey
     url, revision = start(post)
     names = [f"IMG{i:03}.png" for i in range(90)]
+    names[:20] = [f"Διακοπές στη θάλασσα — {name}" for name in names[:20]]
     for name in names:
         (folder / name).touch()
     added = post(
@@ -335,6 +336,7 @@ def test_selection_resize(page, listing):
     page.mouse.move(150, 500)
     page.mouse.wheel(0, 1450)
     browser.expect(page.locator("#selection h2")).not_to_be_in_viewport()
+    browser.expect(page.locator("#selection")).to_be_in_viewport()
     top = page.evaluate("scrollY")
     page.set_viewport_size({"width": 355, "height": 800})
     page.evaluate(
