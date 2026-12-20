@@ -215,10 +215,10 @@ Use the last summary as the next-page cursor (ten per page). Each Add accepts
 one folder or up to 512 direct names from one location. The #252 caller owns
 HTTP authentication, CSRF, form limits and page lifetime. Include the
 per-login CSRF seed in the signed review context. Use distinct proofs for
-copy and activation. Check the acknowledged revision before displaying a
+Edit, Edit a copy, each conversion action and each activation interface. Check the acknowledged revision before displaying a
 delayed result. A lost reply triggers readback and never automatic replay.
 Runtime never enumerates drafts for playback, scheduling or reconciliation.
-Create and Edit a copy each insert an independent draft on explicit POST.
+Create, Edit and Edit a copy each insert an independent draft on explicit POST.
 Autosave, Rename and confirmed Delete affect only that draft. They never
 create or modify Sources, Widgets, Scenes, Sequences, catalog entries,
 refresh requests or active selection. Closing or cancelling setup keeps it.

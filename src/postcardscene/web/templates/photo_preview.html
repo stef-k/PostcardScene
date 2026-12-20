@@ -1,5 +1,5 @@
 <h2 class="h4" id="samples" tabindex="-1" aria-describedby="sample-scope">Preview · 16:9</h2>
-<p id="sample-scope">Preview shows one photo per group. Other photos may not have been checked. Missing photos stay selected but are skipped until available.</p>
+<p id="sample-scope">{% if recovery %}<strong role="alert">The original or frame selection changed. You can save a separate copy instead. The original will stay untouched.</strong> {% endif %}Preview shows one photo per group. Other photos may not have been checked. Missing photos stay selected but are skipped until available.</p>
 <p>The next photo and screen shape may differ.</p>
 <div class="row g-3">
 {% for group,(item,photo,unavailable) in samples %}

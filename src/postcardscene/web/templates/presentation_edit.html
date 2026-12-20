@@ -2,7 +2,12 @@
 {% block title %}Prepare photos{% endblock %}
 {% block content %}
 {% set content=draft.content %}
+{% if content.baseline %}
+<h1>Edit saved presentation</h1>
+<p>Original · <strong>{{ original or 'No longer available' }}</strong>. Changes stay in this draft until you save. Renaming changes only the proposed name.</p>
+{% else %}
 <h1>Prepare photos</h1>
+{% endif %}
 <p>Selected when opened · <strong>{{ selected or 'None' }}</strong> · Playback unverified</p>
 {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
 <noscript>Enable JavaScript for browsing and autosave.</noscript>
@@ -85,8 +90,8 @@
     <p id="repeat" role="status" hidden>Photos may repeat across groups. Check Selection to review or remove them.</p>
     <div id="result"></div>
     <p id="save-scope">One sample per group can leave other photos unchecked. Missing photos stay selected and playback skips them until they return.</p>
-    <p>Save creates an inactive presentation and removes this draft. The frame selection stays unchanged.</p>
-    <button class="btn btn-primary" id="save" aria-describedby="save-scope" disabled>Save inactive</button>
+    <p id="save-effect">Save {{ "updates the original inactive presentation" if content.baseline else "creates an inactive presentation" }} and removes this draft. The frame selection stays unchanged.</p>
+    <button class="btn btn-primary" id="save" aria-describedby="save-scope save-effect" disabled>Save inactive</button>
   </section>
 </div>
 <dialog id="inspection" class="rounded border p-3" aria-labelledby="photo-name" aria-describedby="photo-status">

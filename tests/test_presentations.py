@@ -170,14 +170,17 @@ def grouped_inactive(db, a, b, progress, client, post):
         book, target, guided_photos.edit_proof(book, saved)
     )
     editor = "/presentations/draft/" + editing.summary.id
-    for action in ("preview", "save"):
-        refused = post(
+    reviewed = post(editor, action="preview", revision=editing.summary.revision)
+    assert reviewed.json["proof"] and not reviewed.json["recovery"]
+    assert (
+        post(
             editor,
-            action=action,
+            action="save",
             revision=editing.summary.revision,
             proof=preview.proof,
-        )
-        assert refused.status_code == 409 and "Targeted" in refused.json["error"]
+        ).status_code
+        == 409
+    )
     assert book.resume(editing.summary.id) == editing
     assert guided_photos.saved_review(book, target)[0].baseline == saved.baseline
     url = f"/presentations/{target}"

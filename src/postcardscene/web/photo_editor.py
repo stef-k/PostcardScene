@@ -202,7 +202,12 @@ def operation(book, draft, action):
     if action == "inspect":
         return inspect_photo(book, draft)
     if action == "save":
-        identity, low = guided.save(book, expected, request.form.get("proof"))
+        identity, low = guided.save(
+            book,
+            expected,
+            request.form.get("proof"),
+            as_copy=request.form.get("intent") == "copy",
+        )
         flash("Saved inactive. The selection has not changed.")
         if low:
             flash("Database space is low. Free space soon.")
@@ -215,8 +220,10 @@ def operation(book, draft, action):
             current = book.load(session, expected.id, result.summary.revision)
         return selection(current, result.comparisons) | dict(
             proof=result.proof,
+            recovery=result.recovery,
             preview=render_template(
                 "photo_preview.html",
+                recovery=result.recovery,
                 samples=zip(result.groups, result.samples, strict=True),
             ),
         )

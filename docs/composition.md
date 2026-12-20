@@ -18,7 +18,9 @@ services and give the runtime read and traversal access. Use
 [managed playback](operations/runtime.md#playback-worker-capability-89)
 to display the selection. The web account needs no access to the photos.
 
-1. Choose **Create** or **Edit a copy**. Both start independent drafts.
+1. Choose **Create**, **Edit** or **Edit a copy**. Each starts an independent
+   draft. Edit starts with the saved name and choices and is available only
+   while the presentation is inactive. For the selected one, edit a copy.
    Use a browser with JavaScript enabled. The original and the selected
    presentation stay unchanged while you prepare.
 2. Choose **Local** or **Network (NAS)** for an already mounted SMB or NFS
@@ -46,14 +48,18 @@ to display the selection. The web account needs no access to the photos.
    group. Other picks may be unchecked. Unavailable names reflect only that
    preview. The next photo and screen shape may differ. If a check hits a
    limit, try a more specific folder. Each group needs an eligible photo.
-7. **Save inactive** creates a separate presentation and consumes the draft.
+7. **Save inactive** applies an Edit to the original. Create and Edit a copy
+   save separate presentations. Success removes the draft. Other presentations
+   keep their own settings and photos.
    Open **Review** later or use **Check again** after indexing. Restore
    missing files at their original names and [refresh the catalog](sources.md#refresh-the-catalog).
    Missing names stay selected and playback skips them until eligible again.
 8. Only **Show on frame** switches the selection. Allow time for the normal
    playback boundary or idle retry and a possible brief black frame.
    Selection does not verify playback, resume Pause or override Sleep.
-   Other arrangements remain available under **Advanced**.
+   Other arrangements remain available under **Advanced**. If the presentation
+   or selection changed, review the latest choices before selecting again,
+   including in Settings.
 
 ### Overlap and recovery
 
@@ -68,6 +74,12 @@ pending changes. Closing the browser early can lose unacknowledged edits.
 Resume, rename or delete drafts from Presentations. Deletion leaves saved
 presentations and originals alone. Reopen even with storage offline, then
 reconnect and check again. Remove and reselect changed locations.
+
+Renaming a draft changes the proposed name only. If the original changes,
+disappears or becomes selected, preview again and choose **Save as copy**
+to keep your work separately. The frame selection stays unchanged.
+If the selected Sequence is missing, saving is blocked. Keep the draft and
+preview again after the frame selection is repaired. Deliberate Idle allows saving.
 
 After a failed selection, **Stay and retry** keeps all pending photo choices.
 **Discard all unsaved selection changes** restores the last saved selection.

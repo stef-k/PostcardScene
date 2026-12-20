@@ -244,12 +244,20 @@ separate presentation. Only Show on frame can activate it in this flow.
 
 #### Saved lifecycle after #237
 
-#238 Unit B provides internal Edit admission only. Under the draft writer,
+For Edit on an inactive guided presentation, under the draft writer,
 recheck login, action proof, guided eligibility and inactivity. Capture
 the Sequence ID, instance and SHA-256 digest in the existing immutable
 baseline. Keep it through edits and restore without duplicating selections.
-Create and Edit a copy stay target-free. Refuse conversion of targeted
-drafts until targeted Save is available.
+Create and Edit a copy stay target-free. Save inactive takes the target
+only from the acknowledged draft. Verify the baseline and inactivity under
+the conversion writer, then replace the Sequence configuration and occurrences
+in place with fresh Scenes and Widgets. Retain the old dependencies. Apply
+the same Source checks, draft consumption and database growth limit as Create.
+
+If the target or selection conflicts, keep the draft. Fresh Preview can
+authorize only **Save as copy** while the conflict persists. This separate
+action creates a new inactive Sequence and consumes the draft atomically.
+A changed Source pin still blocks both paths until removal and reselection.
 
 `saved_configuration.saved_baseline` also covers disabled and Advanced
 Sequences. Version 1 hashes newline-delimited compact JSON with sorted
@@ -262,6 +270,11 @@ Missing references invalidate the baseline. A missing selected Sequence
 appears as unavailable, distinct from Idle. Drafts remain accessible while
 saved review is unavailable.
 Review the encoding version before changing these configuration tables.
+
+Both Show on frame and Advanced Settings bind the reviewed configuration
+and selection to the login and action. Recheck under the writer. Advanced
+retains disabled and non-guided options and binds deliberate Idle to the
+current selection identity. Only guided Show requires live media checks.
 
 Compare again under the writer for targeted Save
 and both saved Delete paths using their respective reviewed baselines.

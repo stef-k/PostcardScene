@@ -16,15 +16,16 @@ from wtforms import IntegerField, SelectField, StringField
 from wtforms.validators import InputRequired, NumberRange, ValidationError
 
 from postcardscene import domain as d
+from postcardscene.guided_photos import activate_option, selection_option
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import (
-    get_playback_settings,
     get_timezone,
-    set_active_sequence,
+    read_playback_settings,
     set_default_scene_dwell,
     set_timezone,
     validate_timezone,
 )
+from postcardscene.web.presentations import drafts
 
 settings = Blueprint("settings", __name__)
 
@@ -47,7 +48,34 @@ class SettingsForm(FlaskForm):
 
 
 class ActiveSequenceForm(FlaskForm):
-    active_sequence_id = SelectField("Active Sequence", coerce=int)
+    active_sequence_id = SelectField(
+        "Active Sequence", validate_choice=False, validators=[InputRequired()]
+    )
+
+    def populate_choices(self, book, session, active):
+        field = self.active_sequence_id
+        field.choices = []
+        field.data = ""
+        for row in [None, *d.list_sequences(session)]:
+            identity = row.id if row else None
+            try:
+                option = selection_option(book, session, identity)
+            except d.DomainError:
+                # A damaged graph cannot authorize selection. Leave other
+                # settings usable without implying that the player is Idle.
+                continue
+            label = (
+                "None / Idle"
+                if row is None
+                else row.name + (" — Disabled" if not row.enabled else "")
+            )
+            field.choices.append((option, label))
+            if identity == active:
+                field.data = option
+        if not field.data:
+            field.choices.insert(
+                0, ("", "Current selection unavailable", {"disabled": True})
+            )
 
 
 class DwellForm(FlaskForm):
@@ -68,23 +96,16 @@ def index():
     dwell_form = DwellForm()
     error = None
     try:
-        playback = get_playback_settings(database)
-        with database.transaction() as session:
-            active_form.active_sequence_id.choices = [(0, "None / Idle")] + [
-                (row.id, row.name + (" — Disabled" if not row.enabled else ""))
-                for row in d.list_sequences(session)
-            ]
+        book = drafts()
         if (
             request.endpoint == "settings.active_sequence"
             and active_form.validate_on_submit()
         ):
             try:
-                set_active_sequence(
-                    database, active_form.active_sequence_id.data or None
-                )
+                activate_option(book, active_form.active_sequence_id.data)
             except ValueError:
                 active_form.active_sequence_id.errors.append(
-                    "Sequence no longer exists. Choose again."
+                    "The presentation or selection changed. Review the current options and choose again."
                 )
             else:
                 flash("Active selection saved.")
@@ -104,8 +125,9 @@ def index():
             return redirect(url_for("settings.index"))
         if request.endpoint != "settings.index" or request.method == "GET":
             form.timezone.data = get_timezone(database)
-        if request.endpoint != "settings.active_sequence":
-            active_form.active_sequence_id.data = playback.active_sequence_id or 0
+        with database.transaction() as session:
+            playback = read_playback_settings(session)
+            active_form.populate_choices(book, session, playback.active_sequence_id)
         if request.endpoint != "settings.default_dwell":
             dwell_form.default_scene_dwell_seconds.data = (
                 playback.default_scene_dwell_seconds

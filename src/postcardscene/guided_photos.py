@@ -33,6 +33,8 @@ from postcardscene.presentations import (
     compose_groups,
     review_saved,
 )
+from postcardscene.saved_configuration import saved_baseline, selection_identity
+from postcardscene.settings import read_playback_settings, select_sequence
 
 _PROCESS_KEY = secrets.token_bytes(32)
 
@@ -50,6 +52,7 @@ class Preview:
     groups: tuple
     samples: tuple
     proof: str | None
+    recovery: bool
 
 
 def _matches(expected, supplied):
@@ -63,15 +66,15 @@ def _matches(expected, supplied):
 
 class _Changed(Conflict):
     def __init__(self, blocked, valid=None):
-        super().__init__("Review changed bindings or coverage.")
+        super().__init__(
+            "A location or the draft changed. Reload and reselect any changed locations."
+        )
         self.blocked = blocked
         self.valid = valid
 
 
 def _read(book, session, expected):
     draft = book.load(session, expected.id, expected.revision)
-    if draft.content.baseline is not None:
-        raise Conflict("Targeted drafts cannot be converted yet.")
     if draft.conflicts:
         raise _Changed(draft.blocked_groups)
     return draft.content, bindings(session, draft.content, book.policy)
@@ -118,6 +121,8 @@ def _verified(book, expected, content, rows, *, valid=None, convert=False):
             blocked = {row.group for i, row in enumerate(rows) if row != current[i]}
         if blocked or stale:
             raise _Changed(blocked, valid)
+        if draft.content != content:
+            raise Conflict("Draft changed. Reload it.")
         yield session, owner, warning
 
 
@@ -189,6 +194,34 @@ def _observe(book, expected, content, rows, deadline, generation):
     return expected, content, probes, pairs, valid, generation
 
 
+class TargetConflict(d.DomainError):
+    """The edit can still be reviewed as a separate presentation."""
+
+
+def _require_selection(session):
+    # SQLite could assign a dangling selected ID to the new Sequence.
+    try:
+        selection_identity(session)
+    except d.DomainError as exc:
+        raise d.DomainError(
+            "The selected presentation is missing. Repair the frame selection, "
+            "then preview again. Your draft is still available."
+        ) from exc
+
+
+def _conflicted(session, baseline):
+    if baseline is None:
+        return False
+    identity = baseline[0]
+    try:
+        return (
+            read_playback_settings(session).active_sequence_id == identity
+            or saved_baseline(session, identity) != baseline
+        )
+    except d.DomainError:
+        return True
+
+
 def _review(book, expected, *, validate):
     deadline = monotonic() + 5
     generation = authority(expected.revision).generation
@@ -206,6 +239,9 @@ def _review(book, expected, *, validate):
     )
     observation = _sign(book, rows, probes, observed)
     with _verified(book, expected, content, rows, valid=valid) as (session, _, _):
+        if validate:
+            _require_selection(session)
+        recovery = validate and _conflicted(session, content.baseline)
         refresh = _refresh(session, rows, probes)
         digest = _sign(book, observation, sorted(map(repr, refresh)))
         nonce = authority(expected.revision).observe(digest, generation)
@@ -218,6 +254,7 @@ def _review(book, expected, *, validate):
     if validate and all(pair.resolved for pair in pairs):
         proof = _sign(
             book,
+            "save-copy" if recovery else "save",
             expected.id,
             expected.revision,
             nonce,
@@ -234,6 +271,7 @@ def _review(book, expected, *, validate):
             for i, _ in selected
         ),
         proof,
+        recovery,
     )
     if monotonic() >= deadline:
         raise ConfirmationError("timeout")
@@ -285,25 +323,36 @@ def decide(book, expected, pair, choice):
     return book._edit(expected, apply, cleanup=choice == "narrower")
 
 
-def save(book, expected, proof):
+def save(book, expected, proof, *, as_copy=False):
     """Recheck live evidence once and consume exactly one revision with its graph."""
     result, content, rows, probes, refresh, nonce = _review(
         book, expected, validate=True
     )
-    if not _matches(result.proof, proof):
-        raise Conflict("Preview again.")
+
     settings = content.playable()
     with _verified(book, expected, content, rows, convert=True) as (
         session,
         owner,
         warning,
     ):
+        _require_selection(session)
         changed = _refresh(session, rows, probes) ^ refresh
         if changed:
             raise _Changed({row.group for row in rows if row.group.folder in changed})
-        if authority(expected.revision).nonce != nonce:
+        if not as_copy and (result.recovery or _conflicted(session, content.baseline)):
+            raise TargetConflict(
+                "The original or frame selection changed. Preview again to save a separate copy."
+            )
+        if (
+            result.recovery != as_copy
+            or not _matches(result.proof, proof)
+            or authority(expected.revision).nonce != nonce
+        ):
             raise Conflict("Preview again.")
-        identity = compose_groups(session, result.groups, refresh=refresh, **settings)
+        target = content.baseline[0] if content.baseline and not as_copy else None
+        identity = compose_groups(
+            session, result.groups, refresh=refresh, target=target, **settings
+        )
         book.consume(session, owner, expected)
     return identity, warning
 
@@ -349,7 +398,33 @@ def saved_review(book, identity):
             path = group.saved.choices.path
             if approved(path, book.policy) != path:
                 raise Conflict("Check approved folders.")
-        return saved, _sign(book, saved)
+        return saved, _sign(book, "show", saved)
+
+
+def _selection_proof(book, session, identity):
+    baseline = (
+        saved_baseline(session, identity) if identity else selection_identity(session)
+    )
+    return _sign(book, "advanced-select", identity, baseline)
+
+
+def selection_option(book, session, identity):
+    """Sign one Advanced choice, including deliberate Idle."""
+    return f"{identity or 0}.{_selection_proof(book, session, identity)}"
+
+
+def activate_option(book, option):
+    """Advanced allows disabled and non-guided configurations."""
+    key, _, proof = option.partition(".")
+    identity = int(key)
+    if key != str(identity) or not 0 <= identity < 2**63:
+        raise Conflict("Invalid selection.")
+    with book.database.transaction(write=True) as session:
+        book.owner(session)
+        expected = _selection_proof(book, session, identity or None)
+        if not _matches(expected, proof):
+            raise Conflict("Selection changed.")
+        select_sequence(session, identity or None)
 
 
 def show(book, identity, proof):

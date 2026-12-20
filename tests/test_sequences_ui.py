@@ -41,6 +41,11 @@ def sequences_ui(sources_ui):
     )[1]
 
     def post(path, **data):
+        selected = data.get("active_sequence_id")
+        if isinstance(selected, int):
+            data["active_sequence_id"] = re.search(
+                rf'value="({selected}\.[a-f0-9]+)"', client.get("/settings").text
+            )[1]
         return client.post(
             path, data={"csrf_token": token, **data}, follow_redirects=True
         )
