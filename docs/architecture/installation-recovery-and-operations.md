@@ -702,8 +702,9 @@ configuration, references, catalog and selection before accepting upgrade.
 Generate a fresh token on every insert, including clones and recreation.
 Reject collisions. Never derive tokens from IDs or content, copy them to
 new rows or rotate them on edits. Keep existing integer keys and relations.
-When #238 adds targeted edits, apply the same migration and creation rules
-to Sequence. No registry or identity changes for unrelated tables.
+Packaged revision `0017_sequence_instance` applies these rules to Sequence
+in place, preserving ordered occurrences, active selection and draft content.
+No registry or identity changes for unrelated tables.
 
 Whole-DB backup preserves instance tokens, drafts and their bindings.
 For both in-place and replacement-host restore, keep the exact version,

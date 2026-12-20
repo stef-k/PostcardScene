@@ -133,8 +133,9 @@ def update_drill(
     for widget in upgraded["widget"]:
         widget.append("whole")
     actual = json.loads(state("snapshot"))
-    tokens = {bytes.fromhex(row.pop()) for row in actual["source"]}
-    assert len(tokens) == len(upgraded["source"]) and all(len(t) == 32 for t in tokens)
+    for table in ("source", "sequence"):
+        tokens = {bytes.fromhex(row.pop()) for row in actual[table]}
+        assert len(tokens) == len(upgraded[table]) and all(len(t) == 32 for t in tokens)
     assert actual == upgraded
     assert all(p.read_bytes() == data for p, data in preserved.items())
     assert all(p.read_bytes() == data for p, data in pairs.items())
@@ -174,7 +175,7 @@ def main():
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
         assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
-        assert candidate["schema"]["alembic_head"] == "0016_photo_drafts"
+        assert candidate["schema"]["alembic_head"] == "0017_sequence_instance"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.

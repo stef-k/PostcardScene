@@ -52,6 +52,10 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
             assert len(set(tokens.values())) == 2
             assert all(len(bytes.fromhex(token)) == 32 for token in tokens.values())
             before["source"] = [(*row, tokens[row.id]) for row in before["source"]]
+            token = connection.exec_driver_sql(
+                "SELECT instance FROM sequence"
+            ).scalar_one()
+            before["sequence"] = [(*row, token) for row in before["sequence"]]
             for table, rows in before.items():
                 if table == "widget":
                     rows = [(*row, "whole") for row in rows]
