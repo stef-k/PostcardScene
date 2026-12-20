@@ -1,10 +1,15 @@
-<h2 class="h4" id="samples" tabindex="-1">Preview · 16:9</h2>
+<h2 class="h4" id="samples" tabindex="-1" aria-describedby="sample-scope">Preview · 16:9</h2>
+<p id="sample-scope">Preview shows one photo per group. Other photos may not have been checked. Missing photos stay selected but are skipped until available.</p>
 <p>The next photo and screen shape may differ.</p>
 <div class="row g-3">
-{% for group,sample in samples %}
+{% for group,(item,photo,unavailable) in samples %}
 <figure class="col-md-6">
-  <div class="ratio ratio-16x9 bg-black"><img src="data:image/jpeg;base64,{{ sample[1] }}" alt="Preview of {{ sample[0][0] }} from {{ group.folder.path }}"></div>
-  <figcaption>{{ loop.index }} · {{ group.folder.path }} / {{ sample[0][0] }}</figcaption>
+  <div class="ratio ratio-16x9 bg-black"><img src="data:image/jpeg;base64,{{ photo }}" alt="Preview of {{ item[0] }} from {{ group.folder.path }}"></div>
+  <figcaption>{{ loop.index }} · {{ group.folder.path }} / {{ item[0] }}</figcaption>
+  {% if unavailable %}
+  <div class="text-warning-emphasis">Unavailable at preview</div>
+  <ul class="text-break">{% for name in unavailable %}<li>{{ name }}</li>{% endfor %}</ul>
+  {% endif %}
 </figure>
 {% endfor %}
 </div>
