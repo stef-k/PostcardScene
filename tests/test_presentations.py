@@ -166,6 +166,20 @@ def grouped_inactive(db, a, b, progress, client, post):
     progress()
     wait_for(lambda: not guided_photos.saved_review(book, target)[0].reason)
     saved, _ = guided_photos.saved_review(book, target)
+    editing = guided_photos.start_edit(
+        book, target, guided_photos.edit_proof(book, saved)
+    )
+    editor = "/presentations/draft/" + editing.summary.id
+    for action in ("preview", "save"):
+        refused = post(
+            editor,
+            action=action,
+            revision=editing.summary.revision,
+            proof=preview.proof,
+        )
+        assert refused.status_code == 409 and "Targeted" in refused.json["error"]
+    assert book.resume(editing.summary.id) == editing
+    assert guided_photos.saved_review(book, target)[0].baseline == saved.baseline
     url = f"/presentations/{target}"
     proof = field(client.get(url), "confirm")
     photo = b / "yellow.png"

@@ -29,6 +29,7 @@ from postcardscene.playback_configuration import (
     _read_scene,
     _read_sequence,
 )
+from postcardscene.saved_configuration import saved_baseline
 from postcardscene.settings import read_playback_settings, select_sequence
 
 
@@ -127,6 +128,7 @@ class Review:
     id: int
     active: int | None
     groups: tuple[Prepared, ...]
+    baseline: tuple[int, str, str]
 
     @property
     def reason(self):
@@ -151,8 +153,16 @@ def review_saved(session, identity):
         groups.append(Prepared(saved, *preparation(session, saved)))
     if mounted_conflicts(session, [item.saved.group for item in groups]):
         return None
+    try:
+        baseline = saved_baseline(session, sequence.id)
+    except d.DomainError:
+        # A dangling selection or incomplete graph cannot authorize a review.
+        return None
     return Review(
-        identity, read_playback_settings(session).active_sequence_id, tuple(groups)
+        sequence.id,
+        read_playback_settings(session).active_sequence_id,
+        tuple(groups),
+        baseline,
     )
 
 
