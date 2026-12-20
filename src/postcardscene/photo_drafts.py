@@ -309,18 +309,21 @@ class Drafts:
                 content = copy_content(copy, self.policy)
                 if content is None or review_saved(session, copy.id) != copy:
                     raise Conflict("Review the original again.")
-            summary = Summary(new_token(), new_token(), content.name, time_ns())
-            session.add(
-                PhotoDraft(
-                    id=summary.id,
-                    owner=owner,
-                    revision=summary.revision,
-                    modified_ns=summary.modified_ns,
-                    name=summary.name,
-                    payload=encode(content),
-                )
+            return self._insert(session, owner, content, warning)
+
+    def _insert(self, session, owner, content, warning):
+        summary = Summary(new_token(), new_token(), content.name, time_ns())
+        session.add(
+            PhotoDraft(
+                id=summary.id,
+                owner=owner,
+                revision=summary.revision,
+                modified_ns=summary.modified_ns,
+                name=summary.name,
+                payload=encode(content),
             )
-            return Draft(summary, content, (), warning)
+        )
+        return Draft(summary, content, (), warning)
 
     @staticmethod
     def match(owner, expected):

@@ -10,7 +10,14 @@ from time import monotonic
 from postcardscene import domain as d
 from postcardscene.draft_snapshot import TOKEN, Decision
 from postcardscene.photo_client import PhotoClient, photos
-from postcardscene.photo_drafts import Conflict, Summary, _without, approved, authority
+from postcardscene.photo_drafts import (
+    Conflict,
+    Summary,
+    _without,
+    approved,
+    authority,
+    copy_content,
+)
 from postcardscene.photo_overlap import (
     GroupFailure,
     bindings,
@@ -63,10 +70,10 @@ class _Changed(Conflict):
 
 def _read(book, session, expected):
     draft = book.load(session, expected.id, expected.revision)
+    if draft.content.baseline is not None:
+        raise Conflict("Targeted drafts cannot be converted yet.")
     if draft.conflicts:
         raise _Changed(draft.blocked_groups)
-    if draft.content.baseline is not None:
-        raise Conflict("Review changed bindings.")
     return draft.content, bindings(session, draft.content, book.policy)
 
 
@@ -299,6 +306,30 @@ def save(book, expected, proof):
         identity = compose_groups(session, result.groups, refresh=refresh, **settings)
         book.consume(session, owner, expected)
     return identity, warning
+
+
+def edit_proof(book, saved):
+    """Bind Edit to reviewed configuration, independent of media availability."""
+    return _sign(book, "edit", saved.baseline)
+
+
+def start_edit(book, identity, proof):
+    """Create independent work only from the still-reviewed inactive target."""
+    with book.writer() as (session, owner, warning):
+        saved = review_saved(session, identity)
+        if (
+            not saved
+            or saved.active == identity
+            or not _matches(edit_proof(book, saved), proof)
+        ):
+            raise Conflict("Review the inactive presentation again.")
+        content = copy_content(saved, book.policy)
+        if content is None:
+            raise Conflict("Unsupported presentation.")
+        content = replace(
+            content, name=saved.groups[0].saved.choices.name, baseline=saved.baseline
+        )
+        return book._insert(session, owner, content, warning)
 
 
 def copy_proof(book, saved):
