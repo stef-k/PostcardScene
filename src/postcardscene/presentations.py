@@ -29,7 +29,7 @@ from postcardscene.playback_configuration import (
     _read_scene,
     _read_sequence,
 )
-from postcardscene.saved_configuration import saved_baseline
+from postcardscene.saved_configuration import saved_baseline, selection_identity
 from postcardscene.settings import read_playback_settings, select_sequence
 
 
@@ -311,6 +311,9 @@ def compose_groups(session, groups, *, name, fit, dwell, mode, refresh=(), targe
 
 
 def _compose(session, name, fit, dwell, mode, members, *, target=None):
+    if target is None:
+        # A dangling selection could otherwise resolve to the ID SQLite allocates.
+        selection_identity(session)
     configuration = validate_image_configuration("image", {"fit": fit})
     occurrences = []
     for source_id, picks in members:

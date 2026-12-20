@@ -18,6 +18,8 @@ from postcardscene import guided_photos as guided
 from postcardscene import photo_drafts
 from postcardscene.display_planner import DisplayPlanner, PlanStatus
 from postcardscene.photo_drafts import Conflict, StorageError
+from postcardscene.photo_groups import Group, approved_folder, review_groups
+from postcardscene.presentations import Choices, save_groups, save_inactive
 from postcardscene.resource_health import evaluate_space
 from postcardscene.settings import get_playback_settings, select_sequence
 
@@ -315,3 +317,45 @@ def test_edit_and_copy_recovery_forms(shared, sources_ui, catalog, listener):
     assert response.json["url"] != f"/presentations/{target}"
     with db.transaction() as session:
         assert len(d.list_sequences(session)) == 2
+
+
+@pytest.mark.parametrize("grouped", [True, False])
+@pytest.mark.parametrize("repair", [1, None])
+def test_service_conversion_requires_resolved_selection(
+    editing, catalog, grouped, repair
+):
+    db, source, root, policy = catalog
+    _, saved, _ = editing
+    assert (saved.active, saved.id) == (1, 2)
+    names = ("available.jpg", "second.jpg")
+    photos = [(root / name).read_bytes() for name in names]
+
+    def convert_new():
+        if grouped:
+            with db.transaction() as session:
+                folder = approved_folder(session, source, policy)
+                selection = review_groups(session, [Group(folder, names)], policy)
+            return save_groups(
+                db, selection, policy, name="New", fit="cover", dwell=6, mode="ordered"
+            )
+        stat = (root / names[0]).stat()
+        choices = Choices("New", str(root), False, "cover", 6, "ordered")
+        return save_inactive(db, choices, (names[0], stat.st_size, stat.st_mtime_ns))
+
+    with closing(sqlite3.connect(db.path)) as conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("UPDATE application_settings SET active_sequence_id=3")
+        conn.commit()
+        planner = DisplayPlanner(db)
+        assert planner.next().status == PlanStatus.INELIGIBLE
+        before = list(conn.iterdump())
+        with pytest.raises(d.DomainError):
+            convert_new()
+        assert list(conn.iterdump()) == before
+        assert get_playback_settings(db).active_sequence_id == 3
+        assert planner.next().status == PlanStatus.INELIGIBLE
+    assert [(root / name).read_bytes() for name in names] == photos
+    with db.transaction(write=True) as session:
+        select_sequence(session, repair)
+    assert convert_new() == 3
+    assert get_playback_settings(db).active_sequence_id == repair
