@@ -2,11 +2,15 @@
 
 import html
 import re
+import sqlite3
+from contextlib import closing
 
 import pytest
+from test_guided_photos import direct
 
 from postcardscene import domain as d
-from postcardscene.settings import get_playback_settings
+from postcardscene.display_planner import DisplayPlanner, PlanStatus
+from postcardscene.settings import get_playback_settings, set_active_sequence
 
 
 @pytest.fixture
@@ -307,3 +311,45 @@ def test_authentication_csrf_and_missing_resources(sequences_ui):
     assert client.get("/sequences/99999/edit").status_code == 404
     with db.transaction() as session:
         assert len(d.list_sequences(session)) == 1
+
+
+def test_creation_cannot_resolve_missing_selection(sequences_ui, catalog):
+    _, client, db, first, _, active, post = sequences_ui
+    direct(catalog)
+    path = "/sequences/new"
+    data = draft_fields(client.get(path))
+    data.pop("csrf_token")
+    data.update(
+        {
+            "name": "B",
+            "mode": "shuffle",
+            "occurrences-0-scene_id": str(first),
+            "occurrences-0-duration_override_seconds": "17",
+        }
+    )
+    assert "Sequence saved." in post(path, **data).text
+    set_active_sequence(db, active)
+    planner = DisplayPlanner(db)
+    assert planner.next().status == PlanStatus.READY
+    data["name"] = "New album"
+    with closing(sqlite3.connect(db.path)) as conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("UPDATE application_settings SET active_sequence_id=3")
+        conn.commit()
+        assert planner.next().status == PlanStatus.INELIGIBLE
+        before = list(conn.iterdump())
+        response = post(path, **data)
+        assert "Current selection unavailable" in response.text
+        assert "Sequence saved." not in response.text
+        assert "Supply at least one" not in response.text
+        recovered = draft_fields(response)
+        recovered.pop("csrf_token")
+        assert recovered == data
+        assert list(conn.iterdump()) == before
+        assert get_playback_settings(db).active_sequence_id == 3
+        assert planner.next().status == PlanStatus.INELIGIBLE
+
+    for repair in (active, None):
+        set_active_sequence(db, repair)
+        assert "Sequence saved." in post(path, **data).text
+        assert get_playback_settings(db).active_sequence_id == repair

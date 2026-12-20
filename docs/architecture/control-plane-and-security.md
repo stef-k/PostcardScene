@@ -113,7 +113,11 @@ Issue #91 adds authenticated Sequence forms with complete domain membership
 replacement, repeated occurrences, and server-rendered draft Add/Remove/Move
 controls. New membership choices are single Scenes, including disabled Scenes;
 existing splits stay visible and must be explicitly replaced or removed before
-saving. Settings exposes explicit active Sequence/Idle and fallback dwell through
+saving. Before allocating a Sequence ID, Advanced creation and presentation
+conversion check the current selection under the SQLite writer. Idle is valid.
+A missing selected Sequence blocks creation so ID reuse cannot start playback.
+Advanced keeps the submitted form available for retry after repair.
+Settings exposes explicit active Sequence/Idle and fallback dwell through
 separate POST/CSRF forms using #87 typed setters. Active Sequence deletion clears
 selection through the existing FK. These operations are DB-only, with no schema,
 transient playback persistence or runtime IPC; #92/#93 retain controls/integration.
