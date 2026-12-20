@@ -323,7 +323,10 @@ playback order. Picking more from Athens gives it no extra turn per cycle.
 
 **Preview photos** shows one oriented, captioned sample per effective group
 in a 16:9 frame with the chosen fit. Identify folder and file in accessible
-text. Actual screen shape and next photo may differ. Never substitute an
+text. At preview and inactive save, explain the sample limit and that
+missing picks stay selected but are skipped while unavailable. Identify
+unavailable names only from the current preview. Actual screen shape and
+next photo may differ. Never substitute an
 unselected sibling. Changing choices, coverage or settings invalidates Save
 until the updated preview is shown. Browsing alone keeps the review valid.
 Keep preview and **Save inactive** on this page. Explain “This creates a

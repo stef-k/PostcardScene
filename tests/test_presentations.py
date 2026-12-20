@@ -325,6 +325,33 @@ def test_sleep_and_unresolved_selection(journey, endpoints):
     assert not any(isinstance(asset, list) for _, asset in endpoints.calls)
 
 
+def test_preview_reports_only_observed_unavailable_picks(journey):
+    client, post, db, _, _, folder, _ = journey
+    # The first batch succeeds. The absent ninth pick is never checked.
+    names = ["blue.png", "green.png", "red.png", *(f"absent{i}.png" for i in range(6))]
+    url, page = preview(post, draft(folder, pick=names))
+    revision = page.json["revision"]
+    assert 'alt="Preview of blue.png' in page.json["preview"]
+    assert (
+        "One sample per group can leave other photos unchecked" in client.get(url).text
+    )
+    assert "Other photos may not have been checked" in page.json["preview"]
+    assert "absent5.png" not in page.json["preview"]
+    moved = (folder / "blue.png").rename(folder.parent / "blue.png")
+    result = post(url, action="preview", revision=revision).json
+    assert result["proof"] and 'alt="Preview of green.png' in result["preview"]
+    assert "Unavailable at preview" in result["preview"]
+    assert "blue.png" in result["preview"] and "absent5.png" not in result["preview"]
+    moved.rename(folder / "blue.png")
+    recovered = post(url, action="preview", revision=revision)
+    assert "blue.png</li>" not in recovered.json["preview"]
+    assert 'alt="Preview of blue.png' in recovered.json["preview"]
+    saved = convert(post, url, recovered).json["url"]
+    assert snapshot(db, int(saved.split("/")[-1]))[0].choices.picks == tuple(
+        sorted(names)
+    )
+
+
 def test_pick_review_missing_and_confirmation(journey):
     client, post, db, _, _, a, _ = journey
     data = draft(a, pick=["red.png"])

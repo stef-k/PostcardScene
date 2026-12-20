@@ -222,7 +222,10 @@ def _review(book, expected, *, validate):
         expected,
         pairs,
         tuple(group for _, group in selected),
-        tuple((probes[i].sample, probes[i].photo) for i, _ in selected),
+        tuple(
+            (probes[i].sample, probes[i].photo, probes[i].unavailable)
+            for i, _ in selected
+        ),
         proof,
     )
     if monotonic() >= deadline:

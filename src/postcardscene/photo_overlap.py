@@ -1,7 +1,7 @@
 """One bounded set of catalog and live observations for original choices."""
 
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import batched, combinations
 from pathlib import Path
@@ -51,6 +51,8 @@ class Probe:
     sample: tuple
     pinned: tuple
     photo: str
+    # Display only. The existing preview proof signs the probe repr.
+    unavailable: tuple[str, ...] = field(repr=False, compare=False)
 
 
 class GroupFailure(ConfirmationError):
@@ -74,6 +76,7 @@ def _probe(client, deadline, index, binding, fit, coverage):
     )
     image = None
     pinned = []
+    unavailable = []
     unsupported = False
     for batch in batches:
         reply = photos(
@@ -88,6 +91,8 @@ def _probe(client, deadline, index, binding, fit, coverage):
         if reply.get("error") not in (None, "no_picks"):
             raise GroupFailure(index, reply["error"])
         pinned.extend(tuple(row) for row in reply.get("pinned", ()))
+        if batch is not None:
+            unavailable.extend(reply.get("missing", ()))
         unsupported |= bool(reply.get("unsupported"))
         if not image and reply.get("images"):
             image = reply["images"][0]
@@ -101,6 +106,7 @@ def _probe(client, deadline, index, binding, fit, coverage):
         tuple(image["item"]),
         tuple(pinned),
         image["photo"],
+        tuple(unavailable),
     )
 
 

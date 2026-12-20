@@ -33,7 +33,7 @@
       <p class="text-body-secondary">Up to 16 groups and 2,048 individual photos, up to 768 per group before combining. Expand a group to remove names.</p>
       <p id="notice" role="status"></p>
       <div id="choices">{% set order=range(content.groups|length)|list %}{% include 'photo_selection.html' %}</div>
-      <p>Check availability and possible repeats before previewing.</p>
+      <p>Check for a sample from each group and possible repeats.</p>
       <button id="check" class="btn btn-theme">Check again</button>
       <button id="return" class="btn btn-theme mt-2">Back to browsing</button>
     </section>
@@ -84,8 +84,9 @@
   <section class="mt-4">
     <p id="repeat" role="status" hidden>Photos may repeat across groups. Check Selection to review or remove them.</p>
     <div id="result"></div>
+    <p id="save-scope">One sample per group can leave other photos unchecked. Missing photos stay selected and playback skips them until they return.</p>
     <p>Save creates an inactive presentation and removes this draft. The frame selection stays unchanged.</p>
-    <button class="btn btn-primary" id="save" disabled>Save inactive</button>
+    <button class="btn btn-primary" id="save" aria-describedby="save-scope" disabled>Save inactive</button>
   </section>
 </div>
 <dialog id="inspection" class="rounded border p-3" aria-labelledby="photo-name" aria-describedby="photo-status">

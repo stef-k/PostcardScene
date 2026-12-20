@@ -43,7 +43,8 @@ to display the selection. The web account needs no access to the photos.
    (center crop). In order takes one from each group in turn, advancing
    within each on its next turn. Shuffle varies the order.
 6. **Preview photos** checks storage and shows one oriented 16:9 sample per
-   group. The next photo and screen shape may differ. If a check hits a
+   group. Other picks may be unchecked. Unavailable names reflect only that
+   preview. The next photo and screen shape may differ. If a check hits a
    limit, try a more specific folder. Each group needs an eligible photo.
 7. **Save inactive** creates a separate presentation and consumes the draft.
    Open **Review** later or use **Check again** after indexing. Restore
