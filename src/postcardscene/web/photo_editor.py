@@ -31,12 +31,16 @@ def approved_path(book, kind, path):
     return approved(path, book.policy)
 
 
+class NetworkReserved(ValueError):
+    """A mounted Source or draft choice reserves this Local folder."""
+
+
 def check_location(session, draft, kind, path):
     """Check a direct folder against Source and editor declarations."""
     if kind == "local_directory":
         probe = Group(Folder(None, kind, path, False, None))
         if 0 in mounted_conflicts(session, (probe, *draft.content.groups)):
-            raise ValueError("Choose Network for mounted folders.")
+            raise NetworkReserved("Choose Network for mounted folders.")
 
 
 def location(book, draft):

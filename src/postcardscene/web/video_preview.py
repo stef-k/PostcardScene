@@ -17,7 +17,11 @@ from postcardscene.draft_snapshot import TOKEN
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import REQUEST_LIMIT, PhotoClient
 from postcardscene.preview_reader import BLOCK, PREFIX, PULL
-from postcardscene.web.photo_editor import approved_path, check_location
+from postcardscene.web.photo_editor import (
+    NetworkReserved,
+    approved_path,
+    check_location,
+)
 from postcardscene.web.presentations import drafts
 
 video_preview = Blueprint("video_preview", __name__)
@@ -203,6 +207,8 @@ def _request(choice, draft_id, identity=None):
         return response
     except TimeoutError:
         return {"error": "timeout"}, 504
+    except NetworkReserved:
+        return {"error": "network_reserved" if identity is None else "stale"}, 409
     except ValueError:
         return {"error": "stale"}, 409
     except (OSError, DatabaseError, SQLAlchemyError):

@@ -74,6 +74,8 @@ without adding its folder. Start muted on deliberate Play. Provide responsive
 native controls for pause, seeking both ways, unmuting, replay and fullscreen
 where supported. Include Stop and allow playback through completion.
 Explain storage and format failures inline and keep photo choices usable.
+If Play confirms a Local folder is reserved for Network, announce how to
+choose Network (NAS), reopen the folder and select the video again.
 Preview never changes membership or activates a presentation.
 
 ### Interaction research

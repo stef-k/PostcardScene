@@ -65,6 +65,13 @@ export function videoPreview(panel, folder, csrf) {
       if (!response.ok) {
         if ([401, 403].includes(response.status)) return failure("Sign in again to play videos.");
         if (response.status === 400) return failure("Check the video name, extension and session.");
+        if (response.status === 409) {
+          const detail = await response.json().catch(() => null);
+          if (signal.aborted) return;
+          if (detail?.error === "network_reserved") {
+            return failure("This folder is reserved for Network. Choose Network (NAS), reopen the folder and select the video again.");
+          }
+        }
         return failure("Video unavailable. Check the file, storage and mount, then try again.");
       }
       const {url} = await response.json();
