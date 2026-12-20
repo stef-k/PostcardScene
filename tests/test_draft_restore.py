@@ -161,6 +161,16 @@ def test_restore_draft_authority(
             configuration=dict(path=str(root), recursive=False),
         )
         identity = source.id
+        widget = domain.create_widget(
+            session, name="Photo", kind="image", configuration={}, source_id=identity
+        )
+        scene = domain.create_scene(
+            session, name="Scene", layout="single", placements=[("main", widget.id)]
+        )
+        sequence = domain.create_sequence(
+            session, name="Show", mode="ordered", memberships=[(scene.id, None)]
+        )
+        sequence_id, archived_instance = sequence.id, sequence.instance
     reconcile_filesystem_source(database, identity, policy)
     draft = original.rename(original.create().summary, "Archived")
     draft = original.add(draft.summary, "local_directory", str(root))
@@ -191,6 +201,10 @@ def test_restore_draft_authority(
         engine.restore_archive(archive)
         assert capture.KEY.read_bytes() == (scratch / "session.key").read_bytes()
         restored = Database(capture.DATABASE)
+        with restored.transaction() as session:
+            assert (
+                domain.get_sequence(session, sequence_id).instance == archived_instance
+            )
         fresh = account(restored, policy)
         assert fresh.login not in logins
         logins.add(fresh.login)

@@ -47,11 +47,6 @@ class Source(Base):
     instance: Mapped[str] = mapped_column(String(64), unique=True, index=True)
 
 
-@event.listens_for(Source, "before_insert")
-def _assign_instance(mapper, connection, source):
-    source.instance = secrets.token_hex(32)
-
-
 class Widget(Base):
     __tablename__ = "widget"
 
@@ -447,6 +442,13 @@ class Sequence(Base):
     name: Mapped[str] = mapped_column(String(MAX_NAME_LENGTH))
     mode: Mapped[str] = mapped_column(String(64))
     enabled: Mapped[bool] = mapped_column(Boolean)
+    instance: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+
+
+@event.listens_for(Sequence, "before_insert")
+@event.listens_for(Source, "before_insert")
+def _assign_instance(mapper, connection, target):
+    target.instance = secrets.token_hex(32)
 
 
 class SequenceMembership(Base):

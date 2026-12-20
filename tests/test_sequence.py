@@ -106,6 +106,7 @@ def test_round_trip_and_replacement(database, mode):
             (r.id, r.position, r.scene_id, r.duration_override_seconds)
             for r in d.list_sequence_memberships(session, sequence_id)
         ] == list(zip(ids, range(3), [1, 2, 1], [None, 1, 86400]))
+        original = sequence.instance
         d.update_sequence(
             session,
             sequence_id,
@@ -116,6 +117,7 @@ def test_round_trip_and_replacement(database, mode):
         )
     with database.transaction() as session:
         sequence = d.get_sequence(session, sequence_id)
+        assert sequence.instance == original
         assert (sequence.name, sequence.mode, sequence.enabled) == (
             "Changed",
             "shuffle",
@@ -245,4 +247,33 @@ def test_database_rejects_duplicate_position(database):
         with database.transaction() as session:
             session.add(
                 d.SequenceMembership(sequence_id=sequence_id, scene_id=2, position=0)
+            )
+
+
+def test_sequence_instance_lifetime(database):
+    fields = dict(name="Show", mode="ordered", memberships=[(1, None)])
+    with database.transaction() as session:
+        row = d.create_sequence(session, **fields)
+        identity, original = row.id, row.instance
+        assert len(bytes.fromhex(original)) == 32
+        d.remove_sequence(session, identity)
+    with database.transaction() as session:
+        replacement = d.create_sequence(session, **fields)
+        assert replacement.id == identity
+        assert replacement.instance != original
+        token = replacement.instance
+        clone = d.Sequence(name="Show", mode="ordered", enabled=True, instance=token)
+        session.add(clone)
+        session.flush()
+        assert clone.instance not in (original, token)
+    with (
+        pytest.raises(IntegrityError, match="Immutable"),
+        database.transaction() as session,
+    ):
+        d.get_sequence(session, identity).instance = original
+    for invalid in (token, "", "g" * 64, "a" * 64 + "\0suffix", b"a" * 64):
+        with pytest.raises(IntegrityError), database.engine.begin() as connection:
+            connection.exec_driver_sql(
+                "INSERT INTO sequence(name,mode,enabled,instance) VALUES ('Show','ordered',1,?)",
+                (invalid,),
             )

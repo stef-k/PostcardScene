@@ -241,6 +241,8 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
         token = connection.exec_driver_sql("SELECT instance FROM source").scalar_one()
         assert len(bytes.fromhex(token)) == 32
         before["source"] = [(*row, token) for row in before["source"]]
+        token = connection.exec_driver_sql("SELECT instance FROM sequence").scalar_one()
+        before["sequence"] = [(*row, token) for row in before["sequence"]]
         for table in tables:
             assert (
                 connection.exec_driver_sql(f'SELECT * FROM "{table}"').all()
@@ -274,4 +276,50 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
             assert (
                 connection.exec_driver_sql("SELECT * FROM operating_window").all() == []
             )
+    db.engine.dispose()
+
+
+def test_sequence_backfill_is_atomic(tmp_path, monkeypatch):
+    db = Database(tmp_path / "drafts.sqlite3", create=True)
+    with db.engine.begin() as connection:
+        command.upgrade(migration_config(connection), "0016_photo_drafts")
+        for sql in (
+            "INSERT INTO administrator VALUES (1,'admin','hash','session')",
+            "INSERT INTO photo_draft VALUES ('draft',1,'revision',12,'Work',x'0102')",
+            "INSERT INTO scene VALUES (7,'Scene','single',25,1)",
+            "INSERT INTO sequence VALUES (3,'Show','ordered',1),(9,'Other','shuffle',0)",
+            "INSERT INTO sequence_membership VALUES (4,3,7,0,NULL),(8,3,7,1,45),(12,9,7,0,10)",
+            "UPDATE application_settings SET active_sequence_id=3",
+        ):
+            connection.exec_driver_sql(sql)
+        tables = ["photo_draft", "sequence_membership", "application_settings", "scene"]
+        before = {
+            table: connection.exec_driver_sql(f"SELECT * FROM {table}").all()
+            for table in tables
+        }
+    with monkeypatch.context() as patch:
+        patch.setattr("secrets.token_hex", lambda size: "a" * 64)
+        with pytest.raises(IntegrityError, match="UNIQUE"):
+            upgrade_database(db.path)
+    with db.engine.connect() as connection:
+        assert (
+            connection.exec_driver_sql(
+                "SELECT version_num FROM alembic_version"
+            ).scalar_one()
+            == "0016_photo_drafts"
+        )
+        assert connection.exec_driver_sql(
+            "SELECT * FROM sequence ORDER BY id"
+        ).all() == [(3, "Show", "ordered", 1), (9, "Other", "shuffle", 0)]
+    upgrade_database(db.path)
+    with db.engine.connect() as connection:
+        tokens = dict(
+            connection.exec_driver_sql("SELECT id, instance FROM sequence").all()
+        )
+        assert tokens.keys() == {3, 9}
+        assert len(set(tokens.values())) == 2
+        assert all(len(bytes.fromhex(value)) == 32 for value in tokens.values())
+        assert not connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+        for table, rows in before.items():
+            assert connection.exec_driver_sql(f"SELECT * FROM {table}").all() == rows
     db.engine.dispose()
