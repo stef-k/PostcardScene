@@ -198,6 +198,17 @@ class TargetConflict(d.DomainError):
     """The edit can still be reviewed as a separate presentation."""
 
 
+def _require_selection(session):
+    # SQLite could assign a dangling selected ID to the new Sequence.
+    try:
+        selection_identity(session)
+    except d.DomainError as exc:
+        raise d.DomainError(
+            "The selected presentation is missing. Repair the frame selection, "
+            "then preview again. Your draft is still available."
+        ) from exc
+
+
 def _conflicted(session, baseline):
     if baseline is None:
         return False
@@ -228,6 +239,8 @@ def _review(book, expected, *, validate):
     )
     observation = _sign(book, rows, probes, observed)
     with _verified(book, expected, content, rows, valid=valid) as (session, _, _):
+        if validate:
+            _require_selection(session)
         recovery = validate and _conflicted(session, content.baseline)
         refresh = _refresh(session, rows, probes)
         digest = _sign(book, observation, sorted(map(repr, refresh)))
@@ -322,6 +335,7 @@ def save(book, expected, proof, *, as_copy=False):
         owner,
         warning,
     ):
+        _require_selection(session)
         changed = _refresh(session, rows, probes) ^ refresh
         if changed:
             raise _Changed({row.group for row in rows if row.group.folder in changed})

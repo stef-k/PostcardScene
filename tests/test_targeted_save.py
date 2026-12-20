@@ -1,7 +1,8 @@
 """Guided editing alongside a selected presentation sharing the exact same Scene."""
 
 import re
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
 
 import pytest
 from sqlalchemy import text
@@ -15,10 +16,10 @@ from test_saved_configuration import shared as shared
 from postcardscene import domain as d
 from postcardscene import guided_photos as guided
 from postcardscene import photo_drafts
-from postcardscene.display_planner import DisplayPlanner
+from postcardscene.display_planner import DisplayPlanner, PlanStatus
 from postcardscene.photo_drafts import Conflict, StorageError
 from postcardscene.resource_health import evaluate_space
-from postcardscene.settings import select_sequence
+from postcardscene.settings import get_playback_settings, select_sequence
 
 
 @pytest.fixture
@@ -128,6 +129,65 @@ def test_conflict_requires_new_copy_review(editing, shared, change):
             assert target.name == "Album" and identity != saved.id
 
 
+def composition_rows(db):
+    with db.transaction() as session:
+        return [
+            session.execute(model.__table__.select()).all()
+            for model in (
+                d.Source,
+                d.Widget,
+                d.WidgetPhoto,
+                d.Scene,
+                d.ScenePlacement,
+                d.Sequence,
+                d.SequenceMembership,
+                photo_drafts.PhotoDraft,
+            )
+        ]
+
+
+@pytest.mark.parametrize("as_copy", [True, False])
+def test_unresolved_selection_blocks_insert(editing, monkeypatch, as_copy):
+    book, saved, draft = editing
+    db = book.database
+    if as_copy:
+        # Deliberate Idle makes the original edit eligible for copy recovery.
+        with db.transaction(write=True) as session:
+            select_sequence(session, None)
+    else:
+        folder = draft.content.groups[0].folder
+        draft = book.add(book.create().summary, folder.kind, folder.path)
+        draft = book.rename(draft.summary, "New")
+    expected = draft.summary
+    review = guided.preview(book, expected)
+    assert review.recovery == as_copy
+    before = composition_rows(db)
+    writer = book.writer
+
+    def before_writer(**options):
+        with closing(sqlite3.connect(db.path)) as conn, conn:
+            conn.execute("PRAGMA foreign_keys=OFF")
+            conn.execute(
+                "UPDATE application_settings SET active_sequence_id=?", (saved.id + 1,)
+            )
+        return writer(**options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(book, "writer", before_writer)
+        with pytest.raises(d.DomainError, match="Repair the frame selection"):
+            guided.save(book, expected, review.proof, as_copy=as_copy)
+    with pytest.raises(d.DomainError, match="Repair the frame selection"):
+        guided.preview(book, expected)
+    assert composition_rows(db) == before
+    assert book.resume(expected.id) == draft
+    assert get_playback_settings(db).active_sequence_id == saved.id + 1
+    assert DisplayPlanner(db).next().status == PlanStatus.INELIGIBLE
+    with db.transaction(write=True) as session:
+        select_sequence(session, None if as_copy else saved.active)
+    fresh = guided.preview(book, expected)
+    assert guided.save(book, expected, fresh.proof, as_copy=as_copy)[0] == saved.id + 1
+
+
 def test_conversion_rollback(editing, monkeypatch):
     book, saved, draft = editing
     db = book.database
@@ -140,28 +200,12 @@ def test_conversion_rollback(editing, monkeypatch):
     ).summary
     proof = guided.preview(book, expected).proof
 
-    def rows():
-        with db.transaction() as session:
-            return [
-                session.execute(model.__table__.select()).all()
-                for model in (
-                    d.Source,
-                    d.Widget,
-                    d.WidgetPhoto,
-                    d.Scene,
-                    d.ScenePlacement,
-                    d.Sequence,
-                    d.SequenceMembership,
-                    photo_drafts.PhotoDraft,
-                )
-            ]
-
-    before = rows()
+    before = composition_rows(db)
 
     def refused(message):
         with pytest.raises(StorageError, match=message):
             guided.save(book, expected, proof)
-        assert rows() == before
+        assert composition_rows(db) == before
 
     with monkeypatch.context() as patch:
         patch.setattr(

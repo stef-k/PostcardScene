@@ -78,6 +78,8 @@ reconnect and check again. Remove and reselect changed locations.
 Renaming a draft changes the proposed name only. If the original changes,
 disappears or becomes selected, preview again and choose **Save as copy**
 to keep your work separately. The frame selection stays unchanged.
+If the selected Sequence is missing, saving is blocked. Keep the draft and
+preview again after the frame selection is repaired. Deliberate Idle allows saving.
 
 After a failed selection, **Stay and retry** keeps all pending photo choices.
 **Discard all unsaved selection changes** restores the last saved selection.
