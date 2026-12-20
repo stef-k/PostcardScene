@@ -69,6 +69,7 @@ def test_partial_exact_retention_and_return(catalog, book, listener, whole_first
     current, _ = guided.saved_review(book, target)
     assert current.active == target
     duplicate = book.create(copy=current)
+    assert duplicate.content.baseline is None
     assert duplicate.content.groups == draft.content.groups
     book.delete(duplicate.summary)
     (root / "available.jpg").rename(root / "other.jpg")
@@ -78,9 +79,11 @@ def test_partial_exact_retention_and_return(catalog, book, listener, whole_first
     photo(root / "missing.jpg")
     reconcile_filesystem_source(db, source, policy)
     updated, _ = guided.saved_review(book, target)
+    assert current.baseline == updated.baseline
     assert {row[0] for row in updated.groups[pair.narrow].candidates} == set(picks)
     planner = DisplayPlanner(db)
     turns = [step(planner) for _ in range(4)]
+    assert guided.saved_review(book, target)[0].baseline == current.baseline
     assert [turn.membership_id for turn in turns] == [
         g.saved.membership_id for g in saved.groups
     ] * 2

@@ -244,13 +244,23 @@ separate presentation. Only Show on frame can activate it in this flow.
 
 #### Saved lifecycle after #237
 
-#238 should reuse durable drafts for targeted inactive edits and own safe
-saved deletion. At Edit capture the Sequence ID and instance token plus
-a fixed-size SHA-256 digest of the versioned canonical target configuration,
-ordered occurrences, dependency IDs and configuration, Source pins,
-exact membership and active selection (including selected instance or
-Idle). Keep this immutable baseline separate from editable choices without
-duplicating selections. Compare again under the writer for targeted Save
+#238 Unit B provides internal Edit admission only. Under the draft writer,
+recheck login, action proof, guided eligibility and inactivity. Capture
+the Sequence ID, instance and SHA-256 digest in the existing immutable
+baseline. Keep it through edits and restore without duplicating selections.
+Create and Edit a copy stay target-free. Refuse conversion of targeted
+drafts until targeted Save is available.
+
+`saved_configuration.saved_baseline` also covers disabled and Advanced
+Sequences. Version 1 hashes newline-delimited compact JSON with sorted
+object keys. Include Sequence configuration, selected ID and instance or
+Idle, ordered occurrence IDs, positions, overrides and applicable inherited
+dwell. Include each referenced Scene, placement, Widget, exact photo and
+Source row in deterministic order, including Source instances. Exclude
+catalog and filesystem observations, playback progression, Pause and Sleep.
+Review the encoding version before changing these configuration tables.
+
+Compare again under the writer for targeted Save
 and both saved Delete paths using their respective reviewed baselines.
 Reject identical recreations. Preserve shared dependencies by detaching
 before edit and never mutate shared Sources.

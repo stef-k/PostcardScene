@@ -172,6 +172,9 @@ def test_restore_draft_authority(
         )
         sequence_id, archived_instance = sequence.id, sequence.instance
     reconcile_filesystem_source(database, identity, policy)
+    saved, _ = guided.saved_review(original, sequence_id)
+    edit_token = guided.edit_proof(original, saved)
+    targeted = guided.start_edit(original, sequence_id, edit_token)
     draft = original.rename(original.create().summary, "Archived")
     draft = original.add(draft.summary, "local_directory", str(root))
     proof = guided.preview(original, draft.summary).proof
@@ -208,6 +211,21 @@ def test_restore_draft_authority(
         fresh = account(restored, policy)
         assert fresh.login not in logins
         logins.add(fresh.login)
+        recovered = fresh.resume(targeted.summary.id)
+        assert recovered.content == targeted.content and not recovered.conflicts
+        assert recovered.content.baseline == saved.baseline
+        assert (
+            recovered.content.groups[0].folder.instance
+            == saved.groups[0].saved.instance
+        )
+        with pytest.raises(Conflict):
+            guided.start_edit(fresh, sequence_id, edit_token)
+        with pytest.raises(Conflict):
+            fresh.rename(targeted.summary, "Old")
+        assert (
+            fresh.rename(recovered.summary, "Recovered").content.baseline
+            == saved.baseline
+        )
         current = fresh.resume(draft.summary.id)
         assert current.content == draft.content and not current.conflicts
         assert current.summary.modified_ns == draft.summary.modified_ns
