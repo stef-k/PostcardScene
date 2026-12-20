@@ -226,26 +226,98 @@ def test_video_reflow(page, journey, pick):
     stop.click()
 
 
-def test_play_from_listing_after_mount_declaration(page, journey):
+@pytest.mark.parametrize("width", [320, 1366])
+def test_play_from_listing_after_mount_declaration(page, journey, monkeypatch, width):
     from test_canvas_video_browser import media_fixture
     from test_guided_photos import declare_mount
+    from test_mounted_photos import mounted_worker
+    from test_video_preview import mounted_video
 
-    _, post, db, _, _, folder, _ = journey
+    from postcardscene.runtime import photo_listener, preview_workers
+
+    _, post, db, _, _, photos, _ = journey
+    folder = photos.parent / "share"
+    folder.mkdir()
     media_fixture(folder / "clip.webm")
-    page.goto(start(post)[0])
+    page.set_viewport_size({"width": width, "height": 800})
+    url, _ = start(post)
+    page.goto(url)
+    page.fill("#name", "Colors")
+    page.fill("#path", str(photos))
+    page.press("#path", "Enter")
+    page.click("#list")
+    page.check('[value="blue.png"]')
+    page.wait_for_selector('[data-photo="blue.png"]', state="attached")
     page.fill("#path", str(folder))
     page.press("#path", "Enter")
-    page.wait_for_selector("[data-video]")
+    play = page.locator("[data-video]")
+    video = page.locator("[data-video-preview] video")
+    status = page.locator("[data-video-preview]").get_by_role("status")
+    play.click()
+    browser.expect(status).to_have_text("clip.webm")
+    page.click("[data-stop]")
     declare_mount(db, folder)
+    with page.expect_response("**/setup/video") as selection:
+        play.click()
+    assert selection.value.status == 409
+    browser.expect(status).to_have_text(
+        "This folder is reserved for Network. Choose Network (NAS), "
+        "reopen the folder and select the video again.",
+        timeout=1500,
+    )
+    browser.expect(status).to_be_focused()
+    browser.expect(status).to_be_in_viewport(ratio=1)
+    assert video.evaluate("v => v.paused && !v.hasAttribute('src')")
+    assert page.input_value("#kind") == "local_directory"
     page.click("#list")
     browser.expect(
         page.get_by_text("Choose Network for mounted folders.", exact=False).first
     ).to_be_visible()
-    with page.expect_response("**/setup/video") as selection:
-        page.click("[data-video]")
-    video = page.locator("[data-video-preview] video")
-    assert selection.value.status == 409
-    assert video.evaluate("v => v.paused && !v.hasAttribute('src')")
+
+    monkeypatch.setattr(photo_listener, "_worker", mounted_worker)
+    monkeypatch.setattr(preview_workers, "read_video", mounted_video)
+    page.select_option("#kind", "mounted_directory")
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    browser.expect(page.locator("#location")).to_contain_text("Network")
+    play.click()
+    browser.expect(status).to_have_text("clip.webm")
+    page.click("[data-stop]")
+    page.reload()
+    browser.expect(page.locator("#name")).to_have_value("Colors")
+    browser.expect(page.locator('[data-photo="blue.png"]')).to_have_count(1)
+
+
+def test_video_failure_belongs_to_current_play(page, journey):
+    _, post, _, _, _, folder, _ = journey
+    page.goto(start(post)[0])
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    status = page.locator("[data-video-preview]").get_by_role("status")
+    name = page.locator("#video-name")
+    name.fill("missing.webm")
+    name.press("Enter")
+    browser.expect(status).to_contain_text("Video unavailable.")
+    page.route(
+        "**/setup/video", lambda r: r.fulfill(status=409, json={"error": "stale"})
+    )
+    name.fill("changed.webm")
+    name.press("Enter")
+    browser.expect(status).to_contain_text("Video unavailable.")
+    # Hold the conflict body after headers arrive, past the next Play.
+    page.evaluate("""() => {
+        Response.prototype.json = () => new Promise(resolve => {
+            window.release = () => resolve({error: "network_reserved"});
+        });
+    }""")
+    name.press("Enter")
+    page.wait_for_function("() => !!window.release")
+    page.route("**/setup/video", lambda r: r.fulfill(status=401))
+    name.fill("other.webm")
+    name.press("Enter")
+    browser.expect(status).to_contain_text("Sign in again")
+    page.evaluate("() => { release(); return new Promise(requestAnimationFrame); }")
+    browser.expect(status).to_contain_text("Sign in again")
 
 
 @pytest.mark.parametrize("logout", [False, True], ids=["rename", "logout"])
