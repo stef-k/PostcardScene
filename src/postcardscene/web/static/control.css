@@ -209,6 +209,9 @@ main:focus-visible {
   min-width: 0;
   min-height: 2.75rem;
 }
+.photo-row input[name="pick"]:enabled:not(:checked, :focus) {
+  border-color: var(--psc-muted);
+}
 #inspection {
   width: min(24rem, 95vw);
   background: var(--psc-surface);
