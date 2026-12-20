@@ -258,6 +258,9 @@ Idle, ordered occurrence IDs, positions, overrides and applicable inherited
 dwell. Include each referenced Scene, placement, Widget, exact photo and
 Source row in deterministic order, including Source instances. Exclude
 catalog and filesystem observations, playback progression, Pause and Sleep.
+Missing references invalidate the baseline. A missing selected Sequence
+appears as unavailable, distinct from Idle. Drafts remain accessible while
+saved review is unavailable.
 Review the encoding version before changing these configuration tables.
 
 Compare again under the writer for targeted Save

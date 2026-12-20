@@ -9,13 +9,19 @@ from postcardscene import domain as d
 from postcardscene.settings import read_playback_settings
 
 
-def _dependencies(identity):
+def _dependencies(session, identity):
     # Traverse each shared dependency once, even for repeated occurrences.
     member = d.SequenceMembership
     placement = d.ScenePlacement
     scenes = select(member.scene_id).where(member.sequence_id == identity)
     widgets = select(placement.widget_id).where(placement.scene_id.in_(scenes))
     sources = select(d.Widget.source_id).where(d.Widget.id.in_(widgets))
+    missing_widget = widgets.where(placement.widget_id.not_in(select(d.Widget.id)))
+    if session.scalar(missing_widget.limit(1)) is not None:
+        raise d.DomainError("Missing widget dependency.")
+    missing_source = sources.where(d.Widget.source_id.not_in(select(d.Source.id)))
+    if session.scalar(missing_source.limit(1)) is not None:
+        raise d.DomainError("Missing source dependency.")
     yield d.Scene, d.Scene.id.in_(scenes), (d.Scene.id,)
     yield (
         placement,
@@ -64,20 +70,25 @@ def saved_baseline(session, identity):
             member.position,
             member.scene_id,
             member.duration_override_seconds,
+            d.Scene.id,
             d.Scene.duration_seconds,
         )
-        .join(d.Scene, member.scene_id == d.Scene.id)
+        .outerjoin(d.Scene, member.scene_id == d.Scene.id)
         .where(member.sequence_id == identity)
         .order_by(member.position)
     )
-    for key, position, scene, override, duration in session.execute(occurrences):
+    for key, position, scene, override, scene_id, duration in session.execute(
+        occurrences
+    ):
+        if scene_id is None:
+            raise d.DomainError("Missing scene dependency.")
         inherited = (
             settings.default_scene_dwell_seconds
             if override is None and duration is None
             else None
         )
         record("occurrence", key, position, scene, override, inherited)
-    for model, condition, order in _dependencies(identity):
+    for model, condition, order in _dependencies(session, identity):
         rows = select(model.__table__).where(condition).order_by(*order)
         for row in session.execute(rows).mappings():
             record(model.__tablename__, dict(row))

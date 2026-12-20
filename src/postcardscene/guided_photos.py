@@ -315,11 +315,13 @@ def edit_proof(book, saved):
 
 def start_edit(book, identity, proof):
     """Create independent work only from the still-reviewed inactive target."""
+    if type(identity) is not int or not 0 < identity < 2**63:
+        raise Conflict("Invalid presentation identity.")
     with book.writer() as (session, owner, warning):
         saved = review_saved(session, identity)
         if (
             not saved
-            or saved.active == identity
+            or saved.active == saved.id
             or not _matches(edit_proof(book, saved), proof)
         ):
             raise Conflict("Review the inactive presentation again.")

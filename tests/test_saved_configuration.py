@@ -1,5 +1,8 @@
 """Saved configuration and inactive Edit against real shared composition."""
 
+import sqlite3
+from contextlib import closing
+
 import pytest
 from sqlalchemy import select
 from test_photo_drafts import LOCAL
@@ -89,9 +92,9 @@ def test_replaced_selected_and_missing(book, shared, catalog):
     def proof():
         return guided.edit_proof(book, guided.saved_review(book, target)[0])
 
-    def refused(token):
+    def refused(token, identity=target):
         with pytest.raises(Conflict):
-            guided.start_edit(book, target, token)
+            guided.start_edit(book, identity, token)
         assert not book.page()
 
     original = proof()
@@ -117,10 +120,14 @@ def test_replaced_selected_and_missing(book, shared, catalog):
         assert d.create_sequence(session, **config).id == target
     refused(before)
     idle = proof()
+    for identity in (str(target), True, False, 0, -1, 2**63, None, 1.0, "invalid", []):
+        refused(idle, identity)
     with db.transaction(write=True) as session:
         select_sequence(session, target)
     refused(idle)
-    refused(proof())
+    selected = proof()
+    refused(selected)
+    refused(selected, str(target))
 
 
 def test_canonical_stored_values_and_inheritance(shared, catalog):
@@ -187,3 +194,43 @@ def test_stored_graph_fields_even_outside_guided_shape(shared, catalog):
                     assert saved_baseline(session, target) != baseline, (model, field)
                     change.rollback()
                 assert saved_baseline(session, target) == baseline
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "INSERT INTO sequence_membership(sequence_id, position, scene_id) SELECT id, 1, 999 FROM sequence",
+        "UPDATE scene_placement SET widget_id=999",
+        "UPDATE widget SET source_id=999",
+    ],
+)
+def test_missing_dependency_refuses_baseline(shared, catalog, damage):
+    db = catalog[0]
+    with closing(sqlite3.connect(db.path)) as connection, connection:
+        connection.execute("PRAGMA foreign_keys=OFF")
+        connection.execute(damage)
+    with db.transaction() as session, pytest.raises(d.DomainError):
+        saved_baseline(session, shared[0])
+
+
+def test_dangling_selection_keeps_drafts_accessible(shared, sources_ui, catalog):
+    _, client, db, _, _ = sources_ui
+    with db.transaction() as session:
+        login = session.get(Administrator, 1).session_id
+    drafts = Drafts(db, catalog[3], login)
+    target = shared[0]
+    saved, _ = guided.saved_review(drafts, target)
+    proof = guided.edit_proof(drafts, saved)
+    draft = drafts.create()
+    with closing(sqlite3.connect(db.path)) as connection, connection:
+        connection.execute("PRAGMA foreign_keys=OFF")
+        connection.execute("UPDATE application_settings SET active_sequence_id=999")
+    page = client.get("/presentations")
+    assert page.status_code == 200 and draft.summary.id in page.text
+    assert "Selected for the frame · Unavailable" in page.text
+    assert 'name="original"' not in page.text
+    with pytest.raises(Conflict):
+        guided.saved_review(drafts, target)
+    with pytest.raises(Conflict):
+        guided.start_edit(drafts, target, proof)
+    assert drafts.page() == (draft.summary,)

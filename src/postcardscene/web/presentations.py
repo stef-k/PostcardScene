@@ -63,8 +63,10 @@ def modified(ns):
 
 
 def selected_name(session, active):
-    row = session.get(domain.Sequence, active) if active else None
-    return row.name if row else None
+    if active is None:
+        return None
+    row = session.get(domain.Sequence, active)
+    return row.name if row else "Unavailable"
 
 
 def cursor():

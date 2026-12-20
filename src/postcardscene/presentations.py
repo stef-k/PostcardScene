@@ -153,11 +153,16 @@ def review_saved(session, identity):
         groups.append(Prepared(saved, *preparation(session, saved)))
     if mounted_conflicts(session, [item.saved.group for item in groups]):
         return None
+    try:
+        baseline = saved_baseline(session, sequence.id)
+    except d.DomainError:
+        # A dangling selection or incomplete graph cannot authorize a review.
+        return None
     return Review(
-        identity,
+        sequence.id,
         read_playback_settings(session).active_sequence_id,
         tuple(groups),
-        saved_baseline(session, identity),
+        baseline,
     )
 
 
