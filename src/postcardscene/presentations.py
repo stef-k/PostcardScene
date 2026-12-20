@@ -284,7 +284,7 @@ def save_groups(database, selection, policy, *, name, fit, dwell, mode):
         )
 
 
-def compose_groups(session, groups, *, name, fit, dwell, mode, refresh=()):
+def compose_groups(session, groups, *, name, fit, dwell, mode, refresh=(), target=None):
     """Write already resolved groups inside the caller's serialized transaction."""
     sources = {}
     for group in groups:
@@ -307,10 +307,10 @@ def compose_groups(session, groups, *, name, fit, dwell, mode, refresh=()):
             queue_catalog_refresh(session, identity)
         sources[folder] = identity
     members = [(sources[g.folder], g.picks) for g in groups]
-    return _compose(session, name, fit, dwell, mode, members)
+    return _compose(session, name, fit, dwell, mode, members, target=target)
 
 
-def _compose(session, name, fit, dwell, mode, members):
+def _compose(session, name, fit, dwell, mode, members, *, target=None):
     configuration = validate_image_configuration("image", {"fit": fit})
     occurrences = []
     for source_id, picks in members:
@@ -331,6 +331,10 @@ def _compose(session, name, fit, dwell, mode, members):
             duration_seconds=dwell,
         )
         occurrences.append((scene.id, None))
+    if target is not None:
+        return d.update_sequence(
+            session, target, name=name, mode=mode, memberships=occurrences, enabled=True
+        ).id
     return d.create_sequence(session, name=name, mode=mode, memberships=occurrences).id
 
 

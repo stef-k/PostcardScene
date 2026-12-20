@@ -13,6 +13,8 @@ let revision = workspace.dataset.revision;
 let acknowledgement = get("status").textContent;
 let blocked = Number(workspace.dataset.blocked);
 let proof = null;
+const saveEffect = get("save-effect").textContent;
+let intent = "save";
 let dirty = false;
 let busy = false;
 let stopped = false;
@@ -207,6 +209,11 @@ function saved(data, action, fields) {
   }
   if (action === "preview" && !dirty && !pendingPicks.size) {
     proof = data.proof;
+    intent = data.recovery ? "copy" : "save";
+    get("save").textContent = data.recovery ? "Save as copy" : "Save inactive";
+    get("save-effect").textContent = data.recovery
+      ? "Save as copy creates a separate inactive presentation and removes this draft. The frame selection stays unchanged."
+      : saveEffect;
     get("result").innerHTML = data.preview;
     if (proof) get("samples").focus();
   }
@@ -494,7 +501,7 @@ workspace.addEventListener("click", event => {
   if (button.id === "add-folder") run("add", {...folder, scope: get("scope").value});
   if (button.id === "check") run("compare");
   if (button.id === "preview") run("preview");
-  if (button.id === "save") run("save", {proof});
+  if (button.id === "save") run("save", {proof, intent});
   if (button.id === "list") togglePhotos();
 });
 validate();

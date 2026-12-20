@@ -34,6 +34,14 @@ def _dependencies(session, identity):
     yield d.Source, d.Source.id.in_(sources), (d.Source.id,)
 
 
+def selection_identity(session):
+    """Distinguish Idle from a selection, including same-ID recreation."""
+    active = read_playback_settings(session).active_sequence_id
+    return (
+        None if active is None else (active, d.get_sequence(session, active).instance)
+    )
+
+
 def saved_baseline(session, identity):
     """Fingerprint stored configuration in the caller's read or writer snapshot.
 
@@ -42,10 +50,7 @@ def saved_baseline(session, identity):
     """
     target = d.get_sequence(session, identity)
     settings = read_playback_settings(session)
-    active = settings.active_sequence_id
-    selection = (
-        None if active is None else (active, d.get_sequence(session, active).instance)
-    )
+    selection = selection_identity(session)
     digest = hashlib.sha256()
 
     def record(*values):

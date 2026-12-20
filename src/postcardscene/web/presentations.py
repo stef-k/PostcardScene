@@ -111,6 +111,7 @@ def manager(book, error=None):
                         sequence.name,
                         len(review.groups),
                         guided.copy_proof(book, review),
+                        guided.edit_proof(book, review),
                     )
                 )
     return render_template(
@@ -133,7 +134,13 @@ def manage():
     book = drafts()
     action = request.form.get("action")
     try:
-        if action in ("create", "copy"):
+        if action == "edit":
+            draft = guided.start_edit(
+                book,
+                request.form.get("source", type=int),
+                request.form.get("edit_proof"),
+            )
+        elif action in ("create", "copy"):
             source = None
             if action == "copy":
                 identity = request.form.get("source", type=int)
@@ -143,6 +150,7 @@ def manage():
                 if request.form.get("original") != guided.copy_proof(book, source):
                     raise Conflict("Original changed. Review it before copying.")
             draft = book.create(copy=source)
+        if action in ("create", "copy", "edit"):
             if draft.low_space:
                 flash("Database space is low. Free space soon.")
             return redirect(url_for(".edit", identity=draft.summary.id))

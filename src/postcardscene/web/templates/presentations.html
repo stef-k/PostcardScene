@@ -7,6 +7,10 @@
   <form method="post" action="{{ manage }}" class="d-flex flex-wrap gap-2">
     {{ csrf() }}<input type="hidden" name="original" value="{{ row[3] }}"><input type="hidden" name="source" value="{{ row[0] }}">
     <a class="btn btn-theme" href="{{ url_for('.review',identity=row[0]) }}" aria-label="Review {{ row[1] }}">Review</a>
+    {% if row[0] != active %}
+    <input type="hidden" name="edit_proof" value="{{ row[4] }}">
+    <button class="btn btn-theme" name="action" value="edit" aria-label="Edit {{ row[1] }}">Edit</button>
+    {% endif %}
     <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row[1] }}">Edit a copy</button>
   </form>
 </div>
