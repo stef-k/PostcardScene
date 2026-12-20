@@ -66,7 +66,9 @@ def _matches(expected, supplied):
 
 class _Changed(Conflict):
     def __init__(self, blocked, valid=None):
-        super().__init__("Review changed bindings or coverage.")
+        super().__init__(
+            "A location or the draft changed. Reload and reselect any changed locations."
+        )
         self.blocked = blocked
         self.valid = valid
 
@@ -385,25 +387,28 @@ def saved_review(book, identity):
         return saved, _sign(book, "show", saved)
 
 
-def selection_option(book, session, identity):
-    """Sign one Advanced choice, including deliberate Idle."""
+def _selection_proof(book, session, identity):
     baseline = (
         saved_baseline(session, identity) if identity else selection_identity(session)
     )
-    proof = _sign(book, "advanced-select", identity, baseline)
-    return f"{identity or 0}.{proof}"
+    return _sign(book, "advanced-select", identity, baseline)
+
+
+def selection_option(book, session, identity):
+    """Sign one Advanced choice, including deliberate Idle."""
+    return f"{identity or 0}.{_selection_proof(book, session, identity)}"
 
 
 def activate_option(book, option):
     """Advanced allows disabled and non-guided configurations."""
     key, _, proof = option.partition(".")
     identity = int(key)
-    if not 0 <= identity < 2**63:
+    if key != str(identity) or not 0 <= identity < 2**63:
         raise Conflict("Invalid selection.")
     with book.database.transaction(write=True) as session:
         book.owner(session)
-        expected = selection_option(book, session, identity or None)
-        if not _matches(expected.split(".")[1], proof):
+        expected = _selection_proof(book, session, identity or None)
+        if not _matches(expected, proof):
             raise Conflict("Selection changed.")
         select_sequence(session, identity or None)
 

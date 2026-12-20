@@ -4,7 +4,7 @@
 {% set content=draft.content %}
 {% if content.baseline %}
 <h1>Edit saved presentation</h1>
-<p>Changes stay in this draft until you save. Renaming changes only the proposed name.</p>
+<p>Original · <strong>{{ original or 'No longer available' }}</strong>. Changes stay in this draft until you save. Renaming changes only the proposed name.</p>
 {% else %}
 <h1>Prepare photos</h1>
 {% endif %}

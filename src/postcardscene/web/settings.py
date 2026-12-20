@@ -52,6 +52,31 @@ class ActiveSequenceForm(FlaskForm):
         "Active Sequence", validate_choice=False, validators=[InputRequired()]
     )
 
+    def populate_choices(self, book, session, active):
+        field = self.active_sequence_id
+        field.choices = []
+        field.data = ""
+        for row in [None, *d.list_sequences(session)]:
+            identity = row.id if row else None
+            try:
+                option = selection_option(book, session, identity)
+            except d.DomainError:
+                # A damaged graph cannot authorize selection. Leave other
+                # settings usable without implying that the player is Idle.
+                continue
+            label = (
+                "None / Idle"
+                if row is None
+                else row.name + (" — Disabled" if not row.enabled else "")
+            )
+            field.choices.append((option, label))
+            if identity == active:
+                field.data = option
+        if not field.data:
+            field.choices.insert(
+                0, ("", "Current selection unavailable", {"disabled": True})
+            )
+
 
 class DwellForm(FlaskForm):
     default_scene_dwell_seconds = IntegerField(
@@ -102,19 +127,7 @@ def index():
             form.timezone.data = get_timezone(database)
         with database.transaction() as session:
             playback = read_playback_settings(session)
-            field = active_form.active_sequence_id
-            field.choices = [(selection_option(book, session, None), "None / Idle")]
-            field.data = field.choices[0][0]
-            for row in d.list_sequences(session):
-                try:
-                    option = selection_option(book, session, row.id)
-                except d.DomainError:
-                    continue
-                field.choices.append(
-                    (option, row.name + (" — Disabled" if not row.enabled else ""))
-                )
-                if row.id == playback.active_sequence_id:
-                    field.data = option
+            active_form.populate_choices(book, session, playback.active_sequence_id)
         if request.endpoint != "settings.default_dwell":
             dwell_form.default_scene_dwell_seconds.data = (
                 playback.default_scene_dwell_seconds

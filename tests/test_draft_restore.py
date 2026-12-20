@@ -172,7 +172,9 @@ def test_restore_draft_authority(
         )
         sequence_id, archived_instance = sequence.id, sequence.instance
     reconcile_filesystem_source(database, identity, policy)
-    saved, _ = guided.saved_review(original, sequence_id)
+    saved, activation = guided.saved_review(original, sequence_id)
+    with database.transaction() as session:
+        option = guided.selection_option(original, session, sequence_id)
     edit_token = guided.edit_proof(original, saved)
     targeted = guided.start_edit(original, sequence_id, edit_token)
     draft = original.rename(original.create().summary, "Archived")
@@ -211,6 +213,10 @@ def test_restore_draft_authority(
         fresh = account(restored, policy)
         assert fresh.login not in logins
         logins.add(fresh.login)
+        with pytest.raises(Conflict):
+            guided.activate_option(fresh, option)
+        with pytest.raises(Conflict):
+            guided.show(fresh, sequence_id, activation)
         recovered = fresh.resume(targeted.summary.id)
         assert recovered.content == targeted.content and not recovered.conflicts
         assert recovered.content.baseline == saved.baseline
@@ -244,3 +250,6 @@ def test_restore_draft_authority(
             reject(fresh, form, proof)
         stale.extend([current.summary, edited.summary])
         fresh.delete(edited.summary)
+        resumed = fresh.resume(targeted.summary.id)
+        review = guided.preview(fresh, resumed.summary)
+        assert guided.save(fresh, resumed.summary, review.proof)[0] == sequence_id

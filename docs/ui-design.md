@@ -111,7 +111,7 @@ Drafts · newest changes first
 Summer   Modified 15 Dec 2026 14:32 EET   [Resume] [Rename] [Delete]
 [Previous] [Next]
 Saved · inactive
-Winter                                   [Review] [Edit a copy]
+Winter                           [Review] [Edit] [Edit a copy]
 
 Narrow
 Drafts
@@ -131,8 +131,10 @@ the NAS is offline. Show unresolved locations and request a new preview.
 **Delete** asks “Delete the Summer draft? Saved presentations and original
 photos will stay.” Offer Cancel first and Delete draft. On success focus
 the next draft or Create. On failure retain the row and explain recovery.
-Only saved presentations offer playback actions. For later #238, add
-Edit and confirmed Delete for inactive presentations only. Explain why
+Only saved presentations offer playback actions. **Edit** opens the same
+workspace for an inactive presentation and identifies the original separately
+from the proposed name. Confirmed saved Delete is planned for inactive
+presentations only. Explain why
 the selected one must first be switched or deselected for deletion.
 
 ### One workspace
@@ -329,8 +331,10 @@ unavailable names only from the current preview. Actual screen shape and
 next photo may differ. Never substitute an
 unselected sibling. Changing choices, coverage or settings invalidates Save
 until the updated preview is shown. Browsing alone keeps the review valid.
-Keep preview and **Save inactive** on this page. Explain “This creates a
-saved presentation and removes the draft. Morning stays selected.” No
+Keep preview and **Save inactive** on this page. Explain whether Save
+updates the inactive original or creates a new presentation, removes
+the draft and leaves the selection unchanged. On target conflict, explain
+why and offer **Save as copy** only through a fresh preview. No
 second preview approval. Failed conversion keeps the draft for correction
 and retry. A lost reply requires checking Drafts and saved presentations.
 

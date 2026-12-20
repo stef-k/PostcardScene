@@ -228,6 +228,7 @@ def test_dangling_selection_keeps_drafts_accessible(shared, sources_ui, catalog)
     page = client.get("/presentations")
     assert page.status_code == 200 and draft.summary.id in page.text
     assert "Selected for the frame · Unavailable" in page.text
+    assert "Current selection unavailable" in client.get("/settings").text
     assert 'name="original"' not in page.text
     with pytest.raises(Conflict):
         guided.saved_review(drafts, target)
