@@ -370,6 +370,7 @@ def test_review_survives_conflict_and_redisplay(sequences_ui, replace):
     _, client, db, first, _, key, post = sequences_ui
     path = f"/sequences/{key}/edit"
     stale = draft_fields(client.get(path))
+    stale.pop("csrf_token")  # The fixture posts valid CSRF independently.
     stale["name"] = "My unsaved changes"
     if replace:
         with db.transaction(write=True) as session:
@@ -393,9 +394,11 @@ def test_review_survives_conflict_and_redisplay(sequences_ui, replace):
             assert "Reopen" in response.text
             assert 'name="delete_proof"' not in response.text
             assert list(conn.iterdump()) == before
+            returned = draft_fields(response)
+            returned.pop("csrf_token")
             if action == "save":
-                assert draft_fields(response) == stale
-            stale = draft_fields(response)
+                assert returned == stale
+            stale = returned
     current = draft_fields(client.get(path))
     current["name"] = "Reviewed"
     assert "Sequence saved." in post(path, **current).text
