@@ -9,12 +9,17 @@ from wtforms.validators import InputRequired, NumberRange, Optional
 
 from postcardscene import domain as d
 from postcardscene.persistence import DatabaseError
+from postcardscene.saved_configuration import selection_identity
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import NamedForm, database, database_error
 
 sequences = Blueprint("sequences", __name__, url_prefix="/sequences")
 sequences.register_error_handler(DatabaseError, database_error)
 sequences.register_error_handler(SQLAlchemyError, database_error)
+
+
+class SelectionUnavailable(d.DomainError):
+    """Creation could accidentally activate the new Sequence."""
 
 
 class OccurrenceForm(Form):
@@ -123,6 +128,10 @@ def save_sequence(form, sequence_id):
             memberships=memberships,
         )
         if sequence_id is None:
+            try:
+                selection_identity(session)
+            except d.DomainError as exc:
+                raise SelectionUnavailable from exc
             d.create_sequence(session, **fields)
         else:
             d.update_sequence(session, sequence_id, **fields)
@@ -167,6 +176,11 @@ def edit(sequence_id=None):
     if request.form.get("action", "save") == "save" and form.validate_on_submit():
         try:
             save_sequence(form, sequence_id)
+        except SelectionUnavailable:
+            error = (
+                "Current selection unavailable. Ask your administrator to repair "
+                "the frame selection before saving this Sequence again."
+            )
         except d.DomainError:
             error = "Sequence could not be saved. Supply at least one single Scene occurrence; replace or remove unsupported split occurrences. Check all fields and try again."
         else:
