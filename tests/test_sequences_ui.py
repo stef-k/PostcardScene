@@ -7,6 +7,7 @@ from contextlib import closing
 
 import pytest
 from test_guided_photos import direct
+from test_presentations import field
 
 from postcardscene import domain as d
 from postcardscene.display_planner import DisplayPlanner, PlanStatus
@@ -247,6 +248,7 @@ def test_active_idle_disabled_dwell_validation_and_delete_lifecycle(sequences_ui
     with db.transaction() as session:
         assert not d.get_sequence(session, sequence).enabled
     assert "Original — Disabled" in client.get("/settings").text
+    proof = field(client.get(path), "delete_proof")
     for selected in (sequence, 0, sequence):
         assert (
             "Active selection saved."
@@ -271,8 +273,15 @@ def test_active_idle_disabled_dwell_validation_and_delete_lifecycle(sequences_ui
             in post("/settings/default-dwell", default_scene_dwell_seconds=invalid).text
         )
         assert get_playback_settings(db).default_scene_dwell_seconds == 86400
-    response = post(f"/sequences/{sequence}/delete")
-    assert "Active selection is now None / Idle" in response.text
+    delete = f"/sequences/{sequence}/delete"
+    assert 'name="delete_proof"' not in client.get(path).text
+    response = post(delete, delete_proof=proof)
+    assert "Pause and Sleep do not deselect" in response.text
+    assert get_playback_settings(db).active_sequence_id == sequence
+    post("/settings/active-sequence", active_sequence_id=0)
+    assert "Nothing was deleted" in post(delete).text
+    response = post(delete, delete_proof=field(client.get(path), "delete_proof"))
+    assert "Saved presentation deleted." in response.text
     assert get_playback_settings(db).active_sequence_id is None
     with db.transaction() as session:
         assert session.get(d.Sequence, sequence) is None
@@ -291,6 +300,7 @@ def test_authentication_csrf_and_missing_resources(sequences_ui):
     mutations = [
         *pages[1:],
         f"/sequences/{sequence}/delete",
+        f"/presentations/{sequence}/delete",
         "/settings/active-sequence",
         "/settings/default-dwell",
     ]

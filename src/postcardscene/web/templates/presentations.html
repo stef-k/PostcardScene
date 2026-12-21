@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "saved_delete.html" import confirmation, protection %}
 {% block title %}Presentations{% endblock %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
 {% macro saved(row) %}
@@ -13,6 +14,7 @@
     {% endif %}
     <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row[1] }}">Edit a copy</button>
   </form>
+  {% if row[5] %}{{ confirmation(url_for('.delete',identity=row[0]), row[1], row[5]) }}{% endif %}
 </div>
 {% endmacro %}
 {% block content %}
@@ -27,6 +29,8 @@
 {% endif %}
 <h2 class="h4 mt-3">Selected for the frame · {{ selected or 'None' }}</h2>
 <p>Actual playback is unverified.</p>
+{% if damaged %}<p role="alert">Current selection unavailable. Ask your administrator to repair the frame selection.</p>
+{% elif active is not none %}{{ protection() }}{% endif %}
 {% for row in rows if row[0]==active %}{{ saved(row) }}{% endfor %}
 <h2 class="h4 mt-4" id="drafts" tabindex="-1">Drafts</h2>
 {% for item in drafts %}

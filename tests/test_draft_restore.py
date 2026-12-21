@@ -175,6 +175,7 @@ def test_restore_draft_authority(
     saved, activation = guided.saved_review(original, sequence_id)
     with database.transaction() as session:
         option = guided.selection_option(original, session, sequence_id)
+    delete_token = guided.delete_proof(original, saved.baseline)
     edit_token = guided.edit_proof(original, saved)
     targeted = guided.start_edit(original, sequence_id, edit_token)
     draft = original.rename(original.create().summary, "Archived")
@@ -213,6 +214,8 @@ def test_restore_draft_authority(
         fresh = account(restored, policy)
         assert fresh.login not in logins
         logins.add(fresh.login)
+        with pytest.raises(Conflict):
+            guided.delete_saved(fresh, sequence_id, delete_token)
         with pytest.raises(Conflict):
             guided.activate_option(fresh, option)
         with pytest.raises(Conflict):
