@@ -263,7 +263,13 @@ A changed Source pin still blocks both paths until removal and reselection.
 Sequences. Version 1 hashes newline-delimited compact JSON with sorted
 object keys. Include Sequence configuration, selected ID and instance or
 Idle, ordered occurrence IDs, positions, overrides and applicable inherited
-dwell. Include each referenced Scene, placement, Widget, exact photo and
+dwell. With neither override nor Scene duration, a canonical single video
+uses natural EOF and records null for inherited dwell. Other occurrences
+without either duration retain the default, conservatively including
+unsupported layouts. This corrects applicability within version 1 without
+changing the encoding or invalidating saved photo draft baselines.
+
+Include each referenced Scene, placement, Widget, exact photo and
 Source row in deterministic order, including Source instances. Exclude
 catalog and filesystem observations, playback progression, Pause and Sleep.
 Missing references invalidate the baseline. A missing selected Sequence
