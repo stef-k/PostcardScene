@@ -118,9 +118,12 @@ conversion check the current selection under the SQLite writer. Idle is valid.
 A missing selected Sequence blocks creation so ID reuse cannot start playback.
 Advanced keeps the submitted form available for retry after repair.
 Settings exposes explicit active Sequence/Idle and fallback dwell through
-separate POST/CSRF forms using #87 typed setters. Active Sequence deletion clears
-selection through the existing FK. These operations are DB-only, with no schema,
-transient playback persistence or runtime IPC; #92/#93 retain controls/integration.
+separate POST/CSRF forms using #87 typed setters. Both saved deletion forms
+bind the stored name and canonical baseline from one snapshot to a dedicated
+login-bound proof. Authenticated CSRF POST rechecks owner, target, resolved
+selection and proof under the SQLite writer. Reject selected or changed
+targets and pre-restore authority. Report success only after commit.
+These operations require no runtime IPC or live media checks.
 
 Issue #103 adds authenticated **Schedule** with weekly enablement/windows,
 server-rendered draft Add/Remove, complete atomic Save, bounded temporary

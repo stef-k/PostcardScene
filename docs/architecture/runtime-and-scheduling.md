@@ -97,8 +97,10 @@ Apply it explicitly with database users stopped; startup never migrates.
 The nullable active Sequence FK is the sole selection authority. `None` means
 intentional safe idle, with no guessing from names, IDs, enabled state or order.
 An existing disabled Sequence may be selected and remains temporarily ineligible
-until re-enabled. Deleting the selected Sequence sets only the pointer to NULL
-and deletes its owned memberships, preserving unrelated composition.
+until re-enabled. The application refuses selected Sequence removal even
+during Pause, Sleep or unavailable playback. Switching or choosing Idle is
+explicit. The FK retains SET NULL for database integrity. Removing an inactive
+Sequence leaves selection and ongoing playback unchanged.
 
 Ordinary Python callers use `settings.get_playback_settings`,
 `set_active_sequence` and `set_default_scene_dwell`. Setters validate before

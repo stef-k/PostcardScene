@@ -281,9 +281,9 @@ and both saved Delete paths using their respective reviewed baselines.
 Reject identical recreations. Preserve shared dependencies by detaching
 before edit and never mutate shared Sources.
 
-Today Presentations has no Delete. Advanced Sequence
-deletion preserves dependencies but clears active selection via the FK.
-For #238 guard both entry points under the writer before removal. Refuse
+Presentations and Advanced share one reviewed deletion operation.
+The domain also guards removal under the writer. The existing SET NULL
+FK remains a database safeguard, never a playback control. Refuse
 the selected Sequence even during Pause or Sleep. Require deliberate
 deselection or switching first. Check the reviewed target and selection
 again to reject stale confirmation. Delete only the inactive Sequence

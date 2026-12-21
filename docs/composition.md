@@ -273,9 +273,17 @@ Scenes have a delete action on the list, subject to the same restriction. Deleti
 a Scene removes only its placements; deleting a Widget preserves its Source and
 media catalog. Neither action deletes original media.
 
-Deleting a Sequence deletes only that Sequence and its owned occurrences. Scenes,
-Widgets, Sources and media are preserved. Deleting the active Sequence clears
-selection to **None / Idle**; no replacement Sequence is chosen.
+In **Presentations** or **Advanced → Sequences → Edit**, choose **Delete**
+and check the saved name before confirming. Cancel keeps unsaved editor values.
+For the selected presentation, first choose another Sequence or **None / Idle**
+in **Settings**. Pause, Sleep, disabling playback and unavailable media do
+not deselect it.
+
+Deletion removes only the inactive Sequence and its occurrences. Scenes,
+Widgets, Sources, catalog entries, original media and drafts stay. An edit
+draft whose target disappeared can still be reviewed and saved as a copy.
+If confirmation is stale, reopen the list and review again. If the connection
+drops, check the list before retrying.
 
 ## Local playback controls
 

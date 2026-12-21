@@ -468,9 +468,10 @@ Overrides accept `None` or integer 1–86400, excluding booleans; Scene duration
 remain unchanged. Invalid updates raise `DomainError` before mutation.
 
 Disabled Scenes remain valid references; disabling either object preserves
-membership configuration. Referenced Scenes cannot be deleted. Sequence deletion
-removes only its memberships, preserving Scenes, Widgets and Sources, and clears
-active selection to Idle if applicable. The authenticated Sequence editor uses
+membership configuration. Referenced Scenes cannot be deleted. Confirmed deletion
+removes only an inactive Sequence and its memberships. Scenes, Widgets, Sources,
+drafts and media remain. Choose another Sequence or Idle before deleting the
+selected one. The authenticated Sequence editor uses
 these operations; playback integration remains #93 and operating schedules #9. See [Sequence architecture](docs/architecture/composition-and-catalog.md#sequence).
 
 ### Application settings and status

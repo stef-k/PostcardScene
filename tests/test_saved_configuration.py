@@ -205,13 +205,17 @@ def test_stored_graph_fields_even_outside_guided_shape(shared, catalog):
         "UPDATE widget SET source_id=999",
     ],
 )
-def test_missing_dependency_refuses_baseline(shared, catalog, damage):
-    db = catalog[0]
+def test_missing_dependency_refuses_baseline(shared, book, damage):
+    db = book.database
+    with db.transaction() as session:
+        deletion = guided.review_deletion(book, session, shared[0])
     with closing(sqlite3.connect(db.path)) as connection, connection:
         connection.execute("PRAGMA foreign_keys=OFF")
         connection.execute(damage)
     with db.transaction() as session, pytest.raises(d.DomainError):
         saved_baseline(session, shared[0])
+    with pytest.raises(Conflict, match="incomplete"):
+        guided.delete_saved(book, shared[0], deletion)
 
 
 def test_dangling_selection_keeps_drafts_accessible(shared, sources_ui, catalog):
@@ -222,6 +226,7 @@ def test_dangling_selection_keeps_drafts_accessible(shared, sources_ui, catalog)
     target = shared[0]
     saved, _ = guided.saved_review(drafts, target)
     proof = guided.edit_proof(drafts, saved)
+    deletion = guided.delete_proof(drafts, saved.baseline)
     draft = drafts.create()
     with closing(sqlite3.connect(db.path)) as connection, connection:
         connection.execute("PRAGMA foreign_keys=OFF")
@@ -235,4 +240,6 @@ def test_dangling_selection_keeps_drafts_accessible(shared, sources_ui, catalog)
         guided.saved_review(drafts, target)
     with pytest.raises(Conflict):
         guided.start_edit(drafts, target, proof)
+    with pytest.raises(Conflict, match="Current selection unavailable"):
+        guided.delete_saved(drafts, target, deletion)
     assert drafts.page() == (draft.summary,)
