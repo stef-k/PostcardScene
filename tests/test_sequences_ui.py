@@ -363,3 +363,40 @@ def test_creation_cannot_resolve_missing_selection(sequences_ui, catalog):
         set_active_sequence(db, repair)
         assert "Sequence saved." in post(path, **data).text
         assert get_playback_settings(db).active_sequence_id == repair
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_review_survives_conflict_and_redisplay(sequences_ui, replace):
+    _, client, db, first, _, key, post = sequences_ui
+    path = f"/sequences/{key}/edit"
+    stale = draft_fields(client.get(path))
+    stale["name"] = "My unsaved changes"
+    if replace:
+        with db.transaction(write=True) as session:
+            instance = d.get_sequence(session, key).instance
+            d.remove_sequence(session, key)
+            successor = d.create_sequence(
+                session, name="Successor", mode="ordered", memberships=[(first, 12)]
+            )
+            assert successor.id == key and successor.instance != instance
+        set_active_sequence(db, key)
+    else:
+        other = draft_fields(client.get(path))
+        other["occurrences-1-duration_override_seconds"] = "12"
+        assert "Sequence saved." in post(path, **other).text
+
+    with closing(sqlite3.connect(db.path)) as conn:
+        before = list(conn.iterdump())
+        for action in ("save", "add", "up:3", "down:2", "remove:3", "save"):
+            response = post(path, action=action, **stale)
+            assert "Sequence saved." not in response.text
+            assert "Reopen" in response.text
+            assert 'name="delete_proof"' not in response.text
+            assert list(conn.iterdump()) == before
+            if action == "save":
+                assert draft_fields(response) == stale
+            stale = draft_fields(response)
+    current = draft_fields(client.get(path))
+    current["name"] = "Reviewed"
+    assert "Sequence saved." in post(path, **current).text
+    assert get_playback_settings(db).active_sequence_id == (key if replace else None)

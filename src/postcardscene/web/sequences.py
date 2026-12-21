@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from flask_login import login_required
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.datastructures import MultiDict
-from wtforms import FieldList, Form, FormField, IntegerField, SelectField
+from wtforms import FieldList, Form, FormField, HiddenField, IntegerField, SelectField
 from wtforms.validators import InputRequired, NumberRange, Optional
 
 from postcardscene import domain as d
@@ -33,6 +33,7 @@ class OccurrenceForm(Form):
 
 
 class SequenceForm(NamedForm):
+    edit_proof = HiddenField(default="")
     mode = SelectField("Mode", choices=[("ordered", "Ordered"), ("shuffle", "Shuffle")])
     occurrences = FieldList(FormField(OccurrenceForm))
 
@@ -114,7 +115,9 @@ def change_draft(form, action):
 def save_sequence(form, sequence_id):
     with database().transaction(write=True) as session:
         if sequence_id is not None:
-            existing_sequence(session, sequence_id)
+            guided.check_advanced_edit(
+                drafts(), session, sequence_id, form.edit_proof.data
+            )
         memberships = []
         for entry in form.occurrences:
             scene = d.get_scene(session, entry.scene_id.data)
@@ -139,55 +142,79 @@ def save_sequence(form, sequence_id):
             d.update_sequence(session, sequence_id, **fields)
 
 
+STALE_EDIT = (
+    "The saved Sequence, its configuration or the frame selection changed, "
+    "or your review expired. Reopen Sequences and review the current configuration "
+    "before editing again."
+)
+
+
+def scene_choices(session, form, editing):
+    scenes = d.list_scenes(session)
+    choices = [(0, "Choose a single Scene")] + [
+        (row.id, row.name + (" — Disabled" if not row.enabled else ""))
+        for row in scenes
+        if row.layout == "single"
+    ]
+    splits = {row.id: row.name for row in scenes if row.layout != "single"}
+    for entry in form.occurrences:
+        field = entry.scene_id
+        field.choices = choices
+        if editing and field.data in splits:
+            label = splits[field.data] + " — Not executable in V0; replace or remove"
+            field.choices = [*choices, (field.data, label)]
+
+
+def deletion_review(session, sequence_id):
+    try:
+        return {"proof": guided.review_deletion(drafts(), session, sequence_id)}
+    except guided.Selected:
+        return {"selected": True}
+    except guided.Conflict as exc:
+        return {"reason": str(exc)}
+
+
 @sequences.route("/new", methods=["GET", "POST"])
 @sequences.route("/<int:sequence_id>/edit", methods=["GET", "POST"])
 @login_required
 def edit(sequence_id=None):
     form = SequenceForm()
+    original = deletion = error = None
+    action = request.form.get("action", "save")
     with database().transaction() as session:
-        original = (
-            sequence_data(session, existing_sequence(session, sequence_id))
-            if sequence_id is not None
-            else None
-        )
-        deletion = {}
-        if original:
-            try:
-                deletion["proof"] = guided.review_deletion(
-                    drafts(), session, sequence_id
+        if request.method != "POST":
+            if sequence_id is None:
+                form.process(data={"occurrences": [{}], "enabled": True})
+            else:
+                original = sequence_data(
+                    session, existing_sequence(session, sequence_id)
                 )
-            except guided.Selected:
-                deletion["selected"] = True
-            except guided.Conflict as exc:
-                deletion["reason"] = str(exc)
-        if request.method == "GET":
-            form.process(data=original or {"occurrences": [{}], "enabled": True})
-        if request.method == "POST" and request.form.get("action", "save") != "save":
-            form = change_draft(form, request.form["action"])
-        choices = [
-            (row.id, row.name + (" — Disabled" if not row.enabled else ""))
-            for row in d.list_scenes(session)
-            if row.layout == "single"
-        ]
-        unsupported = {
-            row["scene_id"]: row["name"]
-            for row in (original or {}).get("occurrences", [])
-            if row["layout"] != "single"
-        }
-        for entry in form.occurrences:
-            entry.scene_id.choices = [(0, "Choose a single Scene"), *choices]
-            if entry.scene_id.data in unsupported:
-                entry.scene_id.choices.append(
-                    (
-                        entry.scene_id.data,
-                        unsupported[entry.scene_id.data]
-                        + " — Not executable in V0; replace or remove",
+                form.process(data=original)
+                deletion = deletion_review(session, sequence_id)
+                try:
+                    form.edit_proof.data = guided.advanced_edit_proof(
+                        drafts(), session, sequence_id
                     )
+                except guided.Conflict:
+                    error = "Saved configuration or selection unavailable. Repair it and reopen Sequences."
+        elif action != "save":
+            form = change_draft(form, action)
+        scene_choices(session, form, sequence_id is not None)
+        save = action == "save" and form.validate_on_submit()
+        if request.method == "POST" and sequence_id is not None and not save:
+            try:
+                guided.check_advanced_edit(
+                    drafts(), session, sequence_id, form.edit_proof.data
                 )
-    error = None
-    if request.form.get("action", "save") == "save" and form.validate_on_submit():
+            except guided.Conflict:
+                error = STALE_EDIT
+    if save:
         try:
             save_sequence(form, sequence_id)
+        except guided.Conflict:
+            error = STALE_EDIT
+        except (DatabaseError, SQLAlchemyError):
+            error = "Save failed. Reopen Sequences and check the saved configuration before retrying."
         except SelectionUnavailable:
             error = (
                 "Current selection unavailable. Ask your administrator to repair "

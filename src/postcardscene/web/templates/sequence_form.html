@@ -33,7 +33,7 @@
     <a class="btn btn-outline-secondary" href="{{ url_for('sequences.index') }}">Cancel</a>
   </div>
 </div></form>
-{% if sequence_id %}
+{% if deletion %}
 <section class="card border-danger"><div class="card-body p-4">
   <h2 class="h4">Delete Sequence</h2>
   {% if deletion.selected %}{{ protection() }}
