@@ -51,6 +51,7 @@ def test_review_changes_and_independent_recovery(book, shared, catalog):
     assert first.content == second.content and first.content.name == "Album"
     assert [g.picks for g in first.content.groups] == [("a.jpg", "b.jpg")]
     with db.transaction(write=True) as session:
+        select_sequence(session, None)
         d.remove_sequence(session, active)
         assert d.create_sequence(session, **config).id == active
         select_sequence(session, active)

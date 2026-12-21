@@ -18,6 +18,7 @@ from sqlalchemy import (
     delete,
     event,
     select,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -548,5 +549,13 @@ def update_sequence(session, sequence_id, *, name, mode, memberships, enabled):
 
 
 def remove_sequence(session, sequence_id):
-    session.delete(get_sequence(session, sequence_id))
+    """Remove only an inactive Sequence in the caller's serialized writer."""
+    sequence = get_sequence(session, sequence_id)
+    # Settings depends on domain. Read the singleton without importing it here.
+    active = session.execute(
+        text("SELECT active_sequence_id FROM application_settings WHERE id = 1")
+    ).scalar_one()
+    if active == sequence.id:
+        raise DomainError("Cannot remove the selected Sequence.")
+    session.delete(sequence)
     session.flush()

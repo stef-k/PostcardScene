@@ -17,6 +17,7 @@ from postcardscene.playback_configuration import (
 from postcardscene.schema import migration_config, upgrade_database
 from postcardscene.settings import (
     get_playback_settings,
+    select_sequence,
     set_active_sequence,
     set_default_scene_dwell,
 )
@@ -54,11 +55,16 @@ def test_settings_and_selection_deletion(database):
         assert get_playback_settings(database).active_sequence_id == 1
     set_active_sequence(database, None)
     assert resolve_active_sequence(database).eligibility == E.IDLE
-    set_active_sequence(database, 1)
-    with database.transaction() as session:
+    with database.transaction(write=True) as session:
         d.create_sequence(
             session, name="Other", mode="shuffle", memberships=[(1, None)]
         )
+        select_sequence(session, 1)
+        with pytest.raises(d.DomainError, match="selected"):
+            d.remove_sequence(session, 1)
+    assert get_playback_settings(database).active_sequence_id == 1
+    with database.transaction(write=True) as session:
+        select_sequence(session, None)
         d.remove_sequence(session, 1)
     assert get_playback_settings(database).active_sequence_id is None
     with database.transaction() as session:
