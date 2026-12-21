@@ -243,3 +243,30 @@ def test_dangling_selection_keeps_drafts_accessible(shared, sources_ui, catalog)
     with pytest.raises(Conflict, match="Current selection unavailable"):
         guided.delete_saved(drafts, target, deletion)
     assert drafts.page() == (draft.summary,)
+
+
+def test_mixed_dwell_inheritance(shared, catalog):
+    db, source, _, _ = catalog
+    target, config, _ = shared
+    image = config["memberships"][0][0]
+    with db.transaction(write=True) as session:
+        video = d.create_widget(
+            session, name="Video", kind="video", configuration={}, source_id=source
+        )
+        clip = d.create_scene(
+            session, name="Clip", layout="single", placements=[("main", video.id)]
+        )
+        config["memberships"] = [(clip.id, None), (image, 10), (clip.id, 20)]
+        d.update_sequence(session, target, enabled=True, **config)
+
+    with db.transaction() as session:
+        baseline = saved_baseline(session, target)
+    set_default_scene_dwell(db, 45)
+    with db.transaction(write=True) as session:
+        assert saved_baseline(session, target) == baseline
+        d.list_sequence_memberships(session, target)[1].duration_override_seconds = None
+        session.flush()
+        inherited = saved_baseline(session, target)
+    set_default_scene_dwell(db, 60)
+    with db.transaction() as session:
+        assert saved_baseline(session, target) != inherited

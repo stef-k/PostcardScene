@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from postcardscene import domain as d
 from postcardscene.settings import read_playback_settings
@@ -32,6 +32,26 @@ def _dependencies(session, identity):
     photo = d.WidgetPhoto
     yield photo, photo.widget_id.in_(widgets), (photo.widget_id, photo.relative_path)
     yield d.Source, d.Source.id.in_(sources), (d.Source.id,)
+
+
+def _single_video_scenes(identity):
+    # Only the canonical single placement has runtime timing semantics.
+    placement = d.ScenePlacement
+    member = d.SequenceMembership
+    scenes = select(member.scene_id).where(member.sequence_id == identity)
+    return (
+        select(placement.scene_id)
+        .join(d.Widget, placement.widget_id == d.Widget.id)
+        .where(placement.scene_id.in_(scenes))
+        .group_by(placement.scene_id)
+        .having(
+            func.count() == 1,
+            func.min(placement.position) == 0,
+            func.min(placement.region) == "main",
+            func.min(placement.widget_id) > 0,
+            func.min(d.Widget.kind) == "video",
+        )
+    )
 
 
 def selection_identity(session):
@@ -77,19 +97,21 @@ def saved_baseline(session, identity):
             member.duration_override_seconds,
             d.Scene.id,
             d.Scene.duration_seconds,
+            (d.Scene.layout == "single")
+            & d.Scene.id.in_(_single_video_scenes(identity)),
         )
         .outerjoin(d.Scene, member.scene_id == d.Scene.id)
         .where(member.sequence_id == identity)
         .order_by(member.position)
     )
-    for key, position, scene, override, scene_id, duration in session.execute(
+    for key, position, scene, override, scene_id, duration, video in session.execute(
         occurrences
     ):
         if scene_id is None:
             raise d.DomainError("Missing scene dependency.")
         inherited = (
             settings.default_scene_dwell_seconds
-            if override is None and duration is None
+            if override is None and duration is None and not video
             else None
         )
         record("occurrence", key, position, scene, override, inherited)
