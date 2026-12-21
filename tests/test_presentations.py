@@ -284,6 +284,9 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     second = save(post, data)
     assert "Saved inactive" in client.get(second).text
     progress()
+    deletion = field(
+        client.get(f"/sequences/{int(second.split('/')[-1])}/edit"), "delete_proof"
+    )
     show(client, post, second)
     wait_for(lambda: deliveries()[-1] == (b / "yellow.png").read_bytes())
     target = int(second.split("/")[-1])
@@ -294,13 +297,20 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
         )
     )
 
+    endpoints.actions.put("toggle_pause")
+    wait_for(lambda: host.playback_worker.status.paused)
+    assert "cannot be deleted" in post(second + "/delete", delete_proof=deletion).text
+    assert snapshot(db, target)
+
 
 def test_sleep_and_unresolved_selection(journey, endpoints):
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, True, ())
     wait_for(lambda: host.schedule_status.applied_active is False)
     first = save(post, draft(a))
+    deletion = field(client.get("/presentations"), "delete_proof")
     show(client, post, first)
+    assert "cannot be deleted" in post(first + "/delete", delete_proof=deletion).text
     active_id = int(first.split("/")[-1])
     boundary = b.joinpath(*(["sub"] * 16))
     deeper = boundary / "extra"

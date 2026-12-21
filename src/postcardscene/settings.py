@@ -150,7 +150,10 @@ def select_sequence(session, value):
     read_playback_settings(session)
     if value is not None and session.get(Sequence, value) is None:
         raise ValueError("Sequence does not exist.")
-    session.get(ApplicationSettings, 1).active_sequence_id = value
+    settings = session.get(ApplicationSettings, 1)
+    settings.active_sequence_id = value
+    # Autoflush is off. Make selection visible to subsequent domain guards.
+    session.flush([settings])
 
 
 def set_default_scene_dwell(database: Database, value: int) -> None:

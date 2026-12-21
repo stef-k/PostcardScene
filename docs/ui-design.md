@@ -133,9 +133,11 @@ photos will stay.” Offer Cancel first and Delete draft. On success focus
 the next draft or Create. On failure retain the row and explain recovery.
 Only saved presentations offer playback actions. **Edit** opens the same
 workspace for an inactive presentation and identifies the original separately
-from the proposed name. Confirmed saved Delete is planned for inactive
-presentations only. Explain why
-the selected one must first be switched or deselected for deletion.
+from the proposed name. For inactive saved presentations, both interfaces
+confirm the stored name and explain that dependencies, drafts and media stay.
+Cancel returns focus without resetting Advanced edits. A stale confirmation
+requires fresh review. For a selected presentation link to Settings to switch
+or choose Idle first. Pause and Sleep leave the selection in place.
 
 ### One workspace
 

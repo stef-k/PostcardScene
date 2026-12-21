@@ -441,3 +441,48 @@ def show(book, identity, proof):
             deadline=deadline,
             authorize=book.owner,
         )
+
+
+class Selected(Conflict):
+    """The target must be deselected before removal."""
+
+
+def delete_proof(book, baseline):
+    """Bind confirmation to the stored graph and reviewed selection."""
+    return _sign(book, "delete-saved", baseline)
+
+
+def review_deletion(book, session, identity):
+    """Review stored configuration only, independent of media or playability."""
+    if session.get(d.Sequence, identity) is None:
+        raise Conflict("This saved presentation no longer exists.")
+    try:
+        selected = selection_identity(session)
+    except d.DomainError as exc:
+        raise Conflict(
+            "Current selection unavailable. Ask your administrator to repair the frame selection."
+        ) from exc
+    if selected and selected[0] == identity:
+        raise Selected
+    try:
+        baseline = saved_baseline(session, identity)
+    except d.DomainError as exc:
+        raise Conflict(
+            "Saved configuration is incomplete. Repair it before deleting."
+        ) from exc
+    return delete_proof(book, baseline)
+
+
+def delete_saved(book, identity, proof):
+    """Commit one reviewed inactive removal, without draft or media writes."""
+    stale = "Confirmation expired or changed. Review the saved presentation and confirm again."
+    if type(identity) is not int or not 0 < identity < 2**63:
+        raise Conflict(stale)
+    if type(proof) is not str or not TOKEN.fullmatch(proof):
+        raise Conflict(stale)
+    with book.database.transaction(write=True, nowait=True) as session:
+        book.owner(session)
+        expected = review_deletion(book, session, identity)
+        if not _matches(expected, proof):
+            raise Conflict(stale)
+        d.remove_sequence(session, identity)

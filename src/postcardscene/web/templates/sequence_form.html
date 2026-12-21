@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "saved_delete.html" import confirmation, protection %}
 {% from "composition_fields.html" import field, checkbox %}
 {% block title %}{{ 'Edit' if sequence_id else 'Add' }} Sequence{% endblock %}
 {% block content %}
@@ -35,12 +36,11 @@
 {% if sequence_id %}
 <section class="card border-danger"><div class="card-body p-4">
   <h2 class="h4">Delete Sequence</h2>
-  <p id="delete-warning">Deletes only this Sequence and its occurrences. Scenes, Widgets and Sources are preserved. If active, selection becomes None / Idle; no other Sequence is selected. Disable above to preserve configuration.</p>
-  <form method="post" action="{{ url_for('sequences.delete', sequence_id=sequence_id) }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="btn btn-outline-danger" type="submit" aria-describedby="delete-warning">Delete Sequence</button>
-  </form>
+  {% if deletion.selected %}{{ protection() }}
+  {% elif deletion.reason %}<p role="alert">{{ deletion.reason }}</p>
+  {% else %}{{ confirmation(url_for('sequences.delete', sequence_id=sequence_id), original.name, deletion.proof) }}{% endif %}
 </div></section>
+<script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% endif %}
 </div></div>
 {% endblock %}

@@ -102,6 +102,7 @@ def manager(book, error=None):
     with book.database.transaction() as session:
         active = read_playback_settings(session).active_sequence_id
         selected = selected_name(session, active)
+        damaged = active is not None and session.get(domain.Sequence, active) is None
         for sequence in domain.list_sequences(session):
             review = review_saved(session, sequence.id)
             if copy_content(review, book.policy):
@@ -112,11 +113,15 @@ def manager(book, error=None):
                         len(review.groups),
                         guided.copy_proof(book, review),
                         guided.edit_proof(book, review),
+                        guided.delete_proof(book, review.baseline)
+                        if sequence.id != active
+                        else None,
                     )
                 )
     return render_template(
         "presentations.html",
         rows=rows,
+        damaged=damaged,
         selected=selected,
         active=active,
         roots=book.policy.allowed_roots,
@@ -234,3 +239,24 @@ def review(identity):
         reason=reason or saved.reason,
         marker=marker,
     )
+
+
+@presentations.post("/<int:identity>/delete")
+@login_required
+def delete(identity):
+    return delete_response(identity, "presentations.index")
+
+
+def delete_response(identity, destination):
+    proofs = request.form.getlist("delete_proof")
+    try:
+        guided.delete_saved(drafts(), identity, proofs[0] if len(proofs) == 1 else None)
+    except Conflict as exc:
+        return render_template(
+            "saved_delete_error.html",
+            selected=isinstance(exc, guided.Selected),
+            reason=str(exc),
+            destination=destination,
+        ), 409
+    flash("Saved presentation deleted.", "success")
+    return redirect(url_for(destination))

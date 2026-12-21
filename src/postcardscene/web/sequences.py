@@ -8,10 +8,12 @@ from wtforms import FieldList, Form, FormField, IntegerField, SelectField
 from wtforms.validators import InputRequired, NumberRange, Optional
 
 from postcardscene import domain as d
+from postcardscene import guided_photos as guided
 from postcardscene.persistence import DatabaseError
 from postcardscene.saved_configuration import selection_identity
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import NamedForm, database, database_error
+from postcardscene.web.presentations import delete_response, drafts
 
 sequences = Blueprint("sequences", __name__, url_prefix="/sequences")
 sequences.register_error_handler(DatabaseError, database_error)
@@ -148,6 +150,16 @@ def edit(sequence_id=None):
             if sequence_id is not None
             else None
         )
+        deletion = {}
+        if original:
+            try:
+                deletion["proof"] = guided.review_deletion(
+                    drafts(), session, sequence_id
+                )
+            except guided.Selected:
+                deletion["selected"] = True
+            except guided.Conflict as exc:
+                deletion["reason"] = str(exc)
         if request.method == "GET":
             form.process(data=original or {"occurrences": [{}], "enabled": True})
         if request.method == "POST" and request.form.get("action", "save") != "save":
@@ -187,24 +199,16 @@ def edit(sequence_id=None):
             flash("Sequence saved.", "success")
             return redirect(url_for("sequences.index"))
     return render_template(
-        "sequence_form.html", form=form, sequence_id=sequence_id, error=error
+        "sequence_form.html",
+        form=form,
+        sequence_id=sequence_id,
+        error=error,
+        original=original,
+        deletion=deletion,
     )
 
 
 @sequences.post("/<int:sequence_id>/delete")
 @login_required
 def delete(sequence_id):
-    with database().transaction(write=True) as session:
-        existing_sequence(session, sequence_id)
-        active = read_playback_settings(session).active_sequence_id == sequence_id
-        d.remove_sequence(session, sequence_id)
-    flash(
-        "Sequence deleted. Scenes, Widgets and Sources are preserved."
-        + (
-            " Active selection is now None / Idle; no replacement was selected."
-            if active
-            else ""
-        ),
-        "success",
-    )
-    return redirect(url_for("sequences.index"))
+    return delete_response(sequence_id, "sequences.index")
