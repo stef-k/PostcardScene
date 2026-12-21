@@ -10,6 +10,7 @@ from test_backup_restore import restorable as restorable
 from test_backup_restore import staging as staging
 from test_restore_execution import before, initialize_replacement
 from test_restore_execution import managed as managed
+from test_sequences_ui import draft_fields
 
 from postcardscene import domain
 from postcardscene import guided_photos as guided
@@ -82,7 +83,9 @@ def reject(book, summary, proof):
             action()
 
 
-def capture_browser(database, root, summary, monkeypatch, installation_secret):
+def capture_browser(
+    database, root, summary, sequence_id, monkeypatch, installation_secret
+):
     # Exercise the actual cookie and CSRF boundary with the fixture account hash.
     monkeypatch.setattr("postcardscene.accounts.check_password_hash", lambda *_: True)
     installation_secret.write_bytes((database.path.parent / "session.key").read_bytes())
@@ -97,18 +100,27 @@ def capture_browser(database, root, summary, monkeypatch, installation_secret):
         data=dict(csrf_token=token, revision=summary.revision, action="preview"),
     )
     web_proof = page.json["proof"]
+    edit = f"/sequences/{sequence_id}/edit"
+    advanced = draft_fields(browser.get(edit))
     app.extensions["postcardscene.database"].engine.dispose()
-    return config, cookie, token, url, web_proof
+    return config, cookie, token, url, web_proof, edit, advanced
 
 
 def reject_browser(state, fresh, stale, edited):
-    config, cookie, token, url, web_proof = state
+    config, cookie, token, url, web_proof, edit, advanced = state
     app = create_app(dict(config, DATABASE_PATH=fresh.database.path))
     browser = app.test_client()
     browser.set_cookie(cookie.key, cookie.value)
     assert browser.get(url).status_code == 302
     reject_forms(browser, token, stale[0], web_proof, 302)
     fresh_token = login(browser)
+    replay = browser.post(
+        edit, data=dict(advanced, csrf_token=fresh_token, name="Stale")
+    )
+    assert "Reopen Sequences" in replay.text
+    current = draft_fields(browser.get(edit))
+    assert current["name"] == "Show"
+    assert current["edit_proof"] != advanced["edit_proof"]
     reject_forms(browser, token, stale[0], web_proof, 400)
     for previous in stale:
         reject_forms(browser, fresh_token, previous, web_proof, 409)
@@ -182,7 +194,7 @@ def test_restore_draft_authority(
     draft = original.add(draft.summary, "local_directory", str(root))
     proof = guided.preview(original, draft.summary).proof
     browser_state = capture_browser(
-        database, root, draft.summary, monkeypatch, installation_secret
+        database, root, draft.summary, sequence_id, monkeypatch, installation_secret
     )
     archive = publish_snapshot(scratch, restorable)
     later = original.change(draft.summary, seconds="9")

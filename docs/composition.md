@@ -214,6 +214,13 @@ ordered list together. The ordering buttons do not save; **Cancel** discards the
 draft. No dragging or JavaScript is required. Each save may replace occurrence
 identities; identities remain stable between saved configuration changes.
 
+Advanced lets you edit the selected Sequence directly. Saving can change
+what plays. If the Sequence, its dependencies or the frame selection changed
+since you opened it, Save refuses the edit and keeps your entries on screen.
+Open **Sequences** in another tab to review the current configuration before
+reapplying changes. Reopen **Edit** for a fresh deletion review after using
+the ordering controls.
+
 Ordinary media steps use relative-path order in an ordered Sequence. Occurrences
 that use the same Widget share its media stream. For example, two occurrences of
 the same image Scene can show different images. Portrait-pair Widgets use two

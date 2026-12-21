@@ -157,12 +157,17 @@ def scene_choices(session, form, editing):
         if row.layout == "single"
     ]
     splits = {row.id: row.name for row in scenes if row.layout != "single"}
+    known = {row.id for row in scenes}
+    unavailable = []
     for entry in form.occurrences:
         field = entry.scene_id
         field.choices = choices
         if editing and field.data in splits:
             label = splits[field.data] + " — Not executable in V0; replace or remove"
             field.choices = [*choices, (field.data, label)]
+        elif editing and field.data and field.data not in known:
+            unavailable.append(field)
+    return unavailable
 
 
 def deletion_review(session, sequence_id):
@@ -199,9 +204,15 @@ def edit(sequence_id=None):
                     error = "Saved configuration or selection unavailable. Repair it and reopen Sequences."
         elif action != "save":
             form = change_draft(form, action)
-        scene_choices(session, form, sequence_id is not None)
+        unavailable = scene_choices(session, form, sequence_id is not None)
         save = action == "save" and form.validate_on_submit()
         if request.method == "POST" and sequence_id is not None and not save:
+            # Preserve a removed Scene on redisplay without making it a valid choice.
+            for field in unavailable:
+                field.choices = [
+                    *field.choices,
+                    (field.data, "Unavailable Scene — replace or remove"),
+                ]
             try:
                 guided.check_advanced_edit(
                     drafts(), session, sequence_id, form.edit_proof.data
@@ -214,6 +225,8 @@ def edit(sequence_id=None):
         except guided.Conflict:
             error = STALE_EDIT
         except (DatabaseError, SQLAlchemyError):
+            if sequence_id is None:
+                raise
             error = "Save failed. Reopen Sequences and check the saved configuration before retrying."
         except SelectionUnavailable:
             error = (
