@@ -8,7 +8,8 @@
 {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
 <p>Add, remove and move occurrences in this draft, then choose Save Sequence to persist the complete order. Cancel discards the draft. Repeated Scenes are separate occurrences.</p>
 <p>Only single Scenes can be saved here. Existing split occurrences are reserved for future composition: explicitly replace or remove them before saving. Disabled single Scenes remain valid choices.</p>
-<form method="post" class="card mb-4"><div class="card-body p-4">
+{# Back must not restore old fields over a new GET's review. #}
+<form method="post" class="card mb-4"{% if sequence_id %} autocomplete="off"{% endif %}><div class="card-body p-4">
   {{ form.hidden_tag() }}
   {{ field(form.name) }}
   {{ field(form.mode) }}
@@ -33,7 +34,7 @@
     <a class="btn btn-outline-secondary" href="{{ url_for('sequences.index') }}">Cancel</a>
   </div>
 </div></form>
-{% if sequence_id %}
+{% if deletion %}
 <section class="card border-danger"><div class="card-body p-4">
   <h2 class="h4">Delete Sequence</h2>
   {% if deletion.selected %}{{ protection() }}

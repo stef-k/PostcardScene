@@ -401,6 +401,22 @@ def saved_review(book, identity):
         return saved, _sign(book, "show", saved)
 
 
+def advanced_edit_proof(book, session, identity):
+    """Bind the stored Advanced form to this login, including selected targets."""
+    try:
+        baseline = saved_baseline(session, identity)
+    except d.DomainError as exc:
+        raise Conflict("Sequence or selection unavailable.") from exc
+    return _sign(book, "advanced-edit", baseline)
+
+
+def check_advanced_edit(book, session, identity, proof):
+    """Recheck in the serialized writer even after a successful draft check."""
+    book.owner(session)
+    if not _matches(advanced_edit_proof(book, session, identity), proof):
+        raise Conflict("Sequence review changed.")
+
+
 def _selection_proof(book, session, identity):
     baseline = (
         saved_baseline(session, identity) if identity else selection_identity(session)

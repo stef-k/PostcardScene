@@ -117,6 +117,15 @@ saving. Before allocating a Sequence ID, Advanced creation and presentation
 conversion check the current selection under the SQLite writer. Idle is valid.
 A missing selected Sequence blocks creation so ID reuse cannot start playback.
 Advanced keeps the submitted form available for retry after repair.
+
+Advanced Sequence Edit signs the [saved baseline](composition-and-catalog.md#saved-lifecycle-after-237)
+from the same snapshot as the stored fields. Bind it to the login and edit
+action. Carry the original proof through ordering and error redisplays.
+Recheck the owner, instance, configuration and selection under the SQLite
+writer before replacing occurrences. A current review permits deliberate
+edits even when selected. Refuse stale edits without renewing authority.
+Only the initial review offers separate saved deletion controls.
+
 Settings exposes explicit active Sequence/Idle and fallback dwell through
 separate POST/CSRF forms using #87 typed setters. Both saved deletion forms
 bind the stored name and canonical baseline from one snapshot to a dedicated

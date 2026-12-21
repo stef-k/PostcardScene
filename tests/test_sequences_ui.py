@@ -61,7 +61,7 @@ def sequences_ui(sources_ui):
 def draft_fields(response):
     """Submit the rendered draft as a browser would, including selected options."""
     markup = re.search(
-        r'<form method="post" class="card mb-4">(.*?)</form>', response.text, re.S
+        r'<form method="post" class="card mb-4"[^>]*>(.*?)</form>', response.text, re.S
     )[1]
     data = {}
     for tag in re.findall(r"<input\b[^>]*>", markup):
@@ -363,3 +363,78 @@ def test_creation_cannot_resolve_missing_selection(sequences_ui, catalog):
         set_active_sequence(db, repair)
         assert "Sequence saved." in post(path, **data).text
         assert get_playback_settings(db).active_sequence_id == repair
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_review_survives_conflict_and_redisplay(sequences_ui, replace):
+    _, client, db, first, _, key, post = sequences_ui
+    path = f"/sequences/{key}/edit"
+    stale = draft_fields(client.get(path))
+    stale.pop("csrf_token")  # The fixture posts valid CSRF independently.
+    stale["name"] = "My unsaved changes"
+    if replace:
+        with db.transaction(write=True) as session:
+            instance = d.get_sequence(session, key).instance
+            d.remove_sequence(session, key)
+            successor = d.create_sequence(
+                session, name="Successor", mode="ordered", memberships=[(first, 12)]
+            )
+            assert successor.id == key and successor.instance != instance
+        set_active_sequence(db, key)
+    else:
+        other = draft_fields(client.get(path))
+        other["occurrences-1-duration_override_seconds"] = "12"
+        assert "Sequence saved." in post(path, **other).text
+
+    with closing(sqlite3.connect(db.path)) as conn:
+        before = list(conn.iterdump())
+        for action in ("save", "add", "up:3", "down:2", "remove:3", "save"):
+            response = post(path, action=action, **stale)
+            assert "Sequence saved." not in response.text
+            assert "Reopen" in response.text
+            assert 'name="delete_proof"' not in response.text
+            assert list(conn.iterdump()) == before
+            returned = draft_fields(response)
+            returned.pop("csrf_token")
+            if action == "save":
+                assert returned == stale
+            stale = returned
+    current = draft_fields(client.get(path))
+    current["name"] = "Reviewed"
+    assert "Sequence saved." in post(path, **current).text
+    assert get_playback_settings(db).active_sequence_id == (key if replace else None)
+
+
+def test_edit_requires_its_own_current_login_review(sequences_ui):
+    _, client, db, _, _, key, post = sequences_ui
+    path = f"/sequences/{key}/edit"
+    page = client.get(path)
+    data = draft_fields(page)
+    data["name"] = "Unsaved"
+    original = data.pop("edit_proof")
+    selection = re.search(rf'value="{key}\.([a-f0-9]+)"', client.get("/settings").text)[
+        1
+    ]
+    for proof in (None, "invalid", field(page, "delete_proof"), selection):
+        if proof:
+            data["edit_proof"] = proof
+        invalid = post(path, **dict(data, name=""))
+        assert 'aria-invalid="true"' in invalid.text
+        retry = dict(draft_fields(invalid), name="Unsaved")
+        assert "Reopen Sequences" in post(path, **retry).text
+
+    client.post("/logout", data={"csrf_token": data["csrf_token"]})
+    client.post(
+        "/login",
+        data=dict(
+            username="admin",
+            password="sources test password",
+            csrf_token=field(client.get("/login"), "csrf_token"),
+        ),
+    )
+    current = draft_fields(client.get(path))
+    data.update(edit_proof=original, csrf_token=current["csrf_token"])
+    assert "Reopen Sequences" in post(path, **data).text
+    with db.transaction() as session:
+        assert d.get_sequence(session, key).name == "Original"
+    assert "Sequence saved." in post(path, **dict(current, name="Reviewed")).text
