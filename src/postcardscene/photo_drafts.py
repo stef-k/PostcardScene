@@ -249,7 +249,7 @@ class Drafts:
                 continue
             with raw.blobopen("photo_draft", "payload", rowid, readonly=True) as blob:
                 try:
-                    targets[summary.id] = read_target(blob)
+                    targets[summary.id] = read_target(blob, summary.name)
                 except ValueError:
                     continue
         return tuple(reversed(page) if previous else page), targets

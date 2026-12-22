@@ -81,8 +81,9 @@ Resume, rename or delete drafts from Presentations. Deletion leaves saved
 presentations and originals alone. Reopen even with storage offline, then
 reconnect and check again. Remove and reselect changed locations.
 
-Each draft has its own reference. **Editing** identifies the current saved
-original. Create and Edit a copy show **New presentation**. Renaming a draft
+Each draft has its own reference. The list shows a **Possible original**
+or **New presentation** when the draft metadata allows it. Use **Resume**
+to confirm before deciding which draft to keep. Renaming a draft
 changes only its proposed name. If the original or frame selection changes,
 or the original disappears, preview again. **Save as copy** creates a separate
 inactive presentation under the name shown. Keep it, edit it or use the

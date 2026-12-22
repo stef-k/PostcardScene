@@ -128,7 +128,7 @@ def test_member_limit_and_failed_commit(book, monkeypatch):
     assert book.resume(original.summary.id) == allowed
 
 
-def test_maximum_encoded_snapshot():
+def test_maximum_encoded_snapshot(book):
     # Linux permits C0 controls other than NUL. Use six-byte JSON escapes
     # and a distinct three-character base-16 suffix for every direct name.
     names = tuple(
@@ -160,6 +160,11 @@ def test_maximum_encoded_snapshot():
     )
     payload = encode(content)
     assert decode(content.name, payload) == content
+    with book.writer() as (session, owner, warning):
+        draft = book._insert(session, owner, content, warning)
+    with book.database.transaction() as session:
+        _, targets = book.page_with_targets(session)
+        assert targets[draft.summary.id] == content.baseline
     print(
         "JSON bytes",
         len(payload),

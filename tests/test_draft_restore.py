@@ -122,7 +122,9 @@ def reject_browser(state, fresh, stale, edited):
     assert "Reopen Sequences" in replay.text
     stored = browser.get(edit)
     assert f"Show · {reference}" in stored.text
-    assert f"Editing Show · {reference}" in browser.get("/presentations").text
+    assert (
+        f"Possible original · Show · {reference}" in browser.get("/presentations").text
+    )
     current = draft_fields(stored)
     assert current["name"] == "Show"
     assert current["edit_proof"] != advanced["edit_proof"]

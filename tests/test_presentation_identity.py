@@ -9,8 +9,9 @@ from test_saved_configuration import shared as shared
 
 from postcardscene import domain as d
 from postcardscene import guided_photos as guided
-from postcardscene.draft_snapshot import Content, encode
+from postcardscene.draft_snapshot import MAX_BYTES, Content, compact, encode
 from postcardscene.draft_store import PhotoDraft
+from postcardscene.saved_configuration import saved_baseline
 from postcardscene.settings import select_sequence
 
 
@@ -62,10 +63,16 @@ def test_identical_presentations_and_drafts(shared, sources_ui, monkeypatch):
         select_sequence(session, None)
         d.remove_sequence(session, second)
         d.remove_sequence(session, first)
-    assert client.get("/presentations").text.count("Original no longer available.") == 2
+    assert (
+        client.get("/presentations").text.count("Original may no longer be available.")
+        == 2
+    )
     with db.transaction(write=True) as session:
         assert d.create_sequence(session, **config).id == first
-    assert client.get("/presentations").text.count("Original no longer available.") == 2
+    assert (
+        client.get("/presentations").text.count("Original may no longer be available.")
+        == 2
+    )
 
 
 @pytest.mark.parametrize("change", ["rename", "selection", "replacement"])
@@ -134,3 +141,51 @@ def test_unreadable_metadata_is_local(sources_ui):
         len(set(re.findall('aria-label="Resume Album · Draft ([^"]+)"', page.text)))
         == 3
     )
+
+
+def test_manager_does_not_confirm_a_suffix_as_the_original(shared, sources_ui):
+    _, client, db, _, _ = sources_ui
+    first, config, _ = shared
+    with db.transaction(write=True) as session:
+        other = d.create_sequence(session, **dict(config, name="Other"))
+        baseline = compact(saved_baseline(session, other.id))
+    page = client.get("/presentations")
+    response = client.post(
+        "/presentations",
+        data=dict(
+            action="edit",
+            source=first,
+            csrf_token=field(page, "csrf_token"),
+            edit_proof=field(page, "edit_proof"),
+        ),
+    )
+    url = response.location
+    with db.transaction(write=True) as session:
+        valid = session.query(PhotoDraft).one().payload
+        for index, payload in enumerate(
+            (
+                valid[:-1] + b"," + baseline + b"]",
+                valid[:-1] + b",null]",
+                valid.replace(b'","contain"', b',"contain"'),
+                b'[1,"",[],[],' + baseline + b"]",
+                valid.replace(b",[],[", b",{},["),
+                valid.replace(f",[],[{first},".encode(), b",[],[9223372036854775808,"),
+                valid.replace(b"[[", b"[[" + b" " * (MAX_BYTES - len(valid) - 6), 1),
+            )
+        ):
+            session.add(
+                PhotoDraft(
+                    id=f"{index:064x}",
+                    revision="a" * 64,
+                    owner=1,
+                    name="Album",
+                    modified_ns=index + 1,
+                    payload=payload,
+                )
+            )
+    manager = client.get("/presentations").text
+    assert "Editing Other" not in manager
+    assert manager.count("Original details unavailable.") == 7
+    assert "Possible original · Album" in manager
+    assert "Original · <strong>Album" in client.get(url).text
+    assert client.get(f"/presentations/draft/{0:064x}").status_code == 409

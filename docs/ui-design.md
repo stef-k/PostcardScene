@@ -135,7 +135,8 @@ cards. Use occurrence count and mode for general Sequences. Describe both
 sides of activation and the stored deletion target in the proof’s snapshot.
 Show the proposed draft name separately from its current original. Match
 both ID and instance and report changed or unavailable context conservatively.
-Only preview and save decide eligibility.
+Keep list hints tentative until Resume validates the draft. Only preview
+and save decide eligibility.
 
 **Create** starts an empty draft with configured defaults. **Edit a copy**
 on any supported presentation, including the selected one, starts a new

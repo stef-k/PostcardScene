@@ -77,15 +77,15 @@ def descriptions(session, sequences, active):
 
 def original_context(target, sequences, labels, baselines, active):
     if target is None:
-        return "New presentation"
+        return "New presentation · Resume to confirm."
     key, instance, _ = target
     if key not in sequences or sequences[key].instance != instance:
-        return "Original no longer available."
-    label = labels[key]
+        return "Original may no longer be available. Resume to check."
+    hint = f"Possible original · {labels[key]}"
     if key == active:
-        return f"Original {label} is selected. Preview to save a separate copy."
+        return f"{hint} is selected. Preview to save a separate copy."
     if key not in baselines:
-        return f"Original {label} · Details unavailable."
+        return f"{hint} · Details unavailable."
     if baselines[key] != target:
-        return f"Original {label} · Original or frame selection changed. Review before saving."
-    return f"Editing {label}"
+        return f"{hint} · Original or frame selection changed. Review before saving."
+    return f"{hint} · Resume to confirm."

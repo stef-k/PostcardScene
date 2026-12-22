@@ -219,20 +219,36 @@ def decode(name, payload):
         raise d.DomainError("Unreadable draft. Keep it for recovery.") from None
 
 
-# v1 ends in the decisions array followed by null or a compact baseline.
-# A 19-digit key and two 64-hex tokens need at most 159 bytes with framing.
+# The longest canonical v1 header includes 128 six-byte seconds escapes.
+_HEADER = re.compile(
+    rb'^\[1,("(?:[^"\\\x00-\x1f]|\\.)*"),"(?:contain|cover)","(?:ordered|shuffle)",(?=\[)'
+)
+# A decisions list ends with ,[] or the closing quote and brackets of
+# the last evidence record. A baseline ends with only one bracket.
 _TARGET = re.compile(
-    rb'\],(null|\[([1-9][0-9]{0,18}),"([a-f0-9]{64})","([a-f0-9]{64})"\])\]\Z'
+    rb'(?:,\[\]|"\]\]),(null|\[([1-9][0-9]{0,18}),"([a-f0-9]{64})","([a-f0-9]{64})"\])\]\Z'
 )
 
 
-def read_target(blob):
-    """Project only canonical v1 metadata. Resume still validates the full body."""
-    if len(blob) > MAX_BYTES or blob.read(4) != b'[1,"':
+def read_target(blob, name):
+    """Read a tentative v1 hint. Only Resume validates the intervening arrays."""
+    if len(name) > 128 or not 38 <= len(blob) <= MAX_BYTES - len(compact(name)):
         raise ValueError
-    blob.seek(max(0, len(blob) - 160))
-    match = _TARGET.search(blob.read())
-    if not match:
+    prefix = blob.read(32)
+    header = _HEADER.match(prefix)
+    if not header:
+        header = _HEADER.match(prefix + blob.read(768))
+    if not header:
+        raise ValueError
+    seconds = json.loads(header[1])
+    if len(seconds) > 128 or compact(seconds) != header[1]:
+        raise ValueError
+
+    # Even a 19-digit key leaves room for the decisions terminator.
+    offset = max(0, len(blob) - 160)
+    blob.seek(offset)
+    match = _TARGET.search(blob.read(160))
+    if not match or offset + match.start(1) < header.end() + len(b"[],[],[],"):
         raise ValueError
     if match[1] == b"null":
         return None
