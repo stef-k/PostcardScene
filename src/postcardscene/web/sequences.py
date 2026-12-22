@@ -184,6 +184,19 @@ def deletion_review(session, sequence_id):
         return {"reason": str(exc)}
 
 
+def stored_description(session, sequence_id, form):
+    """Describe only the instance still covered by this submitted review."""
+    if request.method == "POST":
+        try:
+            guided.check_advanced_edit(
+                drafts(), session, sequence_id, form.edit_proof.data
+            )
+        except guided.Conflict:
+            return None
+    active = read_playback_settings(session).active_sequence_id
+    return descriptions(session, d.list_sequences(session), active)[sequence_id]
+
+
 @sequences.route("/new", methods=["GET", "POST"])
 @sequences.route("/<int:sequence_id>/edit", methods=["GET", "POST"])
 @login_required
@@ -216,17 +229,10 @@ def edit(sequence_id=None):
                     *field.choices,
                     (field.data, "Unavailable Scene — replace or remove"),
                 ]
-            try:
-                guided.check_advanced_edit(
-                    drafts(), session, sequence_id, form.edit_proof.data
-                )
-            except guided.Conflict:
+        if sequence_id is not None and not save:
+            original = stored_description(session, sequence_id, form)
+            if original is None:
                 error = STALE_EDIT
-        if sequence_id is not None and not save and error != STALE_EDIT:
-            active = read_playback_settings(session).active_sequence_id
-            original = descriptions(session, d.list_sequences(session), active)[
-                sequence_id
-            ]
     if save:
         try:
             save_sequence(form, sequence_id)
@@ -246,6 +252,12 @@ def edit(sequence_id=None):
         else:
             flash("Sequence saved.", "success")
             return redirect(url_for("sequences.index"))
+        if sequence_id is not None and error != STALE_EDIT:
+            # The writer rolled back. Recheck before describing the stored row.
+            with database().transaction() as session:
+                original = stored_description(session, sequence_id, form)
+                if original is None:
+                    error = STALE_EDIT
     return render_template(
         "sequence_form.html",
         form=form,

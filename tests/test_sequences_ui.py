@@ -438,3 +438,38 @@ def test_edit_requires_its_own_current_login_review(sequences_ui):
     with db.transaction() as session:
         assert d.get_sequence(session, key).name == "Original"
     assert "Sequence saved." in post(path, **dict(current, name="Reviewed")).text
+
+
+def test_duplicate_originals_survive_empty_save_and_retry(sequences_ui):
+    _, client, db, first, _, _, post = sequences_ui
+    config = dict(name="Album", mode="ordered", memberships=[(first, None)])
+    with db.transaction(write=True) as session:
+        keys = [d.create_sequence(session, **config).id for _ in range(2)]
+    references = set()
+    retries = []
+    for key in keys:
+        path = f"/sequences/{key}/edit"
+        page = client.get(path)
+        label = re.search(r"Album · [A-F0-9-]+", page.text)[0]
+        references.add(label)
+        data = draft_fields(page)
+        removed = post(path, **dict(data, action="remove:0", name="Unsaved"))
+        assert label in removed.text
+        failed = post(path, **draft_fields(removed))
+        assert "Supply at least one single Scene" in failed.text
+        assert label in failed.text
+        added = post(path, action="add", **draft_fields(failed))
+        retry = draft_fields(added)
+        assert retry["name"] == "Unsaved" and retry["edit_proof"] == data["edit_proof"]
+        retry["occurrences-0-scene_id"] = first
+        retries.append((path, retry))
+    assert len(references) == 2
+    (path, corrected), (stale_path, stale) = retries
+    assert "Sequence saved." in post(path, **corrected).text
+    with db.transaction(write=True) as session:
+        d.remove_sequence(session, keys[-1])
+        assert d.create_sequence(session, **config).id == keys[-1]
+    refused = post(stale_path, **stale)
+    assert "Reopen Sequences" in refused.text
+    assert "Stored original" not in refused.text
+    assert draft_fields(refused)["edit_proof"] == stale["edit_proof"]
