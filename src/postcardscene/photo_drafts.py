@@ -5,14 +5,20 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from time import time_ns
 
-from sqlalchemy import delete, func, select, tuple_, update
+from sqlalchemy import delete, func, literal_column, select, tuple_, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import domain as d
 from postcardscene.accounts import Administrator
 from postcardscene.backup.files import DB_NAME, MEMBER_LIMITS
 from postcardscene.catalog import MediaCatalogState
-from postcardscene.draft_snapshot import MAX_BYTES, Content, decode, encode
+from postcardscene.draft_snapshot import (
+    MAX_BYTES,
+    Content,
+    decode,
+    encode,
+    read_target,
+)
 from postcardscene.draft_store import PhotoDraft, new_token
 from postcardscene.filesystem_source import _absolute_path
 from postcardscene.photo_groups import Folder, Group, approved_folder, mounted_conflicts
@@ -137,6 +143,10 @@ def resolve(session, folder, policy):
     return folder
 
 
+def copy_name(name):
+    return ("Copy of " + name)[:128]
+
+
 def copy_content(review, policy):
     """Return None if guided controls would lose an occurrence or setting."""
     if not review or not review.groups:
@@ -153,7 +163,7 @@ def copy_content(review, policy):
                 return None
             groups.append(saved.group)
         content = Content(
-            ("Copy of " + first.name)[:128],
+            copy_name(first.name),
             str(first.dwell),
             first.fit,
             first.mode,
@@ -207,22 +217,42 @@ class Drafts:
 
     def page(self, after=None, *, previous=False):
         with self.database.transaction() as session:
-            query = select(
-                PhotoDraft.id,
-                PhotoDraft.revision,
-                PhotoDraft.name,
-                PhotoDraft.modified_ns,
-            ).where(PhotoDraft.owner == self.owner(session))
-            key = tuple_(PhotoDraft.modified_ns, PhotoDraft.id)
-            if after:
-                cursor = (after.modified_ns, after.id)
-                query = query.where(key > cursor if previous else key < cursor)
-            order = (PhotoDraft.modified_ns, PhotoDraft.id)
-            if not previous:
-                order = tuple(column.desc() for column in order)
-            rows = session.execute(query.order_by(*order).limit(PAGE_SIZE))
-            page = tuple(Summary(*row) for row in rows)
-            return page[::-1] if previous else page
+            return self.page_with_targets(session, after, previous=previous)[0]
+
+    def page_with_targets(self, session, after=None, *, previous=False):
+        """Read one indexed page and project only its original-target metadata."""
+        query = select(
+            PhotoDraft.id,
+            PhotoDraft.revision,
+            PhotoDraft.name,
+            PhotoDraft.modified_ns,
+            literal_column("rowid"),
+            func.typeof(PhotoDraft.payload),
+        ).where(PhotoDraft.owner == self.owner(session))
+        key = tuple_(PhotoDraft.modified_ns, PhotoDraft.id)
+        if after:
+            cursor = (after.modified_ns, after.id)
+            query = query.where(key > cursor if previous else key < cursor)
+        order = (PhotoDraft.modified_ns, PhotoDraft.id)
+        if not previous:
+            order = tuple(column.desc() for column in order)
+        rows = session.execute(query.order_by(*order).limit(PAGE_SIZE))
+        page = []
+        targets = {}
+        # Open each BLOB on the same SQLite snapshot as its rowid. SQL JSON
+        # extraction or substr() can materialize entire multi-MiB values.
+        raw = session.connection().connection.driver_connection
+        for *fields, rowid, kind in rows:
+            summary = Summary(*fields)
+            page.append(summary)
+            if kind != "blob":
+                continue
+            with raw.blobopen("photo_draft", "payload", rowid, readonly=True) as blob:
+                try:
+                    targets[summary.id] = read_target(blob, summary.name)
+                except ValueError:
+                    continue
+        return tuple(reversed(page) if previous else page), targets
 
     def _snapshot(self, session, summary, content, warning=False):
         conflicts = mounted_conflicts(session, content.groups)

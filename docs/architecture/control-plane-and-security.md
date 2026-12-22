@@ -283,7 +283,14 @@ It cannot recover later acknowledgements.
   Round-trip without loss. Reject oversized writes before persistence.
   No accumulated evidence, listings or navigation log.
 - Page summaries by indexed owner, modified time and ID with a fixed page
-  size. Load one draft for editing. Coalesce typing, serialize changes per
+  size. For original-target context, open only those rows as read-only SQLite
+  BLOBs within the page snapshot. Check the v1 header (32 bytes,
+  up to 800 for escaped seconds) and at most 160 trailing bytes for a
+  possible baseline or null. These bounds cover bytes returned to Python.
+  SQLite may traverse overflow pages to reach the tail. Reject impossible
+  framing and combined title/payload overflow. Leave unknown context
+  unavailable. Hints stay tentative until Resume validates the full body.
+  Load one draft for editing. Coalesce typing, serialize changes per
   tab and send bounded deltas against the rendered revision and location.
   Keep existing form limits. Missing off-page fields never imply removal.
   Reject excess visibly with a removal path and no partial acceptance.

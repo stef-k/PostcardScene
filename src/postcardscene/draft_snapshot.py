@@ -115,10 +115,14 @@ def _scope(folder):
         _identity(folder.source_id, folder.instance)
 
 
+def _validate_text(value):
+    if type(value) is not str or len(value) > 128:
+        raise d.DomainError("Enter up to 128 characters.")
+
+
 def _validate(content):
-    for value in (content.name, content.seconds):
-        if type(value) is not str or len(value) > 128:
-            raise d.DomainError("Enter up to 128 characters.")
+    _validate_text(content.name)
+    _validate_text(content.seconds)
     if content.fit not in ("contain", "cover") or content.mode not in d.SEQUENCE_MODES:
         raise d.DomainError("Invalid settings.")
     if content.baseline is not None:
@@ -185,6 +189,7 @@ def encode(content):
 
 
 def decode(name, payload):
+    _validate_text(name)
     if len(payload) + len(compact(name)) > MAX_BYTES:
         raise d.DomainError("Draft too large.")
     try:
@@ -217,3 +222,43 @@ def decode(name, payload):
         return content
     except (ValueError, TypeError, IndexError, RecursionError, OverflowError):
         raise d.DomainError("Unreadable draft. Keep it for recovery.") from None
+
+
+# The longest canonical v1 header includes 128 six-byte seconds escapes.
+_HEADER = re.compile(
+    rb'^\[1,("(?:[^"\\\x00-\x1f]|\\.)*"),"(?:contain|cover)","(?:ordered|shuffle)",(?=\[)'
+)
+# A decisions list ends with ,[] or the closing quote and brackets of
+# the last evidence record. A baseline ends with only one bracket.
+_TARGET = re.compile(
+    rb'(?:,\[\]|"\]\]),(null|\[([1-9][0-9]{0,18}),"([a-f0-9]{64})","([a-f0-9]{64})"\])\]\Z'
+)
+
+
+def read_target(blob, name):
+    """Read a tentative v1 hint. Only Resume validates the intervening arrays."""
+    _validate_text(name)
+    if not 38 <= len(blob) <= MAX_BYTES - len(compact(name)):
+        raise ValueError
+    prefix = blob.read(32)
+    header = _HEADER.match(prefix)
+    if not header:
+        header = _HEADER.match(prefix + blob.read(768))
+    if not header:
+        raise ValueError
+    seconds = json.loads(header[1])
+    if len(seconds) > 128 or compact(seconds) != header[1]:
+        raise ValueError
+
+    # Even a 19-digit key leaves room for the decisions terminator.
+    offset = max(0, len(blob) - 160)
+    blob.seek(offset)
+    match = _TARGET.search(blob.read(160))
+    if not match or offset + match.start(1) < header.end() + len(b"[],[],[],"):
+        raise ValueError
+    if match[1] == b"null":
+        return None
+    key = int(match[2])
+    if key >= 2**63:
+        raise ValueError
+    return key, match[3].decode(), match[4].decode()

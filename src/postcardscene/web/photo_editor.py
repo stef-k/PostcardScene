@@ -8,7 +8,7 @@ from flask import flash, render_template, request, url_for
 
 from postcardscene import guided_photos as guided
 from postcardscene.photo_client import PhotoClient, photos
-from postcardscene.photo_drafts import Conflict, StorageError, approved
+from postcardscene.photo_drafts import Conflict, StorageError, approved, copy_name
 from postcardscene.photo_groups import Folder, Group, mounted_conflicts
 from postcardscene.photo_overlap import Binding, Comparison, GroupFailure, effective
 from postcardscene.presentations import ConfirmationError
@@ -221,9 +221,11 @@ def operation(book, draft, action):
         return selection(current, result.comparisons) | dict(
             proof=result.proof,
             recovery=result.recovery,
+            reviewed_name=current.content.name.strip(),
             preview=render_template(
                 "photo_preview.html",
                 recovery=result.recovery,
+                suggestion=copy_name(current.content.name.strip()),
                 samples=zip(result.groups, result.samples, strict=True),
             ),
         )

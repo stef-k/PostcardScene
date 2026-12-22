@@ -1,5 +1,9 @@
 <h2 class="h4" id="samples" tabindex="-1" aria-describedby="sample-scope">Preview · 16:9</h2>
 <p id="sample-scope">{% if recovery %}<strong role="alert">The original or frame selection changed. You can save a separate copy instead. The original will stay untouched.</strong> {% endif %}Preview shows one photo per group. Other photos may not have been checked. Missing photos stay selected but are skipped until available.</p>
+{% if recovery %}
+<button type="button" class="btn btn-theme" id="suggest-copy" data-name="{{ suggestion }}">Use “{{ suggestion }}”</button>
+<p>Or edit the name above. Preview again after changing it.</p>
+{% endif %}
 <p>The next photo and screen shape may differ.</p>
 <div class="row g-3">
 {% for group,(item,photo,unavailable) in samples %}

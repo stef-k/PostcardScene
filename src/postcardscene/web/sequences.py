@@ -13,6 +13,7 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.saved_configuration import selection_identity
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import NamedForm, database, database_error
+from postcardscene.web.presentation_labels import descriptions
 from postcardscene.web.presentations import delete_response, drafts
 
 sequences = Blueprint("sequences", __name__, url_prefix="/sequences")
@@ -69,9 +70,13 @@ def sequence_data(session, sequence):
 @login_required
 def index():
     with database().transaction() as session:
-        rows = [sequence_data(session, row) for row in d.list_sequences(session)]
+        sequences = d.list_sequences(session)
+        rows = [sequence_data(session, row) for row in sequences]
         active = read_playback_settings(session).active_sequence_id
-    return render_template("sequences.html", sequences=rows, active=active)
+        labels = descriptions(session, sequences, active)
+    return render_template(
+        "sequences.html", labels=labels, sequences=rows, active=active
+    )
 
 
 def change_draft(form, action):
@@ -179,6 +184,19 @@ def deletion_review(session, sequence_id):
         return {"reason": str(exc)}
 
 
+def stored_description(session, sequence_id, form):
+    """Describe only the instance still covered by this submitted review."""
+    if request.method == "POST":
+        try:
+            guided.check_advanced_edit(
+                drafts(), session, sequence_id, form.edit_proof.data
+            )
+        except guided.Conflict:
+            return None
+    active = read_playback_settings(session).active_sequence_id
+    return descriptions(session, d.list_sequences(session), active)[sequence_id]
+
+
 @sequences.route("/new", methods=["GET", "POST"])
 @sequences.route("/<int:sequence_id>/edit", methods=["GET", "POST"])
 @login_required
@@ -191,10 +209,8 @@ def edit(sequence_id=None):
             if sequence_id is None:
                 form.process(data={"occurrences": [{}], "enabled": True})
             else:
-                original = sequence_data(
-                    session, existing_sequence(session, sequence_id)
-                )
-                form.process(data=original)
+                stored = sequence_data(session, existing_sequence(session, sequence_id))
+                form.process(data=stored)
                 deletion = deletion_review(session, sequence_id)
                 try:
                     form.edit_proof.data = guided.advanced_edit_proof(
@@ -213,11 +229,9 @@ def edit(sequence_id=None):
                     *field.choices,
                     (field.data, "Unavailable Scene — replace or remove"),
                 ]
-            try:
-                guided.check_advanced_edit(
-                    drafts(), session, sequence_id, form.edit_proof.data
-                )
-            except guided.Conflict:
+        if sequence_id is not None and not save:
+            original = stored_description(session, sequence_id, form)
+            if original is None:
                 error = STALE_EDIT
     if save:
         try:
@@ -238,6 +252,12 @@ def edit(sequence_id=None):
         else:
             flash("Sequence saved.", "success")
             return redirect(url_for("sequences.index"))
+        if sequence_id is not None and error != STALE_EDIT:
+            # The writer rolled back. Recheck before describing the stored row.
+            with database().transaction() as session:
+                original = stored_description(session, sequence_id, form)
+                if original is None:
+                    error = STALE_EDIT
     return render_template(
         "sequence_form.html",
         form=form,
