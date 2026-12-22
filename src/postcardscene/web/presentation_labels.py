@@ -77,14 +77,14 @@ def descriptions(session, sequences, active, reviews=None):
     return result
 
 
-def original_context(target, sequences, labels, reviews):
+def original_context(target, sequences, labels, reviews, active):
     if target is None:
         return "New presentation"
     key, instance, _ = target
     if key not in sequences or sequences[key].instance != instance:
         return "Original no longer available."
     label = labels[key]
-    if label.state.startswith("Selected"):
+    if key == active:
         return f"Original {label} is selected. Preview to save a separate copy."
     if key not in reviews:
         return f"Original {label} · Details unavailable."

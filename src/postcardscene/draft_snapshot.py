@@ -219,38 +219,24 @@ def decode(name, payload):
         raise d.DomainError("Unreadable draft. Keep it for recovery.") from None
 
 
-def projected_target(payload):
-    """Project only v1 metadata. SQLite JSON expects text, not the stored BLOB."""
-    from sqlalchemy import LargeBinary, Text, case, cast, func
-
-    document = cast(payload, Text)
-    # Lazy CASE keeps oversized and invalid documents out of the JSON reader.
-    metadata = func.json_extract(document, "$[0]", "$[7]")
-    return case(
-        (func.length(payload) > MAX_BYTES, None),
-        (func.json_valid(document) == 0, None),
-        (
-            func.json_array_length(document) == 8,
-            func.substr(cast(metadata, LargeBinary), 1, 180),
-        ),
-    )
+# v1 ends in the decisions array followed by null or a compact baseline.
+# A 19-digit key and two 64-hex tokens need at most 159 bytes with framing.
+_TARGET = re.compile(
+    rb'\],(null|\[([1-9][0-9]{0,18}),"([a-f0-9]{64})","([a-f0-9]{64})"\])\]\Z'
+)
 
 
-def read_target(metadata):
-    """Return a baseline, None for new work, or raise for unavailable metadata."""
-    if not metadata:
+def read_target(blob):
+    """Project only canonical v1 metadata. Resume still validates the full body."""
+    if len(blob) > MAX_BYTES or blob.read(4) != b'[1,"':
         raise ValueError
-    version, target = json.loads(metadata)
-    if type(version) is not int or version != 1:
+    blob.seek(max(0, len(blob) - 160))
+    match = _TARGET.search(blob.read())
+    if not match:
         raise ValueError
-    if target is None:
+    if match[1] == b"null":
         return None
-    if not isinstance(target, list) or len(target) != 3:
+    key = int(match[2])
+    if key >= 2**63:
         raise ValueError
-    key, instance, digest = target
-    if not isinstance(instance, str) or not isinstance(digest, str):
-        raise ValueError
-    _identity(key, instance)
-    if not TOKEN.fullmatch(digest):
-        raise ValueError
-    return tuple(target)
+    return key, match[3].decode(), match[4].decode()

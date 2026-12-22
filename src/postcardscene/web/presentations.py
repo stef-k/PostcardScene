@@ -95,7 +95,6 @@ def index():
 def manager(book, error=None):
     anchor = cursor()
     backward = "previous" in request.args
-    page = book.page(anchor, previous=backward)
     rows = []
     with book.database.transaction() as session:
         active = read_playback_settings(session).active_sequence_id
@@ -118,9 +117,9 @@ def manager(book, error=None):
                     else None,
                 )
             )
-        targets = book.page_targets(session, page)
+        page, targets = book.page_with_targets(session, anchor, previous=backward)
         contexts = {
-            key: original_context(target, sequences, labels, reviews)
+            key: original_context(target, sequences, labels, reviews, active)
             for key, target in targets.items()
         }
     return render_template(

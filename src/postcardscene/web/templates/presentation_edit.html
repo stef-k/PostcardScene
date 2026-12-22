@@ -4,11 +4,11 @@
 {% set content=draft.content %}
 {% if content.baseline %}
 <h1>Edit saved presentation</h1>
-<p>Original · <strong>{{ original or 'No longer available' }}</strong>. Changes stay in this draft until you save. Renaming changes only the proposed name.</p>
+<p>Original · <strong>{{ original or 'No longer available' }}</strong>{% if original %} · {{ original.state }} · {{ original.summary }}{% endif %}. Changes stay in this draft until you save. Renaming changes only the proposed name.</p>
 {% else %}
 <h1>Prepare photos</h1>
 {% endif %}
-<p>Selected when opened · <strong>{{ selected or 'None' }}</strong> · Playback unverified</p>
+<p>Selected when opened · <strong>{{ selected or 'None' }}</strong>{% if selected.summary %} · {{ selected.summary }} · {{ selected.state }}{% endif %} · Playback unverified</p>
 {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
 <noscript>Enable JavaScript for browsing and autosave.</noscript>
 <div id="workspace" data-draft="{{ draft.summary.id }}" data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">

@@ -101,13 +101,15 @@ def capture_browser(
     )
     web_proof = page.json["proof"]
     edit = f"/sequences/{sequence_id}/edit"
-    advanced = draft_fields(browser.get(edit))
+    stored = browser.get(edit)
+    reference = re.search(r"Show · ([A-F0-9-]+)", stored.text)[1]
+    advanced = draft_fields(stored)
     app.extensions["postcardscene.database"].engine.dispose()
-    return config, cookie, token, url, web_proof, edit, advanced
+    return config, cookie, token, url, web_proof, edit, advanced, reference
 
 
 def reject_browser(state, fresh, stale, edited):
-    config, cookie, token, url, web_proof, edit, advanced = state
+    config, cookie, token, url, web_proof, edit, advanced, reference = state
     app = create_app(dict(config, DATABASE_PATH=fresh.database.path))
     browser = app.test_client()
     browser.set_cookie(cookie.key, cookie.value)
@@ -118,7 +120,10 @@ def reject_browser(state, fresh, stale, edited):
         edit, data=dict(advanced, csrf_token=fresh_token, name="Stale")
     )
     assert "Reopen Sequences" in replay.text
-    current = draft_fields(browser.get(edit))
+    stored = browser.get(edit)
+    assert f"Show · {reference}" in stored.text
+    assert f"Editing Show · {reference}" in browser.get("/presentations").text
+    current = draft_fields(stored)
     assert current["name"] == "Show"
     assert current["edit_proof"] != advanced["edit_proof"]
     reject_forms(browser, token, stale[0], web_proof, 400)

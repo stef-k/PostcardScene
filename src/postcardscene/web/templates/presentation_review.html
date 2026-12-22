@@ -18,7 +18,7 @@
 </section>
 {% endfor %}
 {% if not reason and review.active != review.id %}
-<p>Inactive. Show on frame selects {{ incoming }} and replaces {{ selected or 'the empty selection' }}{% if selected %} ({{ selected.summary }}){% endif %} at a normal playback boundary. The frame may briefly go black. Pause and scheduled Sleep can prevent visible playback.</p>
+<p>Inactive. Show on frame selects {{ incoming }} and replaces {{ selected or 'the empty selection' }}{% if selected %} ({{ selected.summary }} · {{ selected.state }}){% endif %} at a normal playback boundary. The frame may briefly go black. Pause and scheduled Sleep can prevent visible playback.</p>
 <form method="post" class="mb-3">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button class="btn btn-primary" name="confirm" value="{{ marker }}" aria-label="Show on frame {{ incoming }}">Show on frame</button>
