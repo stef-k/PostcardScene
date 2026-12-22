@@ -4,17 +4,18 @@
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
 {% macro saved(row) %}
 <div class="card card-body mb-3">
-  <h3 class="h5">{{ row[1] }} · {{ row[2] }} {{ 'group' if row[2]==1 else 'groups' }}</h3>
+  <h3 class="h5">{{ row.label }} · {{ row.label.state }}</h3>
+  <p>{{ row.label.summary }}</p>
   <form method="post" action="{{ manage }}" class="d-flex flex-wrap gap-2">
-    {{ csrf() }}<input type="hidden" name="original" value="{{ row[3] }}"><input type="hidden" name="source" value="{{ row[0] }}">
-    <a class="btn btn-theme" href="{{ url_for('.review',identity=row[0]) }}" aria-label="Review {{ row[1] }}">Review</a>
-    {% if row[0] != active %}
-    <input type="hidden" name="edit_proof" value="{{ row[4] }}">
-    <button class="btn btn-theme" name="action" value="edit" aria-label="Edit {{ row[1] }}">Edit</button>
+    {{ csrf() }}<input type="hidden" name="original" value="{{ row.copy }}"><input type="hidden" name="source" value="{{ row.id }}">
+    <a class="btn btn-theme" href="{{ url_for('.review',identity=row.id) }}" aria-label="Review {{ row.label }}">Review</a>
+    {% if row.id != active %}
+    <input type="hidden" name="edit_proof" value="{{ row.edit }}">
+    <button class="btn btn-theme" name="action" value="edit" aria-label="Edit {{ row.label }}">Edit</button>
     {% endif %}
-    <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row[1] }}">Edit a copy</button>
+    <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row.label }}">Edit a copy</button>
   </form>
-  {% if row[5] %}{{ confirmation(url_for('.delete',identity=row[0]), row[1], row[5]) }}{% endif %}
+  {% if row.delete %}{{ confirmation(url_for('.delete',identity=row.id), row.label, row.delete) }}{% endif %}
 </div>
 {% endmacro %}
 {% block content %}
@@ -31,12 +32,13 @@
 <p>Actual playback is unverified.</p>
 {% if damaged %}<p role="alert">Current selection unavailable. Ask your administrator to repair the frame selection.</p>
 {% elif active is not none %}{{ protection() }}{% endif %}
-{% for row in rows if row[0]==active %}{{ saved(row) }}{% endfor %}
+{% for row in rows if row.id==active %}{{ saved(row) }}{% endfor %}
 <h2 class="h4 mt-4" id="drafts" tabindex="-1">Drafts</h2>
 {% for item in drafts %}
-{% set title = item.name.strip() or 'Untitled draft' %}
+{% set title = (item.name.strip() or 'Untitled draft') ~ ' · Draft ' ~ draft_refs[item.id] %}
 <div class="card card-body mb-3">
   <h3 class="h5">{{ title }}</h3>
+  <p>{{ contexts.get(item.id, "Original details unavailable.") }}</p>
   <p>Modified {{ item.modified_ns|modified }}</p>
   <form method="post" action="{{ manage }}" class="d-flex gap-2 flex-wrap align-items-start">
     {{ csrf() }}
@@ -46,13 +48,13 @@
     <a class="btn btn-theme" id="draft-{{ item.id }}" href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
     <details><summary class="btn btn-theme" aria-label="Rename {{ title }}">Rename</summary>
       <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ item.name }}"></label>
-      <button class="btn btn-primary" name="action" value="rename">Apply</button>
+      <button class="btn btn-primary" name="action" value="rename" aria-label="Apply rename to {{ title }}">Apply</button>
       <button type="button" class="btn btn-theme">Cancel</button>
     </details>
     <details><summary class="btn btn-theme" aria-label="Delete {{ title }}">Delete</summary>
-      <p class="my-2">Delete the {{ title }} draft? Saved presentations and original photos will stay.</p>
+      <p class="my-2">Delete “{{ title }}”? Saved presentations and original photos will stay.</p>
       <button type="button" class="btn btn-theme">Cancel</button>
-      <button class="btn btn-danger" name="action" value="delete">Delete draft</button>
+      <button class="btn btn-danger" name="action" value="delete" aria-label="Delete draft {{ title }}">Delete draft</button>
     </details>
   </form>
 </div>
@@ -60,7 +62,7 @@
 {% if previous and drafts %}<a class="btn btn-theme" href="{{ url_for('.index',at=drafts[0].modified_ns,key=drafts[0].id,previous=1,_anchor='drafts') }}">Previous</a>{% endif %}
 {% if following and drafts %}<a class="btn btn-theme" href="{{ url_for('.index',at=drafts[-1].modified_ns,key=drafts[-1].id,_anchor='drafts') }}">Next</a>{% endif %}
 <h2 class="h4 mt-4">Saved · inactive</h2>
-{% for row in rows if row[0]!=active %}{{ saved(row) }}{% else %}<p>No inactive photo presentations.</p>{% endfor %}
+{% for row in rows if row.id!=active %}{{ saved(row) }}{% else %}<p>No inactive photo presentations.</p>{% endfor %}
 <p>Other arrangements remain under Advanced.</p>
 <script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% endblock %}

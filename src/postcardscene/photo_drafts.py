@@ -6,13 +6,20 @@ from functools import lru_cache
 from time import time_ns
 
 from sqlalchemy import delete, func, select, tuple_, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from postcardscene import domain as d
 from postcardscene.accounts import Administrator
 from postcardscene.backup.files import DB_NAME, MEMBER_LIMITS
 from postcardscene.catalog import MediaCatalogState
-from postcardscene.draft_snapshot import MAX_BYTES, Content, decode, encode
+from postcardscene.draft_snapshot import (
+    MAX_BYTES,
+    Content,
+    decode,
+    encode,
+    projected_target,
+    read_target,
+)
 from postcardscene.draft_store import PhotoDraft, new_token
 from postcardscene.filesystem_source import _absolute_path
 from postcardscene.photo_groups import Folder, Group, approved_folder, mounted_conflicts
@@ -223,6 +230,29 @@ class Drafts:
             rows = session.execute(query.order_by(*order).limit(PAGE_SIZE))
             page = tuple(Summary(*row) for row in rows)
             return page[::-1] if previous else page
+
+    def page_targets(self, session, page):
+        """Only describe revisions from this owner's current page."""
+        if not page:
+            return {}
+        query = select(PhotoDraft.id, projected_target(PhotoDraft.payload)).where(
+            PhotoDraft.owner == self.owner(session),
+            tuple_(PhotoDraft.id, PhotoDraft.revision).in_(
+                [(item.id, item.revision) for item in page]
+            ),
+        )
+        targets = {}
+        try:
+            for key, metadata in session.execute(query):
+                try:
+                    targets[key] = read_target(metadata)
+                except (ValueError, RecursionError):
+                    continue
+        except OperationalError as error:
+            # SQLite builds without JSON support can still manage drafts.
+            if "no such function: json_" not in str(error.orig):
+                raise
+        return targets
 
     def _snapshot(self, session, summary, content, warning=False):
         conflicts = mounted_conflicts(session, content.groups)

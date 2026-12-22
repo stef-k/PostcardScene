@@ -35,6 +35,11 @@ from postcardscene.presentations import ConfirmationError, review_saved
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import database, database_error
 from postcardscene.web.photo_editor import ERRORS, editor
+from postcardscene.web.presentation_labels import (
+    descriptions,
+    original_context,
+    references,
+)
 
 presentations = Blueprint("presentations", __name__, url_prefix="/presentations")
 presentations.register_error_handler(DatabaseError, database_error)
@@ -60,13 +65,6 @@ def drafts():
 @presentations.app_template_filter()
 def modified(ns):
     return datetime.fromtimestamp(ns / 1e9, UTC).strftime("%d %b %Y %H:%M:%S UTC")
-
-
-def selected_name(session, active):
-    if active is None:
-        return None
-    row = session.get(domain.Sequence, active)
-    return row.name if row else "Unavailable"
 
 
 def cursor():
@@ -101,28 +99,37 @@ def manager(book, error=None):
     rows = []
     with book.database.transaction() as session:
         active = read_playback_settings(session).active_sequence_id
-        selected = selected_name(session, active)
-        damaged = active is not None and session.get(domain.Sequence, active) is None
-        for sequence in domain.list_sequences(session):
-            review = review_saved(session, sequence.id)
+        sequences = {row.id: row for row in domain.list_sequences(session)}
+        reviews = {}
+        for key in sequences:
+            review = review_saved(session, key)
             if copy_content(review, book.policy):
-                rows.append(
-                    (
-                        sequence.id,
-                        sequence.name,
-                        len(review.groups),
-                        guided.copy_proof(book, review),
-                        guided.edit_proof(book, review),
-                        guided.delete_proof(book, review.baseline)
-                        if sequence.id != active
-                        else None,
-                    )
+                reviews[key] = review
+        labels = descriptions(session, sequences.values(), active, reviews)
+        for key, review in reviews.items():
+            rows.append(
+                dict(
+                    id=key,
+                    label=labels[key],
+                    copy=guided.copy_proof(book, review),
+                    edit=guided.edit_proof(book, review),
+                    delete=guided.delete_proof(book, review.baseline)
+                    if key != active
+                    else None,
                 )
+            )
+        targets = book.page_targets(session, page)
+        contexts = {
+            key: original_context(target, sequences, labels, reviews)
+            for key, target in targets.items()
+        }
     return render_template(
         "presentations.html",
         rows=rows,
-        damaged=damaged,
-        selected=selected,
+        damaged=active is not None and active not in labels,
+        selected=labels.get(active, "Unavailable" if active else None),
+        contexts=contexts,
+        draft_refs=references(item.id for item in page),
         active=active,
         roots=book.policy.allowed_roots,
         drafts=page,
@@ -186,15 +193,15 @@ def edit(identity):
     except ValueError as exc:
         return manager(book, str(exc)), 409
     with book.database.transaction() as session:
-        selected = selected_name(
-            session, read_playback_settings(session).active_sequence_id
-        )
+        active = read_playback_settings(session).active_sequence_id
+        sequences = {row.id: row for row in domain.list_sequences(session)}
+        labels = descriptions(session, sequences.values(), active)
+        selected = labels.get(active, "Unavailable" if active else None)
         original = None
         if draft.content.baseline:
             key, instance, _ = draft.content.baseline
-            row = session.get(domain.Sequence, key)
-            if row and row.instance == instance:
-                original = row.name
+            if key in sequences and sequences[key].instance == instance:
+                original = labels[key]
     return render_template(
         "presentation_edit.html",
         original=original,
@@ -225,17 +232,20 @@ def review(identity):
             flash("Selected for the frame · playback unverified.")
             return redirect(url_for(".review", identity=identity))
     try:
-        saved, marker = guided.saved_review(book, identity)
+        with book.database.transaction() as session:
+            saved, marker = guided.review_in_session(book, session, identity)
+            if not copy_content(saved, book.policy):
+                abort(409)
+            labels = descriptions(
+                session, domain.list_sequences(session), saved.active, {identity: saved}
+            )
     except Conflict as exc:
         return manager(book, str(exc)), 409
-    if not copy_content(saved, book.policy):
-        abort(409)
-    with book.database.transaction() as session:
-        selected = selected_name(session, saved.active)
     return render_template(
         "presentation_review.html",
         review=saved,
-        selected=selected,
+        incoming=labels[identity],
+        selected=labels.get(saved.active),
         reason=reason or saved.reason,
         marker=marker,
     )

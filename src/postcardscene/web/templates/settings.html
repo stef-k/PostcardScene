@@ -32,6 +32,8 @@
       <form method="post" action="{{ url_for('settings.active_sequence') }}">
         {{ active_form.hidden_tag() }}
         {{ field(active_form.active_sequence_id) }}
+        <p id="proposed" role="status" hidden></p>
+        <script type="module" src="{{ url_for('static',filename='selection.js') }}"></script>
         <button class="btn btn-primary" type="submit">Save active selection</button>
       </form>
       <hr class="my-4">

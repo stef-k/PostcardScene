@@ -390,15 +390,20 @@ def copy_proof(book, saved):
 
 def saved_review(book, identity):
     with book.database.transaction() as session:
-        book.owner(session)
-        saved = review_saved(session, identity)
-        if not saved:
-            raise Conflict("Unsupported presentation.")
-        for group in saved.groups:
-            path = group.saved.choices.path
-            if approved(path, book.policy) != path:
-                raise Conflict("Check approved folders.")
-        return saved, _sign(book, "show", saved)
+        return review_in_session(book, session, identity)
+
+
+def review_in_session(book, session, identity):
+    """Keep display context and the signed review in the same read snapshot."""
+    book.owner(session)
+    saved = review_saved(session, identity)
+    if not saved:
+        raise Conflict("Unsupported presentation.")
+    for group in saved.groups:
+        path = group.saved.choices.path
+        if approved(path, book.policy) != path:
+            raise Conflict("Check approved folders.")
+    return saved, _sign(book, "show", saved)
 
 
 def advanced_edit_proof(book, session, identity):

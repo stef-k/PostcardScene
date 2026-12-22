@@ -13,6 +13,7 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.saved_configuration import selection_identity
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import NamedForm, database, database_error
+from postcardscene.web.presentation_labels import descriptions
 from postcardscene.web.presentations import delete_response, drafts
 
 sequences = Blueprint("sequences", __name__, url_prefix="/sequences")
@@ -69,9 +70,13 @@ def sequence_data(session, sequence):
 @login_required
 def index():
     with database().transaction() as session:
-        rows = [sequence_data(session, row) for row in d.list_sequences(session)]
+        sequences = d.list_sequences(session)
+        rows = [sequence_data(session, row) for row in sequences]
         active = read_playback_settings(session).active_sequence_id
-    return render_template("sequences.html", sequences=rows, active=active)
+        labels = descriptions(session, sequences, active)
+    return render_template(
+        "sequences.html", labels=labels, sequences=rows, active=active
+    )
 
 
 def change_draft(form, action):
@@ -195,6 +200,10 @@ def edit(sequence_id=None):
                     session, existing_sequence(session, sequence_id)
                 )
                 form.process(data=original)
+                active = read_playback_settings(session).active_sequence_id
+                original = descriptions(session, d.list_sequences(session), active)[
+                    sequence_id
+                ]
                 deletion = deletion_review(session, sequence_id)
                 try:
                     form.edit_proof.data = guided.advanced_edit_proof(

@@ -25,6 +25,7 @@ from postcardscene.settings import (
     set_timezone,
     validate_timezone,
 )
+from postcardscene.web.presentation_labels import descriptions
 from postcardscene.web.presentations import drafts
 
 settings = Blueprint("settings", __name__)
@@ -56,7 +57,9 @@ class ActiveSequenceForm(FlaskForm):
         field = self.active_sequence_id
         field.choices = []
         field.data = ""
-        for row in [None, *d.list_sequences(session)]:
+        sequences = d.list_sequences(session)
+        labels = descriptions(session, sequences, active)
+        for row in [None, *sequences]:
             identity = row.id if row else None
             try:
                 option = selection_option(book, session, identity)
@@ -67,7 +70,10 @@ class ActiveSequenceForm(FlaskForm):
             label = (
                 "None / Idle"
                 if row is None
-                else row.name + (" — Disabled" if not row.enabled else "")
+                else f"{labels[identity].reference} · {row.name}"
+                + (" — Disabled" if not row.enabled else "")
+                + f" · {labels[identity].summary}"
+                + (" · Selected" if identity == active else "")
             )
             field.choices.append((option, label))
             if identity == active:

@@ -217,3 +217,40 @@ def decode(name, payload):
         return content
     except (ValueError, TypeError, IndexError, RecursionError, OverflowError):
         raise d.DomainError("Unreadable draft. Keep it for recovery.") from None
+
+
+def projected_target(payload):
+    """Project only v1 metadata. SQLite JSON expects text, not the stored BLOB."""
+    from sqlalchemy import LargeBinary, Text, case, cast, func
+
+    document = cast(payload, Text)
+    # Lazy CASE keeps oversized and invalid documents out of the JSON reader.
+    metadata = func.json_extract(document, "$[0]", "$[7]")
+    return case(
+        (func.length(payload) > MAX_BYTES, None),
+        (func.json_valid(document) == 0, None),
+        (
+            func.json_array_length(document) == 8,
+            func.substr(cast(metadata, LargeBinary), 1, 180),
+        ),
+    )
+
+
+def read_target(metadata):
+    """Return a baseline, None for new work, or raise for unavailable metadata."""
+    if not metadata:
+        raise ValueError
+    version, target = json.loads(metadata)
+    if type(version) is not int or version != 1:
+        raise ValueError
+    if target is None:
+        return None
+    if not isinstance(target, list) or len(target) != 3:
+        raise ValueError
+    key, instance, digest = target
+    if not isinstance(instance, str) or not isinstance(digest, str):
+        raise ValueError
+    _identity(key, instance)
+    if not TOKEN.fullmatch(digest):
+        raise ValueError
+    return tuple(target)
