@@ -125,7 +125,12 @@ Recheck the owner, instance, configuration and selection under the SQLite
 writer before replacing occurrences. A current review permits deliberate
 edits even when selected. Refuse stale edits without renewing authority.
 Use that same verified snapshot to warn about changes to a selected show.
-Keep invalid submitted choices visible but outside the valid options.
+For creation and editing, sign each offered single Scene and its stored
+placements, Widgets, photo selections and Sources for this login. Recheck
+chosen configurations under the writer before replacing memberships.
+Scene IDs can be reused. Identical stored graphs cannot be distinguished.
+Keep rejected values visible outside the valid options even if the old
+configuration returns. Only an explicit choice can replace them.
 Only the initial review offers separate saved deletion controls. After a
 refusal, direct users to review the current entry in the originating inventory.
 

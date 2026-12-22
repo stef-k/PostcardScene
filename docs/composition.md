@@ -219,6 +219,8 @@ history. Disabled single Scenes remain selectable and are marked **Disabled**.
 
 Match the Scene number at the start of each choice to **Advanced → Scenes**.
 Numbers identify current entries and can be reused after deletion.
+If a choice becomes invalid, review the current Scene and choose it again
+or remove the occurrence. Retrying Save keeps the rejected choice invalid.
 
 The same Scene can appear repeatedly. Each row is a separate occurrence with its
 own position and optional duration override; adding a duplicate never merges rows.

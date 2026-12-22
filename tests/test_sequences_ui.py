@@ -82,6 +82,12 @@ def draft_fields(response):
     return data
 
 
+def choice(page, key):
+    return re.search(
+        rf'<option[^>]*value="({key}\.[a-f0-9]+)">Scene {key} ·', page.text
+    )[1]
+
+
 def memberships(db, sequence):
     with db.transaction() as session:
         return [
@@ -103,8 +109,9 @@ def test_complete_ordered_shuffle_draft_and_repeated_occurrences(
     monkeypatch.setattr("socket.getaddrinfo", forbidden)
     monkeypatch.setattr("threading.Thread.start", forbidden)
     path = f"/sequences/{sequence}/edit"
-    data = draft_fields(client.get(path))
-    assert data["occurrences-2-scene_id"] == str(first)
+    page = client.get(path)
+    data = draft_fields(page)
+    assert data["occurrences-2-scene_id"] == choice(page, first)
     before = memberships(db, sequence)
     for action in ("up:2", "down:0", "remove:2", "add"):
         data = draft_fields(post(path, **{**data, "action": action}))
@@ -113,7 +120,7 @@ def test_complete_ordered_shuffle_draft_and_repeated_occurrences(
         {
             "name": "Changed",
             "mode": "shuffle",
-            "occurrences-2-scene_id": str(second),
+            "occurrences-2-scene_id": choice(page, second),
             "occurrences-2-duration_override_seconds": "1",
         }
     )
@@ -172,7 +179,10 @@ def test_invalid_occurrence_preserves_complete_configuration(
     data.update({"name": "Must not save", f"occurrences-1-{field}": value})
     response = post(path, **data)
     assert 'aria-invalid="true"' in response.text
-    assert draft_fields(response) == data
+    returned = draft_fields(response)
+    returned.pop("csrf_token")
+    data.pop("csrf_token")
+    assert returned == data
     assert memberships(db, sequence) == before
     with db.transaction() as session:
         assert d.get_sequence(session, sequence).name == "Original"
@@ -216,7 +226,7 @@ def test_split_occurrences_are_visible_preserved_and_explicitly_replaced(sequenc
     assert data["occurrences-1-scene_id"] == str(split)
     assert memberships(db, sequence) == before
     data = draft_fields(post(path, **{**data, "action": "remove:0"}))
-    data["occurrences-0-scene_id"] = str(second)
+    data["occurrences-0-scene_id"] = choice(response, second)
     assert "Sequence saved." in post(path, **data).text
     assert memberships(db, sequence) == [(second, 0, 20), (first, 1, None)]
     data["occurrences-0-scene_id"] = str(split)
@@ -337,7 +347,7 @@ def test_creation_cannot_resolve_missing_selection(sequences_ui, catalog):
         {
             "name": "B",
             "mode": "shuffle",
-            "occurrences-0-scene_id": str(first),
+            "occurrences-0-scene_id": choice(client.get(path), first),
             "occurrences-0-duration_override_seconds": "17",
         }
     )
@@ -466,7 +476,7 @@ def test_duplicate_originals_survive_empty_save_and_retry(sequences_ui):
         added = post(path, action="add", **draft_fields(failed))
         retry = draft_fields(added)
         assert retry["name"] == "Unsaved" and retry["edit_proof"] == data["edit_proof"]
-        retry["occurrences-0-scene_id"] = first
+        retry["occurrences-0-scene_id"] = choice(added, first)
         retries.append((path, retry))
     assert len(references) == 2
     (path, corrected), (stale_path, stale) = retries
@@ -535,7 +545,10 @@ def test_selected_rollback_preserves_review(sequences_ui):
         )
         failed = post(path, **data)
         assert "Save failed" in failed.text and "running show" in failed.text
-        assert draft_fields(failed) == data
+        returned = draft_fields(failed)
+        returned.pop("csrf_token")
+        data.pop("csrf_token")
+        assert returned == data
         assert memberships(db, key) == before
         conn.execute("DROP TRIGGER stop")
     assert "Sequence saved." in post(path, **draft_fields(failed)).text

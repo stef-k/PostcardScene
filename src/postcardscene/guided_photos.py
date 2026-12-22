@@ -33,7 +33,11 @@ from postcardscene.presentations import (
     compose_groups,
     review_saved,
 )
-from postcardscene.saved_configuration import saved_baseline, selection_identity
+from postcardscene.saved_configuration import (
+    saved_baseline,
+    scene_fingerprint,
+    selection_identity,
+)
 from postcardscene.settings import read_playback_settings, select_sequence
 
 _PROCESS_KEY = secrets.token_bytes(32)
@@ -404,6 +408,13 @@ def review_in_session(book, session, identity):
         if approved(path, book.policy) != path:
             raise Conflict("Check approved folders.")
     return saved, _sign(book, "show", saved)
+
+
+def scene_choice(book, session, identity):
+    """Bind the offered Scene graph to the reviewing login."""
+    return f"{identity}." + _sign(
+        book, "scene-choice", scene_fingerprint(session, identity)
+    )
 
 
 def advanced_edit_proof(book, session, identity):

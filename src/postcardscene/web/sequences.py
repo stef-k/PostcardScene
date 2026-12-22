@@ -1,5 +1,7 @@
 """Authenticated complete Sequence configuration; draft ordering never writes."""
 
+import re
+
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import login_required
 from sqlalchemy.exc import SQLAlchemyError
@@ -154,20 +156,27 @@ def change_draft(form, action):
 
 def save_sequence(form, sequence_id):
     with database().transaction(write=True) as session:
+        book = drafts()
         if sequence_id is not None:
-            guided.check_advanced_edit(
-                drafts(), session, sequence_id, form.edit_proof.data
-            )
+            guided.check_advanced_edit(book, session, sequence_id, form.edit_proof.data)
+        else:
+            book.owner(session)
+        checked = {}
         memberships = []
         for entry in form.occurrences:
-            scene = d.get_scene(session, int(entry.scene_id.data))
-            if not readable_scene(scene):
-                raise d.DomainError("Scene details unavailable.")
-            if scene.layout != "single":
-                raise d.DomainError(
-                    "Replace or remove unsupported split occurrences before saving."
-                )
-            memberships.append((scene.id, entry.duration_override_seconds.data))
+            choice = entry.scene_id.data
+            identity = int(choice.partition(".")[0])
+            if identity not in checked:
+                try:
+                    checked[identity] = guided.scene_choice(book, session, identity)
+                except d.DomainError:
+                    checked[identity] = None
+            if choice != checked[identity]:
+                entry.scene_id.data = "invalid:" + choice
+                continue
+            memberships.append((identity, entry.duration_override_seconds.data))
+        if len(memberships) != len(form.occurrences):
+            raise d.DomainError("Scene changed.")
         fields = dict(
             name=form.name.data,
             mode=form.mode.data,
@@ -196,22 +205,42 @@ def configure_choices(session, form):
         {"ordered": "Ordered", "shuffle": "Shuffle"}, "Choose Ordered or Shuffle."
     )
     scenes = d.list_scenes(session)
-    singles = {
-        str(row.id): scene_label(row)
-        for row in scenes
-        if row.layout == "single" and readable_scene(row) and row.id > 0
-    }
+    book = drafts()
+    singles = {}
+    tokens = {}
+    for row in scenes:
+        if row.layout != "single" or not readable_scene(row) or row.id <= 0:
+            continue
+        try:
+            token = guided.scene_choice(book, session, row.id)
+        except d.DomainError:
+            continue
+        tokens[str(row.id)] = token
+        singles[token] = scene_label(row)
     splits = {str(row.id): scene_label(row) for row in scenes if row.layout != "single"}
     for entry in form.occurrences:
         field = entry.scene_id
+        if request.method == "GET":
+            field.data = tokens.get(field.data, field.data)
         split = splits.get(field.data)
+        recovery = None
+        if split:
+            recovery = f"{split} · Not executable in V0 · Replace or remove"
+        elif field.data not in singles:
+            # Even restoring the old configuration must not promote a rejected token.
+            stale = re.fullmatch(
+                r"(?:invalid:)?([0-9]+)\.[a-f0-9]{64}", field.data or ""
+            )
+            if stale:
+                field.data = "invalid:" + field.data.removeprefix("invalid:")
+                recovery = f"Invalid Scene · {stale[1]} · Choose again"
         field.options(
             singles,
             "Please replace or remove unsupported split occurrences."
             if split
             else "Choose an available single Scene or remove this occurrence.",
             "Choose a single Scene",
-            f"{split} · Not executable in V0 · Replace or remove" if split else None,
+            recovery,
         )
 
 
@@ -315,9 +344,13 @@ def edit(sequence_id=None):
                 "the frame selection before saving this Sequence again."
             )
         except d.DomainError:
-            error = "Sequence could not be saved. Check that each Scene is still available and uses a single layout."
+            error = (
+                "Sequence could not be saved. Review changed Scenes and choose again."
+            )
             with database().transaction() as session:
                 configure_choices(session, form)
+                if not form.validate():
+                    error = None
         else:
             flash("Sequence saved.", "success")
             return redirect(url_for("sequences.index"))
