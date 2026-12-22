@@ -45,7 +45,7 @@
   {% else %}{{ confirmation(url_for('sequences.delete', sequence_id=sequence_id), original, deletion.proof, advanced=true) }}{% endif %}
 </div></section>
 <script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
-{% elif sequence_id %}
+{% elif sequence_id and request.method == "POST" %}
 <p>Deletion requires a fresh review of the saved Sequence. Keep this tab open to preserve unsaved changes.
 Open <a href="{{ url_for('sequences.index') }}" target="_blank" rel="noopener">Sequences in a new tab</a>, then choose Edit to review before deleting.</p>
 {% endif %}

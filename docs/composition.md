@@ -217,6 +217,9 @@ occurrence order; Shuffle varies the occurrence order during playback without
 rewriting configuration. Neither mode saves a playback cursor, shuffle seed or
 history. Disabled single Scenes remain selectable and are marked **Disabled**.
 
+Match the Scene number at the start of each choice to **Advanced → Scenes**.
+Numbers identify current entries and can be reused after deletion.
+
 The same Scene can appear repeatedly. Each row is a separate occurrence with its
 own position and optional duration override; adding a duplicate never merges rows.
 Use **Add occurrence**, **Remove occurrence**, **Move Up** and **Move Down** to
@@ -230,7 +233,8 @@ what plays. If the Sequence, its dependencies or the frame selection changed
 since you opened it, Save refuses the edit and keeps your entries on screen.
 Open **Sequences** in another tab to review the current configuration before
 reapplying changes. Reopen **Edit** for a fresh deletion review after using
-the ordering controls.
+the ordering controls or after a failed Save. Keep the editor open in a
+separate tab to preserve unsaved changes.
 
 Ordinary media steps use relative-path order in an ordered Sequence. Occurrences
 that use the same Widget share its media stream. For example, two occurrences of

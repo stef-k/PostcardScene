@@ -4,6 +4,7 @@ import html
 import re
 import sqlite3
 from contextlib import closing
+from importlib import import_module
 
 import pytest
 from test_guided_photos import direct
@@ -157,6 +158,8 @@ def test_complete_ordered_shuffle_draft_and_repeated_occurrences(
         ("duration_override_seconds", "invalid"),
         ("scene_id", "99999"),
         ("scene_id", "invalid"),
+        ("scene_id", "0"),
+        ("scene_id", "01"),
     ],
 )
 def test_invalid_occurrence_preserves_complete_configuration(
@@ -169,6 +172,7 @@ def test_invalid_occurrence_preserves_complete_configuration(
     data.update({"name": "Must not save", f"occurrences-1-{field}": value})
     response = post(path, **data)
     assert 'aria-invalid="true"' in response.text
+    assert draft_fields(response) == data
     assert memberships(db, sequence) == before
     with db.transaction() as session:
         assert d.get_sequence(session, sequence).name == "Original"
@@ -392,6 +396,7 @@ def test_review_survives_conflict_and_redisplay(sequences_ui, replace):
             response = post(path, action=action, **stale)
             assert "Sequence saved." not in response.text
             assert "Reopen" in response.text
+            assert "This presentation is selected" not in response.text
             assert 'name="delete_proof"' not in response.text
             assert list(conn.iterdump()) == before
             returned = draft_fields(response)
@@ -473,3 +478,69 @@ def test_duplicate_originals_survive_empty_save_and_retry(sequences_ui):
     assert "Reopen Sequences" in refused.text
     assert "Stored original" not in refused.text
     assert draft_fields(refused)["edit_proof"] == stale["edit_proof"]
+
+
+def test_selected_recovery_never_promotes_invalid_choices(sequences_ui, monkeypatch):
+    _, client, db, first, _, key, post = sequences_ui
+    path = f"/sequences/{key}/edit"
+    with db.transaction(write=True) as session:
+        widget = d.list_scene_placements(session, first)[0].widget_id
+        twin = d.create_scene(
+            session, name="First", layout="single", placements=[("main", widget)]
+        ).id
+    set_active_sequence(db, key)
+    page = client.get(path)
+    for identity in (first, twin):
+        label = f"Scene {identity} · First"
+        assert label in page.text and label in client.get("/scenes").text
+    assert f"Scene {first} · First" in client.get("/sequences").text
+    assert "This presentation is selected" in page.text
+    data = draft_fields(page)
+    data.update(name="Unsaved", mode='"><invalid>')
+    del data["occurrences-0-scene_id"]
+    data["occurrences-1-scene_id"] = "1.0"
+    data["occurrences-1-duration_override_seconds"] = "broken"
+    monkeypatch.setattr(
+        import_module("postcardscene.web.sequences"),
+        "save_sequence",
+        lambda *_: pytest.fail("Invalid selections reached the writer"),
+    )
+    for action in ("save", "up:1", "save"):
+        response = post(path, **data, action=action)
+        assert "<invalid>" not in response.text
+        assert "Deletion requires a fresh review" in response.text
+        assert "Saving this selected Sequence" in response.text
+        assert 'name="delete_proof"' not in response.text
+        returned = draft_fields(response)
+        assert returned["mode"] == data["mode"]
+        assert returned["edit_proof"] == data["edit_proof"]
+        data = returned
+        if action == "save":
+            assert response.text.count('aria-invalid="true"') == 4
+    assert returned["occurrences-0-scene_id"] == "1.0"
+    assert returned["occurrences-0-duration_override_seconds"] == "broken"
+    assert returned["occurrences-1-scene_id"] == ""
+
+
+def test_selected_rollback_preserves_review(sequences_ui):
+    _, client, db, _, _, key, post = sequences_ui
+    path = f"/sequences/{key}/edit"
+    set_active_sequence(db, key)
+    data = dict(draft_fields(client.get(path)), name="Unsaved")
+    before = memberships(db, key)
+    with closing(sqlite3.connect(db.path)) as conn:
+        conn.execute(
+            "CREATE TRIGGER stop BEFORE INSERT ON sequence_membership "
+            "BEGIN SELECT RAISE(ABORT, 'interrupted'); END"
+        )
+        failed = post(path, **data)
+        assert "Save failed" in failed.text and "running show" in failed.text
+        assert draft_fields(failed) == data
+        assert memberships(db, key) == before
+        conn.execute("DROP TRIGGER stop")
+    assert "Sequence saved." in post(path, **draft_fields(failed)).text
+    data = draft_fields(client.get(path))
+    set_active_sequence(db, None)
+    stale = post(path, **data)
+    assert "Reopen Sequences" in stale.text
+    assert "running show" not in stale.text

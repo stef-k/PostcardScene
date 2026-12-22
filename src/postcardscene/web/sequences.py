@@ -17,6 +17,7 @@ from postcardscene.web.composition_forms import (
     NamedForm,
     database,
     database_error,
+    readable_scene,
     scene_label,
 )
 from postcardscene.web.presentation_labels import descriptions
@@ -92,6 +93,7 @@ def sequence_data(session, sequence):
                 else f"Scene {row.scene_id} · Unavailable",
                 layout=scene.layout if scene else "Unavailable",
                 enabled=scene.enabled if scene else False,
+                readable=scene is not None and readable_scene(scene),
             )
             for row in d.list_sequence_memberships(session, sequence.id)
             for scene in [session.get(d.Scene, row.scene_id)]
@@ -159,6 +161,8 @@ def save_sequence(form, sequence_id):
         memberships = []
         for entry in form.occurrences:
             scene = d.get_scene(session, int(entry.scene_id.data))
+            if not readable_scene(scene):
+                raise d.DomainError("Scene details unavailable.")
             if scene.layout != "single":
                 raise d.DomainError(
                     "Replace or remove unsupported split occurrences before saving."
@@ -193,7 +197,9 @@ def configure_choices(session, form):
     )
     scenes = d.list_scenes(session)
     singles = {
-        str(row.id): scene_label(row) for row in scenes if row.layout == "single"
+        str(row.id): scene_label(row)
+        for row in scenes
+        if row.layout == "single" and readable_scene(row) and row.id > 0
     }
     splits = {str(row.id): scene_label(row) for row in scenes if row.layout != "single"}
     for entry in form.occurrences:
@@ -228,6 +234,37 @@ def deletion_review(session, sequence_id):
         return {"reason": str(exc)}
 
 
+def initial_review(session, sequence_id, form):
+    """Only a fresh GET may issue edit or deletion authority."""
+    if sequence_id is None:
+        form.process(
+            data={
+                "occurrences": [{"scene_id": "0"}],
+                "enabled": True,
+                "mode": "ordered",
+            }
+        )
+        return None, None
+    stored = sequence_data(session, existing_sequence(session, sequence_id))
+    form.process(data=stored)
+    if any(not row["readable"] for row in stored["occurrences"]):
+        return (
+            None,
+            "Scene details unavailable. Repair the saved configuration and reopen Sequences.",
+        )
+    deletion = deletion_review(session, sequence_id)
+    try:
+        form.edit_proof.data = guided.advanced_edit_proof(
+            drafts(), session, sequence_id
+        )
+    except guided.Conflict:
+        return (
+            deletion,
+            "Saved configuration or selection unavailable. Repair it and reopen Sequences.",
+        )
+    return deletion, None
+
+
 def stored_description(session, sequence_id, form):
     """Describe only the instance still covered by this submitted review."""
     if request.method == "POST":
@@ -238,9 +275,8 @@ def stored_description(session, sequence_id, form):
         except guided.Conflict:
             return None, False
     active = read_playback_settings(session).active_sequence_id
-    return descriptions(session, d.list_sequences(session), active)[
-        sequence_id
-    ], active == sequence_id
+    labels = descriptions(session, d.list_sequences(session), active)
+    return labels[sequence_id], active == sequence_id
 
 
 @sequences.route("/new", methods=["GET", "POST"])
@@ -253,29 +289,15 @@ def edit(sequence_id=None):
     action = request.form.get("action", "save")
     with database().transaction() as session:
         if request.method != "POST":
-            if sequence_id is None:
-                form.process(
-                    data={
-                        "occurrences": [{"scene_id": "0"}],
-                        "enabled": True,
-                        "mode": "ordered",
-                    }
-                )
-            else:
-                stored = sequence_data(session, existing_sequence(session, sequence_id))
-                form.process(data=stored)
-                deletion = deletion_review(session, sequence_id)
-                try:
-                    form.edit_proof.data = guided.advanced_edit_proof(
-                        drafts(), session, sequence_id
-                    )
-                except guided.Conflict:
-                    error = "Saved configuration or selection unavailable. Repair it and reopen Sequences."
+            deletion, error = initial_review(session, sequence_id, form)
         elif action != "save":
             form = change_draft(form, action)
         configure_choices(session, form)
         submitted = action == "save" and request.method == "POST"
         save = submitted and form.validate() and bool(form.occurrences)
+        if sequence_id is not None and not form.edit_proof.data:
+            save = False
+            error = error or STALE_EDIT
         if sequence_id is not None and not save and not error:
             original, selected = stored_description(session, sequence_id, form)
             if original is None:
@@ -293,7 +315,9 @@ def edit(sequence_id=None):
                 "the frame selection before saving this Sequence again."
             )
         except d.DomainError:
-            error = "Sequence could not be saved. Supply at least one single Scene occurrence; replace or remove unsupported split occurrences. Check all fields and try again."
+            error = "Sequence could not be saved. Check that each Scene is still available and uses a single layout."
+            with database().transaction() as session:
+                configure_choices(session, form)
         else:
             flash("Sequence saved.", "success")
             return redirect(url_for("sequences.index"))
@@ -303,6 +327,8 @@ def edit(sequence_id=None):
                 original, selected = stored_description(session, sequence_id, form)
                 if original is None:
                     error = STALE_EDIT
+    if form.name.raw_data:
+        form.name.data = form.name.raw_data[0]
     if submitted and not error and form.occurrences:
         focus_invalid(form)
     return render_template(

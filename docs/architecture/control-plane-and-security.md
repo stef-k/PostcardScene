@@ -124,7 +124,10 @@ action. Carry the original proof through ordering and error redisplays.
 Recheck the owner, instance, configuration and selection under the SQLite
 writer before replacing occurrences. A current review permits deliberate
 edits even when selected. Refuse stale edits without renewing authority.
-Only the initial review offers separate saved deletion controls.
+Use that same verified snapshot to warn about changes to a selected show.
+Keep invalid submitted choices visible but outside the valid options.
+Only the initial review offers separate saved deletion controls. After a
+refusal, direct users to review the current entry in the originating inventory.
 
 Settings exposes explicit active Sequence/Idle and fallback dwell through
 separate POST/CSRF forms using #87 typed setters. Both saved deletion forms
