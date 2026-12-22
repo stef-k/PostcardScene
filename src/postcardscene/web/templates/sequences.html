@@ -5,7 +5,7 @@
   <h1 class="mb-0">Sequences</h1><a class="btn btn-primary" href="{{ url_for('sequences.edit') }}">Add Sequence</a>
 </div>
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status">{{ message }}</p>{% endfor %}
-<p>Manage ordered or shuffled Scene occurrences. Choose the active Sequence or None / Idle in <a href="{{ url_for('settings.index') }}">Settings</a>. Saving configuration does not start or preview playback.</p>
+<p>Manage ordered or shuffled Scene occurrences. Choose the active Sequence or None / Idle in <a href="{{ url_for('settings.index') }}">Settings</a>. Saving changes to the selected Sequence may change what plays.</p>
 {% if active is none %}<p>Active selection: None / Idle.</p>{% endif %}
 <div class="row g-4">
 {% for sequence in sequences %}

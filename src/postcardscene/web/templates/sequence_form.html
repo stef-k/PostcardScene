@@ -5,8 +5,9 @@
 {% block content %}
 <div class="row"><div class="col-lg-10">
 <h1 class="mb-4">{{ 'Edit' if sequence_id else 'Add' }} Sequence</h1>
-{% if original %}<p>Stored original · <strong>{{ original }}</strong> · {{ original.summary }} · {{ original.state }}</p>{% endif %}
-{% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+{% if original %}<p class="text-break">Stored original · <strong>{{ original }}</strong> · {{ original.summary }} · {{ original.state }}</p>{% endif %}
+{% if selected %}<p class="alert alert-warning"><strong>This presentation is selected.</strong> Saving changes may affect the running show. Pause and Sleep do not deselect it.</p>{% endif %}
+{% if error %}<p class="alert alert-danger" role="alert" tabindex="-1" autofocus>{{ error }}</p>{% endif %}
 <p>Add, remove and move occurrences in this draft, then choose Save Sequence to persist the complete order. Cancel discards the draft. Repeated Scenes are separate occurrences.</p>
 <p>Only single Scenes can be saved here. Existing split occurrences are reserved for future composition: explicitly replace or remove them before saving. Disabled single Scenes remain valid choices.</p>
 {# Back must not restore old fields over a new GET's review. #}
@@ -28,9 +29,10 @@
       <button class="btn btn-outline-danger" name="action" value="remove:{{ loop.index0 }}" type="submit" formnovalidate aria-label="Remove occurrence {{ loop.index }}">Remove occurrence</button>
     </div>
   </fieldset>
-  {% else %}<p role="status">No occurrences. Add at least one single Scene before saving.</p>{% endfor %}
+  {% else %}<p role="status">No occurrences. Supply at least one single Scene before saving.</p>{% endfor %}
+  {% if selected %}<p class="alert alert-warning">Saving this selected Sequence may change what plays.</p>{% endif %}
   <div class="d-flex flex-wrap gap-3">
-    <button class="btn btn-outline-primary" name="action" value="add" type="submit" formnovalidate>Add occurrence</button>
+    <button class="btn btn-outline-primary" name="action" value="add" type="submit"{% if empty_save %} autofocus{% endif %} formnovalidate>Add occurrence</button>
     <button class="btn btn-primary" name="action" value="save" type="submit">Save Sequence</button>
     <a class="btn btn-outline-secondary" href="{{ url_for('sequences.index') }}">Cancel</a>
   </div>
@@ -43,6 +45,9 @@
   {% else %}{{ confirmation(url_for('sequences.delete', sequence_id=sequence_id), original, deletion.proof, advanced=true) }}{% endif %}
 </div></section>
 <script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
+{% elif sequence_id %}
+<p>Deletion requires a fresh review of the saved Sequence. Keep this tab open to preserve unsaved changes.
+Open <a href="{{ url_for('sequences.index') }}" target="_blank" rel="noopener">Sequences in a new tab</a>, then choose Edit to review before deleting.</p>
 {% endif %}
 </div></div>
 {% endblock %}

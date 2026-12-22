@@ -5,14 +5,20 @@ from flask_login import login_required
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.datastructures import MultiDict
 from wtforms import FieldList, Form, FormField, HiddenField, IntegerField, SelectField
-from wtforms.validators import InputRequired, NumberRange, Optional
+from wtforms.validators import NumberRange, Optional, ValidationError
+from wtforms.widgets import TextInput
 
 from postcardscene import domain as d
 from postcardscene import guided_photos as guided
 from postcardscene.persistence import DatabaseError
 from postcardscene.saved_configuration import selection_identity
 from postcardscene.settings import read_playback_settings
-from postcardscene.web.composition_forms import NamedForm, database, database_error
+from postcardscene.web.composition_forms import (
+    NamedForm,
+    database,
+    database_error,
+    scene_label,
+)
 from postcardscene.web.presentation_labels import descriptions
 from postcardscene.web.presentations import delete_response, drafts
 
@@ -25,17 +31,42 @@ class SelectionUnavailable(d.DomainError):
     """Creation could accidentally activate the new Sequence."""
 
 
+class ReviewedChoice(SelectField):
+    """Render submitted text verbatim, but validate only against real options."""
+
+    def pre_validate(self, form):
+        if self.data not in self.allowed:
+            raise ValidationError(self.message)
+
+    def options(self, allowed, message, placeholder=None, recovery=None):
+        self.allowed = allowed
+        self.message = message
+        self.choices = list(allowed.items())
+        if placeholder:
+            self.choices.insert(0, ("0", placeholder))
+        if self.data not in allowed and not (placeholder and self.data == "0"):
+            value = self.data or ""
+            self.data = value
+            label = (
+                recovery
+                or f"Invalid {self.label.text} · {value or 'Missing'} · Choose again"
+            )
+            self.choices.append((value, label))
+
+
 class OccurrenceForm(Form):
-    scene_id = SelectField("Scene", coerce=int, validators=[InputRequired()])
+    scene_id = ReviewedChoice("Scene")
     duration_override_seconds = IntegerField(
         "Duration override in seconds (optional)",
+        widget=TextInput(),
+        render_kw={"inputmode": "numeric"},
         validators=[Optional(), NumberRange(min=1, max=86400)],
     )
 
 
 class SequenceForm(NamedForm):
     edit_proof = HiddenField(default="")
-    mode = SelectField("Mode", choices=[("ordered", "Ordered"), ("shuffle", "Shuffle")])
+    mode = ReviewedChoice("Mode")
     occurrences = FieldList(FormField(OccurrenceForm))
 
 
@@ -56,12 +87,14 @@ def sequence_data(session, sequence):
             dict(
                 scene_id=row.scene_id,
                 duration_override_seconds=row.duration_override_seconds,
-                name=scene.name,
-                layout=scene.layout,
-                enabled=scene.enabled,
+                name=scene_label(scene)
+                if scene
+                else f"Scene {row.scene_id} · Unavailable",
+                layout=scene.layout if scene else "Unavailable",
+                enabled=scene.enabled if scene else False,
             )
             for row in d.list_sequence_memberships(session, sequence.id)
-            for scene in [d.get_scene(session, row.scene_id)]
+            for scene in [session.get(d.Scene, row.scene_id)]
         ],
     )
 
@@ -86,7 +119,7 @@ def change_draft(form, action):
         for entry in form.occurrences
     ]
     if action == "add":
-        rows.append({"scene_id": "", "duration_override_seconds": ""})
+        rows.append({"scene_id": "0", "duration_override_seconds": ""})
     else:
         operation, separator, index = action.partition(":")
         if (
@@ -125,7 +158,7 @@ def save_sequence(form, sequence_id):
             )
         memberships = []
         for entry in form.occurrences:
-            scene = d.get_scene(session, entry.scene_id.data)
+            scene = d.get_scene(session, int(entry.scene_id.data))
             if scene.layout != "single":
                 raise d.DomainError(
                     "Replace or remove unsupported split occurrences before saving."
@@ -154,25 +187,36 @@ STALE_EDIT = (
 )
 
 
-def scene_choices(session, form, editing):
+def configure_choices(session, form):
+    form.mode.options(
+        {"ordered": "Ordered", "shuffle": "Shuffle"}, "Choose Ordered or Shuffle."
+    )
     scenes = d.list_scenes(session)
-    choices = [(0, "Choose a single Scene")] + [
-        (row.id, row.name + (" — Disabled" if not row.enabled else ""))
-        for row in scenes
-        if row.layout == "single"
-    ]
-    splits = {row.id: row.name for row in scenes if row.layout != "single"}
-    known = {row.id for row in scenes}
-    unavailable = []
+    singles = {
+        str(row.id): scene_label(row) for row in scenes if row.layout == "single"
+    }
+    splits = {str(row.id): scene_label(row) for row in scenes if row.layout != "single"}
     for entry in form.occurrences:
         field = entry.scene_id
-        field.choices = choices
-        if editing and field.data in splits:
-            label = splits[field.data] + " — Not executable in V0; replace or remove"
-            field.choices = [*choices, (field.data, label)]
-        elif editing and field.data and field.data not in known:
-            unavailable.append(field)
-    return unavailable
+        split = splits.get(field.data)
+        field.options(
+            singles,
+            "Please replace or remove unsupported split occurrences."
+            if split
+            else "Choose an available single Scene or remove this occurrence.",
+            "Choose a single Scene",
+            f"{split} · Not executable in V0 · Replace or remove" if split else None,
+        )
+
+
+def focus_invalid(form):
+    controls = [form.name, form.mode]
+    for entry in form.occurrences:
+        controls.extend([entry.scene_id, entry.duration_override_seconds])
+    for control in controls:
+        if control.errors:
+            control.render_kw = {**(control.render_kw or {}), "autofocus": True}
+            return
 
 
 def deletion_review(session, sequence_id):
@@ -192,9 +236,11 @@ def stored_description(session, sequence_id, form):
                 drafts(), session, sequence_id, form.edit_proof.data
             )
         except guided.Conflict:
-            return None
+            return None, False
     active = read_playback_settings(session).active_sequence_id
-    return descriptions(session, d.list_sequences(session), active)[sequence_id]
+    return descriptions(session, d.list_sequences(session), active)[
+        sequence_id
+    ], active == sequence_id
 
 
 @sequences.route("/new", methods=["GET", "POST"])
@@ -203,11 +249,18 @@ def stored_description(session, sequence_id, form):
 def edit(sequence_id=None):
     form = SequenceForm()
     original = deletion = error = None
+    selected = False
     action = request.form.get("action", "save")
     with database().transaction() as session:
         if request.method != "POST":
             if sequence_id is None:
-                form.process(data={"occurrences": [{}], "enabled": True})
+                form.process(
+                    data={
+                        "occurrences": [{"scene_id": "0"}],
+                        "enabled": True,
+                        "mode": "ordered",
+                    }
+                )
             else:
                 stored = sequence_data(session, existing_sequence(session, sequence_id))
                 form.process(data=stored)
@@ -220,17 +273,11 @@ def edit(sequence_id=None):
                     error = "Saved configuration or selection unavailable. Repair it and reopen Sequences."
         elif action != "save":
             form = change_draft(form, action)
-        unavailable = scene_choices(session, form, sequence_id is not None)
-        save = action == "save" and form.validate_on_submit()
-        if request.method == "POST" and sequence_id is not None and not save:
-            # Preserve a removed Scene on redisplay without making it a valid choice.
-            for field in unavailable:
-                field.choices = [
-                    *field.choices,
-                    (field.data, "Unavailable Scene — replace or remove"),
-                ]
-        if sequence_id is not None and not save:
-            original = stored_description(session, sequence_id, form)
+        configure_choices(session, form)
+        submitted = action == "save" and request.method == "POST"
+        save = submitted and form.validate() and bool(form.occurrences)
+        if sequence_id is not None and not save and not error:
+            original, selected = stored_description(session, sequence_id, form)
             if original is None:
                 error = STALE_EDIT
     if save:
@@ -239,8 +286,6 @@ def edit(sequence_id=None):
         except guided.Conflict:
             error = STALE_EDIT
         except (DatabaseError, SQLAlchemyError):
-            if sequence_id is None:
-                raise
             error = "Save failed. Reopen Sequences and check the saved configuration before retrying."
         except SelectionUnavailable:
             error = (
@@ -255,11 +300,15 @@ def edit(sequence_id=None):
         if sequence_id is not None and error != STALE_EDIT:
             # The writer rolled back. Recheck before describing the stored row.
             with database().transaction() as session:
-                original = stored_description(session, sequence_id, form)
+                original, selected = stored_description(session, sequence_id, form)
                 if original is None:
                     error = STALE_EDIT
+    if submitted and not error and form.occurrences:
+        focus_invalid(form)
     return render_template(
         "sequence_form.html",
+        selected=selected,
+        empty_save=submitted and not error and not form.occurrences,
         form=form,
         sequence_id=sequence_id,
         error=error,

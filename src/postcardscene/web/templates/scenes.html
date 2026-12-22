@@ -11,7 +11,6 @@
 <div class="col-12 col-xl-6"><section class="card h-100" aria-labelledby="scene-{{ scene.id }}"><div class="card-body p-4">
   <h2 id="scene-{{ scene.id }}" class="h4 text-break">{{ scene.name }}</h2>
   <p>{{ scene.layout }} · {{ 'Enabled' if scene.enabled else 'Disabled' }}</p>
-  <p>Duration: {{ (scene.duration_seconds ~ ' seconds') if scene.duration_seconds is not none else 'No fixed Scene dwell' }}</p>
   {% if scene.layout == 'single' %}
   <a class="btn btn-outline-primary" href="{{ url_for('scenes.edit', scene_id=scene.id) }}" aria-label="Edit {{ scene.name }}">Edit</a>
   {% else %}
