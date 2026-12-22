@@ -29,6 +29,7 @@ const pendingPicks = new Map();
 
 function invalidate() {
   proof = null;
+  get("save-effect").textContent = intent === "copy" ? "Preview again to review the copy name." : saveEffect;
   get("result").replaceChildren();
   get("save").disabled = true;
 }
@@ -47,6 +48,7 @@ function validate() {
   const pending = busy || dirty || pendingPicks.size > 0 || stopped || Boolean(failed);
   get("preview").disabled = pending || Boolean(hint);
   get("save").disabled = pending || !proof;
+  if (get("suggest-copy")) get("suggest-copy").disabled = pending;
   get("check").disabled = pending || !get("choices").querySelector("article");
   get("choices").ariaBusy = String(Boolean(busy));
   get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
@@ -212,7 +214,7 @@ function saved(data, action, fields) {
     intent = data.recovery ? "copy" : "save";
     get("save").textContent = data.recovery ? "Save as copy" : "Save inactive";
     get("save-effect").textContent = data.recovery
-      ? "Save as copy creates a separate inactive presentation and removes this draft. The frame selection stays unchanged."
+      ? `Save as copy creates a separate inactive presentation named “${data.reviewed_name}” and removes this draft. The frame selection stays unchanged.`
       : saveEffect;
     get("result").innerHTML = data.preview;
     if (proof) get("samples").focus();
@@ -326,6 +328,14 @@ function flush() {
   dirty = false;
   run("settings", Object.fromEntries(new FormData(settings)));
 }
+
+get("result").addEventListener("click", event => {
+  if (event.target.id !== "suggest-copy") return;
+  const name = get("name");
+  name.value = event.target.dataset.name;
+  name.focus();
+  name.dispatchEvent(new Event("input", { bubbles: true }));
+});
 
 settings.onsubmit = event => event.preventDefault();
 settings.oninput = event => {

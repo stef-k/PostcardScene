@@ -144,6 +144,10 @@ def resolve(session, folder, policy):
     return folder
 
 
+def copy_name(name):
+    return ("Copy of " + name)[:128]
+
+
 def copy_content(review, policy):
     """Return None if guided controls would lose an occurrence or setting."""
     if not review or not review.groups:
@@ -160,7 +164,7 @@ def copy_content(review, policy):
                 return None
             groups.append(saved.group)
         content = Content(
-            ("Copy of " + first.name)[:128],
+            copy_name(first.name),
             str(first.dwell),
             first.fit,
             first.mode,

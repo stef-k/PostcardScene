@@ -111,7 +111,7 @@ def manager(book, error=None):
                 dict(
                     id=key,
                     label=labels[key],
-                    copy=guided.copy_proof(book, review),
+                    copy_proof=guided.copy_proof(book, review),
                     edit=guided.edit_proof(book, review),
                     delete=guided.delete_proof(book, review.baseline)
                     if key != active
