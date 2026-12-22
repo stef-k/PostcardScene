@@ -56,13 +56,16 @@ def test_identical_presentations_and_drafts(shared, sources_ui, monkeypatch):
     )
     assert manager.count("July · " + labels[1].split(" · ")[1]) >= 3
     assert manager.count("Original or frame selection changed") == 2
+    assert "Preview to check your options" in client.get(response.location).text
     with db.transaction(write=True) as session:
         select_sequence(session, first)
     assert client.get("/presentations").text.count("is selected. Preview") == 2
+    assert "Preview to save a separate copy" in client.get(response.location).text
     with db.transaction(write=True) as session:
         select_sequence(session, None)
         d.remove_sequence(session, second)
         d.remove_sequence(session, first)
+    assert "Preview to save a separate copy" in client.get(response.location).text
     assert (
         client.get("/presentations").text.count("Original may no longer be available.")
         == 2
@@ -117,30 +120,41 @@ def test_activation_snapshot(shared, sources_ui, catalog, monkeypatch, change):
     assert "Review it again before confirming" in refused.text
 
 
-def test_unreadable_metadata_is_local(sources_ui):
+@pytest.mark.parametrize(
+    "damage", ["binary title", "long title", "version", "baseline"]
+)
+def test_unreadable_metadata_is_local(sources_ui, damage):
     _, client, db, _, _ = sources_ui
+    valid = encode(Content("Album", "3"))
+    name, payload = {
+        "binary title": (b"Album", valid),
+        "long title": ("x" * 129, valid),
+        "version": ("Album", valid.replace(b"[1,", b"[2,")),
+        "baseline": ("Album", valid[:-5] + b'[0,"x","y"]]'),
+    }[damage]
     with db.transaction(write=True) as session:
-        valid = encode(Content("Album", "3"))
-        for index, payload in enumerate(
-            (valid, valid.replace(b"[1,", b"[2,"), valid[:-5] + b'[0,"x","y"]]')
-        ):
+        for index, title in enumerate(("Older", name, "Newer")):
             session.add(
                 PhotoDraft(
                     id=f"{index:064x}",
                     revision="a" * 64,
                     owner=1,
-                    name="Album",
+                    name=title,
                     modified_ns=index + 1,
-                    payload=payload,
+                    payload=payload if index == 1 else valid,
                 )
             )
     page = client.get("/presentations")
-    assert page.text.count("Original details unavailable.") == 2
-    assert page.text.count("New presentation") == 1
-    assert (
-        len(set(re.findall('aria-label="Resume Album · Draft ([^"]+)"', page.text)))
-        == 3
-    )
+    assert page.status_code == 200
+    if damage == "binary title":
+        assert "Resume Untitled draft · Draft" in page.text
+    assert page.text.count("Original details unavailable.") == 1
+    assert page.text.count("New presentation") == 2
+    assert "Resume Older · Draft" in page.text and "Resume Newer · Draft" in page.text
+    assert client.get(f"/presentations/draft/{1:064x}").status_code == 409
+    with db.transaction() as session:
+        row = session.get(PhotoDraft, f"{1:064x}")
+        assert (row.name, row.payload) == (name, payload)
 
 
 def test_manager_does_not_confirm_a_suffix_as_the_original(shared, sources_ui):

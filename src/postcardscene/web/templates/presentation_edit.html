@@ -90,7 +90,16 @@
     <p id="repeat" role="status" hidden>Photos may repeat across groups. Check Selection to review or remove them.</p>
     <div id="result"></div>
     <p id="save-scope">One sample per group can leave other photos unchecked. Missing photos stay selected and playback skips them until they return.</p>
-    <p id="save-effect">Save {{ "updates the original inactive presentation" if content.baseline else "creates an inactive presentation" }} and removes this draft. The frame selection stays unchanged.</p>
+    <p id="save-effect">
+      {% if not content.baseline %}
+        Save creates an inactive presentation.
+      {% elif not original or original == selected %}
+        The original is {{ "selected" if original else "unavailable" }}. Preview to save a separate copy.
+      {% else %}
+        Save can update the inactive original only if it and the frame selection are unchanged. Preview to check your options.
+      {% endif %}
+      Saving removes this draft. The frame selection stays unchanged.
+    </p>
     <button class="btn btn-primary" id="save" aria-describedby="save-scope save-effect" disabled>Save inactive</button>
   </section>
 </div>

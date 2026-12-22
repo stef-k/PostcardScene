@@ -115,10 +115,14 @@ def _scope(folder):
         _identity(folder.source_id, folder.instance)
 
 
+def _validate_text(value):
+    if type(value) is not str or len(value) > 128:
+        raise d.DomainError("Enter up to 128 characters.")
+
+
 def _validate(content):
-    for value in (content.name, content.seconds):
-        if type(value) is not str or len(value) > 128:
-            raise d.DomainError("Enter up to 128 characters.")
+    _validate_text(content.name)
+    _validate_text(content.seconds)
     if content.fit not in ("contain", "cover") or content.mode not in d.SEQUENCE_MODES:
         raise d.DomainError("Invalid settings.")
     if content.baseline is not None:
@@ -185,6 +189,7 @@ def encode(content):
 
 
 def decode(name, payload):
+    _validate_text(name)
     if len(payload) + len(compact(name)) > MAX_BYTES:
         raise d.DomainError("Draft too large.")
     try:
@@ -232,7 +237,8 @@ _TARGET = re.compile(
 
 def read_target(blob, name):
     """Read a tentative v1 hint. Only Resume validates the intervening arrays."""
-    if len(name) > 128 or not 38 <= len(blob) <= MAX_BYTES - len(compact(name)):
+    _validate_text(name)
+    if not 38 <= len(blob) <= MAX_BYTES - len(compact(name)):
         raise ValueError
     prefix = blob.read(32)
     header = _HEADER.match(prefix)

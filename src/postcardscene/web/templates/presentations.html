@@ -35,7 +35,8 @@
 {% for row in rows if row.id==active %}{{ saved(row) }}{% endfor %}
 <h2 class="h4 mt-4" id="drafts" tabindex="-1">Drafts</h2>
 {% for item in drafts %}
-{% set title = (item.name.strip() or 'Untitled draft') ~ ' · Draft ' ~ draft_refs[item.id] %}
+{% set name = item.name if item.name is string else '' %}
+{% set title = (name.strip() or 'Untitled draft') ~ ' · Draft ' ~ draft_refs[item.id] %}
 <div class="card card-body mb-3">
   <h3 class="h5">{{ title }}</h3>
   <p>{{ contexts.get(item.id, "Original details unavailable.") }}</p>
@@ -47,7 +48,7 @@
     <input type="hidden" name="revision" value="{{ item.revision }}">
     <a class="btn btn-theme" id="draft-{{ item.id }}" href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
     <details><summary class="btn btn-theme" aria-label="Rename {{ title }}">Rename</summary>
-      <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ item.name }}"></label>
+      <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ name }}"></label>
       <button class="btn btn-primary" name="action" value="rename" aria-label="Apply rename to {{ title }}">Apply</button>
       <button type="button" class="btn btn-theme">Cancel</button>
     </details>
