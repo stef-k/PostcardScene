@@ -283,7 +283,11 @@ It cannot recover later acknowledgements.
   Round-trip without loss. Reject oversized writes before persistence.
   No accumulated evidence, listings or navigation log.
 - Page summaries by indexed owner, modified time and ID with a fixed page
-  size. Load one draft for editing. Coalesce typing, serialize changes per
+  size. For original-target context, open only those rows as read-only SQLite
+  BLOBs within the page snapshot. Read the v1 prefix and at most 160 trailing
+  bytes for the final baseline or null. Unknown or invalid metadata leaves
+  context unavailable. Resume validates the complete body.
+  Load one draft for editing. Coalesce typing, serialize changes per
   tab and send bounded deltas against the rendered revision and location.
   Keep existing form limits. Missing off-page fields never imply removal.
   Reject excess visibly with a removal path and no partial acceptance.

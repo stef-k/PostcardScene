@@ -18,6 +18,12 @@ services and give the runtime read and traversal access. Use
 [managed playback](operations/runtime.md#playback-worker-capability-89)
 to display the selection. The web account needs no access to the photos.
 
+Names can repeat. Match the reference beside the name across Presentations,
+Settings and Advanced, even for identical choices. It follows the saved
+presentation through edits, renaming, selection and restore. Matching short
+references lengthen in groups of four and can shorten again when a match
+goes away. Changing the Settings choice only proposes a switch until Save.
+
 1. Choose **Create**, **Edit** or **Edit a copy**. Each starts an independent
    draft. Edit starts with the saved name and choices and is available only
    while the presentation is inactive. For the selected one, edit a copy.
@@ -75,9 +81,13 @@ Resume, rename or delete drafts from Presentations. Deletion leaves saved
 presentations and originals alone. Reopen even with storage offline, then
 reconnect and check again. Remove and reselect changed locations.
 
-Renaming a draft changes the proposed name only. If the original changes,
-disappears or becomes selected, preview again and choose **Save as copy**
-to keep your work separately. The frame selection stays unchanged.
+Each draft has its own reference. **Editing** identifies the current saved
+original. Create and Edit a copy show **New presentation**. Renaming a draft
+changes only its proposed name. If the original or frame selection changes,
+or the original disappears, preview again. **Save as copy** creates a separate
+inactive presentation under the name shown. Keep it, edit it or use the
+optional “Copy of …” suggestion (up to 128 characters). Wait for the edit to
+save and preview again after a name change. The frame selection stays unchanged.
 If the selected Sequence is missing, saving is blocked. Keep the draft and
 preview again after the frame selection is repaired. Deliberate Idle allows saving.
 

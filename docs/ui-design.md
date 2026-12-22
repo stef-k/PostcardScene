@@ -106,20 +106,36 @@ Use the same actions at both widths. Stack the desktop row on narrow screens.
 
 ```text
 Presentations                                     [Create]
-Selected for frame · Morning           [Review] [Edit a copy]
+Selected for frame · Morning · 02AF-91E3 [Review] [Edit a copy]
 Drafts · newest changes first
-Summer   Modified 15 Dec 2026 14:32 EET   [Resume] [Rename] [Delete]
+Summer · Draft A904-261D   Modified 15 Dec 2026 14:32 EET   [Resume] [Rename] [Delete]
 [Previous] [Next]
 Saved · inactive
-Winter                           [Review] [Edit] [Edit a copy]
+Winter · 35B2-E4AC               [Review] [Edit] [Edit a copy]
 
 Narrow
 Drafts
-Summer
+Summer · Draft A904-261D
+Editing Winter · 35B2-E4AC
 15 Dec 2026 14:32 EET
 [Resume] [Rename] [Delete]
 [Previous] [Next]
 ```
+
+Pair every saved name with the first eight uppercase hexadecimal digits of
+its immutable instance, in groups of four. Extend matching prefixes by four
+digits until distinct across all stored Sequences, including disabled ones.
+Use the same rule for draft IDs on the current page. References are display
+only and never enter a proof or identify a write. Include them in action
+names after the visible verb. Lead native Settings choices with the reference
+and repeat the proposed choice in wrapping text before Save.
+
+Show configured picks or whole-folder scope and effective timing on guided
+cards. Use occurrence count and mode for general Sequences. Describe both
+sides of activation and the stored deletion target in the proof’s snapshot.
+Show the proposed draft name separately from its current original. Match
+both ID and instance and report changed or unavailable context conservatively.
+Only preview and save decide eligibility.
 
 **Create** starts an empty draft with configured defaults. **Edit a copy**
 on any supported presentation, including the selected one, starts a new
@@ -134,7 +150,9 @@ the next draft or Create. On failure retain the row and explain recovery.
 Only saved presentations offer playback actions. **Edit** opens the same
 workspace for an inactive presentation and identifies the original separately
 from the proposed name. For inactive saved presentations, both interfaces
-confirm the stored name and explain that dependencies, drafts and media stay.
+confirm the stored name and reference. Guided deletion explains that original
+photos and videos, other presentations and drafts stay. Advanced can also
+name the retained dependencies.
 Cancel returns focus without resetting Advanced edits. A stale confirmation
 requires fresh review. For a selected presentation link to Settings to switch
 or choose Idle first. Pause and Sleep leave the selection in place.
@@ -336,7 +354,9 @@ until the updated preview is shown. Browsing alone keeps the review valid.
 Keep preview and **Save inactive** on this page. Explain whether Save
 updates the inactive original or creates a new presentation, removes
 the draft and leaves the selection unchanged. On target conflict, explain
-why and offer **Save as copy** only through a fresh preview. No
+why and offer **Save as copy** only through a fresh preview. Show the reviewed
+name and offer “Copy of …” as an optional ordinary name edit. Applying it
+autosaves the change, invalidates the preview and requires a new one. No
 second preview approval. Failed conversion keeps the draft for correction
 and retry. A lost reply requires checking Drafts and saved presentations.
 

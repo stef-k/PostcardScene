@@ -1,7 +1,7 @@
 """Display-only presentation descriptions for a single control-plane snapshot."""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -48,12 +48,15 @@ class Description:
     summary: str
     state: str
 
+    def guided(self, review):
+        return replace(self, summary=photo_summary(review))
+
     def __str__(self):
         return f"{self.name} · {self.reference}"
 
 
-def descriptions(session, sequences, active, reviews=None):
-    """Use guided data only where the caller already reviewed it."""
+def descriptions(session, sequences, active):
+    """Describe stored sequences without loading any editable graphs or media."""
     refs = references(row.instance for row in sequences)
     member = d.SequenceMembership
     counts = dict(
@@ -63,13 +66,8 @@ def descriptions(session, sequences, active, reviews=None):
     )
     result = {}
     for row in sequences:
-        review = (reviews or {}).get(row.id)
         count = counts.get(row.id, 0)
-        summary = (
-            photo_summary(review)
-            if review
-            else (f"{count} occurrence{'s' if count != 1 else ''} · {row.mode.title()}")
-        )
+        summary = f"{count} occurrence{'s' if count != 1 else ''} · {row.mode.title()}"
         state = "Selected" if row.id == active else "Inactive"
         if not row.enabled:
             state += " · Disabled"
@@ -77,7 +75,7 @@ def descriptions(session, sequences, active, reviews=None):
     return result
 
 
-def original_context(target, sequences, labels, reviews, active):
+def original_context(target, sequences, labels, baselines, active):
     if target is None:
         return "New presentation"
     key, instance, _ = target
@@ -86,8 +84,8 @@ def original_context(target, sequences, labels, reviews, active):
     label = labels[key]
     if key == active:
         return f"Original {label} is selected. Preview to save a separate copy."
-    if key not in reviews:
+    if key not in baselines:
         return f"Original {label} · Details unavailable."
-    if reviews[key].baseline != target:
+    if baselines[key] != target:
         return f"Original {label} · Original or frame selection changed. Review before saving."
     return f"Editing {label}"

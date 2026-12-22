@@ -196,14 +196,8 @@ def edit(sequence_id=None):
             if sequence_id is None:
                 form.process(data={"occurrences": [{}], "enabled": True})
             else:
-                original = sequence_data(
-                    session, existing_sequence(session, sequence_id)
-                )
-                form.process(data=original)
-                active = read_playback_settings(session).active_sequence_id
-                original = descriptions(session, d.list_sequences(session), active)[
-                    sequence_id
-                ]
+                stored = sequence_data(session, existing_sequence(session, sequence_id))
+                form.process(data=stored)
                 deletion = deletion_review(session, sequence_id)
                 try:
                     form.edit_proof.data = guided.advanced_edit_proof(
@@ -228,6 +222,11 @@ def edit(sequence_id=None):
                 )
             except guided.Conflict:
                 error = STALE_EDIT
+        if sequence_id is not None and not save and error != STALE_EDIT:
+            active = read_playback_settings(session).active_sequence_id
+            original = descriptions(session, d.list_sequences(session), active)[
+                sequence_id
+            ]
     if save:
         try:
             save_sequence(form, sequence_id)

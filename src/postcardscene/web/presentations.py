@@ -99,13 +99,15 @@ def manager(book, error=None):
     with book.database.transaction() as session:
         active = read_playback_settings(session).active_sequence_id
         sequences = {row.id: row for row in domain.list_sequences(session)}
-        reviews = {}
+        labels = descriptions(session, sequences.values(), active)
+        baselines = {}
         for key in sequences:
             review = review_saved(session, key)
-            if copy_content(review, book.policy):
-                reviews[key] = review
-        labels = descriptions(session, sequences.values(), active, reviews)
-        for key, review in reviews.items():
+            if review:
+                baselines[key] = review.baseline
+            if not copy_content(review, book.policy):
+                continue
+            labels[key] = labels[key].guided(review)
             rows.append(
                 dict(
                     id=key,
@@ -119,7 +121,7 @@ def manager(book, error=None):
             )
         page, targets = book.page_with_targets(session, anchor, previous=backward)
         contexts = {
-            key: original_context(target, sequences, labels, reviews, active)
+            key: original_context(target, sequences, labels, baselines, active)
             for key, target in targets.items()
         }
     return render_template(
@@ -235,15 +237,13 @@ def review(identity):
             saved, marker = guided.review_in_session(book, session, identity)
             if not copy_content(saved, book.policy):
                 abort(409)
-            labels = descriptions(
-                session, domain.list_sequences(session), saved.active, {identity: saved}
-            )
+            labels = descriptions(session, domain.list_sequences(session), saved.active)
     except Conflict as exc:
         return manager(book, str(exc)), 409
     return render_template(
         "presentation_review.html",
         review=saved,
-        incoming=labels[identity],
+        incoming=labels[identity].guided(saved),
         selected=labels.get(saved.active),
         reason=reason or saved.reason,
         marker=marker,
