@@ -44,17 +44,22 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
     event.preventDefault();
     const recovery = document.getElementById("recovery");
     const body = new FormData(form, button);
+    const destination = form.getAttribute("action");
     const draft = form.querySelector("a[id^=draft-]");
     const controller = new AbortController();
     window.addEventListener("pagehide", () => controller.abort(), {once: true});
     try {
-      const response = await fetch(form.action, {
+      const response = await fetch(destination, {
         method: "POST", body, headers: {Accept: "application/json"},
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
-      if (response.ok && result.url) return location.assign(result.url);
+      if (response.ok && result.url) {
+        // A fragment-only navigation would leave the deleted row in place.
+        history.replaceState(null, "", result.url);
+        return location.reload();
+      }
       if (!result.error) throw new Error("Unconfirmed deletion");
       recovery.textContent = result.error + " Check the latest drafts before trying again.";
       form.ariaBusy = "false";
@@ -77,7 +82,7 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
       recovery.textContent = "Couldn’t confirm deletion. " + detail +
         " Check Drafts and saved presentations before trying again.";
       const link = document.createElement("a");
-      link.href = new URL(form.action).pathname;
+      link.href = destination;
       link.textContent = " Check Presentations";
       recovery.append(link);
       button.disabled = true;

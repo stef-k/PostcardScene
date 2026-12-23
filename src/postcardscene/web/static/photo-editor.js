@@ -20,6 +20,8 @@ let busy = false;
 let stopped = false;
 let closing = false;
 let failed = null;
+let abandoning = false;
+const mutations = new Set(["settings", "add", "remove", "decide"]);
 let timer;
 let nextAction;
 let destination;
@@ -53,7 +55,10 @@ function validate() {
   get("choices").ariaBusy = String(Boolean(busy));
   get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
   navigationControls();
-  for (const field of settings.elements) field.disabled = busy === "save";
+  for (const field of settings.elements) {
+    if (field.type === "text") field.readOnly = stopped || busy === "save";
+    else field.disabled = stopped || busy === "save";
+  }
 }
 
 function message(text, target = "selection", retry = null, {expired, refusal} = {}) {
@@ -75,6 +80,15 @@ function message(text, target = "selection", retry = null, {expired, refusal} = 
   get("retry").onclick = retry;
   get("reload").hidden = !stopped || expired;
   get("signin").hidden = !expired;
+  get("manager").hidden = !stopped || expired;
+  const selectionPending = pendingPicks.size || mutations.has(nextAction?.action) ||
+    (failed && failed.action !== "settings");
+  get("discard").hidden = stopped || !selectionPending;
+  get("pending").hidden = !failed && !stopped;
+  get("pending").textContent = stopped
+    ? "Read only. Copy your changes before leaving or reloading. Pending changes may be lost."
+    : "Stay and retry keeps pending changes. Leaving or reloading can lose them." +
+      (selectionPending ? " Retry or discard before removing another choice. Discard keeps playback settings and the name." : "");
   showError();
 }
 
@@ -85,15 +99,20 @@ function showError() {
 }
 
 function stop(expired, reason) {
-  get("folder").inert = true;
   stopped = true;
+  get("folder").inert = false;
+  for (const control of workspace.querySelectorAll("#folder input, #folder select, #folder button, #choices button:not([data-go]), #choices select")) {
+    if (control.type === "text") control.readOnly = true;
+    else control.disabled = true;
+  }
   retireVideo?.();
   clearTimeout(timer);
   invalidate();
   get("status").textContent = "Saving stopped";
   const recovery = expired
     ? "Sign in and Resume. If a backup was restored, only changes through its capture are available."
-    : "Check Drafts and saved presentations. Reload the latest draft if it still exists.";
+    : "Check Drafts and saved presentations in a separate tab.";
+  validate();
   message(reason + " " + recovery + " Compare this tab and reapply changes manually.", "selection", null, {expired});
 }
 
@@ -113,28 +132,35 @@ async function post(action, fields, token = revision, signal = AbortSignal.timeo
 }
 
 async function uncertain(action) {
-  const opening = action === "browse";
-  get("status").textContent = opening ? "Checking draft…" : "Checking save status…";
+  const write = mutations.has(action) || action === "save";
+  get("status").textContent = write ? "Checking save status…" : "Checking draft…";
+  const unknown = write ? "Couldn’t confirm the save. " : "";
   try {
     const state = await post("status", {});
+    if (stopped) return;
     if (state.revision === revision) {
-      get("status").textContent = acknowledgement;
-      if (opening) return {error: "Couldn’t load the folder. Check the connection and try again."};
+      if (!write && !dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
+      if (action === "browse") return {error: "Couldn’t load the folder. Check the connection and try again."};
       if (action === "compare") return {error: "Couldn’t confirm overlap. Check the connection."};
-      return {error: "No new revision confirmed."};
+      return {uncertain: true, error: unknown + "The draft still matched the last saved version at the check. Check the connection."};
     }
-    if (state.expired) return state;
+    if (state.expired || state.conflict) {
+      return {...state, error: unknown + (state.error || "Session unavailable.")};
+    }
   } catch {
     // No reliable acknowledgement. Never replay a possibly committed operation.
   }
-  return { conflict: true, error: opening ? "Couldn’t verify the draft." : "Save result unknown." };
+  return {conflict: true, error: unknown + "Couldn’t check the draft. Check your connection and try again later."};
 }
 
 function problem(action, fields, data, write, fromListing) {
   if (action === "browse") data.error = "Folder unchanged. " + (data.error || "Session unavailable.");
-  if (data.expired || data.conflict) return stop(data.expired, data.error || "Session unavailable.");
+  if (data.expired || data.conflict) {
+    if (write) failed = {action, fields};
+    return stop(data.expired, data.error || "Session unavailable.");
+  }
   comparisonDue = false;
-  nextAction = null;
+  if (!mutations.has(nextAction?.action)) nextAction = null;
   // A later check owns only its detail, not the refused folder's recovery.
   if (action === "compare" && folderRefusal) {
     closing = false;
@@ -146,7 +172,10 @@ function problem(action, fields, data, write, fromListing) {
   }
   if (write) {
     failed = { action, fields };
-    get("status").textContent = "Changes not saved";
+    get("status").textContent = data.uncertain ? "Save unconfirmed" : "Changes not saved";
+    const detail = fields.pick || fields.photo || fields.exact || fields.scope || fields.choice;
+    const label = {settings: "Settings", add: "Add", remove: "Remove", decide: "Overlap choice"};
+    data.error = [label[action], detail, data.error].filter(Boolean).join(" · ");
   }
   const target = {
     browse: "path", list_photos: "list", settings: "playback",
@@ -160,15 +189,18 @@ function problem(action, fields, data, write, fromListing) {
       get("error").hidden = true;
       return flushPick();
     }
-    if (action === "settings") fields = Object.fromEntries(new FormData(settings));
+    if (action === "settings") {
+      dirty = false;
+      fields = Object.fromEntries(new FormData(settings));
+    }
     if (fields.exact) fields.exact = get("exact").value;
     run(action, fields);
   };
   if (action === "save") {
     invalidate();
+    get("status").textContent = data.uncertain ? "Save unconfirmed" : acknowledgement;
     data.error += " Check the draft and preview again before saving.";
   }
-  get("discard").hidden = !write || action === "settings";
   const path = data.index == null ? fields.path : get(link)?.dataset.path;
   // Focusing the alert can immediately flush a pending settings edit.
   const refusal = action === "browse" || (destination && !write) ? action : null;
@@ -182,7 +214,7 @@ function saved(data, action, fields) {
   reconcilePicks();
   if (data.low) get("low").hidden = false;
   acknowledgement = "Draft saved · " + new Date(data.modified).toLocaleString();
-  if (!dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
+  if (!dirty && !pendingPicks.size && !mutations.has(nextAction?.action)) get("status").textContent = acknowledgement;
   if (folderRefusal && action === "compare") {
     if (folderRefusal.action === "compare") {
       get("reason").textContent = "Folder unchanged. The first overlap check failed. The new check finished. Please open the folder again.";
@@ -267,7 +299,7 @@ async function run(action, fields = {}, fromListing = false) {
   failed = null;
   if (!folderRefusal) get("error").hidden = true;
   get("discard").hidden = true;
-  const write = ["settings", "add", "remove", "decide"].includes(action);
+  const write = mutations.has(action);
   if (write) get("status").textContent = "Saving…";
   if (action !== "browse" && action !== "list_photos" && action !== "save") invalidate();
   validate();
@@ -293,13 +325,15 @@ async function run(action, fields = {}, fromListing = false) {
 async function submit(action, fields) {
   try {
     const data = await post(action, fields);
-    if (data.html && !data.error) {
-      const current = await post("status", {}, data.revision);
-      if (!current.revision) return current;
-    }
+    if (stopped || data.expired || data.conflict) return data;
+    const expected = data.revision ?? revision;
+    const current = await post("status", {}, expected);
+    if (data.url && current.unavailable) return data;
+    if (current.conflict || current.expired) return current;
+    if (current.revision !== expected || data.url) throw new Error("Unverified result");
     return data;
   } catch {
-    return uncertain(action);
+    if (!stopped) return uncertain(action);
   }
 }
 
@@ -341,7 +375,6 @@ settings.onsubmit = event => event.preventDefault();
 settings.oninput = event => {
   if (stopped) return;
   dirty = true;
-  if (failed?.action === "settings" && !pendingPicks.size) failed = null;
   if (failed) return;
   invalidate();
   clearTimeout(timer);
@@ -352,24 +385,35 @@ settings.oninput = event => {
 };
 settings.addEventListener("focusout", flush);
 get("close").onclick = () => {
-  if (failed || stopped) return get("error").focus();
+  if (failed || stopped) return showError();
   closing = true;
   validate();
   if (dirty) flush();
-  else if (!busy) location.assign(workspace.dataset.home);
+  else if (!busy) drain();
 };
 get("discard").onclick = () => {
   pendingPicks.clear();
-  failed = null;
+  nextAction = null;
   checks(folder);
+  if (failed?.action === "settings") {
+    get("discard").hidden = true;
+    get("pending").textContent = "Selection changes discarded. Stay and retry to save settings. Leaving can lose them.";
+    return showError();
+  }
+  failed = null;
   get("error").hidden = true;
-  get("status").textContent = acknowledgement;
+  if (!dirty) get("status").textContent = acknowledgement;
   validate();
-  if (dirty) flush();
+  drain();
 };
-get("leave").onclick = () => { stopped = true; };
+get("leave").onclick = () => {
+  abandoning = true;
+  stopped = true;
+  location.assign(workspace.dataset.home);
+};
 window.addEventListener("beforeunload", event => {
-  if (!stopped && (busy || dirty || failed)) {
+  if (!abandoning && (dirty || failed || pendingPicks.size || mutations.has(nextAction?.action) ||
+      mutations.has(busy) || busy === "save")) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -380,7 +424,11 @@ window.addEventListener("pagehide", () => {
   invalidate();
 });
 window.addEventListener("pageshow", event => {
-  if (event.persisted) stop(false, "This page was closed.");
+  if (event.persisted) {
+    abandoning = false;
+    stop(false, "This page was closed.");
+    requestAnimationFrame(showError);
+  }
 });
 
 function navigationControls() {
@@ -389,9 +437,13 @@ function navigationControls() {
   for (const control of workspace.querySelectorAll("#open button, #kind, #path, " + folderButtons)) {
     control.disabled = locked || (control.id === "back" && !history.length);
   }
-  get("close").disabled = opening;
+  get("close").disabled = opening || busy === "save";
   get("retry").disabled = Boolean(busy || destination);
 
+  if (stopped) {
+    get("busy").textContent = "";
+    return;
+  }
   const labels = {
     browse: "Opening folder…", list_photos: "Listing photos…", preview: "Previewing photos…",
     compare: "Checking overlap…", save: "Saving inactive…",
@@ -408,7 +460,7 @@ function navigationControls() {
 
 // Keep the first destination stable across summary replacements and rapid picks.
 function navigate(fields) {
-  if (failed || stopped) return get("error").focus();
+  if (failed || stopped) return showError();
   if (destination || closing || busy === "browse" || busy === "save") return;
   if (folderRefusal) {
     folderRefusal = null;
@@ -438,7 +490,7 @@ get("open").onsubmit = event => {
 workspace.addEventListener("submit", event => {
   event.preventDefault();
   if (stopped) return;
-  if (failed && !failed.fields.exact) return get("error").focus();
+  if (failed && !(event.target.id === "lookup" && failed.fields.exact)) return showError();
   if (event.target.id === "lookup") run("add", {...folder, exact: get("exact").value});
   if (event.target.hasAttribute("data-decision")) {
     run("decide", Object.fromEntries(new FormData(event.target, event.submitter)));
@@ -474,7 +526,7 @@ workspace.addEventListener("change", event => {
   if (event.target.name !== "pick") return;
   if (stopped || failed) {
     event.target.checked = !event.target.checked;
-    return get("error").focus();
+    return showError();
   }
   if (nextAction || busy === "browse" || busy === "save") return checks(folder);
   if (event.target.dataset.included) {
@@ -503,8 +555,8 @@ workspace.addEventListener("click", event => {
   const data = button.dataset;
   const group = button.closest("article")?.dataset;
   if (failed) {
-    if (pendingPicks.size || failed.action === "settings" || (data.remove == null && !data.photo)) return;
-    checks(folder);
+    if (data.remove != null || data.photo || button.id === "add-folder" || button.id === "list") showError();
+    return;
   }
   if (data.remove != null) run("remove", {index: group.index});
   if (data.photo) run("remove", {index: group.index, photo: data.photo});

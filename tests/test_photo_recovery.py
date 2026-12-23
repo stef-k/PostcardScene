@@ -144,7 +144,7 @@ def test_stopped_queue(page, journey, failure):
     assert page.locator("[name=pick]:checked").count() == 2
     page.reload()
     if failure == "deleted":
-        page.get_by_text("Draft changed or missing.", exact=False).wait_for()
+        page.get_by_text("This draft is no longer available.", exact=False).wait_for()
         return
     assert page.locator("[data-photo]").evaluate_all(
         "rows => rows.map(r => r.dataset.photo)"
@@ -157,7 +157,7 @@ def test_consumed_draft_manager(page, journey):
     url, ready = preview(post, draft(folder))
     assert convert(post, url, ready).json["url"]
     page.goto(url)
-    page.get_by_text("Draft changed or missing.", exact=False).wait_for()
+    page.get_by_text("This draft is no longer available.", exact=False).wait_for()
     page.click("#create")
     assert page.locator("#workspace").count() == 1
     cursor = f"at=1&key={other.split('/')[-1]}&previous=1"
