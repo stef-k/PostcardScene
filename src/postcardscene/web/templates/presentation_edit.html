@@ -25,12 +25,15 @@
   <p id="low" class="alert alert-warning" hidden>Database space is low. Free space soon.</p>
   <div id="error" class="alert alert-warning" tabindex="-1" role="alert" hidden>
     <p id="reason"></p>
+    <p id="waiting"></p>
+    <p id="pending" hidden></p>
     <a id="problem" href="#selection">Review selection</a>
     <button class="btn btn-theme" id="retry">Stay and retry</button>
     <button class="btn btn-theme" id="discard" hidden>Discard all unsaved selection changes</button>
-    <a id="reload" href="{{ request.path }}" target="_blank" rel="noopener">Reload latest in a new tab</a>
+    <a id="reload" href="{{ request.path }}" target="_blank" rel="noopener">Check latest draft in a new tab</a>
     <a href="{{ url_for('auth.login') }}" id="signin" target="_blank" rel="noopener">Sign in then Resume</a>
-    <a id="leave" href="{{ url_for('.index') }}">Leave with last saved changes</a>
+    <a id="manager" href="{{ url_for('.index') }}" target="_blank" rel="noopener">Check Presentations in a new tab</a>
+    <button class="btn btn-theme" id="leave">Leave and abandon pending changes</button>
   </div>
   <div class="photo-grid">
     <section class="card card-body" id="selection" tabindex="-1">

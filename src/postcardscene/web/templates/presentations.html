@@ -18,22 +18,31 @@
   {% if row.delete %}{{ confirmation(url_for('.delete',identity=row.id), row.label, row.delete) }}{% endif %}
 </div>
 {% endmacro %}
+{% macro acknowledgement(target) %}
+{% if deleted == target %}
+<p class="w-100 mb-1" role="status" id="deleted">Draft deleted. Saved presentations and original photos are unchanged.</p>
+{% endif %}
+{% endmacro %}
 {% block content %}
 <h1>Presentations</h1>
-{% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
-{% if error %}<p role="alert" class="alert alert-warning">{{ error }} Check the latest drafts before trying again.</p>{% endif %}
+{% for message in get_flashed_messages() %}
+<p role="status" tabindex="-1">{{ message }}</p>
+{% endfor %}
+<p id="recovery" role="alert" class="alert alert-warning" tabindex="-1" {% if not error %}hidden{% endif %}>{{ error or '' }}</p>
 {% if not roots %}
 <p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a></p>
 {% else %}
 <p>Combine folders or individual photos. The frame keeps playing while you prepare.</p>
-<form method="post" action="{{ manage }}">{{ csrf() }}<button id="create" class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
+<form method="post" action="{{ manage }}">{{ csrf() }}{{ acknowledgement('create') }}
+<button id="create"{% if deleted == 'create' %} aria-describedby="deleted"{% endif %} class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
 {% endif %}
 <h2 class="h4 mt-3">Selected for the frame · {{ selected or 'None' }}</h2>
 <p>Actual playback is unverified.</p>
 {% if damaged %}<p role="alert">Current selection unavailable. Ask your administrator to repair the frame selection.</p>
 {% elif active is not none %}{{ protection() }}{% endif %}
 {% for row in rows if row.id==active %}{{ saved(row) }}{% endfor %}
-<h2 class="h4 mt-4" id="drafts" tabindex="-1">Drafts</h2>
+{{ acknowledgement('drafts') }}
+<h2 class="h4 mt-4" id="drafts"{% if deleted == 'drafts' %} aria-describedby="deleted"{% endif %} tabindex="-1">Drafts</h2>
 {% for item in drafts %}
 {% set name = item.name if item.name is string else '' %}
 {% set title = (name.strip() or 'Untitled draft') ~ ' · Draft ' ~ draft_refs[item.id] %}
@@ -46,7 +55,8 @@
     {% if loop.nextitem is defined %}<input type="hidden" name="next" value="{{ loop.nextitem.id }}">{% endif %}
     <input type="hidden" name="id" value="{{ item.id }}">
     <input type="hidden" name="revision" value="{{ item.revision }}">
-    <a class="btn btn-theme" id="draft-{{ item.id }}" href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
+    {{ acknowledgement(item.id) }}
+    <a class="btn btn-theme" id="draft-{{ item.id }}"{% if deleted == item.id %} aria-describedby="deleted"{% endif %} href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
     <details><summary class="btn btn-theme" aria-label="Rename {{ title }}">Rename</summary>
       <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ name }}"></label>
       <button class="btn btn-primary" name="action" value="rename" aria-label="Apply rename to {{ title }}">Apply</button>

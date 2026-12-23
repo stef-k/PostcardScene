@@ -71,7 +71,7 @@ def _matches(expected, supplied):
 class _Changed(Conflict):
     def __init__(self, blocked, valid=None):
         super().__init__(
-            "A location or the draft changed. Reload and reselect any changed locations."
+            "A location or the draft changed. Resume in a new tab and reselect changed locations."
         )
         self.blocked = blocked
         self.valid = valid
@@ -126,7 +126,7 @@ def _verified(book, expected, content, rows, *, valid=None, convert=False):
         if blocked or stale:
             raise _Changed(blocked, valid)
         if draft.content != content:
-            raise Conflict("Draft changed. Reload it.")
+            raise Conflict("Draft changed. Compare with the latest version.")
         yield session, owner, warning
 
 
@@ -328,7 +328,13 @@ def decide(book, expected, pair, choice):
 
 
 def save(book, expected, proof, *, as_copy=False):
-    """Recheck live evidence once and consume exactly one revision with its graph."""
+    """Save and return the sequence ID and storage warning."""
+    identity, _, warning = save_with_instance(book, expected, proof, as_copy=as_copy)
+    return identity, warning
+
+
+def save_with_instance(book, expected, proof, *, as_copy=False):
+    """Capture the destination instance before a later writer can reuse its ID."""
     result, content, rows, probes, refresh, nonce = _review(
         book, expected, validate=True
     )
@@ -357,8 +363,9 @@ def save(book, expected, proof, *, as_copy=False):
         identity = compose_groups(
             session, result.groups, refresh=refresh, target=target, **settings
         )
+        instance = d.get_sequence(session, identity).instance
         book.consume(session, owner, expected)
-    return identity, warning
+    return identity, instance, warning
 
 
 def edit_proof(book, saved):

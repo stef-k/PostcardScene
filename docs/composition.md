@@ -93,12 +93,21 @@ If the selected Sequence is missing, saving is blocked. Keep the draft and
 preview again after the frame selection is repaired. Deliberate Idle allows saving.
 
 After a failed selection, **Stay and retry** keeps all pending photo choices.
-**Discard all unsaved selection changes** restores the last saved selection.
-After an uncertain save, check both lists before doing anything again.
-If another tab changed the draft, compare the latest version and manually
+Retry or **Discard all unsaved selection changes** before removing another
+group. Discard restores the last saved selection and keeps pending settings.
+**Close draft** stays open on failure. **Leave** abandons pending changes.
+Reloading can lose them too.
+
+Wait for the draft check after an interruption. If saving stops, keep the
+read-only tab open. Copy local values, open the latest draft separately and manually
 reapply edits. Sign in and Resume after session expiry or restore.
 A restored backup includes only changes through its capture. Always
 preview again before saving.
+
+A confirmed inactive save removes the draft without switching the frame.
+A confirmed draft deletion leaves saved presentations and originals alone.
+If the result is unknown or a draft is unavailable, check **Drafts** and
+**Saved** before trying again. A missing draft cannot tell you which happened.
 
 See [workspace and playback evidence](evidence/235-remote-photos.md#unified-workspace-252).
 
