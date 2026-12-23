@@ -11,6 +11,11 @@ Filesystem authority is in [Composition and catalog](composition-and-catalog.md#
 
 The web interface should provide purpose-built management pages rather than expose raw database structures.
 
+The default HTTP request body limit is 128 KiB to accommodate signed Scene
+choices in long Sequences. Explicit `MAX_CONTENT_LENGTH` settings override
+this default. Only the guided photo editor POST sets its own 480 KiB limit
+before CSRF parsing. Operation-specific bounds still apply.
+
 Expected areas include:
 
 ```text
@@ -155,9 +160,8 @@ See [operations](../operations/runtime.md#weekly-schedule-and-temporary-override
 ## Remote photo setup (#235)
 
 Authenticated Presentations forms submit one bounded delta at a time.
-Only the editor POST allows 480 KiB. Preserve acknowledged choices on
-rejection. Browse, sample, save
-and confirmation use POST. The web UID never opens media. It asks RuntimeHost
+Preserve acknowledged choices on rejection. Browse, sample, save and
+confirmation use POST. The web UID never opens media. It asks RuntimeHost
 through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
 The panel protocol stays unchanged. Each photo seqpacket exchange carries

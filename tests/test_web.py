@@ -90,3 +90,18 @@ def test_errors_hide_details_and_preserve_http_semantics():
     response = client.post("/")
     assert response.status_code == 405
     assert "GET" in response.headers["Allow"]
+
+
+@pytest.mark.parametrize(
+    "path,config,limit",
+    [
+        ("/login", {}, 128 * 1024),
+        ("/login", {"MAX_CONTENT_LENGTH": 4096}, 4096),
+        ("/presentations/draft/example", {}, 480 * 1024),
+    ],
+)
+def test_request_body_limits_before_csrf(path, config, limit):
+    client = create_app(config).test_client()
+    # At the limit parsing succeeds and CSRF rejects the missing token.
+    assert client.post(path, data={"x": "a" * (limit - 2)}).status_code == 400
+    assert client.post(path, data={"x": "a" * (limit - 1)}).status_code == 413

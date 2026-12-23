@@ -103,3 +103,33 @@ def test_new_sequence_rejects_changed_candidate(sequences_ui):
     assert "Invalid Scene" in post(path, **data).text
     with db.transaction() as session:
         assert len(d.list_sequences(session)) == 1
+
+
+def test_long_selected_sequence_keeps_signed_choices_through_ordering(sequences_ui):
+    _, client, db, first, second, key, post = sequences_ui
+    with db.transaction(write=True) as session:
+        d.update_sequence(
+            session,
+            key,
+            name="Long",
+            mode="ordered",
+            enabled=True,
+            memberships=[(first, None)] * 125,
+        )
+    set_active_sequence(db, key)
+    path = f"/sequences/{key}/edit"
+    page = client.get(path)
+    data = draft_fields(page)
+    data["name"] = "Renamed"
+    proof = data["edit_proof"]
+    for action in ("add", "up:125", "remove:125"):
+        response = post(path, action=action, **data)
+        assert response.status_code == 200
+        data = draft_fields(response)
+        assert data["edit_proof"] == proof
+        if action == "add":
+            data["occurrences-125-scene_id"] = choice(page, second)
+    assert "Sequence saved." in post(path, action="save", **data).text
+    assert memberships(db, key) == [(first, i, None) for i in range(124)] + [
+        (second, 124, None)
+    ]
