@@ -1,10 +1,12 @@
 for (const cancel of document.querySelectorAll("details button[type=button]")) {
+  const panel = cancel.closest("details");
   cancel.addEventListener("click", () => {
     cancel.form.reset();
-    const panel = cancel.closest("details");
     panel.open = false;
     panel.querySelector("summary").focus();
   });
+  panel.classList.add("enhanced");
+  cancel.hidden = false;
 }
 
 for (const form of document.querySelectorAll("main form")) {

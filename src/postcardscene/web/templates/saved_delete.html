@@ -3,17 +3,24 @@
 Choose another presentation or None / Idle in <a href="{{ url_for('settings.index') }}">Settings</a> first.</p>
 {% endmacro %}
 
+{% macro delete_toggle(target) %}
+<summary class="btn btn-theme delete-toggle">
+  <span>Delete<span class="visually-hidden"> {{ target }} (review first)</span></span>
+  <span>Cancel<span class="visually-hidden"> deletion of {{ target }}</span></span>
+</summary>
+{% endmacro %}
+
 {% macro confirmation(action, label, proof, advanced=false) %}
 <form method="post" action="{{ action }}" class="mt-2">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="delete_proof" value="{{ proof }}">
   <details>
-    <summary class="btn btn-outline-danger" aria-label="Delete presentation {{ label }}">Delete</summary>
+    {{ delete_toggle('presentation ' ~ label) }}
     <p class="my-2 text-break">Delete <strong>“{{ label }}”</strong>?<br>
       {{ label.summary }}<br>
       {% if advanced %}This removes the Sequence and its occurrences. Scenes, Widgets, Sources, catalog entries, drafts and original media will stay.
       {% else %}Your original photos and videos, other presentations and drafts will stay.{% endif %}</p>
-    <button type="button" class="btn btn-theme">Cancel</button>
+    <button type="button" hidden class="btn btn-theme">Cancel</button>
     <button type="submit" class="btn btn-danger" aria-label="Delete presentation {{ label }}">Delete presentation</button>
   </details>
 </form>

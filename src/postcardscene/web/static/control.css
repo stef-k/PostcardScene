@@ -160,6 +160,17 @@ main:focus-visible {
   min-height: 2.75rem;
 }
 
+/* Until Cancel is bound, the open summary itself cancels deletion. */
+details[open]:not(.enhanced) > .delete-toggle > span:first-child,
+details:is(:not([open]), .enhanced) > .delete-toggle > span:last-child {
+  display: none;
+}
+
+/* A smooth scroll to a field can outlive an asynchronous jump to recovery. */
+html:has(#workspace) {
+  scroll-behavior: auto;
+}
+
 /* Keep the selection reachable without trapping either column in a scroll pane. */
 .photo-grid {
   display: grid;
