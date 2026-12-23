@@ -49,7 +49,7 @@ function validate() {
   get("name").setAttribute("aria-invalid", String(hint.startsWith("Enter a name")));
   const pending = busy || dirty || pendingPicks.size > 0 || stopped || Boolean(failed);
   get("preview").disabled = pending || Boolean(hint);
-  get("save").disabled = pending || !proof;
+  get("save").disabled = pending || Boolean(hint) || !proof;
   if (get("suggest-copy")) get("suggest-copy").disabled = pending;
   get("check").disabled = pending || !get("choices").querySelector("article");
   get("choices").ariaBusy = String(Boolean(busy));
@@ -61,13 +61,22 @@ function validate() {
   }
 }
 
-function message(text, target = "selection", retry = null, {expired, refusal} = {}) {
+function describe({action, fields}) {
+  const label = {settings: "Settings", add: "Add", remove: "Remove", decide: "Overlap choice"};
+  const detail = fields.pick || fields.photo || fields.exact || fields.scope || fields.intent;
+  const path = fields.path || get("group-" + fields.index)?.dataset.path;
+  return [label[action], path, detail].filter(Boolean).join(" · ");
+}
+
+function message(text, target = "selection", retry = null, {expired, refusal, unavailable} = {}) {
   closing = false;
   if (destination) {
     destination = null;
     text = "Folder unchanged. Resolve this and open the folder again. " + text;
   }
   folderRefusal = refusal ? {action: refusal, reason: text} : null;
+  if (failed) text = describe(failed) + " · " + text;
+  get("waiting").textContent = mutations.has(nextAction?.action) ? "Waiting · " + describe(nextAction) : "";
   get("reason").textContent = text;
   get("problem").href = "#" + target;
   get("problem").textContent = "Go to " + (target.startsWith("group-") ? "affected group" : target);
@@ -78,7 +87,7 @@ function message(text, target = "selection", retry = null, {expired, refusal} = 
   };
   get("retry").hidden = !retry;
   get("retry").onclick = retry;
-  get("reload").hidden = !stopped || expired;
+  get("reload").hidden = !stopped || expired || unavailable;
   get("signin").hidden = !expired;
   get("manager").hidden = !stopped || expired;
   const selectionPending = pendingPicks.size || mutations.has(nextAction?.action) ||
@@ -98,7 +107,7 @@ function showError() {
   get("error").scrollIntoView({block: "start", behavior: "instant"});
 }
 
-function stop(expired, reason) {
+function stop({expired, unavailable, error = "Session unavailable."}) {
   stopped = true;
   get("folder").inert = false;
   for (const control of workspace.querySelectorAll("#folder input, #folder select, #folder button, #choices button:not([data-go]), #choices select")) {
@@ -109,11 +118,10 @@ function stop(expired, reason) {
   clearTimeout(timer);
   invalidate();
   get("status").textContent = "Saving stopped";
-  const recovery = expired
-    ? "Sign in and Resume. If a backup was restored, only changes through its capture are available."
-    : "Check Drafts and saved presentations in a separate tab.";
+  if (expired) error += " Sign in and Resume. A backup only includes changes through its capture.";
+  else if (!unavailable) error += " Check Drafts and saved presentations.";
   validate();
-  message(reason + " " + recovery + " Compare this tab and reapply changes manually.", "selection", null, {expired});
+  message(error + " Compare this tab and reapply changes manually.", "selection", null, {expired, unavailable});
 }
 
 async function post(action, fields, token = revision, signal = AbortSignal.timeout(12000)) {
@@ -142,7 +150,7 @@ async function uncertain(action) {
       if (!write && !dirty && !pendingPicks.size) get("status").textContent = acknowledgement;
       if (action === "browse") return {error: "Couldn’t load the folder. Check the connection and try again."};
       if (action === "compare") return {error: "Couldn’t confirm overlap. Check the connection."};
-      return {uncertain: true, error: unknown + "The draft still matched the last saved version at the check. Check the connection."};
+      return {uncertain: true, error: unknown + "The draft still matched the last saved version when checked. Check the connection."};
     }
     if (state.expired || state.conflict) {
       return {...state, error: unknown + (state.error || "Session unavailable.")};
@@ -153,12 +161,21 @@ async function uncertain(action) {
   return {conflict: true, error: unknown + "Couldn’t check the draft. Check your connection and try again later."};
 }
 
+function problemLocation(action, fields, index) {
+  const target = {
+    browse: "path", list_photos: "list", settings: "playback",
+    add: fields.exact ? "exact" : "selection",
+  };
+  const link = index == null ? target[action] : "group-" + index;
+  // Failed mutations already name their pending operation and path.
+  const path = index == null ? fields.path : get(link)?.dataset.path;
+  return {link, prefix: path && !failed ? path + " · " : ""};
+}
+
 function problem(action, fields, data, write, fromListing) {
   if (action === "browse") data.error = "Folder unchanged. " + (data.error || "Session unavailable.");
-  if (data.expired || data.conflict) {
-    if (write) failed = {action, fields};
-    return stop(data.expired, data.error || "Session unavailable.");
-  }
+  if (write) failed = {action, fields};
+  if (data.expired || data.conflict) return stop(data);
   comparisonDue = false;
   if (!mutations.has(nextAction?.action)) nextAction = null;
   // A later check owns only its detail, not the refused folder's recovery.
@@ -171,17 +188,8 @@ function problem(action, fields, data, write, fromListing) {
     return showError();
   }
   if (write) {
-    failed = { action, fields };
     get("status").textContent = data.uncertain ? "Save unconfirmed" : "Changes not saved";
-    const detail = fields.pick || fields.photo || fields.exact || fields.scope || fields.choice;
-    const label = {settings: "Settings", add: "Add", remove: "Remove", decide: "Overlap choice"};
-    data.error = [label[action], detail, data.error].filter(Boolean).join(" · ");
   }
-  const target = {
-    browse: "path", list_photos: "list", settings: "playback",
-    add: fields.exact ? "exact" : "selection",
-  };
-  const link = data.index == null ? target[action] : "group-" + data.index;
   const retry = () => {
     folderRefusal = null;
     if (fromListing) {
@@ -201,10 +209,10 @@ function problem(action, fields, data, write, fromListing) {
     get("status").textContent = data.uncertain ? "Save unconfirmed" : acknowledgement;
     data.error += " Check the draft and preview again before saving.";
   }
-  const path = data.index == null ? fields.path : get(link)?.dataset.path;
+  const {link, prefix} = problemLocation(action, fields, data.index);
   // Focusing the alert can immediately flush a pending settings edit.
   const refusal = action === "browse" || (destination && !write) ? action : null;
-  message((path ? path + " · " : "") + data.error, link, action === "save" ? null : retry, {refusal});
+  message(prefix + data.error, link, action === "save" ? null : retry, {refusal});
 }
 
 function saved(data, action, fields) {
@@ -397,6 +405,7 @@ get("discard").onclick = () => {
   checks(folder);
   if (failed?.action === "settings") {
     get("discard").hidden = true;
+    get("waiting").textContent = "";
     get("pending").textContent = "Selection changes discarded. Stay and retry to save settings. Leaving can lose them.";
     return showError();
   }
@@ -426,7 +435,7 @@ window.addEventListener("pagehide", () => {
 window.addEventListener("pageshow", event => {
   if (event.persisted) {
     abandoning = false;
-    stop(false, "This page was closed.");
+    stop({error: "This page was closed."});
     requestAnimationFrame(showError);
   }
 });

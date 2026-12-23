@@ -136,7 +136,7 @@ def test_stopped_queue(page, journey, failure):
     else:
         post(action="delete", id=url.split("/")[-1], revision=revision)
     rapid_checks_and_up(page)
-    page.wait_for_selector("#reload")
+    page.wait_for_selector("#manager" if failure == "deleted" else "#reload")
     assert "Folder unchanged" in page.inner_text("#reason")
     assert page.inner_text("#location") == f"Local · {folder}"
     assert page.is_disabled("#back")

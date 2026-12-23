@@ -74,6 +74,7 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
         });
         const state = await check.json();
         if (state.revision === body.get("revision")) detail = "The draft still matched at last check.";
+        else if (state.unavailable) detail = "This draft is no longer available.";
         else if (state.conflict) detail = state.error;
       } catch {
         // The check itself may be unavailable.
