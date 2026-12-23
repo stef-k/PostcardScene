@@ -55,6 +55,10 @@ function validate() {
   get("choices").ariaBusy = String(Boolean(busy));
   get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
   navigationControls();
+  // A concurrent write or preview can advance our own revision before its reply.
+  for (const button of workspace.querySelectorAll("[data-inspect]")) {
+    button.disabled = stopped || Boolean(busy);
+  }
   for (const field of settings.elements) {
     if (field.type === "text") field.readOnly = stopped || busy === "save";
     else field.disabled = stopped || busy === "save";
@@ -281,7 +285,12 @@ function listing(data, action, fields) {
     candidates.onclick = event => {
       const button = event.target.closest("[data-inspect]");
       if (button && !stopped) {
-        inspectPhoto(button, folder, revision, post);
+        const expected = revision;
+        inspectPhoto(button, folder, expected, post, failure => {
+          if (stopped || revision !== expected) return;
+          stop(failure);
+          get("inspection").addEventListener("close", showError, {once: true});
+        });
       }
     };
     candidates.hidden = false;
@@ -443,7 +452,9 @@ window.addEventListener("pageshow", event => {
 function navigationControls() {
   const opening = Boolean(destination) || busy === "browse";
   const locked = opening || stopped || closing || busy === "save";
-  for (const control of workspace.querySelectorAll("#open button, #kind, #path, " + folderButtons)) {
+  get("path").readOnly = stopped;
+  get("path").disabled = locked && !stopped;
+  for (const control of workspace.querySelectorAll("#open button, #kind, " + folderButtons)) {
     control.disabled = locked || (control.id === "back" && !history.length);
   }
   get("close").disabled = opening || busy === "save";

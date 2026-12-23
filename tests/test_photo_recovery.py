@@ -346,19 +346,19 @@ def test_delayed_inspection(page, journey, logout):
             with other.expect_response("**/draft/*") as saved:
                 other.fill("#name", "Changed elsewhere")
             assert saved.value.json()["revision"] != revision
-            other.reload()
-            browser.expect(other.locator("#name")).to_have_value("Changed elsewhere")
 
         route.fulfill(response=response)
 
     page.route("**/draft/*", delay, times=1)
-    with page.expect_response("**/draft/*"):
-        view.click()
+    view.click()
     guidance = "Sign in" if logout else "Draft changed"
     page.get_by_text("Loading photo…").wait_for(state="hidden")
     image = page.locator("#inspection img")
     assert image.is_hidden() and image.get_attribute("src") is None
     browser.expect(page.locator("#photo-status")).to_contain_text(guidance)
+    page.keyboard.press("Escape")
+    assert not page.is_editable("#name") and page.is_disabled("#preview")
+    assert page.inner_text("#status") == "Saving stopped"
 
 
 @pytest.fixture
