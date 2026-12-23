@@ -40,6 +40,7 @@ from postcardscene.web.presentation_labels import (
     original_context,
     references,
 )
+from postcardscene.web.presentation_receipts import feedback, receipt
 
 presentations = Blueprint("presentations", __name__, url_prefix="/presentations")
 presentations.register_error_handler(DatabaseError, database_error)
@@ -124,8 +125,13 @@ def manager(book, error=None):
             key: original_context(target, sequences, labels, baselines, active)
             for key, target in targets.items()
         }
+    manage = url_for(".manage", **page_params(anchor))
+    deleted = feedback(book, manage) if not error else None
+    if deleted and not any(item.id == deleted for item in page):
+        deleted = "create" if book.policy.allowed_roots else "drafts"
     return render_template(
         "presentations.html",
+        deleted=deleted,
         rows=rows,
         damaged=active is not None and active not in labels,
         selected=labels.get(active, "Unavailable" if active else None),
@@ -134,7 +140,7 @@ def manager(book, error=None):
         active=active,
         roots=book.policy.allowed_roots,
         drafts=page,
-        manage=url_for(".manage", **page_params(anchor)),
+        manage=manage,
         error=error,
         previous=bool(anchor and not backward or backward and len(page) == PAGE_SIZE),
         following=bool(backward or len(page) == PAGE_SIZE),
@@ -173,13 +179,11 @@ def manage():
         elif action == "delete":
             anchor = cursor()
             book.delete(summary)
-            flash(
-                "Draft deleted. Saved presentations and original photos are unchanged.",
-                "draft-deleted",
-            )
             following = request.form.get("next", "")
-            focus = "draft-" + following if TOKEN.fullmatch(following) else "create"
-            destination = url_for(".index", _anchor=focus, **page_params(anchor))
+            focus = following if TOKEN.fullmatch(following) else "create"
+            params = page_params(anchor)
+            token = receipt(book, url_for(".index", **params), focus)
+            destination = url_for(".index", receipt=token, _anchor="deleted", **params)
             if request.accept_mimetypes.best == "application/json":
                 return dict(url=destination)
             return redirect(destination)
@@ -252,6 +256,9 @@ def review(identity):
     return render_template(
         "presentation_review.html",
         review=saved,
+        outcome=feedback(
+            book, url_for(".review", identity=identity), instance=saved.baseline[1]
+        ),
         incoming=labels[identity].guided(saved),
         selected=labels.get(saved.active),
         reason=reason or saved.reason,

@@ -93,4 +93,25 @@ def test_consumption_back_and_delete(page, journey):
     page.locator("summary[aria-label^=Delete]").first.press("Enter")
     page.locator("[value=delete]").first.press("Enter")
     browser.expect(page.locator("#deleted")).to_be_in_viewport(ratio=1)
-    browser.expect(page.locator("a[id^=draft-]").first).to_be_focused()
+    target = page.locator("a[id^=draft-]").first
+    browser.expect(target).to_be_focused()
+    assert target.get_attribute("aria-describedby") == "deleted"
+    assert "Draft deleted" not in page.request.get("/presentations").text()
+
+
+def test_delete_without_scripts(page, journey):
+    for _ in range(9):
+        start(journey[1])
+    plain = page.context.browser.new_context(
+        java_script_enabled=False,
+        storage_state=page.context.storage_state(),
+        viewport={"width": 320, "height": 720},
+    ).new_page()
+    plain.goto(page.url + "presentations")
+    resume = plain.locator("a[id^=draft-]").nth(7).get_attribute("id")
+    plain.locator("summary[aria-label^=Delete]").nth(6).press("Enter")
+    plain.locator("[value=delete]").nth(6).press("Enter")
+    target = plain.locator("#" + resume)
+    browser.expect(target).to_have_attribute("aria-describedby", "deleted")
+    browser.expect(target).to_be_in_viewport(ratio=1)
+    browser.expect(plain.locator("#deleted")).to_be_in_viewport(ratio=1)

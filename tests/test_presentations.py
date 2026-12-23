@@ -282,7 +282,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     progress()
     grouped_inactive(db, a, b, progress, client, post)
     second = save(post, data)
-    assert "Saved inactive" in client.get(second).text
+    assert "Saved inactive" not in client.get(second).text
     progress()
     deletion = field(
         client.get(f"/sequences/{int(second.split('/')[-1])}/edit"), "delete_proof"
@@ -475,8 +475,12 @@ def test_confirmation_reaches_ninth_pick(journey, monkeypatch):
     broken = [f"truncated-{i}.png" for i in range(8)]
     for name in broken:
         (b / name).write_bytes(png[: png.index(b"IDAT") + 4])
-    url = save(post, draft(b, pick=[good.name, *broken]))
-    assert "Saved inactive" in client.get(url).text
+    editor, ready = preview(post, draft(b, pick=[good.name, *broken]))
+    result = convert(post, editor, ready).json
+    url = result["url"]
+    params = {"receipt": result["receipt"]}
+    assert "Saved inactive" not in client.get(first, query_string=params).text
+    assert "Saved inactive" in client.get(url, query_string=params).text
     wait_for(lambda: "Show on frame" in client.get(url).text)
     target = int(url.split("/")[-1])
     source = snapshot(db, target)[0].source_id

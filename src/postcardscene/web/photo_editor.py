@@ -4,7 +4,7 @@ from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from flask import flash, render_template, request, url_for
+from flask import render_template, request, url_for
 
 from postcardscene import guided_photos as guided
 from postcardscene.photo_client import PhotoClient, photos
@@ -19,6 +19,7 @@ from postcardscene.photo_drafts import (
 from postcardscene.photo_groups import Folder, Group, mounted_conflicts
 from postcardscene.photo_overlap import Binding, Comparison, GroupFailure, effective
 from postcardscene.presentations import ConfirmationError
+from postcardscene.web.presentation_receipts import receipt
 
 ERRORS = {
     "no_picks": "No eligible picks. Check for missing, renamed or unsupported photos. Restore the original names or change your choices.",
@@ -209,18 +210,15 @@ def operation(book, draft, action):
     if action == "inspect":
         return inspect_photo(book, draft)
     if action == "save":
-        identity, low = guided.save(
+        identity, instance, low = guided.save_with_instance(
             book,
             expected,
             request.form.get("proof"),
             as_copy=request.form.get("intent") == "copy",
         )
-        flash(
-            "Saved inactive. The draft was removed. The frame selection is unchanged."
-        )
-        if low:
-            flash("Database space is low. Free space soon.")
-        return dict(url=url_for("presentations.review", identity=identity))
+        url = url_for("presentations.review", identity=identity)
+        outcome = "saved-low" if low else "saved"
+        return dict(url=url, receipt=receipt(book, url, outcome, instance=instance))
     if action == "compare":
         return selection(draft, guided.compare(book, expected))
     if action == "preview":

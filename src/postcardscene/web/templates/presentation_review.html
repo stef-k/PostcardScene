@@ -3,6 +3,10 @@
 {% block title %}Review presentation{% endblock %}
 {% block content %}
 <h1>Review presentation</h1>
+{% if outcome %}
+<p class="alert alert-success" role="status" tabindex="-1" data-outcome>Saved inactive. The draft was removed. The frame selection is unchanged.
+{% if outcome == "saved-low" %}Database space is low. Free space soon.{% endif %}</p>
+{% endif %}
 {% for message in get_flashed_messages() %}<p class="alert alert-success" role="status" tabindex="-1" data-outcome>{{ message }}</p>{% endfor %}
 <h2>{{ incoming }}</h2>
 <p>{{ incoming.summary }}</p>
@@ -19,7 +23,7 @@
 {% endfor %}
 {% if not reason and review.active != review.id %}
 <p>Inactive. Show on frame selects {{ incoming }} and replaces {{ selected or 'the empty selection' }}{% if selected %} ({{ selected.summary }} · {{ selected.state }}){% endif %} at a normal playback boundary. The frame may briefly go black. Pause and scheduled Sleep can prevent visible playback.</p>
-<form method="post" class="mb-3">
+<form method="post" action="{{ url_for('.review',identity=review.id) }}" class="mb-3">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button class="btn btn-primary" name="confirm" value="{{ marker }}" aria-label="Show on frame {{ incoming }}">Show on frame</button>
 </form>

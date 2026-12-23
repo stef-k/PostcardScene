@@ -327,7 +327,9 @@ async function run(action, fields = {}, fromListing = false) {
   if (data.error || data.expired) problem(action, fields, data, write, fromListing);
   else if (data.url) {
     stopped = true;
-    location.assign(data.url);
+    const destination = new URL(data.url, location.href);
+    destination.searchParams.set("receipt", data.receipt);
+    location.assign(destination);
     return;
   } else if (data.revision) {
     get("repeat").hidden = true;

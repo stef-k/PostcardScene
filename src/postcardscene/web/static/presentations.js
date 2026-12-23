@@ -22,16 +22,18 @@ function reveal(message, target = message) {
 // History traversal restores scroll after pageshow, including on a fresh GET.
 window.addEventListener("pageshow", () => {
   for (const form of document.querySelectorAll("main form")) form.ariaBusy = "false";
+  const url = new URL(location.href);
+  if (url.searchParams.has("receipt")) {
+    url.searchParams.delete("receipt");
+    if (url.hash === "#deleted") url.hash = "";
+    history.replaceState(null, "", url);
+  }
   requestAnimationFrame(() => {
     const feedback = document.querySelector("#recovery:not([hidden]), [data-outcome]");
     if (feedback) return reveal(feedback);
     const deleted = document.getElementById("deleted");
     if (!deleted) return;
-    const target = document.querySelector("a[id^=draft-]:target, #create:target") ||
-      document.getElementById("create") || document.getElementById("drafts");
-    target.before(deleted);
-    deleted.classList.add("w-100");
-    target.setAttribute("aria-describedby", deleted.id);
+    const target = document.querySelector('[aria-describedby="deleted"]');
     reveal(deleted, target);
   });
 });
@@ -42,6 +44,8 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
   form.addEventListener("submit", async event => {
     if (event.submitter !== button || event.defaultPrevented) return;
     event.preventDefault();
+    document.getElementById("deleted")?.remove();
+    document.querySelector('[aria-describedby="deleted"]')?.removeAttribute("aria-describedby");
     const recovery = document.getElementById("recovery");
     const body = new FormData(form, button);
     const destination = form.getAttribute("action");
@@ -55,11 +59,7 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
-      if (response.ok && result.url) {
-        // A fragment-only navigation would leave the deleted row in place.
-        history.replaceState(null, "", result.url);
-        return location.reload();
-      }
+      if (response.ok && result.url) return location.replace(result.url);
       if (!result.error) throw new Error("Unconfirmed deletion");
       recovery.textContent = result.error + " Check the latest drafts before trying again.";
       form.ariaBusy = "false";
