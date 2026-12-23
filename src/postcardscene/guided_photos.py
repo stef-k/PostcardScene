@@ -71,7 +71,7 @@ def _matches(expected, supplied):
 class _Changed(Conflict):
     def __init__(self, blocked, valid=None):
         super().__init__(
-            "A location or the draft changed. Reload and reselect any changed locations."
+            "A location or the draft changed. Resume in a new tab and reselect changed locations."
         )
         self.blocked = blocked
         self.valid = valid
