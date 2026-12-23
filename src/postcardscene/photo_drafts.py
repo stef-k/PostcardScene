@@ -70,6 +70,10 @@ class Conflict(d.DomainError):
     """Stop pending writes and reload current authority."""
 
 
+class Unavailable(Conflict):
+    """No readable draft is available to this owner."""
+
+
 class StorageError(d.DomainError):
     """Recheck committed state before retrying."""
 
@@ -213,7 +217,7 @@ class Drafts:
                 if database_bytes(session) > max(before, MEMBER_LIMITS[DB_NAME]):
                     raise StorageError("Database exceeds the backup limit.")
         except SQLAlchemyError:
-            raise StorageError("Write failed. Reload before retrying.") from None
+            raise StorageError("Write failed. Check database space and try again.") from None
 
     def page(self, after=None, *, previous=False):
         with self.database.transaction() as session:
@@ -274,8 +278,12 @@ class Drafts:
                 func.length(PhotoDraft.payload) <= MAX_BYTES,
             )
         )
-        if row is None or revision is not None and row.revision != revision:
-            raise Conflict("Draft changed or missing. Check Presentations.")
+        if row is None:
+            raise Unavailable(
+                "This draft is no longer available. Check Drafts and saved presentations."
+            )
+        if revision is not None and row.revision != revision:
+            raise Conflict("Draft changed. Compare with the latest version.")
         summary = Summary(row.id, row.revision, row.name, row.modified_ns)
         return self._snapshot(session, summary, decode(row.name, row.payload))
 

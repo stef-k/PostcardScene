@@ -8,7 +8,13 @@ from flask import flash, render_template, request, url_for
 
 from postcardscene import guided_photos as guided
 from postcardscene.photo_client import PhotoClient, photos
-from postcardscene.photo_drafts import Conflict, StorageError, approved, copy_name
+from postcardscene.photo_drafts import (
+    Conflict,
+    StorageError,
+    Unavailable,
+    approved,
+    copy_name,
+)
 from postcardscene.photo_groups import Folder, Group, mounted_conflicts
 from postcardscene.photo_overlap import Binding, Comparison, GroupFailure, effective
 from postcardscene.presentations import ConfirmationError
@@ -208,7 +214,9 @@ def operation(book, draft, action):
             request.form.get("proof"),
             as_copy=request.form.get("intent") == "copy",
         )
-        flash("Saved inactive. The selection has not changed.")
+        flash(
+            "Saved inactive. The draft was removed. The frame selection is unchanged."
+        )
         if low:
             flash("Database space is low. Free space soon.")
         return dict(url=url_for("presentations.review", identity=identity))
@@ -241,7 +249,9 @@ def editor(book, identity):
             draft = book.load(session, identity, request.form["revision"])
         return operation(book, draft, request.form["action"])
     except Conflict as exc:
-        return dict(error=str(exc), conflict=True), 409
+        return dict(
+            error=str(exc), conflict=True, unavailable=isinstance(exc, Unavailable)
+        ), 409
     except StorageError as exc:
         return dict(error=str(exc), storage=True), 503
     except GroupFailure as exc:

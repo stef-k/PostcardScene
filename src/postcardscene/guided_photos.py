@@ -126,7 +126,7 @@ def _verified(book, expected, content, rows, *, valid=None, convert=False):
         if blocked or stale:
             raise _Changed(blocked, valid)
         if draft.content != content:
-            raise Conflict("Draft changed. Reload it.")
+            raise Conflict("Draft changed. Compare with the latest version.")
         yield session, owner, warning
 
 

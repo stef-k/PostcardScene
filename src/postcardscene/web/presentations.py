@@ -171,14 +171,23 @@ def manage():
             if book.rename(summary, request.form["name"]).low_space:
                 flash("Database space is low. Free space soon.")
         elif action == "delete":
+            anchor = cursor()
             book.delete(summary)
+            flash(
+                "Draft deleted. Saved presentations and original photos are unchanged.",
+                "draft-deleted",
+            )
             following = request.form.get("next", "")
             focus = "draft-" + following if TOKEN.fullmatch(following) else "create"
-            anchor = cursor()
-            return redirect(url_for(".index", _anchor=focus, **page_params(anchor)))
+            destination = url_for(".index", _anchor=focus, **page_params(anchor))
+            if request.accept_mimetypes.best == "application/json":
+                return dict(url=destination)
+            return redirect(destination)
         else:
             abort(400)
     except ValueError as exc:
+        if action == "delete" and request.accept_mimetypes.best == "application/json":
+            return dict(error=str(exc)), 409
         return manager(book, str(exc)), 409
     return redirect(url_for(".index", _anchor="draft-" + summary.id))
 

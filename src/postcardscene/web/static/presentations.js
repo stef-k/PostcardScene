@@ -13,3 +13,77 @@ for (const form of document.querySelectorAll("main form")) {
     form.ariaBusy = "true";
   });
 }
+
+function reveal(message, target = message) {
+  target.focus({preventScroll: true});
+  message.scrollIntoView({block: "center", behavior: "instant"});
+}
+
+// History traversal restores scroll after pageshow, including on a fresh GET.
+window.addEventListener("pageshow", () => {
+  for (const form of document.querySelectorAll("main form")) form.ariaBusy = "false";
+  requestAnimationFrame(() => {
+    const feedback = document.querySelector("#recovery:not([hidden]), [data-outcome]");
+    if (feedback) return reveal(feedback);
+    const deleted = document.getElementById("deleted");
+    if (!deleted) return;
+    const target = document.querySelector("a[id^=draft-]:target, #create:target") ||
+      document.getElementById("create") || document.getElementById("drafts");
+    target.before(deleted);
+    deleted.classList.add("w-100");
+    target.setAttribute("aria-describedby", deleted.id);
+    reveal(deleted, target);
+  });
+});
+
+// Keep a lost deletion reply in the manager instead of a browser POST error.
+for (const button of document.querySelectorAll("button[value=delete]")) {
+  const form = button.form;
+  form.addEventListener("submit", async event => {
+    if (event.submitter !== button || event.defaultPrevented) return;
+    event.preventDefault();
+    const recovery = document.getElementById("recovery");
+    const body = new FormData(form, button);
+    const draft = form.querySelector("a[id^=draft-]");
+    const controller = new AbortController();
+    window.addEventListener("pagehide", () => controller.abort(), {once: true});
+    try {
+      const response = await fetch(form.action, {
+        method: "POST", body, headers: {Accept: "application/json"},
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (response.ok && result.url) return location.assign(result.url);
+      if (!result.error) throw new Error("Unconfirmed deletion");
+      recovery.textContent = result.error + " Check the latest drafts before trying again.";
+      form.ariaBusy = "false";
+    } catch {
+      if (controller.signal.aborted) return;
+      body.set("action", "status");
+      let detail = "Couldn’t check the draft.";
+      try {
+        const check = await fetch(draft.href, {
+          method: "POST", body,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+        });
+        const state = await check.json();
+        if (state.revision === body.get("revision")) detail = "The draft still matched at last check.";
+        else if (state.conflict) detail = state.error;
+      } catch {
+        // The check itself may be unavailable.
+      }
+      if (controller.signal.aborted) return;
+      recovery.textContent = "Couldn’t confirm deletion. " + detail +
+        " Check Drafts and saved presentations before trying again.";
+      const link = document.createElement("a");
+      link.href = new URL(form.action).pathname;
+      link.textContent = " Check Presentations";
+      recovery.append(link);
+      button.disabled = true;
+      form.ariaBusy = "false";
+    }
+    recovery.hidden = false;
+    reveal(recovery);
+  });
+}

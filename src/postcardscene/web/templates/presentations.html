@@ -20,8 +20,10 @@
 {% endmacro %}
 {% block content %}
 <h1>Presentations</h1>
-{% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
-{% if error %}<p role="alert" class="alert alert-warning">{{ error }} Check the latest drafts before trying again.</p>{% endif %}
+{% for category,message in get_flashed_messages(with_categories=true) %}
+<p role="status" tabindex="-1" {% if category=='draft-deleted' %}id="deleted"{% endif %}>{{ message }}</p>
+{% endfor %}
+<p id="recovery" role="alert" class="alert alert-warning" tabindex="-1" {% if not error %}hidden{% endif %}>{{ error or '' }}</p>
 {% if not roots %}
 <p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a></p>
 {% else %}
