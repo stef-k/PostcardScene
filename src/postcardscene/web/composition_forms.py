@@ -62,3 +62,23 @@ def database_error(error):
     # Login's DB lookup can fail too; do not invoke its context processor again.
     template = current_app.jinja_env.get_template("composition_error.html")
     return template.render(url_for=url_for), 503
+
+
+def readable_scene(scene):
+    """Only offer choices with a usable name and valid Scene timing."""
+    seconds = scene.duration_seconds
+    return (
+        isinstance(scene.name, str)
+        and 1 <= len(scene.name.strip()) <= 128
+        and (seconds is None or (type(seconds) is int and 1 <= seconds <= 86400))
+    )
+
+
+def scene_label(scene):
+    """Match current inventory references even when names and timing coincide."""
+    if not readable_scene(scene):
+        return f"Scene {scene.id} · Details unavailable"
+    seconds = scene.duration_seconds
+    timing = f"{seconds} seconds" if seconds is not None else "Default timing"
+    state = "" if scene.enabled else "Disabled · "
+    return f"Scene {scene.id} · {state}{scene.name} · {timing}"

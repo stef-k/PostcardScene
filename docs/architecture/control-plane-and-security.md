@@ -11,6 +11,11 @@ Filesystem authority is in [Composition and catalog](composition-and-catalog.md#
 
 The web interface should provide purpose-built management pages rather than expose raw database structures.
 
+The default HTTP request body limit is 128 KiB to accommodate signed Scene
+choices in long Sequences. Explicit `MAX_CONTENT_LENGTH` settings override
+this default. Only the guided photo editor POST sets its own 480 KiB limit
+before CSRF parsing. Operation-specific bounds still apply.
+
 Expected areas include:
 
 ```text
@@ -124,7 +129,15 @@ action. Carry the original proof through ordering and error redisplays.
 Recheck the owner, instance, configuration and selection under the SQLite
 writer before replacing occurrences. A current review permits deliberate
 edits even when selected. Refuse stale edits without renewing authority.
-Only the initial review offers separate saved deletion controls.
+Use that same verified snapshot to warn about changes to a selected show.
+For creation and editing, sign each offered single Scene and its stored
+placements, Widgets, photo selections and Sources for this login. Recheck
+chosen configurations under the writer before replacing memberships.
+Scene IDs can be reused. Identical stored graphs cannot be distinguished.
+Keep rejected values visible outside the valid options even if the old
+configuration returns. Only an explicit choice can replace them.
+Only the initial review offers separate saved deletion controls. After a
+refusal, direct users to review the current entry in the originating inventory.
 
 Settings exposes explicit active Sequence/Idle and fallback dwell through
 separate POST/CSRF forms using #87 typed setters. Both saved deletion forms
@@ -147,9 +160,8 @@ See [operations](../operations/runtime.md#weekly-schedule-and-temporary-override
 ## Remote photo setup (#235)
 
 Authenticated Presentations forms submit one bounded delta at a time.
-Only the editor POST allows 480 KiB. Preserve acknowledged choices on
-rejection. Browse, sample, save
-and confirmation use POST. The web UID never opens media. It asks RuntimeHost
+Preserve acknowledged choices on rejection. Browse, sample, save and
+confirmation use POST. The web UID never opens media. It asks RuntimeHost
 through a separate private `/run/postcardscene/photos.sock` with the same
 directory, socket modes, peer credentials and stale endpoint checks as #113.
 The panel protocol stays unchanged. Each photo seqpacket exchange carries

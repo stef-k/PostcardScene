@@ -11,6 +11,7 @@ from postcardscene.web.composition_forms import (
     choice_label,
     database,
     database_error,
+    scene_label,
 )
 
 scenes = Blueprint("scenes", __name__, url_prefix="/scenes")
@@ -34,10 +35,9 @@ def index():
         rows = [
             dict(
                 id=scene.id,
-                name=scene.name,
+                name=scene_label(scene),
                 layout=scene.layout,
                 enabled=scene.enabled,
-                duration_seconds=scene.duration_seconds,
             )
             for scene in d.list_scenes(session)
         ]

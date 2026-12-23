@@ -9,11 +9,9 @@ from postcardscene import domain as d
 from postcardscene.settings import read_playback_settings
 
 
-def _dependencies(session, identity):
+def _dependencies(session, scenes):
     # Traverse each shared dependency once, even for repeated occurrences.
-    member = d.SequenceMembership
     placement = d.ScenePlacement
-    scenes = select(member.scene_id).where(member.sequence_id == identity)
     widgets = select(placement.widget_id).where(placement.scene_id.in_(scenes))
     sources = select(d.Widget.source_id).where(d.Widget.id.in_(widgets))
     missing_widget = widgets.where(placement.widget_id.not_in(select(d.Widget.id)))
@@ -73,13 +71,8 @@ def saved_baseline(session, identity):
     selection = selection_identity(session)
     digest = hashlib.sha256()
 
-    def record(*values):
-        line = json.dumps(
-            values, sort_keys=True, separators=(",", ":"), allow_nan=False
-        )
-        digest.update((line + "\n").encode("ascii"))
-
-    record(
+    _record(
+        digest,
         1,
         target.id,
         target.instance,
@@ -114,9 +107,29 @@ def saved_baseline(session, identity):
             if override is None and duration is None and not video
             else None
         )
-        record("occurrence", key, position, scene, override, inherited)
-    for model, condition, order in _dependencies(session, identity):
+        _record(digest, "occurrence", key, position, scene, override, inherited)
+    scenes = select(member.scene_id).where(member.sequence_id == identity)
+    _record_dependencies(session, digest, scenes)
+    return target.id, target.instance, digest.hexdigest()
+
+
+def scene_fingerprint(session, identity):
+    """Cover one candidate and its stored graph, independent of membership."""
+    placements = d.list_scene_placements(session, identity)
+    if [(row.position, row.region) for row in placements] != [(0, "main")]:
+        raise d.DomainError("Missing or unsupported single Scene placement.")
+    digest = hashlib.sha256()
+    _record_dependencies(session, digest, [identity])
+    return digest.hexdigest()
+
+
+def _record(digest, *values):
+    line = json.dumps(values, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    digest.update((line + "\n").encode("ascii"))
+
+
+def _record_dependencies(session, digest, scenes):
+    for model, condition, order in _dependencies(session, scenes):
         rows = select(model.__table__).where(condition).order_by(*order)
         for row in session.execute(rows).mappings():
-            record(model.__tablename__, dict(row))
-    return target.id, target.instance, digest.hexdigest()
+            _record(digest, model.__tablename__, dict(row))

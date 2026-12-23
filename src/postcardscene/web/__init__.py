@@ -47,7 +47,7 @@ def create_app(
         SESSION_COOKIE_DOMAIN=None,
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
         SESSION_REFRESH_EACH_REQUEST=False,
-        MAX_CONTENT_LENGTH=16 * 1024,
+        MAX_CONTENT_LENGTH=128 * 1024,
     )
     app.config.from_mapping(
         load_operator_config() if operator_config is None else operator_config

@@ -4,5 +4,10 @@
 {% block content %}
 <h1 role="alert" tabindex="-1" autofocus>Nothing was deleted.</h1>
 {% if selected %}{{ protection() }}{% else %}<p>{{ reason }}</p>{% endif %}
+{% if destination == 'sequences.index' %}
+<p>Return to Sequences. If the Sequence is still listed, choose Edit, review its current details and choose Delete again if available.</p>
+{% else %}
+<p>Return to Presentations. If the saved presentation is still listed, review its current details and choose Delete again if available.</p>
+{% endif %}
 <a class="btn btn-theme" href="{{ url_for(destination) }}">Back to {{ 'Sequences' if destination == 'sequences.index' else 'Presentations' }}</a>
 {% endblock %}

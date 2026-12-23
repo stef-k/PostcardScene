@@ -84,7 +84,10 @@ def test_shared_playback_and_retry(shared, sources_ui, catalog, advanced):
     )
     assert any(line.startswith('INSERT INTO "sequence_membership"') for line in removed)
     for index in (not advanced, advanced):
-        assert "no longer exists" in remove(index).text
+        response = remove(index)
+        assert response.status_code == 409 and "no longer exists" in response.text
+        assert ("choose Edit" if index else "Return to Presentations") in response.text
+        assert "delete_proof" not in response.text
         assert state(db) == after
     assert step(planner).media[0][1] == "second.jpg"
     assert all(path.read_bytes() == data for path, data in photos.items())
