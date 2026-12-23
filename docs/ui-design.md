@@ -154,7 +154,9 @@ from the proposed name. For inactive saved presentations, both interfaces
 confirm the stored name and reference. Guided deletion explains that original
 photos and videos, other presentations and drafts stay. Advanced can also
 name the retained dependencies.
-Cancel returns focus without resetting Advanced edits. A stale confirmation
+Without scripts, the open Delete summary becomes Cancel. With scripts,
+Cancel is the first button in the confirmation. Both keep focus on or
+return it to the summary without resetting Advanced edits. A stale confirmation
 requires fresh review. For a selected presentation link to Settings to switch
 or choose Idle first. Pause and Sleep leave the selection in place.
 

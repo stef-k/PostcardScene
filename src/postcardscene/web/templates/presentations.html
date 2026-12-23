@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "saved_delete.html" import confirmation, protection %}
+{% from "saved_delete.html" import confirmation, delete_toggle, protection %}
 {% block title %}Presentations{% endblock %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
 {% macro saved(row) %}
@@ -62,9 +62,9 @@
       <button class="btn btn-primary" name="action" value="rename" aria-label="Apply rename to {{ title }}">Apply</button>
       <button type="button" class="btn btn-theme">Cancel</button>
     </details>
-    <details><summary class="btn btn-theme" aria-label="Delete {{ title }}">Delete</summary>
+    <details>{{ delete_toggle(title) }}
       <p class="my-2">Delete “{{ title }}”? Saved presentations and original photos will stay.</p>
-      <button type="button" class="btn btn-theme">Cancel</button>
+      <button type="button" hidden class="btn btn-theme">Cancel</button>
       <button class="btn btn-danger" name="action" value="delete" aria-label="Delete draft {{ title }}">Delete draft</button>
     </details>
   </form>

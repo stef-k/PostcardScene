@@ -1,5 +1,7 @@
 """Guided draft failure and navigation outcomes in real Chrome."""
 
+import re
+
 from test_photo_recovery import (
     browser,
     draft,
@@ -24,6 +26,7 @@ from test_photo_recovery import (
 from test_photo_recovery import (
     scheduled_host as scheduled_host,
 )
+from test_presentations import save, show
 
 
 def test_failed_add_then_remove(page, journey):
@@ -90,7 +93,7 @@ def test_consumption_back_and_delete(page, journey):
     browser.expect(recovery).to_be_focused()
     browser.expect(recovery).to_be_in_viewport(ratio=1)
     assert "no longer available" in recovery.inner_text()
-    page.locator("summary[aria-label^=Delete]").first.press("Enter")
+    page.locator("summary.delete-toggle").first.press("Enter")
     page.locator("[value=delete]").first.press("Enter")
     browser.expect(page.locator("#deleted")).to_be_in_viewport(ratio=1)
     target = page.locator("a[id^=draft-]").first
@@ -109,9 +112,60 @@ def test_delete_without_scripts(page, journey):
     ).new_page()
     plain.goto(page.url + "presentations")
     resume = plain.locator("a[id^=draft-]").nth(7).get_attribute("id")
-    plain.locator("summary[aria-label^=Delete]").nth(6).press("Enter")
+    plain.locator("summary.delete-toggle").nth(6).press("Enter")
     plain.locator("[value=delete]").nth(6).press("Enter")
     target = plain.locator("#" + resume)
     browser.expect(target).to_have_attribute("aria-describedby", "deleted")
     browser.expect(target).to_be_in_viewport(ratio=1)
     browser.expect(plain.locator("#deleted")).to_be_in_viewport(ratio=1)
+
+
+def cancel_delete(tab, panel, scripted):
+    summary = panel.locator("summary")
+    confirm = panel.locator("button[aria-label^=Delete]")
+    for key in ("Enter", "Space"):
+        browser.expect(summary).to_have_accessible_name(re.compile("^Delete "))
+        summary.press(key)
+        browser.expect(confirm).to_be_visible()
+        if scripted:
+            tab.keyboard.press("Tab")
+            browser.expect(panel.get_by_text("Cancel", exact=True)).to_be_focused()
+        else:
+            browser.expect(summary).to_be_focused()
+            browser.expect(summary).to_have_accessible_name(re.compile("^Cancel "))
+        tab.keyboard.press("Tab")
+        browser.expect(confirm).to_be_focused()
+        tab.keyboard.press("Shift+Tab")
+        tab.keyboard.press(key)
+        browser.expect(confirm).to_be_hidden()
+        browser.expect(summary).to_be_focused()
+        tab.keyboard.press("Tab")
+        browser.expect(confirm).not_to_be_focused()
+
+
+def test_cancel_deletion(page, journey):
+    client, post, _, _, _, first, second = journey
+    show(client, post, save(post, draft(first)))
+    target = save(post, draft(second)).split("/")[-1]
+    start(post)
+    posts = []
+    for scripted in (False, True):
+        tab = page.context.browser.new_context(
+            java_script_enabled=scripted, storage_state=page.context.storage_state()
+        ).new_page()
+        tab.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+        for width in (320, 1366):
+            tab.set_viewport_size({"width": width, "height": 720})
+            tab.goto(page.url + "presentations")
+            panels = tab.locator("details:has(button[aria-label^=Delete])")
+            browser.expect(panels).to_have_count(2)
+            for panel in panels.all():
+                cancel_delete(tab, panel, scripted)
+            tab.goto(page.url + f"sequences/{target}/edit")
+            tab.fill("#name", "Unsaved")
+            cancel_delete(
+                tab, tab.locator("details:has(button[aria-label^=Delete])"), scripted
+            )
+            assert tab.input_value("#name") == "Unsaved"
+            assert not posts
+        tab.context.close()
