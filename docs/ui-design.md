@@ -243,21 +243,35 @@ hover-only action or second mobile editor. Leave room alongside Close draft for
   immediately. Announce **Draft saved** with server time only when the latest
   change commits. An older response cannot clear newer pending input.
   A saved draft can have field errors. Explain “Fix seconds to preview”.
-- **Close draft** cancels setup and returns to Presentations after pending
-  writes finish. On error offer Stay and retry or Leave with last saved
-  changes. Warn before leaving with pending edits where possible. Closing
-  the browser can lose unacknowledged input. Never depend on an unload write.
-- Show **Changes not saved** for definite failure. Keep entered values,
-  link to invalid or excess choices and offer correction or Retry after
-  freeing space or reconnecting. For an unknown result show **Checking
-  save status** during readback. On conflict keep local input visible for
-  comparison and offer Reload latest before manual reapplication. On expired
-  login offer Sign in then Resume. If already saved or deleted, return to
-  Presentations to check the result. Never silently recreate.
-- Block Preview and Save inactive while unsynced or invalid. Allow correction
-  and autosave of unresolved choices. Disable repeat final actions during
-  submission. Announce status without stealing focus. Follow the
+- **Close draft** waits for pending writes. Failure keeps the page open.
+  **Leave** explicitly abandons pending work. Explain that leaving or
+  reloading may lose changes and warn on other exits where possible, even
+  after saving stops. Never depend on an unload write.
+- On definite rejection show **Changes not saved**. Keep the failed action
+  and subsequent input visible. **Stay and retry** submits the retained
+  operation with any explicit corrections, then continues pending work.
+  Never let another action silently replace it. Before corrective removal,
+  require Retry or **Discard all unsaved selection changes**. Discard restores
+  the acknowledged selection only. Independent settings still autosave.
+- For an uncertain result show **Checking save status** and read back the
+  authenticated revision. Offer manual retry only on a matching revision.
+  Never infer success from a changed revision or replay an uncertain write.
+- Stop on stale authority, expiry or unverifiable state. Keep local values
+  readable and copyable, disable editing and offer a separate tab for
+  comparison and manual reapplication. On expiry offer Sign in then Resume.
+  Reject obsolete responses after edits, logout, deletion or page retirement.
+- Block Preview and both saves while pending, failed, stopped or invalid.
+  Require a fresh successful Preview after changes or a failed save.
+  Announce routine status without stealing focus. Follow the
   [draft recovery rules](architecture/control-plane-and-security.md#guided-draft-lifetime-246).
+
+Acknowledge confirmed conversion and draft removal together. Confirm draft
+deletion separately and explain what remains. A missing draft alone proves
+neither outcome. Direct users to Drafts and saved presentations without
+recreating work. Distinguish an unavailable check from an unavailable draft.
+Reveal recovery feedback and move keyboard focus to it after navigation,
+including Back and restored scroll. Keep deletion feedback beside the next
+focused action.
 
 After restore, stop pending submissions and require sign-in and Resume.
 Explain “The backup restored an earlier snapshot. Check what was saved
