@@ -70,6 +70,10 @@ class Conflict(d.DomainError):
     """Stop pending writes and reload current authority."""
 
 
+class Revoked(Conflict):
+    """The login was revoked after request authentication."""
+
+
 class Unavailable(Conflict):
     """No readable draft is available to this owner."""
 
@@ -201,7 +205,7 @@ class Drafts:
             select(Administrator.id).where(Administrator.session_id == self.login)
         )
         if identity is None:
-            raise Conflict("Sign in again.")
+            raise Revoked("Sign in again.")
         return identity
 
     @contextmanager
@@ -217,7 +221,7 @@ class Drafts:
                 if database_bytes(session) > max(before, MEMBER_LIMITS[DB_NAME]):
                     raise StorageError("Database exceeds the backup limit.")
         except SQLAlchemyError:
-            raise StorageError("Write failed. Check database space and try again.") from None
+            raise StorageError("Write failed. Check database health.") from None
 
     def page(self, after=None, *, previous=False):
         with self.database.transaction() as session:

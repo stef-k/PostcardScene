@@ -10,6 +10,7 @@ from postcardscene import guided_photos as guided
 from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_drafts import (
     Conflict,
+    Revoked,
     StorageError,
     Unavailable,
     approved,
@@ -248,6 +249,8 @@ def editor(book, identity):
         with book.database.transaction() as session:
             draft = book.load(session, identity, request.form["revision"])
         return operation(book, draft, request.form["action"])
+    except Revoked as exc:
+        return dict(error=str(exc), expired=True), 401
     except Conflict as exc:
         return dict(
             error=str(exc), conflict=True, unavailable=isinstance(exc, Unavailable)
