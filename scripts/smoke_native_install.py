@@ -26,6 +26,7 @@ PYTHON = "/opt/postcardscene/venv/bin/python"
 STATE = Path("/var/lib/postcardscene")
 KEY = Path("/var/lib/postcardscene-web/session.key")
 SOCKET = Path("/run/postcardscene/panel-control.sock")
+VISIT = SOCKET.with_name("visit.sock")
 DEVICE = Path("/run/postcardscene-device-smoke")
 
 
@@ -41,15 +42,34 @@ def worker(action):
     if action == "doctor":
         doctor_layout()
     elif action == "socket":
+        from postcardscene.runtime.local_visit import LocalVisit
+
         server = PanelControl(None, Event())
+        visit = LocalVisit(Event(), VISIT, Database(database), directory_owner=server)
         server.start()
         try:
+            visit.start()
+            os.write(int(sys.argv[3]), visit.proof.encode())
             print("ready", flush=True)
             input()
+            assert visit.retire()
         finally:
+            visit.stop()
             server.stop()
     elif action == "web-access":
+        from postcardscene.web.local_visit import PREFIX, PROOF, mount_local
+        from postcardscene.web.server import production_app
+
         assert len(read_secret(KEY)) == 32
+        app, _ = production_app(
+            dict(TRUSTED_HOSTS=["localhost"], SERVER_NAME="localhost:8080")
+        )
+        mount_local(app, VISIT)
+        browser = app.test_client()
+        assert browser.get("/local/login").status_code == 403
+        browser.set_cookie(PROOF, os.read(int(sys.argv[3]), 64).decode(), path=PREFIX)
+        assert browser.get("/local/login").status_code == 200
+        assert browser.get("/local/settings").location.startswith("/local/login")
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
             client.settimeout(2)
             client.connect(str(SOCKET))
@@ -58,6 +78,7 @@ def worker(action):
             assert response["version"] == 3 and response["outcome"] == "unavailable"
         for operation in (
             lambda: SOCKET.unlink(),
+            lambda: VISIT.unlink(),
             lambda: (SOCKET.parent / "foreign").write_text("forbidden"),
             lambda: list(Path("/run/postcardscene-wayland").iterdir()),
             lambda: DEVICE.open("rb"),
@@ -85,10 +106,18 @@ def denied(operation):
     raise AssertionError("Unexpected cross-UID authority")
 
 
-def child(action, user, *, hold=False):
+def child(action, user, *, hold=False, handoff=()):
     account = pwd.getpwnam(user)
     process = subprocess.Popen(
-        [PYTHON, "-I", "/opt/postcardscene-smoke.py", "worker", action],
+        [
+            PYTHON,
+            "-I",
+            "/opt/postcardscene-smoke.py",
+            "worker",
+            action,
+            *map(str, handoff),
+        ],
+        pass_fds=handoff,
         user=account.pw_uid,
         group=account.pw_gid,
         extra_groups=[],
@@ -139,12 +168,20 @@ def permissions(runtime, web, shared):
     assert KEY.stat().st_uid == web and stat.S_IMODE(KEY.stat().st_mode) == 0o600
     assert os.getgrouplist("postcardscene-web", shared) == [shared]
     child("runtime-private", "postcardscene")
-    server = child("socket", "postcardscene", hold=True)
+    reader, writer = os.pipe()
     try:
-        assert stat.S_IMODE(SOCKET.stat().st_mode) == 0o660
-        child("web-access", "postcardscene-web")
+        server = child("socket", "postcardscene", hold=True, handoff=(writer,))
+        try:
+            for endpoint in (SOCKET, VISIT):
+                info = endpoint.stat()
+                assert stat.S_IMODE(info.st_mode) == 0o660
+                assert (info.st_uid, info.st_gid) == (runtime, shared)
+            child("web-access", "postcardscene-web", handoff=(reader,))
+        finally:
+            release_child(server)
     finally:
-        release_child(server)
+        os.close(reader)
+        os.close(writer)
 
 
 def doctor_layout():
