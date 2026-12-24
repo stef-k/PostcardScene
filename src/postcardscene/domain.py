@@ -17,6 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     delete,
     event,
+    func,
     select,
     text,
 )
@@ -200,9 +201,25 @@ def _validate_source_id(session, source_id):
         get_source(session, source_id)
 
 
+def _next_dependency_id(session, primary_key, reference):
+    """Skip dangling composition references under the caller's SQLite writer."""
+    highest = session.scalar(select(func.max(primary_key))) or 0
+    candidate = max(1, highest + 1)
+    # Both reference columns are indexed. Only consecutive IDs block allocation.
+    reserved = (
+        select(reference).where(reference >= candidate).distinct().order_by(reference)
+    )
+    for identity in session.scalars(reserved):
+        if identity != candidate:
+            break
+        candidate += 1
+    return candidate
+
+
 def create_source(session, *, name, kind, configuration, enabled=True):
+    fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = Source(
-        **_validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
+        id=_next_dependency_id(session, Source.id, Widget.source_id), **fields
     )
     session.add(source)
     session.flush()
@@ -239,7 +256,8 @@ def update_source(session, source_id, *, name, kind, configuration, enabled):
 def create_widget(session, *, name, kind, configuration, enabled=True, source_id=None):
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
     _validate_source_id(session, source_id)
-    widget = Widget(**fields, source_id=source_id)
+    identity = _next_dependency_id(session, Widget.id, ScenePlacement.widget_id)
+    widget = Widget(id=identity, **fields, source_id=source_id)
     session.add(widget)
     session.flush()
     return widget
