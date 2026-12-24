@@ -107,7 +107,7 @@ def get_timezone(database) -> str:
 
 def set_timezone(database, value: str) -> None:
     validate_timezone(value)
-    with database.transaction() as session:
+    with database.transaction(write=True) as session:
         settings = session.get(ApplicationSettings, 1)
         if settings is None:
             raise DatabaseError("Application settings row is missing.")

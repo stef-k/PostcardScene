@@ -2,7 +2,6 @@
 
 import secrets
 import select
-import socket
 from threading import Lock
 from time import monotonic
 

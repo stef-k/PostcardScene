@@ -1,0 +1,290 @@
+"""Internal #239 mount over the real control app, SQLite and seqpacket listener."""
+
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from threading import Event
+
+import pytest
+from sqlalchemy import event
+from test_guided_photos import direct
+from test_photo_setup import listener as listener
+from test_presentations import field
+from test_runtime_schedule import wait_for
+from test_saved_configuration import shared as shared
+from test_web_server import FORWARDED, boundary
+
+from postcardscene.accounts import set_password
+from postcardscene.runtime.local_visit import LocalVisit
+from postcardscene.settings import (
+    get_playback_settings,
+    get_timezone,
+    set_active_sequence,
+)
+from postcardscene.web.local_origin import local_origin
+from postcardscene.web.local_visit import (
+    LOCAL,
+    PREFIX,
+    PROOF,
+    VisitDatabase,
+    VisitRequest,
+    mount_local,
+)
+from postcardscene.web.server import production_app
+
+
+def browser(app, visit):
+    client = app.test_client()
+    client.set_cookie(PROOF, visit.proof, path=PREFIX)
+    return client
+
+
+def login(client, password="sources test password"):
+    page = client.get("/local/login")
+    assert 'action="/local/login"' in page.text
+    return client.post(
+        "/local/login",
+        data=dict(
+            username="admin", password=password, csrf_token=field(page, "csrf_token")
+        ),
+    )
+
+
+@pytest.fixture
+def local(sources_ui, tmp_path):
+    _, shipped, db, _, root = sources_ui
+    app, _ = production_app(
+        dict(
+            TRUSTED_HOSTS=["localhost"],
+            SERVER_NAME="localhost:8080",
+            DATABASE_PATH=db.path,
+            MEDIA_ALLOWED_ROOTS=[str(root)],
+        )
+    )
+    directory = tmp_path / "run"
+    directory.mkdir(mode=0o700)
+    visit = LocalVisit(Event(), directory / "visit", db)
+    visit.start()
+    try:
+        assert shipped.get("/local/login").status_code == 404
+        remote = app.test_client()
+        remote.set_cookie(
+            "postcardscene_session", shipped.get_cookie("postcardscene_session").value
+        )
+        mount_local(app, visit.path)
+        client = browser(app, visit)
+        assert login(client).location == "/local/"
+        yield app, client, remote, visit
+    finally:
+        visit.stop()
+
+
+def test_visit_boundary(local):
+    app, client, remote, visit = local
+    assert client.get("/local/settings").status_code == 200
+    assert client.get("/").status_code == 302
+    assert app.test_client().get("/local/login").status_code == 403
+    assert remote.get("/local/").status_code == 403
+    cookie = client.get_cookie(LOCAL, path=PREFIX)
+    assert cookie.http_only and cookie.same_site == "Lax" and not cookie.secure
+    assert cookie.origin_only and cookie.expires is None
+    other = browser(app, visit)
+    other.set_cookie(
+        LOCAL, remote.get_cookie("postcardscene_session").value, path=PREFIX
+    )
+    assert other.get("/local/").location.startswith("/local/login")
+    other.set_cookie("postcardscene_session", cookie.value)
+    assert other.get("/").status_code == 302
+    assert other.get("/local/").status_code == 403
+    assert visit.retire()
+    assert client.get("/local/").status_code == 403
+    visit.stop()
+    assert client.get("/local/login").status_code == 403
+    assert remote.get("/settings").status_code == 200
+    replacement = LocalVisit(Event(), visit.path, visit.database)
+    replacement.start()
+    try:
+        assert client.get("/local/").status_code == 403
+        client.set_cookie(PROOF, replacement.proof, path=PREFIX)
+        assert client.get("/local/").location.startswith("/local/login")
+        replacement.deadline = 0
+        assert client.get("/local/login").status_code == 403
+    finally:
+        replacement.stop()
+
+
+def test_csrf_throttle(local):
+    app, _, _, visit = local
+    client = browser(app, visit)
+    assert client.post("/local/login").status_code == 400
+    for _ in range(5):
+        assert login(client, "incorrect").status_code == 401
+    assert login(client).status_code == 429
+
+
+def test_logout_retry_and_reset(local):
+    app, client, remote, visit = local
+    db = visit.database
+    app.extensions["postcardscene.database"] = VisitDatabase(db.path, timeout=0.15)
+    csrf = field(client.get("/local/"), "csrf_token")
+    with closing(sqlite3.connect(db.path)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        failure = client.post("/local/logout", data=dict(csrf_token=csrf))
+        assert failure.status_code == 503 and "may still be signed in" in failure.text
+        assert 'action="/local/logout"' in failure.text
+    assert client.get("/local/").status_code == remote.get("/").status_code == 200
+    assert (
+        client.post("/local/logout", data=dict(csrf_token=csrf)).location
+        == "/local/login"
+    )
+    assert remote.get("/").status_code == 302
+    assert login(client).location == "/local/"
+    set_password(db, "admin", "replacement password")
+    assert client.get("/local/").location.startswith("/local/login")
+
+
+@pytest.mark.parametrize("queued", [True, False])
+def test_retirement_orders(local, queued):
+    app, client, remote, visit = local
+    db = visit.database
+    entered, release = Event(), Event()
+    csrf = field(client.get("/local/"), "csrf_token")
+    engine = app.extensions["postcardscene.database"].engine
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def suspend(conn, cursor, sql, *args):
+        if queued and sql == "BEGIN IMMEDIATE":
+            entered.set()
+        if not queued and sql.startswith("UPDATE application_settings"):
+            entered.set()
+            assert release.wait(5)
+
+    with ThreadPoolExecutor(1) as pool, closing(sqlite3.connect(db.path)) as writer:
+        if queued:
+            writer.execute("BEGIN IMMEDIATE")
+        pending = pool.submit(
+            client.post,
+            "/local/settings",
+            data=dict(csrf_token=csrf, timezone="Europe/Athens"),
+        )
+        try:
+            assert entered.wait(3)
+            assert not visit.retire()
+            assert client.get("/local/login").status_code == 403
+            visit.stop()
+            with pytest.raises(RuntimeError, match="unconfirmed"):
+                LocalVisit(Event(), visit.path, db).start()
+        finally:
+            writer.rollback()
+            release.set()
+        response = pending.result(3)
+    assert visit.retire()
+    assert get_timezone(db) == ("UTC" if queued else "Europe/Athens")
+    assert response.status_code == 403
+    assert remote.get("/").status_code == 200
+
+
+def test_control_origin(local):
+    _, _, _, visit = local
+    assert (
+        local_origin(dict(TRUSTED_HOSTS=["localhost", "127.0.0.1"]))
+        == "http://127.0.0.1:8080"
+    )
+    lan = dict(
+        TRUSTED_HOSTS=[".example"],
+        WEB_BIND_HOST="0.0.0.0",
+        WEB_ALLOW_INSECURE_REMOTE_HTTP=True,
+    )
+    with pytest.raises(ValueError):
+        local_origin(lan)
+    assert (
+        local_origin(dict(lan, WEB_LOCAL_ORIGIN="http://control.example:8080/"))
+        == "http://control.example:8080"
+    )
+    for bad in (
+        "http://control.example",
+        "http://other:8080",
+        "http://user@control.example:8080",
+        "http://control.example:8080/?",
+    ):
+        with pytest.raises(ValueError):
+            local_origin(dict(lan, WEB_LOCAL_ORIGIN=bad))
+    with boundary("reverse_proxy_https") as (client, app):
+        with pytest.raises(ValueError):
+            local_origin(app.config)
+        app.config["WEB_LOCAL_ORIGIN"] = "https://control.example"
+        mount_local(app, visit.path)
+        client.set_cookie(PROOF, visit.proof, path=PREFIX)
+        peer = dict(REMOTE_ADDR="127.0.0.1")
+        for headers in (
+            {},
+            dict(FORWARDED, **{"X-Forwarded-Host": "other.example"}),
+            dict(FORWARDED, **{"X-Forwarded-Proto": "http"}),
+        ):
+            assert (
+                client.get(
+                    "/local/login", headers=headers, environ_overrides=peer
+                ).status_code
+                == 403
+            )
+        page = client.get("/local/login", headers=FORWARDED, environ_overrides=peer)
+        assert page.status_code == 200
+        cookie = page.headers["Set-Cookie"]
+        assert all(
+            attr in cookie
+            for attr in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/local")
+        )
+        assert visit.proof not in page.text + cookie
+
+
+@pytest.mark.parametrize("loss", ["before", "after", "none", "rollback"])
+def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
+    app, client, _, visit = local
+    db = visit.database
+    direct(catalog)
+    path = f"/local/presentations/{shared[0]}"
+    page = client.get(path)
+    data = {name: field(page, name) for name in ("csrf_token", "confirm")}
+    report = VisitRequest.report
+
+    def interrupt(self, packet):
+        if packet == b"show" and loss == "rollback":
+            set_active_sequence(db, shared[0])
+        if packet == b"committed" and loss == "after":
+            self.peer.close()
+            set_active_sequence(db, None)
+        report(self, packet)
+
+    monkeypatch.setattr(VisitRequest, "report", interrupt)
+    if loss == "before":
+        from flask import request
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from postcardscene.web.local_visit import LEASE
+
+        @event.listens_for(
+            app.extensions["postcardscene.database"]._nowait_sessions.kw["bind"],
+            "commit",
+        )
+        def disconnect(conn):
+            request.environ[LEASE].peer.close()
+            raise SQLAlchemyError()
+
+    response = client.post(path, data=data)
+    if loss == "before":
+        assert get_playback_settings(db).active_sequence_id is None
+        set_active_sequence(db, shared[0])
+    if loss in ("before", "after"):
+        wait_for(lambda: visit.outcome == "unknown")
+        assert response.status_code in (403, 503)
+        assert client.post(path, data=data).status_code == 403
+    elif loss == "rollback":
+        assert visit.outcome == "rollback"
+        assert client.get(path).status_code == 200
+    else:
+        assert visit.outcome == "committed"
+        assert response.location == path
+        assert client.get(path).status_code == 403
+    assert get_playback_settings(db).active_sequence_id == (
+        None if loss == "after" else shared[0]
+    )
