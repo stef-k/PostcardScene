@@ -126,7 +126,8 @@ class VisitSessions(SecureCookieSessionInterface):
 def _proof(req, config, origin):
     cookies = req.cookies
     if (
-        req.host_url != origin + "/"
+        not req.environ.get("HTTP_HOST")
+        or req.host_url != origin + "/"
         or config["SESSION_COOKIE_NAME"] in cookies
         or config.get("REMEMBER_COOKIE_NAME", "remember_token") in cookies
         or len(cookies.getlist(LOCAL)) > 1

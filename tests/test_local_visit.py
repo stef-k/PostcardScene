@@ -115,6 +115,32 @@ def test_visit_boundary(local):
         replacement.stop()
 
 
+def test_stale_login_cannot_publish_across_visits(local, monkeypatch):
+    from postcardscene.web import auth
+
+    app, _, _, visit = local
+    client = browser(app, visit)
+    authenticate = auth.authenticate
+    replacement = LocalVisit(Event(), visit.path, visit.database)
+
+    def switch_visit(*args):
+        identity = authenticate(*args)
+        assert visit.retire()
+        visit.stop()
+        replacement.start()
+        return identity
+
+    monkeypatch.setattr(auth, "authenticate", switch_visit)
+    try:
+        late = login(client)
+        assert late.status_code == 403 and "Set-Cookie" not in late.headers
+        assert (
+            browser(app, replacement).get("/local/").location.startswith("/local/login")
+        )
+    finally:
+        replacement.stop()
+
+
 def test_remote_logout_and_strong_session_protection(local):
     app, client, remote, visit = local
     assert (
@@ -210,6 +236,17 @@ def test_control_origin(local):
         local_origin(dict(TRUSTED_HOSTS=["localhost", "127.0.0.1"]))
         == "http://127.0.0.1:8080"
     )
+    with pytest.raises(ValueError):
+        local_origin(dict(TRUSTED_HOSTS=["192.0.2.1"]))
+    with pytest.raises(ValueError):
+        local_origin(
+            dict(
+                TRUSTED_HOSTS=["[::1]"],
+                WEB_BIND_HOST="::",
+                WEB_ALLOW_INSECURE_REMOTE_HTTP=True,
+                WEB_LOCAL_ORIGIN="http://[::2]:8080",
+            )
+        )
     lan = dict(
         TRUSTED_HOSTS=[".example"],
         WEB_BIND_HOST="0.0.0.0",
