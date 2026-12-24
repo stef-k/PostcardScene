@@ -6,6 +6,7 @@ from contextlib import closing
 from threading import Event
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from test_display_planner import step
 from test_guided_photos import direct, photo
 from test_photo_setup import listener as listener
@@ -62,7 +63,7 @@ def test_unrelated_save(shared, sources_ui, catalog, listener, missing, selected
     assert healthy == "/presentations/2"
     with db.transaction() as session:
         source = d.list_sources(session)[-1].id
-    CatalogRefreshWorker(db, catalog[3], Event()).consume_one()
+    assert CatalogRefreshWorker(db, catalog[3], Event()).consume_one()
     if selected:
         plan = DisplayPlanner(db).next()
         assert plan.step is None, plan.step.media
@@ -85,3 +86,35 @@ def test_unrelated_save(shared, sources_ui, catalog, listener, missing, selected
     show(client, post, healthy)
     assert step(DisplayPlanner(db)).media == ((source, "new.jpg"),)
     assert all(p.read_bytes() == data for p, data in originals.items())
+
+
+def test_contended_allocation_and_rollback(shared, catalog):
+    db, _, _, _ = catalog
+    with closing(sqlite3.connect(db.path)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("UPDATE widget SET source_id=2")
+        conn.execute("UPDATE scene_placement SET widget_id=2")
+
+    def allocate(session):
+        source = d.create_source(
+            session, name="New", kind="local_directory", configuration={}
+        )
+        widget = d.create_widget(
+            session, name="New", kind="image", configuration={}, source_id=source.id
+        )
+        return source.id, widget.id
+
+    before = state(db)
+    with pytest.raises(RuntimeError, match="abort"):
+        with db.transaction(write=True) as session:
+            assert allocate(session) == (3, 3)
+            with pytest.raises(OperationalError, match="locked"):
+                with db.transaction(write=True, nowait=True) as competing:
+                    allocate(competing)
+            raise RuntimeError("abort")
+    assert state(db) == before
+    with db.transaction(write=True) as session:
+        assert allocate(session) == (3, 3)
+    with db.transaction(write=True) as session:
+        assert allocate(session) == (4, 4)
+    assert before <= state(db)

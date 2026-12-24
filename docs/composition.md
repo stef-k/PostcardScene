@@ -94,7 +94,8 @@ preview again after the frame selection is repaired. Deliberate Idle allows savi
 
 If a saved presentation is unavailable because a Widget or Source is missing,
 ask your administrator to repair it. You can still resume drafts and work
-with other presentations. Opening **Presentations** leaves the frame selection
+with other presentations. Saving another presentation leaves the missing
+Widget or Source reference untouched. Opening **Presentations** leaves the frame selection
 and saved data unchanged.
 
 After a failed selection, **Stay and retry** keeps all pending photo choices.

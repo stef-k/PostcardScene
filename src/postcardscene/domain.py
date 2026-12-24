@@ -201,19 +201,35 @@ def _validate_source_id(session, source_id):
         get_source(session, source_id)
 
 
+def _first_gap(candidate, ordered_ids):
+    for identity in ordered_ids:
+        if type(identity) is not int or identity < candidate:
+            continue
+        if identity > candidate:
+            break
+        candidate += 1
+    return candidate
+
+
 def _next_dependency_id(session, primary_key, reference):
     """Skip dangling composition references under the caller's SQLite writer."""
     highest = session.scalar(select(func.max(primary_key))) or 0
     candidate = max(1, highest + 1)
-    # Both reference columns are indexed. Only consecutive IDs block allocation.
-    reserved = (
-        select(reference).where(reference >= candidate).distinct().order_by(reference)
-    )
-    for identity in session.scalars(reserved):
-        if identity != candidate:
-            break
-        candidate += 1
-    return candidate
+    if candidate < 2**63:
+        # Both references are indexed. Skip only consecutive reserved integers.
+        reserved = (
+            select(reference)
+            .where(reference >= candidate)
+            .distinct()
+            .order_by(reference)
+        )
+        candidate = _first_gap(candidate, session.scalars(reserved))
+        if candidate < 2**63:
+            return candidate
+
+    # At SQLite's ROWID ceiling, search gaps among both live and reserved IDs.
+    occupied = select(primary_key).union(select(reference)).order_by(primary_key)
+    return _first_gap(1, session.scalars(occupied))
 
 
 def create_source(session, *, name, kind, configuration, enabled=True):
