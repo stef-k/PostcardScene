@@ -43,7 +43,9 @@ class CatalogRefreshWorker:
         with self.database.transaction() as session:
             token = session.execute(
                 select(
-                    MediaCatalogState.source_id, MediaCatalogState.requested_generation
+                    MediaCatalogState.source_id,
+                    Source.instance,
+                    MediaCatalogState.requested_generation,
                 )
                 .join(Source)
                 .where(
@@ -55,7 +57,7 @@ class CatalogRefreshWorker:
             ).first()
         if token is None:
             return False
-        source_id, generation = token
+        source_id, instance, generation = token
         try:
             reconcile_filesystem_source(
                 self.database,
@@ -63,6 +65,7 @@ class CatalogRefreshWorker:
                 self.policy,
                 cancelled=self.stop_event.is_set,
                 request_generation=generation,
+                request_instance=instance,
             )
         except ScanCancelled:
             # Only runtime shutdown requires replay; edits already supersede
@@ -76,7 +79,7 @@ class CatalogRefreshWorker:
                 "Catalog request for Source %s was not fully ready.", source_id
             )
         with self.database.transaction(write=True) as session:
-            state = owned_catalog_state(session, source_id)
+            state = owned_catalog_state(session, source_id, instance)
             if state is not None and state.handled_request_generation < generation:
                 if state.interrupted:
                     raise RuntimeError("Catalog completion was not persisted.")

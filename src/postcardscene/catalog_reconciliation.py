@@ -3,6 +3,7 @@
 import time
 from contextlib import closing
 from copy import deepcopy
+from dataclasses import dataclass
 
 from sqlalchemy import delete, select
 
@@ -34,9 +35,20 @@ class ScanSuperseded(ScanCancelled):
     """A newer attempt owns this Source; the old attempt must stop writing."""
 
 
-def _start(database, source_id, request_generation=None):
+@dataclass(frozen=True)
+class _Scan:
+    source_id: int
+    instance: str
+    generation: int
+
+
+def _start(database, source_id, request_generation=None, request_instance=None):
     with database.transaction(write=True) as session:
         source = session.get(Source, source_id)
+        if request_instance is not None and (
+            source is None or source.instance != request_instance
+        ):
+            raise ScanSuperseded("Refresh owner changed before execution.")
         if source is None or source.kind not in (
             "local_directory",
             "mounted_directory",
@@ -56,34 +68,37 @@ def _start(database, source_id, request_generation=None):
             session.add(state)
         state.scan_generation += 1
         state.last_attempt_ns = time.time_ns()
-        return state.scan_generation, source.kind, deepcopy(source.configuration)
+        scan = _Scan(source_id, source.instance, state.scan_generation)
+        return scan, source.kind, deepcopy(source.configuration)
 
 
-def owned_catalog_state(session, source_id):
-    """Return scan authority only while the Source still exists."""
+def owned_catalog_state(session, source_id, instance):
+    """Return scan authority only for the same Source instance."""
     return session.scalar(
         select(MediaCatalogState)
         .join(Source)
-        .where(MediaCatalogState.source_id == source_id)
+        .where(MediaCatalogState.source_id == source_id, Source.instance == instance)
     )
 
 
-def _current(session, source_id, generation):
-    state = owned_catalog_state(session, source_id)
-    if state is None or state.scan_generation != generation:
+def _current(session, scan):
+    state = owned_catalog_state(session, scan.source_id, scan.instance)
+    if state is None or state.scan_generation != scan.generation:
         raise ScanSuperseded("Reconciliation was superseded.")
     return state
 
 
-def _observe(database, source_id, generation, entries):
+def _observe(database, scan, entries):
     with database.transaction(write=True) as session:
-        _current(session, source_id, generation)
+        _current(session, scan)
         for entry in entries:
             if len(entry.relative_path.encode("utf-8")) > 4096:
                 raise InvalidSource("Media identity exceeds Linux path bounds.")
-            row = get_media_item(session, source_id, entry.relative_path)
+            row = get_media_item(session, scan.source_id, entry.relative_path)
             if row is None:
-                row = MediaItem(source_id=source_id, relative_path=entry.relative_path)
+                row = MediaItem(
+                    source_id=scan.source_id, relative_path=entry.relative_path
+                )
                 session.add(row)
             changed = (row.media_type, row.size_bytes, row.mtime_ns) != (
                 entry.media_type,
@@ -93,7 +108,7 @@ def _observe(database, source_id, generation, entries):
             row.media_type = entry.media_type.value
             row.size_bytes = entry.size_bytes
             row.mtime_ns = entry.mtime_ns
-            row.seen_generation = generation
+            row.seen_generation = scan.generation
             if changed:
                 row.display_width = row.display_height = row.orientation = None
                 row.duration_ms = None
@@ -103,26 +118,26 @@ def _observe(database, source_id, generation, entries):
             session.flush()
 
 
-def _finish(database, source_id, generation, result):
+def _finish(database, scan, result):
     with database.transaction(write=True) as session:
-        state = _current(session, source_id, generation)
-        state.completed_generation = generation
+        state = _current(session, scan)
+        state.completed_generation = scan.generation
         state.last_result = result
         if result == "ready":
             state.last_success_ns = time.time_ns()
 
 
-def _remove_absent(database, source_id, generation, batch_size, cancelled):
+def _remove_absent(database, scan, batch_size, cancelled):
     while True:
         _check_cancelled(cancelled)
         with database.transaction(write=True) as session:
-            _current(session, source_id, generation)
+            _current(session, scan)
             ids = list(
                 session.scalars(
                     select(MediaItem.id)
                     .where(
-                        MediaItem.source_id == source_id,
-                        MediaItem.seen_generation != generation,
+                        MediaItem.source_id == scan.source_id,
+                        MediaItem.seen_generation != scan.generation,
                     )
                     .order_by(MediaItem.id)
                     .limit(batch_size)
@@ -133,29 +148,29 @@ def _remove_absent(database, source_id, generation, batch_size, cancelled):
             session.execute(delete(MediaItem).where(MediaItem.id.in_(ids)))
 
 
-def _presence(database, source_id, generation, entries, batch_size, cancelled):
+def _presence(database, scan, entries, batch_size, cancelled):
     batch = []
     with closing(entries):
         for entry in entries:
             _check_cancelled(cancelled)
             batch.append(entry)
             if len(batch) == batch_size:
-                _observe(database, source_id, generation, batch)
+                _observe(database, scan, batch)
                 batch.clear()
         _check_cancelled(cancelled)
         if batch:
-            _observe(database, source_id, generation, batch)
-    _remove_absent(database, source_id, generation, batch_size, cancelled)
-    _finish(database, source_id, generation, "ready")
+            _observe(database, scan, batch)
+    _remove_absent(database, scan, batch_size, cancelled)
+    _finish(database, scan, "ready")
 
 
-def _pending(database, source_id, generation, after_id, batch_size):
+def _pending(database, scan, after_id, batch_size):
     with database.transaction() as session:
-        _current(session, source_id, generation)
+        _current(session, scan)
         rows = session.scalars(
             select(MediaItem)
             .where(
-                MediaItem.source_id == source_id,
+                MediaItem.source_id == scan.source_id,
                 MediaItem.id > after_id,
                 MediaItem.media_type == "image",
                 MediaItem.metadata_status.in_(("pending", "error")),
@@ -174,10 +189,10 @@ def _pending(database, source_id, generation, after_id, batch_size):
         ]
 
 
-def _save_metadata(database, source_id, generation, result):
+def _save_metadata(database, scan, result):
     with database.transaction(write=True) as session:
-        _current(session, source_id, generation)
-        row = get_media_item(session, source_id, result.entry.relative_path)
+        _current(session, scan)
+        row = get_media_item(session, scan.source_id, result.entry.relative_path)
         if row is None or (row.media_type, row.size_bytes, row.mtime_ns) != (
             "image",
             result.entry.size_bytes,
@@ -198,8 +213,7 @@ def _local_metadata(kind, configuration, policy, entries, cancelled):
 
 def _metadata(
     database,
-    source_id,
-    generation,
+    scan,
     kind,
     configuration,
     policy,
@@ -210,7 +224,7 @@ def _metadata(
     after_id = 0
     while True:
         _check_cancelled(cancelled)
-        pending = _pending(database, source_id, generation, after_id, batch_size)
+        pending = _pending(database, scan, after_id, batch_size)
         if not pending:
             return
         after_id = pending[-1][0]
@@ -228,7 +242,7 @@ def _metadata(
         with closing(results):
             for result in results:
                 _check_cancelled(cancelled)
-                _save_metadata(database, source_id, generation, result)
+                _save_metadata(database, scan, result)
 
 
 def reconcile_filesystem_source(
@@ -238,14 +252,15 @@ def reconcile_filesystem_source(
     *,
     cancelled=None,
     request_generation=None,
+    request_instance=None,
     batch_size=100,
     metadata_batch_size=32,
     mounted_timeout_seconds=DEFAULT_MOUNT_TIMEOUT,
 ):
     """Reconcile once; caller owns cadence and serializes normal per-Source work.
 
-    request_generation optionally gates runtime work against request supersession
-    in the same transaction that captures Source authority and starts the scan.
+    The runtime passes request_instance and request_generation to verify ownership
+    and supersession in the transaction that starts the scan.
     Disabled/missing/non-filesystem Sources raise InvalidSource without mutation.
     Presence failures record handled state then propagate. Metadata worker failures
     propagate too, but retain the already committed ready presence result. Abrupt
@@ -256,7 +271,9 @@ def reconcile_filesystem_source(
     if metadata_batch_size > 64:
         raise ValueError("Metadata batch size cannot exceed 64.")
     _check_cancelled(cancelled)
-    generation, kind, configuration = _start(database, source_id, request_generation)
+    scan, kind, configuration = _start(
+        database, source_id, request_generation, request_instance
+    )
     try:
         if kind == "local_directory":
             entries = enumerate_local_directory(
@@ -269,7 +286,7 @@ def reconcile_filesystem_source(
                 cancelled=cancelled,
                 timeout_seconds=mounted_timeout_seconds,
             )
-        _presence(database, source_id, generation, entries, batch_size, cancelled)
+        _presence(database, scan, entries, batch_size, cancelled)
     except Exception as error:
         result = (
             "cancelled"
@@ -279,7 +296,7 @@ def reconcile_filesystem_source(
             else "error"
         )
         try:
-            _finish(database, source_id, generation, result)
+            _finish(database, scan, result)
         except ScanSuperseded:
             pass
         except Exception:
@@ -293,8 +310,7 @@ def reconcile_filesystem_source(
         raise EnumerationFailed("Catalog reconciliation failed.") from error
     _metadata(
         database,
-        source_id,
-        generation,
+        scan,
         kind,
         configuration,
         policy,

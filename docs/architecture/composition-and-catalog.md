@@ -737,12 +737,13 @@ transaction. It neither probes paths nor imports/calls reconciliation. The #25
 authenticated Sources UI uses this seam without scanning in a Flask request.
 
 The runtime-owned `CatalogRefreshWorker` polls the first pending request with
-an existing Source by ID using `LIMIT 1`. Recheck ownership with the scan
-generation and before acknowledgment. Leave orphaned requests untouched,
-including interrupted scans. The worker runs #30 serially off the RuntimeHost
-thread. It captures request N;
-#30 checks N against supersession in its existing start transaction before capturing
-Source authority. Success/unavailable/error consumes only N, leaving N+1 pending.
+an existing Source by ID using `LIMIT 1`. Capture its immutable instance with
+request N. The worker runs #30 serially off the RuntimeHost thread. The scan-start
+writer verifies the instance and checks N for supersession before reading folder
+authority. Each batch and completion checks the instance and scan generation.
+The acknowledgment writer also matches the captured instance so a replacement
+reusing the ID keeps its own request. Leave orphaned requests untouched,
+including interrupted scans. Success/unavailable/error consumes only N, leaving N+1 pending.
 No automatic failure retry occurs. Shutdown cancellation leaves N pending for the
 next runtime start; deletion/disable safely skips obsolete work. A database or
 infrastructure failure stops the host with error rather than silently losing the
