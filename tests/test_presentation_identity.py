@@ -1,16 +1,24 @@
 """Authenticated identification independent of names, position and edit authority."""
 
 import re
+import sqlite3
+from contextlib import closing
+from html import unescape
 
 import pytest
+from test_display_planner import step
 from test_guided_photos import direct
 from test_presentations import field
 from test_saved_configuration import shared as shared
+from test_saved_deletion import state
 
 from postcardscene import domain as d
 from postcardscene import guided_photos as guided
+from postcardscene.display_planner import DisplayPlanner
 from postcardscene.draft_snapshot import MAX_BYTES, Content, compact, encode
 from postcardscene.draft_store import PhotoDraft
+from postcardscene.photo_drafts import PAGE_SIZE
+from postcardscene.presentations import Choices, save_inactive
 from postcardscene.saved_configuration import saved_baseline
 from postcardscene.settings import select_sequence
 
@@ -203,3 +211,79 @@ def test_manager_does_not_confirm_a_suffix_as_the_original(shared, sources_ui):
     assert "Possible original · Album" in manager
     assert "Original · <strong>Album" in client.get(url).text
     assert client.get(f"/presentations/draft/{0:064x}").status_code == 409
+
+
+@pytest.mark.parametrize("missing", ["Widget", "Source"])
+def test_missing_dependency_is_local(shared, sources_ui, catalog, missing):
+    _, client, db, _, root = sources_ui
+    target, _, widget = shared
+    direct(catalog)
+    photo = root / "available.jpg"
+    original = photo.read_bytes()
+    item = (photo.name, len(original), photo.stat().st_mtime_ns)
+    healthy = save_inactive(
+        db, Choices("Healthy", str(root), False, "contain", 10, "ordered"), item
+    )
+    manager = "/presentations"
+    url = f"{manager}/{target}"
+    page = client.get(manager)
+
+    def post(path=manager, **data):
+        return client.post(
+            path, data=dict(csrf_token=field(page, "csrf_token"), **data)
+        )
+
+    edit = dict(action="edit", source=target, edit_proof=field(page, "edit_proof"))
+    copy = dict(action="copy", source=target, original=field(page, "original"))
+    deletion = field(page, "delete_proof")
+    confirm = field(client.get(url), "confirm")
+    draft = post(**edit).location
+    for _ in range(PAGE_SIZE):
+        assert post(action="create").status_code == 302
+
+    with closing(sqlite3.connect(db.path)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        if missing == "Widget":
+            conn.execute(
+                "UPDATE scene_placement SET widget_id=999 WHERE widget_id=?", (widget,)
+            )
+        else:
+            conn.execute("UPDATE widget SET source_id=999 WHERE id=?", (widget,))
+
+    before = state(db)
+    rejected = [
+        client.get(url),
+        post(url, confirm=confirm),
+        post(**edit),
+        post(**copy),
+        post(url + "/delete", delete_proof=deletion),
+    ]
+    assert [response.status_code for response in rejected] == [409] * 5
+    assert f"A {missing} is missing" in rejected[0].text
+    assert state(db) == before
+
+    with db.transaction(write=True) as session:
+        select_sequence(session, target if missing == "Source" else healthy)
+    before = state(db)
+    current = client.get(manager)
+    assert current.status_code == 200 and f"A {missing} is missing" in current.text
+    assert (
+        f'href="{url}"' not in current.text
+        and f'action="{url}/delete"' not in current.text
+    )
+    assert f'name="source" value="{target}"' not in current.text
+    following = re.search('href="([^"]+)">Next</a>', current.text)[1]
+    assert draft in client.get(unescape(following)).text
+    assert client.get(draft).status_code == 200
+    assert client.get(f"{manager}/{healthy}").status_code == 200
+    assert state(db) == before
+    assert photo.read_bytes() == original
+    if missing == "Widget":
+        assert step(DisplayPlanner(db)).media[0][1] == photo.name
+    else:
+        assert (
+            post(
+                action="edit", source=healthy, edit_proof=field(current, "edit_proof")
+            ).status_code
+            == 302
+        )

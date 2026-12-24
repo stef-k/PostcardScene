@@ -31,7 +31,11 @@ from postcardscene.photo_drafts import (
     Summary,
     copy_content,
 )
-from postcardscene.presentations import ConfirmationError, review_saved
+from postcardscene.presentations import (
+    ConfirmationError,
+    MissingDependency,
+    inspect_saved,
+)
 from postcardscene.settings import read_playback_settings
 from postcardscene.web.composition_forms import database, database_error
 from postcardscene.web.photo_editor import ERRORS, editor
@@ -103,7 +107,10 @@ def manager(book, error=None):
         labels = descriptions(session, sequences.values(), active)
         baselines = {}
         for key in sequences:
-            review = review_saved(session, key)
+            review = inspect_saved(session, key)
+            if isinstance(review, MissingDependency):
+                rows.append(dict(id=key, label=labels[key], missing=review.guidance))
+                continue
             if review:
                 baselines[key] = review.baseline
             if not copy_content(review, book.policy):

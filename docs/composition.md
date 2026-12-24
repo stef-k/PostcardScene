@@ -92,6 +92,12 @@ save and preview again after a name change. The frame selection stays unchanged.
 If the selected Sequence is missing, saving is blocked. Keep the draft and
 preview again after the frame selection is repaired. Deliberate Idle allows saving.
 
+If a saved presentation is unavailable because a Scene, Widget or Source is missing,
+ask your administrator to repair it. You can still resume drafts and work
+with other presentations. Saving another presentation leaves the missing
+reference untouched. Opening **Presentations** leaves the frame selection
+and saved data unchanged.
+
 After a failed selection, **Stay and retry** keeps all pending photo choices.
 Retry or **Discard all unsaved selection changes** before removing another
 group. Discard restores the last saved selection and keeps pending settings.

@@ -28,9 +28,11 @@ from postcardscene.photo_overlap import (
 )
 from postcardscene.presentations import (
     ConfirmationError,
+    MissingDependency,
     activate_review,
     check_batch,
     compose_groups,
+    inspect_saved,
     review_saved,
 )
 from postcardscene.saved_configuration import (
@@ -407,7 +409,9 @@ def saved_review(book, identity):
 def review_in_session(book, session, identity):
     """Keep display context and the signed review in the same read snapshot."""
     book.owner(session)
-    saved = review_saved(session, identity)
+    saved = inspect_saved(session, identity)
+    if isinstance(saved, MissingDependency):
+        raise Conflict(saved.guidance)
     if not saved:
         raise Conflict("Unsupported presentation.")
     for group in saved.groups:
