@@ -43,7 +43,11 @@ class VisitRequest:
     def check(self):
         # No round trip or sleep under BEGIN IMMEDIATE. Even a pending
         # unexpected packet invalidates this admission.
-        if self.poll.poll(0) or not monotonic() < self.deadline:
+        if (
+            self.peer.fileno() < 0
+            or self.poll.poll(0)
+            or not monotonic() < self.deadline
+        ):
             raise Forbidden
 
     def report(self, packet):
@@ -84,8 +88,11 @@ class VisitDatabase(Database):
         except Exception:
             # After handing off to COMMIT an exception may hide success.
             # EOF tells runtime the outcome is unknown. Never retry.
-            if show and not committing:
-                visit.report(b"rollback")
+            if show:
+                if committing:
+                    visit.peer.close()
+                else:
+                    visit.report(b"rollback")
             raise
         if show:
             visit.report(b"committed")

@@ -35,7 +35,9 @@ from postcardscene.web.server import production_app
 
 def browser(app, visit):
     client = app.test_client()
-    client.set_cookie(PROOF, visit.proof, path=PREFIX)
+    cookie = visit.cookie(local_origin(app.config))
+    assert cookie["httpOnly"] and not cookie["secure"] and cookie["sameSite"] == "Lax"
+    client.set_cookie(cookie["name"], cookie["value"], path=cookie["path"])
     return client
 
 
@@ -111,6 +113,24 @@ def test_visit_boundary(local):
         assert client.get("/local/login").status_code == 403
     finally:
         replacement.stop()
+
+
+def test_remote_logout_and_strong_session_protection(local):
+    app, client, remote, visit = local
+    assert (
+        remote.post(
+            "/logout", data=dict(csrf_token=field(remote.get("/"), "csrf_token"))
+        ).status_code
+        == 302
+    )
+    assert client.get("/local/").location.startswith("/local/login")
+    assert login(client).location == "/local/"
+    assert client.get("/local/", headers={"User-Agent": "changed"}).location.startswith(
+        "/local/login"
+    )
+    assert login(client).location == "/local/"
+    app.config["PERMANENT_SESSION_LIFETIME"] = -1
+    assert client.get("/local/").location.startswith("/local/login")
 
 
 def test_csrf_throttle(local):
@@ -214,7 +234,10 @@ def test_control_origin(local):
             local_origin(app.config)
         app.config["WEB_LOCAL_ORIGIN"] = "https://control.example"
         mount_local(app, visit.path)
-        client.set_cookie(PROOF, visit.proof, path=PREFIX)
+        cookie = visit.cookie(local_origin(app.config))
+        assert cookie["secure"] and cookie["url"] == "https://control.example/local/"
+        assert "domain" not in cookie and "expires" not in cookie
+        client.set_cookie(cookie["name"], cookie["value"], path=cookie["path"])
         peer = dict(REMOTE_ADDR="127.0.0.1")
         for headers in (
             {},
@@ -237,7 +260,7 @@ def test_control_origin(local):
         assert visit.proof not in page.text + cookie
 
 
-@pytest.mark.parametrize("loss", ["before", "after", "none", "rollback"])
+@pytest.mark.parametrize("loss", ["before", "after", "none", "rollback", "timeout"])
 def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
     app, client, _, visit = local
     db = visit.database
@@ -256,6 +279,17 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
         report(self, packet)
 
     monkeypatch.setattr(VisitRequest, "report", interrupt)
+    if loss == "timeout":
+        monkeypatch.setattr("postcardscene.runtime.local_visit.SHOW_TIMEOUT", 0.2)
+
+        @event.listens_for(
+            app.extensions["postcardscene.database"]._nowait_sessions.kw["bind"],
+            "commit",
+        )
+        def suspend(conn):
+            wait_for(lambda: visit.outcome == "unknown")
+            assert not visit.retire()
+
     if loss == "before":
         from flask import request
         from sqlalchemy.exc import SQLAlchemyError
@@ -274,7 +308,7 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
     if loss == "before":
         assert get_playback_settings(db).active_sequence_id is None
         set_active_sequence(db, shared[0])
-    if loss in ("before", "after"):
+    if loss in ("before", "after", "timeout"):
         wait_for(lambda: visit.outcome == "unknown")
         assert response.status_code in (403, 503)
         assert client.post(path, data=data).status_code == 403

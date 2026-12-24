@@ -10,6 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
+SHOW_TIMEOUT = 5.0
+
 
 class LocalVisit(PrivateListener):
     """Each authenticated connection spans exactly one Flask request."""
@@ -26,6 +28,18 @@ class LocalVisit(PrivateListener):
         self._clients = set()
         self._lock = Lock()
         self._admitting = False
+
+    def cookie(self, origin):
+        """Private supervision handoff for a resolved origin, before navigation."""
+        return dict(
+            name="postcardscene_visit",
+            value=self.proof,
+            url=origin + "/local/",
+            path="/local",
+            httpOnly=True,
+            sameSite="Lax",
+            secure=origin.startswith("https://"),
+        )
 
     def _drained(self):
         # Also required on restart. A dead socket invalidates queued writers,
@@ -78,7 +92,8 @@ class LocalVisit(PrivateListener):
                 poll.register(peer, select.POLLIN)
         ready = dict(poll.poll(50))
         with self._lock:
-            if monotonic() >= self.deadline:
+            now = monotonic()
+            if now >= self.deadline or (self._show and now >= self._show_until):
                 self._revoke()
             for peer in clients:
                 if peer.fileno() in ready:
@@ -114,6 +129,7 @@ class LocalVisit(PrivateListener):
             packet = peer.recv(16)
             if packet == b"show" and self._show is None:
                 self._show = peer
+                self._show_until = monotonic() + SHOW_TIMEOUT
                 self.outcome = None
                 peer.sendall(b"ok")
                 return
