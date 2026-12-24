@@ -706,6 +706,12 @@ Packaged revision `0017_sequence_instance` applies these rules to Sequence
 in place, preserving ordered occurrences, active selection and draft content.
 No registry or identity changes for unrelated tables.
 
+Revision `0018_source_instance` (#265) checks existing Source tokens before
+replacing only the insert trigger. Like Sequence, each token must be SQLite
+text containing exactly 64 lowercase hexadecimal characters without NULs.
+Malformed rows stop the upgrade without repair or identity rotation. Restore
+older archives with their matching package before upgrading the database.
+
 Whole-DB backup preserves instance tokens, drafts and their bindings.
 For both in-place and replacement-host restore, keep the exact version,
 schema and key checks below. After validation and before activation, extend
