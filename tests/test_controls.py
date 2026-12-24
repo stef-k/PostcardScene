@@ -567,11 +567,14 @@ def test_trusted_controls_require_current_visible_offer_and_consume_once(control
     owner.refresh()
     owner.reveal()
     owner.activity("setup", scope=scope)
+    owner.execute_confirmation()
     owner.refresh()
     clock.now += 20
     owner.refresh()
     assert owner.overlay.states[-1].keyboard and not actions
     owner.activity("return", scope=scope)
+    owner.execute_confirmation()
+    assert not actions
     owner.activity("setup", scope=scope)
     owner.activity("setup", scope=scope)
     owner.execute_confirmation()
@@ -606,3 +609,28 @@ def test_return_cannot_cross_retirement(controls, invalidate):
         owner.stop_event.set()
     owner.execute_confirmation()
     assert not actions and not submitted
+
+
+def test_trusted_frames_require_acknowledged_mapping(overlay, helper):
+    helper.write_text(
+        """import sys
+print("ready", flush=True)
+old = None
+for line in sys.stdin:
+    tag = line.split()[0]
+    if old:
+        print(f"{tag} return")
+    print(f"{tag} updated", flush=True)
+    if old:
+        print(f"{old} return", flush=True)
+        print(f"{tag} continue", flush=True)
+    old = tag
+"""
+    )
+    overlay.start()
+    state = ControlState(enabled=True, visible=True, trusted="return")
+    overlay.update(state)
+    overlay.update(replace(state, warning=True))
+    assert overlay.receive() is None
+    assert overlay.receive() == "continue"
+    assert overlay.receive(timeout_seconds=0.02) is None

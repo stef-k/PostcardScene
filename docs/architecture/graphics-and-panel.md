@@ -145,6 +145,22 @@ Flask and Chrome responsiveness. Restore ordinary Chrome typing, navigation,
 editing and focus keys in setup outside trusted controls. Playback's inert
 bindings and five-second hide timer must not obstruct confirmation.
 
+Unit B exercises a static labwc 0.9.3 fixture with the packaged bindings
+plus F12 on release. The existing private emitter sends only `reveal`.
+The bottom edge reveals without taking keyboard focus. F12 gives the visible
+GTK panel exclusive keyboard focus until Escape, focus loss, confirmation
+or 60 seconds. Tab moves focus. Enter or Space must start and finish on
+the same focused button. Pointer confirmation uses a separate GTK click.
+The warning stays visible without taking focus and offers Continue and Return.
+
+The runtime supplies an immutable `ControlOffer` per uninterrupted mode,
+visit and warning generation. Controls binds it and the playback scope to
+the acknowledged panel, checks both again before delivering a single
+confirmation and discards pending input on replacement. The receiver must
+preserve both identities through any later runtime work. Production supplies
+neither offers nor receiver and installs no F12 binding. Unit C owns the
+hold and warning lifecycle. Unit D gates production entry.
+
 Reuse the supervised controller with a dedicated administration context.
 Allocate a fresh runtime-private profile and cache per visit in transient
 storage outside both managed profile trees and backup/restore. Disable reuse,
