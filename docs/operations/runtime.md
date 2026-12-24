@@ -195,6 +195,15 @@ Both modes retain HttpOnly, SameSite=Lax and the 12-hour session limit.
 #26/#28 own proxy prerequisites/examples; this command installs no proxy, TLS
 certificate, firewall rule or DNS configuration.
 
+Local setup (#239) remains disabled in shipped installations. For isolated
+qualification, direct HTTP prefers the trusted listener address and bind port.
+Otherwise one exact trusted hostname can supply the host. HTTPS uses the
+external proxy origin (default port 443). For ambiguous hosts, patterns or
+a different external port, set `WEB_LOCAL_ORIGIN` to the complete trusted
+origin, for example `"https://display.example.com:8443"`. Use the configured
+transport and omit credentials, paths, query and fragment. This setting
+cannot enable setup or change remote serving.
+
 Login protection allows five failures per client IP in a rolling five minutes.
 The fifth still shows ordinary login failure; later POSTs return 429 and a
 `Retry-After` of 1–300 seconds. Wait for that interval before retrying. Successful
