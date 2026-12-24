@@ -126,6 +126,20 @@ def test_contended_allocation_and_rollback(shared, catalog):
         conn.execute("UPDATE widget SET source_id=2")
         conn.execute("UPDATE scene_placement SET widget_id=2")
         conn.execute("UPDATE sequence_membership SET scene_id=sequence_id+1")
+        conn.execute("INSERT INTO widget_photo VALUES(3,'orphan.jpg')")
+        conn.execute(
+            "INSERT INTO scene_placement(scene_id,widget_id,position,region) VALUES(4,2,0,'main')"
+        )
+        conn.execute(
+            "INSERT INTO sequence_membership(sequence_id,scene_id,position) VALUES(3,3,0)"
+        )
+        conn.execute("UPDATE application_settings SET active_sequence_id=4")
+        conn.execute(
+            "INSERT INTO media_catalog_state(source_id,scan_generation,completed_generation,last_result) VALUES(3,0,0,'never_scanned')"
+        )
+        conn.execute(
+            "INSERT INTO media_item(source_id,relative_path,media_type,size_bytes,mtime_ns,seen_generation) VALUES(4,'missing.jpg','image',1,1,1)"
+        )
 
     def allocate(session):
         source = d.create_source(
@@ -137,21 +151,24 @@ def test_contended_allocation_and_rollback(shared, catalog):
         scene = d.create_scene(
             session, name="New", layout="single", placements=[("main", widget.id)]
         )
-        return source.id, widget.id, scene.id
+        sequence = d.create_sequence(
+            session, name="New", mode="ordered", memberships=[(scene.id, None)]
+        )
+        return source.id, widget.id, scene.id, sequence.id
 
     before = state(db)
     with pytest.raises(RuntimeError, match="abort"):
         with db.transaction(write=True) as session:
-            assert allocate(session) == (3, 3, 4)
+            assert allocate(session) == (5, 4, 5, 5)
             with pytest.raises(OperationalError, match="locked"):
                 with db.transaction(write=True, nowait=True) as competing:
                     allocate(competing)
             raise RuntimeError("abort")
     assert state(db) == before
     with db.transaction(write=True) as session:
-        assert allocate(session) == (3, 3, 4)
+        assert allocate(session) == (5, 4, 5, 5)
     with db.transaction(write=True) as session:
-        assert allocate(session) == (4, 4, 5)
+        assert allocate(session) == (6, 5, 6, 6)
     assert before <= state(db)
 
 
@@ -161,6 +178,9 @@ def test_scene_id_ceiling(shared, catalog):
         conn.execute("PRAGMA foreign_keys=OFF")
         conn.execute("UPDATE sequence_membership SET scene_id=2")
         conn.execute(
+            "INSERT INTO scene_placement(scene_id,widget_id,position,region) VALUES(3,1,0,'main')"
+        )
+        conn.execute(
             "INSERT INTO scene (id, name, layout, enabled) VALUES (?, 'Last', 'single', 1)",
             (2**63 - 1,),
         )
@@ -168,4 +188,4 @@ def test_scene_id_ceiling(shared, catalog):
         scene = d.create_scene(
             session, name="New", layout="single", placements=[("main", shared[2])]
         )
-        assert scene.id == 3
+        assert scene.id == 4
