@@ -66,6 +66,7 @@ class Presentation:
 
 
 class MissingDependency(Enum):
+    SCENE = "Scene"
     WIDGET = "Widget"
     SOURCE = "Source"
 
@@ -79,6 +80,8 @@ class MissingDependency(Enum):
 
 def _read_group(session, sequence, member):
     status, scene = _read_scene(session, member.scene_id)
+    if status == Eligibility.SCENE_MISSING:
+        return MissingDependency.SCENE
     if status != Eligibility.READY:
         return None
     widget = session.get(d.Widget, scene.widget_id)

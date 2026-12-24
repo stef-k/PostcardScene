@@ -216,7 +216,7 @@ def _next_dependency_id(session, primary_key, reference):
     highest = session.scalar(select(func.max(primary_key))) or 0
     candidate = max(1, highest + 1)
     if candidate < 2**63:
-        # Both references are indexed. Skip only consecutive reserved integers.
+        # Each reference column is indexed. Skip only consecutive reserved integers.
         reserved = (
             select(reference)
             .where(reference >= candidate)
@@ -422,7 +422,8 @@ def create_scene(
     fields, rows = _validated_scene(
         session, name, layout, placements, duration_seconds, enabled
     )
-    scene = Scene(**fields)
+    identity = _next_dependency_id(session, Scene.id, SequenceMembership.scene_id)
+    scene = Scene(id=identity, **fields)
     session.add(scene)
     session.flush()
     for row in rows:
