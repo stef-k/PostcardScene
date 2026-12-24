@@ -367,8 +367,54 @@ settings. Verify the review digest on Save. Recheck before
 commit. For confirmation recompute the saved review including active selection
 and use #245 activation with its original deadline. Fail closed on any
 mismatch. Neither draft nor review confers file or display authority. The
-same controls can run under #239 later without privileged HTTP operations,
-special login, local-mode parameter or changes to schedule suppression.
+same controls serve both routes without privileged HTTP operations or a
+client-selected mode flag.
+
+## Local visit authority (#239)
+
+Use an explicit local URL prefix in the same Flask app, including login,
+redirects, forms, errors, fetches and media URLs. Shared public static assets
+carry no authority. Select the session boundary before loading credentials.
+Require a live visit even to start local login. Missing, ambiguous, expired or
+mismatched proof fails closed within that namespace. Never redirect to remote
+login, accept a remote session there or accept local credentials on ordinary
+routes. Neither Host, peer address, forwarded headers nor a route grants entry.
+
+Pin one canonical scheme, host and effective port from trusted #131 settings
+only when they identify a unique reachable appliance origin. Prefer the
+actual loopback listener for direct HTTP when trusted. A wildcard bind,
+host pattern or backend proxy port alone cannot identify an origin. Otherwise
+require an explicit operator origin consistent with transport and Host policy.
+Reject credentials, paths beyond root, query and fragment. Use the external
+HTTPS origin through the configured proxy with ordinary certificate and name
+validation. Never downgrade or bypass the proxy. Unresolved authority disables
+local entry with actionable feedback while remote control remains available.
+
+Runtime creates fresh unpredictable proof for one visit and installs it through
+private browser supervision before first local navigation. Use a distinct
+host-only HttpOnly browser-session cookie scoped to the prefix, SameSite=Lax and Secure
+on HTTPS. Apply the same restrictions to the separate local signed session.
+Flask binds that session to the visit and checks both on every protected
+request. Retain normal administrator login, strong session protection, expiry,
+throttling and CSRF. Keep proof out of script, URLs, arguments, diagnostics,
+logs and durable state. The signing key stays exclusively with web.
+
+Use bounded peer-checked IPC under the installed runtime directory with the
+existing UID and socket protections. Limit exchanges to this visit's validation,
+operation lifetime and committed activation outcome. Web cannot mint a visit,
+command the display or extend inactivity. Leave panel status v3 unchanged.
+Ordinary retirement invalidates only this binding. Explicit Logout and password
+reset still revoke all signed sessions on commit under #275 and #133.
+
+Serialize retirement against final authorization. Close admission immediately,
+including queued retries and new ranges. Revalidate after waits and under the
+SQLite writer before mutation. Order commit and revocation so a retirement
+that wins prevents commit and a commit that wins survives even if its response
+is lost. A request-start check alone is insufficient. Bound any in-flight
+coordination, never hold the writer across browser teardown or media transfer,
+and reconcile uncertain commits from durable state without replay. Reject
+stale replies across visits and restarts. On lost authority stop new work and
+local delivery, and require proven retirement before releasing the display.
 
 ## Local panel control (#113)
 
@@ -418,8 +464,14 @@ See [wire protocol and operations](../operations/display.md#live-panel-runtime-a
 ## Individual video preview (#247)
 
 The existing administrator session authorizes browsing and preview within
-the same local and mounted roots as photo setup. No extra credentials,
-consent, host enrollment or browser placement checks apply. Authenticate
+the same local and mounted roots as photo setup. Remote preview requires
+no extra credentials, consent, host enrollment or browser placement checks.
+Local preview additionally inherits the [visit boundary](#local-visit-authority-239).
+Bind references and readers to that visit. Check it before each read and
+release. Cancel stalled readers and responses independently of another
+browser pull. Already delivered bytes cannot be recalled. Prove the local
+consumer is gone and no further delivery is possible before resuming.
+Remote streams retain their own lifetime. Authenticate
 each request, including ranges. Preserve CSRF protection for mutations.
 Bind access to the chosen recording and session. Never serve arbitrary
 paths or expose renderer credentials. Keep responses private and uncached.

@@ -63,6 +63,26 @@ keyboard access, visible focus and understandable feedback. Reuse the control
 shell and components. The [V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211)
 owns scope and acceptance evidence.
 
+### Setup on the appliance (#239)
+
+Offer **Set up frame** in trusted controls on awake Idle and ordinary playback.
+Make keyboard and pointer confirmation discoverable, with visible focus and
+time to act. Experimental input timings are not accessibility requirements.
+Keep **Return to presentation** reachable through trusted controls throughout,
+including login, errors and fullscreen preview. Explain how to reveal it.
+
+Use the same login, editor, preview controls and permissions. **Save inactive**
+and Return leave selection untouched, including intervening remote changes.
+Keep acknowledged drafts under normal recovery rules. Warn about pending
+edits before voluntary departure when possible and at the inactivity warning.
+Never claim unacknowledged edits are saved or block emergency Return, Sleep
+or expiry waiting for a save.
+
+Only a successful local **Show on frame** confirmation commits the choice and
+ends setup automatically. Report validation, conflict or rollback failures
+in setup with a recovery action. Remote activation can change selection but
+cannot enter or dismiss setup. Never promise visible playback based on commit.
+
 ## Prepare photos (#246 design)
 
 The [operator guide](composition.md#prepare-a-photo-presentation)
@@ -445,7 +465,7 @@ seek ±10 seconds appears only for seekable video, and mute/volume ±10 only wit
 audio capability. Play/Pause reflects logical pause; no filenames, URLs, scrubber
 or permanent dashboard chrome is shown. Native button activation emits one typed
 action tagged with the acknowledged input paint. Legacy compositor playback
-keys remain reserved but do not invoke actions.
+keys remain reserved during playback but do not invoke actions.
 
 Controls start hidden. Local actions reveal/reset a fixed five-second timer;
 pause and status refresh do not prevent auto-hide. A separate transparent
