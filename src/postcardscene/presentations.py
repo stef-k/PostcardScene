@@ -1,6 +1,7 @@
 """Photo presentations over ordinary composition and playback settings."""
 
 from dataclasses import dataclass
+from enum import Enum
 from itertools import batched
 from time import monotonic
 
@@ -64,14 +65,30 @@ class Presentation:
         return Group(folder, choices.picks)
 
 
+class MissingDependency(Enum):
+    WIDGET = "Widget"
+    SOURCE = "Source"
+
+    @property
+    def guidance(self):
+        return (
+            f"Presentation unavailable. A {self.value} is missing. "
+            "Ask your administrator to repair this presentation."
+        )
+
+
 def _read_group(session, sequence, member):
     status, scene = _read_scene(session, member.scene_id)
     if status != Eligibility.READY:
         return None
-    widget = d.get_widget(session, scene.widget_id)
+    widget = session.get(d.Widget, scene.widget_id)
+    if widget is None:
+        return MissingDependency.WIDGET
     if not widget.enabled or widget.kind != "image" or not widget.source_id:
         return None
-    source = d.get_source(session, widget.source_id)
+    source = session.get(d.Source, widget.source_id)
+    if source is None:
+        return MissingDependency.SOURCE
     if not source.enabled or source.kind not in (
         "local_directory",
         "mounted_directory",
@@ -136,6 +153,12 @@ class Review:
 
 
 def review_saved(session, identity):
+    """Only a complete review can authorize saved actions."""
+    result = inspect_saved(session, identity)
+    return result if isinstance(result, Review) else None
+
+
+def inspect_saved(session, identity) -> Review | MissingDependency | None:
     """Snapshot every occurrence and candidate, including missing choices."""
     status, snapshot = _read_sequence(session, identity, limit=MAX_GROUPS + 1)
     if status != Eligibility.READY or len(snapshot.memberships) > MAX_GROUPS:
@@ -145,8 +168,8 @@ def review_saved(session, identity):
     total = 0
     for member in snapshot.memberships:
         saved = _read_group(session, sequence, member)
-        if saved is None:
-            return None
+        if not isinstance(saved, Presentation):
+            return saved
         total += len(saved.choices.picks or ())
         if total > MAX_TOTAL_PICKS:
             return None

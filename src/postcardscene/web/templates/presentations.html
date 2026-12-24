@@ -5,6 +5,10 @@
 {% macro saved(row) %}
 <div class="card card-body mb-3">
   <h3 class="h5">{{ row.label }} · {{ row.label.state }}</h3>
+  {% if row.missing %}
+  <p class="alert alert-warning mb-0">{{ row.missing }}
+    You can still resume drafts or use another presentation.</p>
+  {% else %}
   <p>{{ row.label.summary }}</p>
   <form method="post" action="{{ manage }}" class="d-flex flex-wrap gap-2">
     {{ csrf() }}<input type="hidden" name="original" value="{{ row.copy_proof }}"><input type="hidden" name="source" value="{{ row.id }}">
@@ -16,6 +20,7 @@
     <button class="btn btn-theme" name="action" value="copy" aria-label="Edit a copy of {{ row.label }}">Edit a copy</button>
   </form>
   {% if row.delete %}{{ confirmation(url_for('.delete',identity=row.id), row.label, row.delete) }}{% endif %}
+  {% endif %}
 </div>
 {% endmacro %}
 {% macro acknowledgement(target) %}
