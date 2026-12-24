@@ -155,6 +155,8 @@ def cancel_rename(tab, scripted):
         tab.keyboard.press("Tab")
         browser.expect(name).to_be_focused()
         name.fill("Unsaved")
+        tab.keyboard.press("Enter")
+        browser.expect(name).to_be_focused()
         if key == "Enter":
             cancel_delete(tab, delete, scripted)
             browser.expect(name).to_have_value("Unsaved")

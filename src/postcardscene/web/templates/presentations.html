@@ -57,6 +57,8 @@
   <p>Modified {{ item.modified_ns|modified }}</p>
   <form method="post" action="{{ manage }}" class="d-flex gap-2 flex-wrap align-items-start">
     {{ csrf() }}
+    {# A disabled default submitter keeps Enter in the name field from activating Apply. #}
+    <button type="submit" hidden disabled></button>
     {% if loop.nextitem is defined %}<input type="hidden" name="next" value="{{ loop.nextitem.id }}">{% endif %}
     <input type="hidden" name="id" value="{{ item.id }}">
     <input type="hidden" name="revision" value="{{ item.revision }}">
