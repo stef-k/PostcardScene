@@ -1,7 +1,8 @@
 for (const cancel of document.querySelectorAll("details button[type=button]")) {
   const panel = cancel.closest("details");
   cancel.addEventListener("click", () => {
-    cancel.form.reset();
+    const name = panel.querySelector("input[name=name]");
+    if (name) name.value = name.defaultValue;
     panel.open = false;
     panel.querySelector("summary").focus();
   });
