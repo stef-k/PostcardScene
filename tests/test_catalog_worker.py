@@ -286,3 +286,64 @@ def test_delete_during_scan_cannot_recreate_catalog(catalog, monkeypatch):
     with db.transaction() as session:
         assert session.get(MediaCatalogState, source_id) is None
         assert list_media_items(session, source_id) == []
+
+
+@pytest.mark.parametrize(
+    "when", ["before_start", "during_scan", "before_ack", "different_id"]
+)
+def test_replacement_keeps_its_own_refresh(catalog, source_post, monkeypatch, when):
+    from test_sources_catalog import catalog_snapshot
+
+    db, old_id, root, policy = catalog
+    (root / "old.mp4").touch()
+    replacement = root / "replacement"
+    worker = catalog_refresh.CatalogRefreshWorker(db, policy, Event())
+    with db.transaction() as session:
+        old_instance = domain.get_source(session, old_id).instance
+    if when == "different_id":
+        assert "Source saved" in source_post(enabled=None).text
+    request_catalog_reconciliation(db, old_id)
+
+    identity = pending = None
+
+    def replace():
+        nonlocal identity, pending
+        assert (
+            "derived catalog deleted" in source_post(f"/sources/{old_id}/delete").text
+        )
+        replacement.mkdir()
+        (replacement / "new.mp4").touch()
+        assert "Catalog refresh queued" in source_post(path=str(replacement)).text
+        with db.transaction() as session:
+            source = domain.list_sources(session)[-1]
+            assert source.instance != old_instance
+            identity = source.id
+            assert (identity != old_id) == (when == "different_id")
+        pending = catalog_snapshot(db, identity)
+
+    boundary = {"before_start": "_start", "during_scan": "_observe"}.get(when)
+    module = reconciliation if boundary else catalog_refresh
+    method = boundary or "reconcile_filesystem_source"
+    original = getattr(module, method)
+
+    def intercept(*args, **kwargs):
+        if boundary:
+            replace()
+            return original(*args, **kwargs)
+        original(*args, **kwargs)
+        replace()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, method, intercept)
+        assert worker.consume_one()
+
+    assert catalog_snapshot(db, identity) == pending
+    assert worker.consume_one()
+    with db.transaction() as session:
+        row = session.get(MediaCatalogState, identity)
+        assert row.scan_generation == row.completed_generation == 1
+        assert row.requested_generation == row.handled_request_generation == 1
+        assert row.last_result == "ready"
+        assert [item.relative_path for item in list_media_items(session, identity)] == [
+            "new.mp4"
+        ]
