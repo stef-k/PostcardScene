@@ -78,10 +78,13 @@ edits before voluntary departure when possible and at the inactivity warning.
 Never claim unacknowledged edits are saved or block emergency Return, Sleep
 or expiry waiting for a save.
 
-Only a successful local **Show on frame** confirmation commits the choice and
-ends setup automatically. Report validation, conflict or rollback failures
-in setup with a recovery action. Remote activation can change selection but
-cannot enter or dismiss setup. Never promise visible playback based on commit.
+Only the guided **Show on frame** confirmation committed for this visit
+automatically ends setup on selection. With healthy authority, report known
+failures in setup with a recovery action. Remote activation cannot enter or
+dismiss setup. In Advanced Settings, **Save active selection** persists even
+Idle or a disabled Sequence and leaves setup open. Show “Active selection
+saved.” on success. Return honors the latest durable selection under normal
+availability and schedule rules. Never promise visible playback on commit.
 
 ## Prepare photos (#246 design)
 
@@ -412,8 +415,9 @@ preparation status. Make it reachable later from Presentations. **Check again**
 refreshes status. Only a ready inactive review offers **Show on frame**.
 That button is the confirmation. Name what it replaces and explain possible
 brief black, normal playback boundaries, Pause and scheduled Sleep. Show
-“Selected for the frame · playback unverified” on success. A stale or failed
-switch returns to review with a reason and a fresh check, never auto-retries.
+“Selected for the frame · playback unverified” on success only where review
+remains visible. A known stale or rejected switch returns to review with a
+reason and a fresh check while authorized. Never auto-retry.
 
 ### Feedback and focus
 

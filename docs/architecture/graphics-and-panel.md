@@ -196,7 +196,7 @@ V0 uses loopback CDP with OS-selected ephemeral port, discovered only from fresh
 bounded `DevToolsActivePort` metadata under the dedicated profile. Endpoint host
 is constructed as `127.0.0.1`, with proxies disabled and no public control API.
 The locked `websockets` synchronous client supplies framing, bounded messages and
-queues; the private controller limits commands to version/target discovery,
+queues. In playback contexts the controller limits commands to version/target discovery,
 attachment, page lifecycle/navigation, denying downloads and the fixed trusted
 Canvas commands. CDP writes acquire the library's protocol mutex in bounded
 intervals, then send one prepared frame without blocking. A failed or short

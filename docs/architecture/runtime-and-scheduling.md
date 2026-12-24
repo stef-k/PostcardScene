@@ -369,17 +369,27 @@ Ignore background traffic, playback, polling, synthetic activity, stale input
 and remote actions. No setting or grace extension. Check expiry even during
 startup, failed login or stalls.
 
-Use one bounded, idempotent retirement path for Return, committed local
-activation, expiry, Sleep, lost ownership, launch or browser failure and
-shutdown. Close visit admission, revoke [local authority](control-plane-and-security.md#local-visit-authority-239),
+Only a confirmed guided **Show on frame** commit for this visit triggers
+automatic exit on selection, even if the browser misses the HTTP response.
+Known rejection or rollback with healthy authority leaves setup open with
+an error. If service loss makes the outcome unknown, retire for loss of
+visit authority without claiming success or replaying the operation. Test
+service loss immediately before and after SQLite commit with a competing
+remote selection in both cases.
+
+Use one bounded, idempotent retirement path for that exit, Return, inactivity
+expiry, Sleep, visit or ownership loss, launch or browser failure and shutdown.
+Close visit admission, revoke [local authority](control-plane-and-security.md#local-visit-authority-239),
 cancel local delivery and retire all admin targets, processes and preview
 audio. Fence late callbacks by visit. Web failure cannot strand Return.
 Sleep preempts entry, warnings and exit, retains its own suppression and
 requires silence before panel off. If retirement is uncertain, fail stopped
-under existing runtime recovery with no replacement or new panel command.
+through restart under existing recovery with no replacement or new panel command.
 
-Before releasing presentation, reread current schedule, overrides, output and
-panel readiness and durable selection. Serialize release with suppression,
+Prove visit writers quiescent before rereading the latest durable selection
+for playback. Never infer which operation committed from that selection.
+Recheck schedule, overrides, output and panel readiness before releasing
+presentation. Serialize release with suppression,
 including Sleep arriving during reconciliation. Stay blank on unknown readiness.
 Revalidate eligible held content under the current selection epoch. Preserve
 Pause, remaining dwell, planner cursor/history and static constraints. Setup

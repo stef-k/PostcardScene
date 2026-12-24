@@ -145,7 +145,8 @@ bind the stored name and canonical baseline from one snapshot to a dedicated
 login-bound proof. Authenticated CSRF POST rechecks owner, target, resolved
 selection and proof under the SQLite writer. Reject selected or changed
 targets and pre-restore authority. Report success only after commit.
-These operations require no runtime IPC or live media checks.
+These operations require no live media checks or runtime IPC beyond local
+visit authorization and ordering (#239).
 
 Issue #103 adds authenticated **Schedule** with weekly enablement/windows,
 server-rendered draft Add/Remove, complete atomic Save, bounded temporary
@@ -401,20 +402,32 @@ logs and durable state. The signing key stays exclusively with web.
 
 Use bounded peer-checked IPC under the installed runtime directory with the
 existing UID and socket protections. Limit exchanges to this visit's validation,
-operation lifetime and committed activation outcome. Web cannot mint a visit,
-command the display or extend inactivity. Leave panel status v3 unchanged.
-Ordinary retirement invalidates only this binding. Explicit Logout and password
-reset still revoke all signed sessions on commit under #275 and #133.
+operation lifetime and guided **Show on frame** outcome. Web cannot mint a
+visit, command the display or extend inactivity. Leave panel status v3 unchanged.
 
-Serialize retirement against final authorization. Close admission immediately,
+Return, Sleep, inactivity expiry and browser failure retire only the local
+visit. Preserve remote sessions. Missing or expired visit proof denies local
+authority. Runtime retires the affected local context. An unbound request
+cannot dismiss another visit. During a live visit the following rules apply.
+
+- Invalid credentials keep the local login form, normal feedback and throttling.
+- Committed Logout from either interface or password reset revokes all signed
+  administrator sessions. On Logout contention preserve authentication and
+  the #275 warning and CSRF-protected 503 retry in the same namespace.
+- On detected login revocation or expiry, stop protected work, cancel active
+  previews including stalled streams, retire buffered video and preview audio
+  and return to local login. Keep the visit and its inactivity deadline.
+  Test remote Logout and reset during unmuted preview separately from Return.
+
+Unit A defines a bounded operation fence coordinating final authorization,
+SQLite writes and visit revocation. Close admission immediately on retirement,
 including queued retries and new ranges. Revalidate after waits and under the
-SQLite writer before mutation. Order commit and revocation so a retirement
-that wins prevents commit and a commit that wins survives even if its response
-is lost. A request-start check alone is insufficient. Bound any in-flight
-coordination, never hold the writer across browser teardown or media transfer,
-and reconcile uncertain commits from durable state without replay. Reject
-stale replies across visits and restarts. On lost authority stop new work and
-local delivery, and require proven retirement before releasing the display.
+writer before mutation. Revocation first prevents commit. A commit ordered
+first stands even if its response is lost. Keep transactions short and never
+hold the writer across runtime IPC, browser teardown or media transfer.
+Timeout cannot prove retirement while an authorized writer can still commit.
+Test both orders, including a writer suspended after its final check through
+Return or expiry and restart. Reject stale replies across visits and restarts.
 
 ## Local panel control (#113)
 
@@ -467,8 +480,8 @@ The existing administrator session authorizes browsing and preview within
 the same local and mounted roots as photo setup. Remote preview requires
 no extra credentials, consent, host enrollment or browser placement checks.
 Local preview additionally inherits the [visit boundary](#local-visit-authority-239).
-Bind references and readers to that visit. Check it before each read and
-release. Cancel stalled readers and responses independently of another
+Bind references and readers to that visit. Check visit and login before each
+read and release. Cancel stalled readers and responses independently of another
 browser pull. Already delivered bytes cannot be recalled. Prove the local
 consumer is gone and no further delivery is possible before resuming.
 Remote streams retain their own lifetime. Authenticate
