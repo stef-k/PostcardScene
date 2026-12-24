@@ -143,8 +143,13 @@ on any supported presentation, including the selected one, starts a new
 draft with “Copy of …”, all choices in order and effective settings.
 Neither changes the original. Show “Untitled draft” for an empty name.
 **Rename** edits the proposed presentation name inline with Apply and
-Cancel. **Resume** restores acknowledged choices and fields even when
-the NAS is offline. Show unresolved locations and request a new preview.
+Cancel. Only activating Apply saves the name. Pressing Enter in the field
+does nothing. Cancelling Delete preserves pending Rename text. Cancelling Rename
+returns focus to Rename without saving. With scripts it restores the saved
+name. Without scripts the open summary becomes Cancel and closing it leaves
+the unsaved text in the field if reopened on the same page. **Resume**
+restores acknowledged choices and fields even when the NAS is offline.
+Show unresolved locations and request a new preview.
 **Delete** asks “Delete the Summer draft? Saved presentations and original
 photos will stay.” Offer Cancel first and Delete draft. On success focus
 the next draft or Create. On failure retain the row and explain recovery.

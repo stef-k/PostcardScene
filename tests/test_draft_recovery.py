@@ -143,7 +143,44 @@ def cancel_delete(tab, panel, scripted):
         browser.expect(confirm).not_to_be_focused()
 
 
-def test_cancel_deletion(page, journey):
+def cancel_rename(tab, scripted):
+    panel = tab.locator("details:has(button[value=rename])")
+    summary = panel.locator("summary")
+    name = panel.locator("input")
+    delete = tab.locator("details:has(button[value=delete])")
+    original = name.input_value()
+    for key in ("Enter", "Space"):
+        browser.expect(summary).to_have_accessible_name(re.compile("^Rename "))
+        summary.press(key)
+        tab.keyboard.press("Tab")
+        browser.expect(name).to_be_focused()
+        name.fill("Unsaved")
+        tab.keyboard.press("Enter")
+        browser.expect(name).to_be_focused()
+        if key == "Enter":
+            cancel_delete(tab, delete, scripted)
+            browser.expect(name).to_have_value("Unsaved")
+            name.focus()
+        if scripted:
+            tab.keyboard.press("Tab")
+            browser.expect(panel.locator("[value=rename]")).to_be_focused()
+            tab.keyboard.press("Tab")
+            browser.expect(panel.get_by_text("Cancel", exact=True)).to_be_focused()
+        else:
+            tab.keyboard.press("Shift+Tab")
+            browser.expect(summary).to_be_focused()
+            browser.expect(summary).to_have_accessible_name(re.compile("^Cancel "))
+        tab.keyboard.press(key)
+        browser.expect(name).to_be_hidden()
+        browser.expect(name).to_have_value(original if scripted else "Unsaved")
+        browser.expect(summary).to_be_focused()
+        tab.keyboard.press("Tab")
+        browser.expect(delete.locator("summary")).to_be_focused()
+        tab.keyboard.press("Shift+Tab")
+        browser.expect(summary).to_be_focused()
+
+
+def test_cancel_rename_and_deletion(page, journey):
     client, post, _, _, _, first, second = journey
     show(client, post, save(post, draft(first)))
     target = save(post, draft(second)).split("/")[-1]
@@ -159,8 +196,10 @@ def test_cancel_deletion(page, journey):
             tab.goto(page.url + "presentations")
             panels = tab.locator("details:has(button[aria-label^=Delete])")
             browser.expect(panels).to_have_count(2)
-            for panel in panels.all():
-                cancel_delete(tab, panel, scripted)
+            cancel_delete(
+                tab, panels.filter(has=tab.locator("[type=submit]")), scripted
+            )
+            cancel_rename(tab, scripted)
             tab.goto(page.url + f"sequences/{target}/edit")
             tab.fill("#name", "Unsaved")
             cancel_delete(

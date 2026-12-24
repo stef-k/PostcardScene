@@ -57,15 +57,21 @@
   <p>Modified {{ item.modified_ns|modified }}</p>
   <form method="post" action="{{ manage }}" class="d-flex gap-2 flex-wrap align-items-start">
     {{ csrf() }}
+    {# A disabled default submitter keeps Enter in the name field from activating Apply. #}
+    <button type="submit" hidden disabled></button>
     {% if loop.nextitem is defined %}<input type="hidden" name="next" value="{{ loop.nextitem.id }}">{% endif %}
     <input type="hidden" name="id" value="{{ item.id }}">
     <input type="hidden" name="revision" value="{{ item.revision }}">
     {{ acknowledgement(item.id) }}
     <a class="btn btn-theme" id="draft-{{ item.id }}"{% if deleted == item.id %} aria-describedby="deleted"{% endif %} href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
-    <details><summary class="btn btn-theme" aria-label="Rename {{ title }}">Rename</summary>
+    <details>
+      <summary class="btn btn-theme rename-toggle">
+        <span><span>Rename</span><span class="visually-hidden"> {{ title }}</span></span>
+        <span>Cancel<span class="visually-hidden"> renaming {{ title }}</span></span>
+      </summary>
       <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ name }}"></label>
       <button class="btn btn-primary" name="action" value="rename" aria-label="Apply rename to {{ title }}">Apply</button>
-      <button type="button" class="btn btn-theme">Cancel</button>
+      <button type="button" hidden class="btn btn-theme">Cancel</button>
     </details>
     <details>{{ delete_toggle(title) }}
       <p class="my-2">Delete “{{ title }}”? Saved presentations and original photos will stay.</p>
