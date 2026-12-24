@@ -18,12 +18,13 @@ from sqlalchemy import (
     delete,
     event,
     func,
+    or_,
     select,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from postcardscene.catalog import supersede_catalog
+from postcardscene.catalog import MediaCatalogState, MediaItem, supersede_catalog
 from postcardscene.persistence import Base
 from postcardscene.photo_picks import MAX_MEMBERS, validate_picks
 
@@ -211,31 +212,39 @@ def _first_gap(candidate, ordered_ids):
     return candidate
 
 
-def _next_dependency_id(session, primary_key, reference):
-    """Skip dangling composition references under the caller's SQLite writer."""
+def _next_composition_id(session, primary_key, *references):
+    """Skip surviving references under the caller's SQLite writer."""
     highest = session.scalar(select(func.max(primary_key))) or 0
     candidate = max(1, highest + 1)
-    if candidate < 2**63:
-        # Each reference column is indexed. Skip only consecutive reserved integers.
-        reserved = (
-            select(reference)
-            .where(reference >= candidate)
-            .distinct()
-            .order_by(reference)
+    # Point lookups stop at the first match even for a large orphaned catalog.
+    while candidate < 2**63:
+        reserved = or_(
+            *(select(ref).where(ref == candidate).exists() for ref in references)
         )
-        candidate = _first_gap(candidate, session.scalars(reserved))
-        if candidate < 2**63:
+        if not session.scalar(select(reserved)):
             return candidate
+        candidate += 1
 
     # At SQLite's ROWID ceiling, search gaps among both live and reserved IDs.
-    occupied = select(primary_key).union(select(reference)).order_by(primary_key)
+    occupied = (
+        select(primary_key)
+        .union(*(select(ref) for ref in references))
+        .order_by(primary_key)
+    )
     return _first_gap(1, session.scalars(occupied))
 
 
 def create_source(session, *, name, kind, configuration, enabled=True):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = Source(
-        id=_next_dependency_id(session, Source.id, Widget.source_id), **fields
+        id=_next_composition_id(
+            session,
+            Source.id,
+            Widget.source_id,
+            MediaItem.source_id,
+            MediaCatalogState.source_id,
+        ),
+        **fields,
     )
     session.add(source)
     session.flush()
@@ -272,7 +281,9 @@ def update_source(session, source_id, *, name, kind, configuration, enabled):
 def create_widget(session, *, name, kind, configuration, enabled=True, source_id=None):
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
     _validate_source_id(session, source_id)
-    identity = _next_dependency_id(session, Widget.id, ScenePlacement.widget_id)
+    identity = _next_composition_id(
+        session, Widget.id, ScenePlacement.widget_id, WidgetPhoto.widget_id
+    )
     widget = Widget(id=identity, **fields, source_id=source_id)
     session.add(widget)
     session.flush()
@@ -422,7 +433,9 @@ def create_scene(
     fields, rows = _validated_scene(
         session, name, layout, placements, duration_seconds, enabled
     )
-    identity = _next_dependency_id(session, Scene.id, SequenceMembership.scene_id)
+    identity = _next_composition_id(
+        session, Scene.id, SequenceMembership.scene_id, ScenePlacement.scene_id
+    )
     scene = Scene(id=identity, **fields)
     session.add(scene)
     session.flush()
@@ -556,8 +569,16 @@ def _validated_sequence(session, name, mode, memberships, enabled):
 
 def create_sequence(session, *, name, mode, memberships, enabled=True):
     """Create configured occurrences from ordered [(scene_id, duration), ...]."""
+    from postcardscene.settings import ApplicationSettings
+
     fields, rows = _validated_sequence(session, name, mode, memberships, enabled)
-    sequence = Sequence(**fields)
+    identity = _next_composition_id(
+        session,
+        Sequence.id,
+        SequenceMembership.sequence_id,
+        ApplicationSettings.active_sequence_id,
+    )
+    sequence = Sequence(id=identity, **fields)
     session.add(sequence)
     session.flush()
     for row in rows:
