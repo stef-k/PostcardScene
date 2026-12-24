@@ -1,0 +1,134 @@
+"""One transient visit. Only the runtime can create or retire its authority."""
+
+import secrets
+import select
+import socket
+from threading import Lock
+from time import monotonic
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from postcardscene.persistence import DatabaseError
+from postcardscene.runtime.private_listener import PrivateListener
+
+
+class LocalVisit(PrivateListener):
+    """Each authenticated connection spans exactly one Flask request."""
+
+    def __init__(self, stop_event, path, database, *, directory_owner=None):
+        super().__init__(
+            stop_event, path, name="local-visit", directory_owner=directory_owner
+        )
+        self.database = database
+        self.proof = secrets.token_hex(32)
+        self.deadline = monotonic() + 900
+        self.outcome = None
+        self._show = None
+        self._clients = set()
+        self._lock = Lock()
+        self._admitting = False
+
+    def _drained(self):
+        # Also required on restart. A dead socket invalidates queued writers,
+        # but an earlier final authorization can still own SQLite's writer.
+        try:
+            with self.database.transaction(write=True, nowait=True):
+                return True
+        except (DatabaseError, SQLAlchemyError):
+            return False
+
+    def start(self):
+        super().start()
+        if not self._drained():
+            self.stop()
+            raise RuntimeError("Visit writer retirement unconfirmed.")
+        with self._lock:
+            self._admitting = True
+
+    def _revoke(self):
+        self._admitting = False
+        if self._show is not None:
+            self.outcome = "unknown"
+            self._show = None
+        for client in self._clients:
+            client.close()
+        self._clients.clear()
+
+    def retire(self):
+        """Close admission first. False requires continued suppression and retry."""
+        with self._lock:
+            self._revoke()
+        return self._drained()
+
+    def _run(self):
+        try:
+            while not self._closed.is_set() and not self.stop_event.is_set():
+                self._step()
+        except (OSError, ValueError):
+            if not self._closed.is_set():
+                self.failure = "visit_failed"
+        finally:
+            with self._lock:
+                self._revoke()
+
+    def _step(self):
+        with self._lock:
+            clients = list(self._clients)
+            poll = select.poll()
+            for peer in [self._listener, *clients]:
+                poll.register(peer, select.POLLIN)
+        ready = dict(poll.poll(50))
+        with self._lock:
+            if monotonic() >= self.deadline:
+                self._revoke()
+            for peer in clients:
+                if peer.fileno() in ready:
+                    self._message(peer)
+        if self._listener.fileno() in ready:
+            peer, _ = self._listener.accept()
+            self._admit(peer)
+
+    def _admit(self, peer):
+        try:
+            peer.settimeout(0.2)
+            if self._authorized(peer) and secrets.compare_digest(
+                peer.recv(65), self.proof.encode()
+            ):
+                with self._lock:
+                    if (
+                        self._admitting
+                        and len(self._clients) < 16
+                        and monotonic() < self.deadline
+                    ):
+                        peer.setblocking(False)
+                        peer.sendall(str(self.deadline).encode())
+                        self._clients.add(peer)
+                        return
+        except OSError:
+            pass
+        peer.close()
+
+    def _message(self, peer):
+        # One outstanding guided selection. Disconnect after admission is
+        # ambiguous even if a different selection is now visible in SQLite.
+        try:
+            packet = peer.recv(16)
+            if packet == b"show" and self._show is None:
+                self._show = peer
+                self.outcome = None
+                peer.sendall(b"ok")
+                return
+            if peer is self._show and packet in (b"committed", b"rollback"):
+                self._show = None
+                self.outcome = packet.decode()
+                peer.sendall(b"ok")
+                if packet == b"committed":
+                    self._revoke()
+                return
+        except OSError:
+            pass
+        if peer is self._show or self.outcome == "committed":
+            self._revoke()
+        else:
+            self._clients.remove(peer)
+            peer.close()
