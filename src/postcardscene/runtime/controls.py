@@ -17,6 +17,8 @@ from postcardscene.graphics.local_input import REVEAL
 from postcardscene.runtime.presentation import Outcome
 
 AUTO_HIDE_SECONDS = 5.0
+TRUSTED_HIDE_SECONDS = 60.0
+TRUSTED_ACTIONS = frozenset(TrustedAction)
 RECOVERY_SECONDS = 0.5
 _RECOVERABLE = {
     "helper_exited",
@@ -85,6 +87,8 @@ class ControlOffer:
     warning: bool = False
 
     def __post_init__(self):
+        if type(self.setup) is not bool or type(self.warning) is not bool:
+            raise ValueError("invalid control offer")
         if self.warning and not self.setup:
             raise ValueError("warning outside setup")
 
@@ -190,14 +194,14 @@ class Controls:
         """Unscoped labwc input can only request temporary focus."""
         if self._painted_offer is not None and not self._consumed:
             self._keyboard = True
-            self._hide_at = self.clock() + 60
+            self._hide_at = self.clock() + TRUSTED_HIDE_SECONDS
 
     def _dismiss(self):
         self._confirmation = self._hide_at = None
         self._keyboard = False
         self._consumed = True
 
-    def _admit(self, action, scope, offer):
+    def _admit(self, action, offer):
         state = self._sent
         if (
             not state
@@ -213,17 +217,19 @@ class Controls:
             or (state.warning and action == TrustedAction.CONTINUE)
         ):
             self._consumed = True
-            self._confirmation = action, offer, scope
+            self._confirmation = action, self._painted_offer, self._painted_scope
 
     def execute_confirmation(self):
         """Deliver once on the controls thread to a bounded runtime receiver."""
         if self._confirmation is None:
             return
         action, offer, scope = self._confirmation
+        expired = not offer.warning and self.clock() >= self._hide_at
         self._dismiss()
         snapshot, _, current, saver = self.playback.local_snapshot()
         if (
-            not self.cancelled()
+            not expired
+            and not self.cancelled()
             and self.overlay.status.available
             and scope is current
             and offer is self._eligible(snapshot, current, saver)
@@ -239,8 +245,8 @@ class Controls:
         state = control_state(snapshot)
         if not state.enabled or (saver and value == POINTER_ENTER):
             return
-        if value in tuple(TrustedAction):
-            self._admit(value, scope, self._eligible(snapshot, current, saver))
+        if value in TRUSTED_ACTIONS:
+            self._admit(value, self._eligible(snapshot, current, saver))
             return
         if (
             self._painted_offer
@@ -266,7 +272,7 @@ class Controls:
         if not health.available:
             raise CapabilityError(health.reason)
         self._hide_at = self.clock() + (
-            60 if self._painted_offer else AUTO_HIDE_SECONDS
+            TRUSTED_HIDE_SECONDS if self._painted_offer else AUTO_HIDE_SECONDS
         )
         outcome = Outcome.OK if action == Action.ACTIVITY else Outcome.UNAVAILABLE
         if command is not None:

@@ -57,7 +57,6 @@ class ControlState:
     audio: bool = False
     muted: bool | None = None
     volume: int | None = None
-
     trusted: str | None = None
     keyboard: bool = False
     warning: bool = False
@@ -124,7 +123,7 @@ def buttons(state):
     if state.trusted == "return":
         result = [(TrustedAction.RETURN, "Return to presentation")]
         if state.warning:
-            result.insert(0, (TrustedAction.CONTINUE, "Continue"))
+            return [(TrustedAction.CONTINUE, "Continue"), *result]
         return result + [(TrustedAction.DISMISS, "Hide")]
     result = [
         (Action.PREVIOUS, "Previous"),

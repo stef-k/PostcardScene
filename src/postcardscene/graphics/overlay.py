@@ -101,7 +101,8 @@ class Overlay:
     def _expect_reply(self, deadline, *, discard_video_actions=False):
         while self._reply is not None:
             action = self._parse_frame(self._process.line(deadline))
-            if action is not None:
+            # A trusted confirmation must follow acknowledgement of its paint.
+            if action is not None and action[1] not in tuple(TrustedAction):
                 self._events.append(action)
         if discard_video_actions:
             # The helper applies state before its reply. Earlier validated
