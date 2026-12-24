@@ -373,7 +373,7 @@ client-selected mode flag.
 
 ## Local visit authority (#239)
 
-Use an explicit local URL prefix in the same Flask app, including login,
+Mount the same Flask app under `/local/` using WSGI `SCRIPT_NAME`, including login,
 redirects, forms, errors, fetches and media URLs. Shared public static assets
 carry no authority. Select the session boundary before loading credentials.
 Require a live visit even to start local login. Missing, ambiguous, expired or
@@ -385,23 +385,27 @@ Pin one canonical scheme, host and effective port from trusted #131 settings
 only when they identify a unique reachable appliance origin. Prefer the
 actual loopback listener for direct HTTP when trusted. A wildcard bind,
 host pattern or backend proxy port alone cannot identify an origin. Otherwise
-require an explicit operator origin consistent with transport and Host policy.
+require `WEB_LOCAL_ORIGIN` consistent with transport and Host policy.
 Reject credentials, paths beyond root, query and fragment. Use the external
 HTTPS origin through the configured proxy with ordinary certificate and name
 validation. Never downgrade or bypass the proxy. Unresolved authority disables
 local entry with actionable feedback while remote control remains available.
 
 Runtime creates fresh unpredictable proof for one visit and installs it through
-private browser supervision before first local navigation. Use a distinct
-host-only HttpOnly browser-session cookie scoped to the prefix, SameSite=Lax and Secure
-on HTTPS. Apply the same restrictions to the separate local signed session.
+private browser supervision before first local navigation. Unit A supplies
+the cookie parameters in memory. Unit C owns delivery. Scope the proof
+(`postcardscene_visit`) and session (`postcardscene_local`) to `/local` as
+host-only HttpOnly session cookies with SameSite=Lax and Secure on HTTPS.
+Use a separate per-visit signing salt.
 Flask binds that session to the visit and checks both on every protected
 request. Retain normal administrator login, strong session protection, expiry,
 throttling and CSRF. Keep proof out of script, URLs, arguments, diagnostics,
 logs and durable state. The signing key stays exclusively with web.
 
-Use bounded peer-checked IPC under the installed runtime directory with the
-existing UID and socket protections. Limit exchanges to this visit's validation,
+Use one AF_UNIX seqpacket connection per request to `/run/postcardscene/visit.sock`
+with the panel listener's UID, directory and socket protections. Web verifies
+the runtime peer UID before sending proof. Cap active requests at 16 and
+web socket waits at 500 ms per call. Limit exchanges to this visit's validation,
 operation lifetime and guided **Show on frame** outcome. Web cannot mint a
 visit, command the display or extend inactivity. Leave panel status v3 unchanged.
 
@@ -419,15 +423,22 @@ cannot dismiss another visit. During a live visit the following rules apply.
   and return to local login. Keep the visit and its inactivity deadline.
   Test remote Logout and reset during unmuted preview separately from Return.
 
-Unit A defines a bounded operation fence coordinating final authorization,
-SQLite writes and visit revocation. Close admission immediately on retirement,
-including queued retries and new ranges. Revalidate after waits and under the
-writer before mutation. Revocation first prevents commit. A commit ordered
-first stands even if its response is lost. Keep transactions short and never
-hold the writer across runtime IPC, browser teardown or media transfer.
-Timeout cannot prove retirement while an authorized writer can still commit.
-Test both orders, including a writer suspended after its final check through
-Return or expiry and restart. Reject stale replies across visits and restarts.
+Unit A makes local reads query-only. After waits and under `BEGIN IMMEDIATE`,
+recheck administrator identity, deadline and connection (zero-wait poll)
+before mutation. That final authorization orders the write. Keep transactions
+short and never wait for IPC, browser teardown or media transfer under the writer.
+
+Retirement immediately closes admission and connections, including queued
+retries and new ranges. Revocation first prevents commit. An authorized writer
+can still finish even if its response is lost. Probe `BEGIN IMMEDIATE` without
+waiting on retirement and restart. Busy, timeout or failure leaves retirement
+unconfirmed. Test both orders with suspension through Return or expiry and restart.
+
+Reserve one guided selection on its request connection before acquiring the
+writer. Report commit or known rollback only after releasing it. Disconnect,
+uncertain commit or a five-second timeout without a confirmed result closes
+admission with outcome unknown. Never infer success from the selected Sequence
+or replay the request. Reject stale replies across visits and restarts.
 
 ## Local panel control (#113)
 

@@ -219,7 +219,9 @@ It reuses the [same administration workflow](ui-design.md#setup-on-the-appliance
 player and transactions. No migration, persistent session registry, desktop,
 additional service or general IPC or interception framework is needed.
 [Issue #239](https://github.com/stef-k/PostcardScene/issues/239) owns staged
-delivery and software acceptance. These contracts describe planned behavior.
+delivery and software acceptance. Unit A exercises the internal Flask mount
+and transient visit socket only in isolated tests. The shipped appliance has
+no local setup entry point. Browser delivery and display integration remain planned.
 
 The [unified picker](ui-design.md#prepare-photos-246-design) uses #251
 services to keep

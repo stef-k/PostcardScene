@@ -30,7 +30,7 @@
     <a id="problem" href="#selection">Review selection</a>
     <button class="btn btn-theme" id="retry">Stay and retry</button>
     <button class="btn btn-theme" id="discard" hidden>Discard all unsaved selection changes</button>
-    <a id="reload" href="{{ request.path }}" target="_blank" rel="noopener">Check latest draft in a new tab</a>
+    <a id="reload" href="{{ request.script_root }}{{ request.path }}" target="_blank" rel="noopener">Check latest draft in a new tab</a>
     <a href="{{ url_for('auth.login') }}" id="signin" target="_blank" rel="noopener">Sign in then Resume</a>
     <a id="manager" href="{{ url_for('.index') }}" target="_blank" rel="noopener">Check Presentations in a new tab</a>
     <button class="btn btn-theme" id="leave">Leave and abandon pending changes</button>
