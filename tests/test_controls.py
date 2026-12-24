@@ -551,3 +551,58 @@ def test_button_vocabulary_and_fixed_production_mapping():
         action.attrib == {"name": "None"} and len(action) == 0
         for action in bindings.values()
     )
+
+
+def test_trusted_controls_require_current_visible_offer_and_consume_once(controls):
+    owner, clock, submitted = controls
+    scope = owner.playback.scope
+    owner.refresh()
+    owner.reveal()
+    owner.refresh()
+    assert not owner.overlay.states[-1].visible
+    actions = []
+    offer = controls_module.ControlOffer()
+    owner.offer = lambda: offer
+    owner.confirm = lambda *args: actions.append(args)
+    owner.refresh()
+    owner.reveal()
+    owner.activity("setup", scope=scope)
+    owner.refresh()
+    clock.now += 20
+    owner.refresh()
+    assert owner.overlay.states[-1].keyboard and not actions
+    owner.activity("return", scope=scope)
+    owner.activity("setup", scope=scope)
+    owner.activity("setup", scope=scope)
+    owner.execute_confirmation()
+    owner.execute_confirmation()
+    assert actions == [("setup", offer, scope)]
+    assert not submitted
+
+
+@pytest.mark.parametrize(
+    "invalidate", ["visit", "scope", "sleep", "dismiss", "saver", "stop"]
+)
+def test_return_cannot_cross_retirement(controls, invalidate):
+    owner, _, submitted = controls
+    actions = []
+    offer = controls_module.ControlOffer(setup=True, warning=True)
+    owner.offer = lambda: offer
+    owner.confirm = lambda *args: actions.append(args)
+    owner.refresh()
+    assert owner.overlay.states[-1].warning
+    owner.activity("return", scope=owner.playback.scope)
+    if invalidate == "visit":
+        offer = replace(offer)
+    elif invalidate == "scope":
+        owner.playback.scope = object()
+    elif invalidate == "sleep":
+        owner.playback.status = PlaybackStatus(output_suppressed=True)
+    elif invalidate == "dismiss":
+        owner.activity("dismiss", scope=owner.playback.scope)
+    elif invalidate == "saver":
+        owner.playback.saver = True
+    else:
+        owner.stop_event.set()
+    owner.execute_confirmation()
+    assert not actions and not submitted

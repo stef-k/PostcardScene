@@ -21,10 +21,13 @@ from .control_protocol import (
     VIDEO_ACTIONS,
     Action,
     ControlState,
+    TrustedAction,
     valid_request_id,
 )
 
-_ACTIONS = frozenset(action.value.encode("ascii") for action in Action)
+_ACTIONS = frozenset(
+    action.value.encode("ascii") for action in (*Action, *TrustedAction)
+)
 _EVENTS = _ACTIONS | {POINTER_ENTER.encode(), POINTER_MOVE.encode()}
 
 
