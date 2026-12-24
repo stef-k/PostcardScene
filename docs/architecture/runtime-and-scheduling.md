@@ -350,6 +350,53 @@ the [live operating target](#live-operating-target-104) wires schedule suppressi
 and joins the schedule worker before playback. Standalone playback has no
 schedule worker.
 
+## Local setup hold (#239)
+
+RuntimeHost admits one [trusted confirmation](graphics-and-panel.md#local-administration-context-239)
+from awake Idle or ordinary playback, including Pause. Require current Active
+intent, output readiness and healthy ownership at execution. Never wake for
+setup. Acquire an independent hold before releasing any presentation surface.
+Invalidate playback input and pending publishes. Confirm retirement of media,
+web, utility surfaces and audio before showing administration. During setup
+keep scheduling, catalog work and remote administration live. Neither schedule
+release nor selection changes can publish through the hold.
+
+Runtime measures 15 minutes of inactivity on a monotonic clock from admission
+or last deliberate local interaction. Show an accessible warning with 30 seconds
+remaining. Fresh local keyboard or pointer interaction, including Continue,
+resets it before expiry. Observe activity without recording typed content.
+Ignore background traffic, playback, polling, synthetic activity, stale input
+and remote actions. No setting or grace extension. Check expiry even during
+startup, failed login or stalls.
+
+Only a confirmed guided **Show on frame** commit for this visit triggers
+automatic exit on selection, even if the browser misses the HTTP response.
+Known rejection or rollback with healthy authority leaves setup open with
+an error. If service loss makes the outcome unknown, retire for loss of
+visit authority without claiming success or replaying the operation. Test
+service loss immediately before and after SQLite commit with a competing
+remote selection in both cases.
+
+Use one bounded, idempotent retirement path for that exit, Return, inactivity
+expiry, Sleep, visit or ownership loss, launch or browser failure and shutdown.
+Close visit admission, revoke [local authority](control-plane-and-security.md#local-visit-authority-239),
+cancel local delivery and retire all admin targets, processes and preview
+audio. Fence late callbacks by visit. Web failure cannot strand Return.
+Sleep preempts entry, warnings and exit, retains its own suppression and
+requires silence before panel off. If retirement is uncertain, fail stopped
+through restart under existing recovery with no replacement or new panel command.
+
+Prove visit writers quiescent before rereading the latest durable selection
+for playback. Never infer which operation committed from that selection.
+Recheck schedule, overrides, output and panel readiness before releasing
+presentation. Serialize release with suppression,
+including Sleep arriving during reconciliation. Stay blank on unknown readiness.
+Revalidate eligible held content under the current selection epoch. Preserve
+Pause, remaining dwell, planner cursor/history and static constraints. Setup
+alone never advances history, renews static age or clears exclusions. Apply
+ordinary replacement, unavailable, saver and completed Sleep rules below.
+Wake and restart resume ordinary reconciliation only, never administration.
+
 ## Scheduling and time semantics
 
 Scheduling has two related but distinct responsibilities.

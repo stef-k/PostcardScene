@@ -131,6 +131,38 @@ These are software contracts. #66 owns V0 physical 1080p HDMI/hotplug evidence,
 #194 owns deferred physical 4K and #10 owns panel standby/wake. #124 serializes and suspends output reconciliation
 under intentional signal ownership as described below.
 
+### Local administration context (#239)
+
+Reserve a labwc shortcut solely to reveal trusted controls. Even a delayed
+emitter can at most reveal them. Provide pointer access too. Require a separate
+fresh key press or click on the visible action after release of initiating
+input. Bind it at the acknowledged input mapping to a runtime-issued action,
+mode and generation. Check at admission and execution, consume once and drop
+repeats, held contacts, queued stale events and callbacks across remap, focus
+loss, suppression or visit change. Never reconstruct scope at receipt.
+Return uses a runtime surface above fullscreen independent of DOM, login,
+Flask and Chrome responsiveness. Restore ordinary Chrome typing, navigation,
+editing and focus keys in setup outside trusted controls. Playback's inert
+bindings and five-second hide timer must not obstruct confirmation.
+
+Reuse the supervised controller with a dedicated administration context.
+Allocate a fresh runtime-private profile and cache per visit in transient
+storage outside both managed profile trees and backup/restore. Disable reuse,
+session restoration and downloads. Reap only verified owned remnants after
+process retirement, including on startup. Never adopt an orphan or expose
+browser control to web pages or the web service.
+
+Establish containment before exposing any page or credential. Permit only
+the pinned local application and required same-origin resources in the owned
+target. Check every navigation and redirect before it can escape, including
+frames, history, new targets, popup and shortcut paths. Block external handlers,
+browser UI, developer tools, file, data, script, blob and internal navigation,
+including paths that make no network request. Preserve legitimate forms and
+inline media. Kiosk flags, request filtering alone and checking a final URL
+after paint cannot guarantee this. Keep enforcement specific to this context.
+On loss of control or uncertain target state, cover the display, silence and
+retire through the [runtime hold](runtime-and-scheduling.md#local-setup-hold-239).
+
 ### Supervised Chromium controller (#64)
 
 `postcardscene.graphics.chromium.ChromiumController` is the single ordinary-Python
@@ -164,7 +196,7 @@ V0 uses loopback CDP with OS-selected ephemeral port, discovered only from fresh
 bounded `DevToolsActivePort` metadata under the dedicated profile. Endpoint host
 is constructed as `127.0.0.1`, with proxies disabled and no public control API.
 The locked `websockets` synchronous client supplies framing, bounded messages and
-queues; the private controller limits commands to version/target discovery,
+queues. In playback contexts the controller limits commands to version/target discovery,
 attachment, page lifecycle/navigation, denying downloads and the fixed trusted
 Canvas commands. CDP writes acquire the library's protocol mutex in bounded
 intervals, then send one prepared frame without blocking. A failed or short
@@ -334,7 +366,7 @@ generation after send cannot distinguish a delayed invocation from a new key.
 The [#115 admission boundary](runtime-and-scheduling.md#local-action-admission)
 disables the action-only playback bindings and drops legacy action-only input
 before it reaches Controls activity or mailbox admission. Keep those reserved
-keys inert rather than exposing new page input. The overlay and hotspot stay
+keys inert in playback. #239 requires normal editing keys in setup. The overlay and hotspot stay
 available when scoped. No shell, raw key stream, DOM/CDP injection, browser
 control API or additional renderer authority is involved.
 

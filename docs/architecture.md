@@ -211,8 +211,15 @@ socket supports approved local and already-mounted SMB/NFS folders (#245).
 
 For #247, the [setup player](architecture/control-plane-and-security.md#individual-video-preview-247)
 uses authenticated HTTP byte ranges through Waitress and Caddy. Runtime
-owns storage reads. Remote preview leaves the active show running. Future
-local setup (#239) uses the same player under its own display hold.
+owns storage reads. Remote preview leaves the active show running. The approved #239 design
+adds one transient [local setup mode](architecture/runtime-and-scheduling.md#local-setup-hold-239),
+one ephemeral [administration context](architecture/graphics-and-panel.md#local-administration-context-239)
+and one independently revocable [visit binding](architecture/control-plane-and-security.md#local-visit-authority-239).
+It reuses the [same administration workflow](ui-design.md#setup-on-the-appliance-239),
+player and transactions. No migration, persistent session registry, desktop,
+additional service or general IPC or interception framework is needed.
+[Issue #239](https://github.com/stef-k/PostcardScene/issues/239) owns staged
+delivery and software acceptance. These contracts describe planned behavior.
 
 The [unified picker](ui-design.md#prepare-photos-246-design) uses #251
 services to keep

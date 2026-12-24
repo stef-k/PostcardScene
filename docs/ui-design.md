@@ -63,6 +63,29 @@ keyboard access, visible focus and understandable feedback. Reuse the control
 shell and components. The [V0 usability epic](https://github.com/stef-k/PostcardScene/issues/211)
 owns scope and acceptance evidence.
 
+### Setup on the appliance (#239)
+
+Offer **Set up frame** in trusted controls on awake Idle and ordinary playback.
+Make keyboard and pointer confirmation discoverable, with visible focus and
+time to act. Experimental input timings are not accessibility requirements.
+Keep **Return to presentation** reachable through trusted controls throughout,
+including login, errors and fullscreen preview. Explain how to reveal it.
+
+Use the same login, editor, preview controls and permissions. **Save inactive**
+and Return leave selection untouched, including intervening remote changes.
+Keep acknowledged drafts under normal recovery rules. Warn about pending
+edits before voluntary departure when possible and at the inactivity warning.
+Never claim unacknowledged edits are saved or block emergency Return, Sleep
+or expiry waiting for a save.
+
+Only the guided **Show on frame** confirmation committed for this visit
+automatically ends setup on selection. With healthy authority, report known
+failures in setup with a recovery action. Remote activation cannot enter or
+dismiss setup. In Advanced Settings, **Save active selection** persists even
+Idle or a disabled Sequence and leaves setup open. Show “Active selection
+saved.” on success. Return honors the latest durable selection under normal
+availability and schedule rules. Never promise visible playback on commit.
+
 ## Prepare photos (#246 design)
 
 The [operator guide](composition.md#prepare-a-photo-presentation)
@@ -392,8 +415,9 @@ preparation status. Make it reachable later from Presentations. **Check again**
 refreshes status. Only a ready inactive review offers **Show on frame**.
 That button is the confirmation. Name what it replaces and explain possible
 brief black, normal playback boundaries, Pause and scheduled Sleep. Show
-“Selected for the frame · playback unverified” on success. A stale or failed
-switch returns to review with a reason and a fresh check, never auto-retries.
+“Selected for the frame · playback unverified” on success only where review
+remains visible. A known stale or rejected switch returns to review with a
+reason and a fresh check while authorized. Never auto-retry.
 
 ### Feedback and focus
 
@@ -445,7 +469,7 @@ seek ±10 seconds appears only for seekable video, and mute/volume ±10 only wit
 audio capability. Play/Pause reflects logical pause; no filenames, URLs, scrubber
 or permanent dashboard chrome is shown. Native button activation emits one typed
 action tagged with the acknowledged input paint. Legacy compositor playback
-keys remain reserved but do not invoke actions.
+keys remain reserved during playback but do not invoke actions.
 
 Controls start hidden. Local actions reveal/reset a fixed five-second timer;
 pause and status refresh do not prevent auto-hide. A separate transparent

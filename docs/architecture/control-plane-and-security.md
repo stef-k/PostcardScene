@@ -145,7 +145,8 @@ bind the stored name and canonical baseline from one snapshot to a dedicated
 login-bound proof. Authenticated CSRF POST rechecks owner, target, resolved
 selection and proof under the SQLite writer. Reject selected or changed
 targets and pre-restore authority. Report success only after commit.
-These operations require no runtime IPC or live media checks.
+These operations require no live media checks or runtime IPC beyond local
+visit authorization and ordering (#239).
 
 Issue #103 adds authenticated **Schedule** with weekly enablement/windows,
 server-rendered draft Add/Remove, complete atomic Save, bounded temporary
@@ -367,8 +368,66 @@ settings. Verify the review digest on Save. Recheck before
 commit. For confirmation recompute the saved review including active selection
 and use #245 activation with its original deadline. Fail closed on any
 mismatch. Neither draft nor review confers file or display authority. The
-same controls can run under #239 later without privileged HTTP operations,
-special login, local-mode parameter or changes to schedule suppression.
+same controls serve both routes without privileged HTTP operations or a
+client-selected mode flag.
+
+## Local visit authority (#239)
+
+Use an explicit local URL prefix in the same Flask app, including login,
+redirects, forms, errors, fetches and media URLs. Shared public static assets
+carry no authority. Select the session boundary before loading credentials.
+Require a live visit even to start local login. Missing, ambiguous, expired or
+mismatched proof fails closed within that namespace. Never redirect to remote
+login, accept a remote session there or accept local credentials on ordinary
+routes. Neither Host, peer address, forwarded headers nor a route grants entry.
+
+Pin one canonical scheme, host and effective port from trusted #131 settings
+only when they identify a unique reachable appliance origin. Prefer the
+actual loopback listener for direct HTTP when trusted. A wildcard bind,
+host pattern or backend proxy port alone cannot identify an origin. Otherwise
+require an explicit operator origin consistent with transport and Host policy.
+Reject credentials, paths beyond root, query and fragment. Use the external
+HTTPS origin through the configured proxy with ordinary certificate and name
+validation. Never downgrade or bypass the proxy. Unresolved authority disables
+local entry with actionable feedback while remote control remains available.
+
+Runtime creates fresh unpredictable proof for one visit and installs it through
+private browser supervision before first local navigation. Use a distinct
+host-only HttpOnly browser-session cookie scoped to the prefix, SameSite=Lax and Secure
+on HTTPS. Apply the same restrictions to the separate local signed session.
+Flask binds that session to the visit and checks both on every protected
+request. Retain normal administrator login, strong session protection, expiry,
+throttling and CSRF. Keep proof out of script, URLs, arguments, diagnostics,
+logs and durable state. The signing key stays exclusively with web.
+
+Use bounded peer-checked IPC under the installed runtime directory with the
+existing UID and socket protections. Limit exchanges to this visit's validation,
+operation lifetime and guided **Show on frame** outcome. Web cannot mint a
+visit, command the display or extend inactivity. Leave panel status v3 unchanged.
+
+Return, Sleep, inactivity expiry and browser failure retire only the local
+visit. Preserve remote sessions. Missing or expired visit proof denies local
+authority. Runtime retires the affected local context. An unbound request
+cannot dismiss another visit. During a live visit the following rules apply.
+
+- Invalid credentials keep the local login form, normal feedback and throttling.
+- Committed Logout from either interface or password reset revokes all signed
+  administrator sessions. On Logout contention preserve authentication and
+  the #275 warning and CSRF-protected 503 retry in the same namespace.
+- On detected login revocation or expiry, stop protected work, cancel active
+  previews including stalled streams, retire buffered video and preview audio
+  and return to local login. Keep the visit and its inactivity deadline.
+  Test remote Logout and reset during unmuted preview separately from Return.
+
+Unit A defines a bounded operation fence coordinating final authorization,
+SQLite writes and visit revocation. Close admission immediately on retirement,
+including queued retries and new ranges. Revalidate after waits and under the
+writer before mutation. Revocation first prevents commit. A commit ordered
+first stands even if its response is lost. Keep transactions short and never
+hold the writer across runtime IPC, browser teardown or media transfer.
+Timeout cannot prove retirement while an authorized writer can still commit.
+Test both orders, including a writer suspended after its final check through
+Return or expiry and restart. Reject stale replies across visits and restarts.
 
 ## Local panel control (#113)
 
@@ -418,8 +477,14 @@ See [wire protocol and operations](../operations/display.md#live-panel-runtime-a
 ## Individual video preview (#247)
 
 The existing administrator session authorizes browsing and preview within
-the same local and mounted roots as photo setup. No extra credentials,
-consent, host enrollment or browser placement checks apply. Authenticate
+the same local and mounted roots as photo setup. Remote preview requires
+no extra credentials, consent, host enrollment or browser placement checks.
+Local preview additionally inherits the [visit boundary](#local-visit-authority-239).
+Bind references and readers to that visit. Check visit and login before each
+read and release. Cancel stalled readers and responses independently of another
+browser pull. Already delivered bytes cannot be recalled. Prove the local
+consumer is gone and no further delivery is possible before resuming.
+Remote streams retain their own lifetime. Authenticate
 each request, including ranges. Preserve CSRF protection for mutations.
 Bind access to the chosen recording and session. Never serve arbitrary
 paths or expose renderer credentials. Keep responses private and uncached.
