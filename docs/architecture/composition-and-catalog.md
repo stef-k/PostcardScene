@@ -19,6 +19,14 @@ Source -> Widget -> Scene -> Sequence
 records, not additional universal composition concepts. None of the four models
 persists runtime-selected MediaItem identities; #30 owns the later Source catalog.
 
+Under the SQLite writer, creation skips IDs still referenced by surviving
+rows. Sequence IDs account for memberships and active selection, Scene IDs
+for memberships and placements, Widget IDs for placements and photo picks,
+and Source IDs for Widgets, MediaItems and catalog state. Probe indexed
+references and the settings singleton from the next positive ID. At the
+SQLite integer ceiling, search for a free positive gap. Leave damaged rows
+intact for recovery. These checks do not replace database integrity gates.
+
 ### Source
 
 A `Source` defines authority for content or data.
@@ -728,8 +736,11 @@ an existing enabled filesystem Source and increments its token in one short DB-o
 transaction. It neither probes paths nor imports/calls reconciliation. The #25
 authenticated Sources UI uses this seam without scanning in a Flask request.
 
-The runtime-owned `CatalogRefreshWorker` polls the first pending Source by ID with
-`LIMIT 1`, serially invoking #30 off the RuntimeHost thread. It captures request N;
+The runtime-owned `CatalogRefreshWorker` polls the first pending request with
+an existing Source by ID using `LIMIT 1`. Recheck ownership with the scan
+generation and before acknowledgment. Leave orphaned requests untouched,
+including interrupted scans. The worker runs #30 serially off the RuntimeHost
+thread. It captures request N;
 #30 checks N against supersession in its existing start transaction before capturing
 Source authority. Success/unavailable/error consumes only N, leaving N+1 pending.
 No automatic failure retry occurs. Shutdown cancellation leaves N pending for the

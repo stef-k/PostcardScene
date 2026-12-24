@@ -475,7 +475,11 @@ Clear the browser session and redirect to login only after revocation commits.
 If the bounded wait expires or persistence fails, return 503 with a warning that
 sessions may remain active and a CSRF-protected retry.
 
-Host CLI commands provision a protected persistent signing file and bootstrap/reset the administrator without database editing. Cookies are HttpOnly/SameSite=Lax, age-bounded to 12 hours; Secure is transport-derived in production and configurable for development. [Managed recovery](../operations/runtime.md#local-administrator-recovery-133) owns the installed procedure; README covers development setup.
+Host CLI commands provision a protected persistent signing file and bootstrap/reset the administrator without database editing.
+Initial creation checks the singleton and its draft ownership under the same
+immediate writer. If drafts survive a missing administrator, refuse creation
+and direct the operator to recovery. Password reset retains draft ownership.
+Cookies are HttpOnly/SameSite=Lax, age-bounded to 12 hours; Secure is transport-derived in production and configurable for development. [Managed recovery](../operations/runtime.md#local-administrator-recovery-133) owns the installed procedure; README covers development setup.
 
 ### V0 secret authority and credential persistence (#133)
 

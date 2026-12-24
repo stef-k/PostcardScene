@@ -59,8 +59,17 @@ def _start(database, source_id, request_generation=None):
         return state.scan_generation, source.kind, deepcopy(source.configuration)
 
 
+def owned_catalog_state(session, source_id):
+    """Return scan authority only while the Source still exists."""
+    return session.scalar(
+        select(MediaCatalogState)
+        .join(Source)
+        .where(MediaCatalogState.source_id == source_id)
+    )
+
+
 def _current(session, source_id, generation):
-    state = session.get(MediaCatalogState, source_id)
+    state = owned_catalog_state(session, source_id)
     if state is None or state.scan_generation != generation:
         raise ScanSuperseded("Reconciliation was superseded.")
     return state

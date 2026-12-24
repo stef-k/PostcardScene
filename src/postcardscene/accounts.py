@@ -26,11 +26,20 @@ def set_password(database, username, password, *, initial=False):
     if not 12 <= len(password) <= 128:
         raise ValueError("Password must contain 12–128 characters.")
     password_hash = generate_password_hash(password, method="scrypt")
-    with database.transaction() as session:
+    with database.transaction(write=True) as session:
         admin = session.get(Administrator, 1)
         if initial:
             if admin is not None:
                 raise ValueError("Administrator already exists; use reset-password.")
+            from postcardscene.draft_store import PhotoDraft
+
+            if session.scalar(
+                select(PhotoDraft.owner).where(PhotoDraft.owner == 1).limit(1)
+            ):
+                raise ValueError(
+                    "Administrator missing but owned drafts remain. "
+                    "Recover the database or restore a verified backup before setup."
+                )
             admin = Administrator(id=1, username=username)
             session.add(admin)
         elif admin is None or admin.username != username:

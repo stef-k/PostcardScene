@@ -6,7 +6,11 @@ from threading import Thread
 from sqlalchemy import select
 
 from postcardscene.catalog import MediaCatalogState
-from postcardscene.catalog_reconciliation import reconcile_filesystem_source
+from postcardscene.catalog_reconciliation import (
+    owned_catalog_state,
+    reconcile_filesystem_source,
+)
+from postcardscene.domain import Source
 from postcardscene.filesystem_source import FilesystemSourceError, ScanCancelled
 
 POLL_SECONDS = 1.0
@@ -41,6 +45,7 @@ class CatalogRefreshWorker:
                 select(
                     MediaCatalogState.source_id, MediaCatalogState.requested_generation
                 )
+                .join(Source)
                 .where(
                     MediaCatalogState.requested_generation
                     > MediaCatalogState.handled_request_generation
@@ -71,7 +76,7 @@ class CatalogRefreshWorker:
                 "Catalog request for Source %s was not fully ready.", source_id
             )
         with self.database.transaction(write=True) as session:
-            state = session.get(MediaCatalogState, source_id)
+            state = owned_catalog_state(session, source_id)
             if state is not None and state.handled_request_generation < generation:
                 if state.interrupted:
                     raise RuntimeError("Catalog completion was not persisted.")

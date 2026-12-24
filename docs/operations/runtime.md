@@ -508,7 +508,9 @@ host access. There is no web recovery bypass, default password or emailed reset.
 
    Enter and confirm the new password at the hidden prompt, never in arguments.
    Initial administrator creation uses `auth create-admin` only during bootstrap;
-   it refuses an existing administrator.
+   it refuses an existing administrator. If the administrator is missing but
+   drafts remain, keep web stopped and investigate database recovery or use
+   the same-version restore below. Do not delete drafts to retry setup.
 3. A successful reset verifies the existing protected signing key before any
    password mutation. Do not replace it or run `auth init-secret` to repair a lost
    key. If verification fails, leave web stopped and investigate installation

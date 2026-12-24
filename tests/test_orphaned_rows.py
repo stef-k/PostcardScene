@@ -16,6 +16,7 @@ from test_saved_deletion import state
 from test_sequences_ui import choice, draft_fields, memberships
 from test_sequences_ui import sequences_ui as sequences_ui
 
+from postcardscene import catalog_reconciliation
 from postcardscene import domain as d
 from postcardscene.accounts import set_password
 from postcardscene.catalog import MediaCatalogState, MediaItem
@@ -142,13 +143,17 @@ def test_lost_owner_before_ack(catalog, monkeypatch):
     db, source, _, policy = catalog
     request_catalog_reconciliation(db, source)
 
+    original = catalog_reconciliation.enumerate_local_directory
+
     def disappear(*args, **kwargs):
         damage(db, "DELETE FROM source WHERE id=1")
+        yield from original(*args, **kwargs)
 
-    monkeypatch.setattr(catalog_refresh, "reconcile_filesystem_source", disappear)
+    monkeypatch.setattr(catalog_reconciliation, "enumerate_local_directory", disappear)
     assert catalog_refresh.CatalogRefreshWorker(db, policy, Event()).consume_one()
     with db.transaction() as session:
-        assert session.get(MediaCatalogState, source).refresh_pending
+        row = session.get(MediaCatalogState, source)
+        assert row.interrupted and row.refresh_pending
 
 
 def test_bootstrap_refuses_surviving_draft(book, catalog):
