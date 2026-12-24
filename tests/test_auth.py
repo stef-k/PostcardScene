@@ -1,7 +1,9 @@
 import json
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict
+from time import monotonic
 from types import SimpleNamespace
 
 import pytest
@@ -78,6 +80,46 @@ def test_access_login_csrf_and_logout_revocation(app):
     assert client.get("/").status_code == 302
     client.set_cookie("postcardscene_session", cookie.value)
     assert client.get("/").status_code == 302
+
+
+@pytest.mark.parametrize("failure", ["busy", "commit"])
+def test_failed_logout_keeps_sessions_until_successful_retry(app, failure):
+    client, other = app.test_client(), app.test_client()
+    login(client)
+    login(other)
+    csrf = token(client, "/")
+    path = app.config["DATABASE_PATH"]
+    app.extensions["postcardscene.database"] = Database(path, timeout=0.2)
+    with closing(sqlite3.connect(path)) as writer:
+        if failure == "busy":
+            writer.execute("BEGIN IMMEDIATE")
+        else:
+            # Let the UPDATE succeed and fail only at SQLite COMMIT.
+            writer.executescript("""
+                CREATE TABLE pending (id INTEGER REFERENCES administrator(id)
+                    DEFERRABLE INITIALLY DEFERRED);
+                CREATE TRIGGER reject_rotation AFTER UPDATE OF session_id ON administrator
+                BEGIN INSERT INTO pending VALUES (2); END;
+            """)
+        start = monotonic()
+        response = client.post("/logout", data={"csrf_token": csrf})
+        elapsed = monotonic() - start
+        assert response.status_code == 503
+        assert (
+            'role="alert"' in response.text
+            and "may still be signed in" in response.text
+        )
+        assert "Try again" in response.text and "no-store" in response.cache_control
+        if failure == "busy":
+            # A deferred read-to-write upgrade would fail immediately.
+            assert 0.1 <= elapsed < 3
+            writer.rollback()
+        else:
+            assert writer.execute("SELECT * FROM pending").fetchall() == []
+            writer.execute("DROP TRIGGER reject_rotation")
+    assert client.get("/").status_code == other.get("/settings").status_code == 200
+    assert client.post("/logout", data={"csrf_token": csrf}).location == "/login"
+    assert client.get("/").status_code == other.get("/settings").status_code == 302
 
 
 def test_restart_reset_hashing_and_bootstrap_refusal(app):

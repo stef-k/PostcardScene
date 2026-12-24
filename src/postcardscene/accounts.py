@@ -57,7 +57,7 @@ def authenticate(database, username, password):
 
 
 def revoke_sessions(database):
-    with database.transaction() as session:
+    with database.transaction(write=True) as session:
         admin = session.get(Administrator, 1)
         if admin is not None:
             admin.session_id = secrets.token_hex(32)

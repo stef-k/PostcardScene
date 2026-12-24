@@ -22,10 +22,12 @@ from flask_login import (
 )
 from flask_wtf import CSRFProtect, FlaskForm
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from wtforms import PasswordField, StringField
 from wtforms.validators import InputRequired, Length
 
 from postcardscene.accounts import Administrator, authenticate, revoke_sessions
+from postcardscene.persistence import DatabaseError
 from postcardscene.session_secret import read_secret
 from postcardscene.web.auth_cli import auth_cli
 from postcardscene.web.login_limiter import LoginLimiter
@@ -135,7 +137,10 @@ def login():
 @auth.post("/logout")
 @login_required
 def logout():
-    revoke_sessions(current_app.extensions["postcardscene.database"])
+    try:
+        revoke_sessions(current_app.extensions["postcardscene.database"])
+    except (DatabaseError, SQLAlchemyError):
+        return render_template("logout_failed.html"), 503
     logout_user()
     session.clear()
     return redirect(url_for("auth.login"))

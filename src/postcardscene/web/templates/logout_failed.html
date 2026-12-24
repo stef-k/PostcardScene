@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Logout could not be confirmed{% endblock %}
+{% block content %}
+<h1>Logout could not be confirmed</h1>
+<p class="alert alert-danger" role="alert">
+  You may still be signed in on this and other devices. Wait a few seconds and try again
+  before leaving this device unattended.
+</p>
+<form method="post" action="{{ url_for('auth.logout') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-primary" type="submit">Try again to log out all sessions</button>
+</form>
+{% endblock %}
