@@ -298,7 +298,11 @@ def test_probe_binding_direct_fixed_helper_and_not_installed_in_production():
     assert binding.attrib == {"key": "W-F12"}
     assert binding.find("action").attrib == {"name": "Execute"}
     assert binding.findtext("action/command") == f"{path} activity"
+    trusted = ElementTree.fromstring(probe_keybinding(path, trusted=True))
+    assert trusted.attrib == {"key": "F12", "onRelease": "yes"}
+    assert trusted.findtext("action/command") == f"{path} reveal"
     production = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
+    assert production.find("./keyboard/keybind[@key='F12']") is None
     assert production.find("./keyboard/keybind[@key='W-F12']") is None
     for unsafe in (
         Path("relative"),

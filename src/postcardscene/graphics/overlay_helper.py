@@ -13,6 +13,7 @@ if __package__:
         POINTER_MOVE,
         Action,
         ControlState,
+        TrustedAction,
         buttons,
         decode_state,
         valid_request_id,
@@ -24,6 +25,7 @@ else:
         POINTER_MOVE,
         Action,
         ControlState,
+        TrustedAction,
         buttons,
         decode_state,
         valid_request_id,
@@ -103,7 +105,9 @@ class Panel:
                             border: 1px solid #687481; border-radius: 8px; }
             #psc-controls button { background: #293440; color: #f5f7fa;
                                    padding: 10px; border: 1px solid #687481; }
-            #psc-controls button:focus { border: 2px solid #a9d9ff; }
+            #psc-controls button:focus { background: #185483; color: white;
+                outline: 3px solid #ffdc72; outline-offset: 1px; }
+            #psc-controls label { font-size: 16px; }
         """)
         Gtk.StyleContext.add_provider_for_screen(
             self.panel.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
@@ -120,7 +124,30 @@ class Panel:
         self.panel.set_name("psc-controls")
         self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.box.set_border_width(12)
-        self.panel.add(self.box)
+        if self.state.trusted:
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            self.panel.add(column)
+            column.set_border_width(8)
+            if self.state.warning:
+                column.add(
+                    Gtk.Label(
+                        label="Setup will end soon due to inactivity.\n"
+                        "Unsaved edits may be lost. Choose Continue to stay."
+                    )
+                )
+            column.add(
+                Gtk.Label(
+                    label="Frame controls   •   F12 to focus   •   Tab to move   •   Enter to confirm"
+                    + (
+                        "   •   Esc to leave controls"
+                        if self.state.warning
+                        else "   •   Esc to hide"
+                    )
+                )
+            )
+            column.add(self.box)
+        else:
+            self.panel.add(self.box)
         self.controls = {}
         for action, label in buttons(self.state):
             button = Gtk.Button(label=label)
@@ -128,6 +155,9 @@ class Panel:
             button.connect("clicked", lambda _button, event=action: emit(event.value))
             self.box.pack_start(button, False, False, 0)
             self.controls[action] = button
+        if self.state.keyboard:
+            layer.set_keyboard_mode(self.panel, layer.KeyboardMode.EXCLUSIVE)
+            ConfirmationKeys(self.panel, Gdk, emit)
         self.hotspot = self.window(Gtk, layer, "PostcardScene edge reveal")
         self.hotspot.set_name("psc-edge")
         layer.set_anchor(self.hotspot, layer.Edge.LEFT, True)
@@ -180,6 +210,9 @@ class Panel:
             for button in self.controls.values():
                 button.set_visible(True)
             self.panel.show_all()
+            if state.keyboard:
+                target = TrustedAction.CONTINUE if state.warning else state.trusted
+                self.controls[target].grab_focus()
         elif state.enabled:
             self.hotspot.show_all()
             self.edge.observe_mapping(self.hotspot, self.mapping_sync)
@@ -188,6 +221,62 @@ class Panel:
         self.mapping_sync.cancel()
         self.panel.destroy()
         self.hotspot.destroy()
+
+
+class ConfirmationKeys:
+    """Match press and release on a single focused native mapping."""
+
+    def __init__(self, window, gdk, emit):
+        self.emit = emit
+        self.gdk = gdk
+        self.down = None
+        self.closed = False
+        self.held = set()
+        window.connect("key-press-event", self.press)
+        window.connect("key-release-event", self.release)
+        window.connect("focus-out-event", self.dismiss)
+
+    def dismiss(self, *_):
+        self.closed = True
+        self.down = None
+        self.emit(TrustedAction.DISMISS.value)
+        return True
+
+    def activation(self, event):
+        return event.keyval in (
+            self.gdk.KEY_Return,
+            self.gdk.KEY_KP_Enter,
+            self.gdk.KEY_space,
+        )
+
+    def press(self, window, event):
+        if event.keyval == self.gdk.KEY_Escape:
+            return self.dismiss()
+        if not self.activation(event):
+            self.down = None
+            return False
+        # Overlap cancels the gesture. Repeats cannot arm another button
+        # while any activation key from that gesture is still depressed.
+        if event.hardware_keycode in self.held:
+            return True
+        if self.held:
+            self.down = None
+        elif not self.closed and window.has_toplevel_focus():
+            self.down = window.get_focus()
+        self.held.add(event.hardware_keycode)
+        return True
+
+    def release(self, window, event):
+        if not self.activation(event):
+            return False
+        if event.hardware_keycode not in self.held:
+            return True
+        self.held.remove(event.hardware_keycode)
+        down, self.down = self.down, None
+        button = window.get_focus()
+        if button and window.has_toplevel_focus() and down is button:
+            button.clicked()
+        return True
 
 
 class Hotspot:
@@ -270,6 +359,8 @@ class Commands:
         if not valid_request_id(tag):
             return False
         if command in (b"show", b"hide"):
+            if self.panel.state.trusted:
+                return False
             state = replace(self.panel.state, enabled=True, visible=command == b"show")
             reply = "shown" if state.visible else "hidden"
         else:
