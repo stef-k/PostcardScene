@@ -18,6 +18,13 @@ def valid_request_id(tag):
     )
 
 
+class TrustedAction(StrEnum):
+    SETUP = "setup"
+    RETURN = "return"
+    CONTINUE = "continue"
+    DISMISS = "dismiss"
+
+
 class Action(StrEnum):
     ACTIVITY = "activity"
     PREVIOUS = "previous"
@@ -50,8 +57,18 @@ class ControlState:
     audio: bool = False
     muted: bool | None = None
     volume: int | None = None
+    trusted: str | None = None
+    keyboard: bool = False
+    warning: bool = False
 
     def __post_init__(self):
+        if (
+            self.trusted not in (None, "setup", "return")
+            or ((self.keyboard or self.warning or self.trusted) and not self.visible)
+            or (self.keyboard and not self.trusted)
+            or (self.warning and self.trusted != "return")
+        ):
+            raise ValueError("invalid_state")
         if any(
             type(value) is not bool
             for value in (
@@ -60,6 +77,8 @@ class ControlState:
                 self.paused,
                 self.seekable,
                 self.audio,
+                self.keyboard,
+                self.warning,
             )
         ):
             raise ValueError("invalid_state")
@@ -101,6 +120,11 @@ def decode_state(line):
 
 def buttons(state):
     """Ordered visible labels/actions; no content text crosses this boundary."""
+    if state.trusted == "return":
+        result = [(TrustedAction.RETURN, "Return to presentation")]
+        if state.warning:
+            return [(TrustedAction.CONTINUE, "Continue"), *result]
+        return result + [(TrustedAction.DISMISS, "Hide")]
     result = [
         (Action.PREVIOUS, "Previous"),
         (Action.TOGGLE_PAUSE, "Play" if state.paused else "Pause"),
@@ -118,4 +142,8 @@ def buttons(state):
         )
     elif state.can_raise_silent_volume:
         result.append((Action.VOLUME_UP, "Volume +10"))
+    if state.trusted == "setup":
+        result.extend(
+            ((TrustedAction.SETUP, "Set up frame"), (TrustedAction.DISMISS, "Hide"))
+        )
     return result

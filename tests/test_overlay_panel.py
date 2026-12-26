@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 from postcardscene.graphics.control_protocol import Action, ControlState
-from postcardscene.graphics.overlay_helper import Panel
+from postcardscene.graphics.overlay_helper import ConfirmationKeys, Panel
 
 
 class Widget:
@@ -177,6 +177,32 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
     assert events == [f"third {action.value}" for action in panel.controls]
     panel.update(ControlState(), "disabled")
     assert not panel.panel.visible and not panel.hotspot.visible
+
+
+def test_overlapping_keys_cannot_rearm_on_focus_change_and_repeat():
+    window = Widget()
+    window.has_toplevel_focus = lambda: True
+    clicked = []
+    focus = SimpleNamespace(clicked=lambda: clicked.append("hide"))
+    window.get_focus = lambda: focus
+    gdk = SimpleNamespace(KEY_Escape=1, KEY_Return=28, KEY_KP_Enter=96, KEY_space=57)
+    ConfirmationKeys(window, gdk, clicked.append)
+    press = window.signals["key-press-event"]
+    release = window.signals["key-release-event"]
+    enter = SimpleNamespace(keyval=gdk.KEY_Return, hardware_keycode=36)
+    space = SimpleNamespace(keyval=gdk.KEY_space, hardware_keycode=65)
+
+    press(window, enter)
+    press(window, space)
+    release(window, enter)
+    # A cancelled pointer drag moved focus without clicking.
+    focus = SimpleNamespace(clicked=lambda: clicked.append("return"))
+    press(window, space)
+    release(window, space)
+    assert not clicked
+    press(window, space)
+    release(window, space)
+    assert clicked == ["return"]
 
 
 def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():

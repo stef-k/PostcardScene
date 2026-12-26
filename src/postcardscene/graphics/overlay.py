@@ -21,10 +21,13 @@ from .control_protocol import (
     VIDEO_ACTIONS,
     Action,
     ControlState,
+    TrustedAction,
     valid_request_id,
 )
 
-_ACTIONS = frozenset(action.value.encode("ascii") for action in Action)
+_ACTIONS = frozenset(
+    action.value.encode("ascii") for action in (*Action, *TrustedAction)
+)
 _EVENTS = _ACTIONS | {POINTER_ENTER.encode(), POINTER_MOVE.encode()}
 
 
@@ -98,7 +101,8 @@ class Overlay:
     def _expect_reply(self, deadline, *, discard_video_actions=False):
         while self._reply is not None:
             action = self._parse_frame(self._process.line(deadline))
-            if action is not None:
+            # A trusted confirmation must follow acknowledgement of its paint.
+            if action is not None and action[1] not in tuple(TrustedAction):
                 self._events.append(action)
         if discard_video_actions:
             # The helper applies state before its reply. Earlier validated

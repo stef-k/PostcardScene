@@ -14,7 +14,10 @@ from . import WaylandSession
 from ._capability import CapabilityError, CapabilityStatus, Deadline
 from .control_protocol import Action
 
-EVENTS = frozenset(action.value.encode("ascii") for action in Action)
+REVEAL = "reveal"
+EVENTS = frozenset(action.value.encode("ascii") for action in Action) | {
+    REVEAL.encode()
+}
 SOCKET_NAME = "postcardscene-input.sock"
 
 # Linux sock_diag UAPI, querying only the peer of one pinned datagram socket.
@@ -265,7 +268,7 @@ class InputChannel:
 
 def emit(session, event):
     """Fixed emitter destination under validated application runtime authority."""
-    if not isinstance(event, str) or event not in {action.value for action in Action}:
+    if not isinstance(event, str) or event not in (REVEAL, *Action):
         raise CapabilityError("invalid_event")
     try:
         session.validate_control_directory()
@@ -284,7 +287,7 @@ def emit(session, event):
         raise CapabilityError("input_unavailable") from None
 
 
-def probe_keybinding(emitter: Path):
+def probe_keybinding(emitter: Path, *, trusted=False):
     """Test-only XML fragment; deliberately not installed in production rc.xml.
 
     A provisioned console script is the single executable. No shell metacharacters,
@@ -299,8 +302,12 @@ def probe_keybinding(emitter: Path):
     ):
         raise CapabilityError("invalid_spec")
     binding = ElementTree.Element("keybind", key="W-F12")
+    if trusted:
+        binding = ElementTree.Element("keybind", key="F12", onRelease="yes")
     action = ElementTree.SubElement(binding, "action", name="Execute")
-    ElementTree.SubElement(action, "command").text = f"{emitter} activity"
+    ElementTree.SubElement(
+        action, "command"
+    ).text = f"{emitter} {REVEAL if trusted else Action.ACTIVITY}"
     return ElementTree.tostring(binding, encoding="unicode")
 
 

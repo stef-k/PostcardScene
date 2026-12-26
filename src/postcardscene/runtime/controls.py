@@ -1,6 +1,6 @@
 """Transient chrome/input owner. PlaybackWorker remains the only transport owner."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from threading import Event, Lock, Thread
 from time import monotonic
 
@@ -11,10 +11,14 @@ from postcardscene.graphics.control_protocol import (
     VIDEO_ACTIONS,
     Action,
     ControlState,
+    TrustedAction,
 )
+from postcardscene.graphics.local_input import REVEAL
 from postcardscene.runtime.presentation import Outcome
 
 AUTO_HIDE_SECONDS = 5.0
+TRUSTED_HIDE_SECONDS = 60.0
+TRUSTED_ACTIONS = frozenset(TrustedAction)
 RECOVERY_SECONDS = 0.5
 _RECOVERABLE = {
     "helper_exited",
@@ -72,6 +76,23 @@ def playback_command(action, state):
     return None
 
 
+@dataclass(frozen=True, eq=False)
+class ControlOffer:
+    """Runtime identity for one uninterrupted generation of local actions.
+
+    Replace on visit, mode, warning or eligibility changes. None revokes access.
+    """
+
+    setup: bool = False
+    warning: bool = False
+
+    def __post_init__(self):
+        if type(self.setup) is not bool or type(self.warning) is not bool:
+            raise ValueError("invalid control offer")
+        if self.warning and not self.setup:
+            raise ValueError("warning outside setup")
+
+
 class Controls:
     """Start once and join on host cancellation.
 
@@ -80,10 +101,25 @@ class Controls:
     At most one pending command Future is retained for local outcome feedback.
     """
 
-    def __init__(self, playback, overlay, channel, stop_event, *, clock=monotonic):
+    def __init__(
+        self,
+        playback,
+        overlay,
+        channel,
+        stop_event,
+        *,
+        clock=monotonic,
+        offer=None,
+        confirm=None,
+    ):
         self.playback, self.overlay, self.channel = playback, overlay, channel
         self.stop_event = stop_event
         self.clock = clock
+        self.offer, self.confirm = offer, confirm
+        self._painted_offer = None
+        self._keyboard = False
+        self._confirmation = None
+        self._consumed = False
         self.hidden = Event()
         self.hidden.set()
         self._stop = Event()
@@ -140,6 +176,79 @@ class Controls:
         if self.failure:
             raise ControlsCleanupError(self.status.reason)
 
+    def _eligible(self, snapshot, scope, saver):
+        if (
+            self.offer is None
+            or self.confirm is None
+            or scope is None
+            or saver
+            or not control_state(snapshot).enabled
+        ):
+            return None
+        offer = self.offer()
+        if offer and (offer.setup or snapshot.state in {"idle", "playing", "paused"}):
+            return offer
+        return None
+
+    def reveal(self):
+        """Unscoped labwc input can only request temporary focus."""
+        if self._painted_offer is not None:
+            self._show(keyboard=True)
+
+    def _show(self, *, keyboard=False):
+        now = self.clock()
+        if self._painted_offer and self._hide_at is not None and now >= self._hide_at:
+            # A poll can cross expiry. Reject queued input until refresh
+            # acknowledges a replacement, even for an identical panel.
+            self._dismiss()
+            self._sent = None
+        elif keyboard and self._consumed:
+            return
+        self._keyboard |= keyboard
+        self._hide_at = now + (
+            TRUSTED_HIDE_SECONDS if self._painted_offer else AUTO_HIDE_SECONDS
+        )
+
+    def _dismiss(self):
+        self._confirmation = self._hide_at = None
+        self._keyboard = False
+        self._consumed = True
+
+    def _admit(self, action, offer):
+        state = self._sent
+        if (
+            not state
+            or not state.trusted
+            or offer is None
+            or offer is not self._painted_offer
+        ):
+            return
+        if action == TrustedAction.DISMISS:
+            self._dismiss()
+        elif not self._consumed and (
+            action == state.trusted
+            or (state.warning and action == TrustedAction.CONTINUE)
+        ):
+            self._consumed = True
+            self._confirmation = action, self._painted_offer, self._painted_scope
+
+    def execute_confirmation(self):
+        """Deliver once on the controls thread to a bounded runtime receiver."""
+        if self._confirmation is None:
+            return
+        action, offer, scope = self._confirmation
+        expired = not offer.warning and self.clock() >= self._hide_at
+        self._dismiss()
+        snapshot, _, current, saver = self.playback.local_snapshot()
+        if (
+            not expired
+            and not self.cancelled()
+            and self.overlay.status.available
+            and scope is current
+            and offer is self._eligible(snapshot, current, saver)
+        ):
+            self.confirm(action, offer, scope)
+
     def activity(self, value, *, scope=None):
         if self.cancelled():
             return
@@ -148,6 +257,15 @@ class Controls:
             return
         state = control_state(snapshot)
         if not state.enabled or (saver and value == POINTER_ENTER):
+            return
+        if value in TRUSTED_ACTIONS:
+            self._admit(value, self._eligible(snapshot, current, saver))
+            return
+        if (
+            self._painted_offer
+            and self._painted_offer.setup
+            and value not in (POINTER_ENTER, POINTER_MOVE, Action.ACTIVITY)
+        ):
             return
         action = (
             Action.ACTIVITY if value in (POINTER_ENTER, POINTER_MOVE) else Action(value)
@@ -166,7 +284,7 @@ class Controls:
         health = self.overlay.status
         if not health.available:
             raise CapabilityError(health.reason)
-        self._hide_at = self.clock() + AUTO_HIDE_SECONDS
+        self._show()
         outcome = Outcome.OK if action == Action.ACTIVITY else Outcome.UNAVAILABLE
         if command is not None:
             if self._pending is not None and not self._pending.done():
@@ -183,29 +301,48 @@ class Controls:
         # Clear before sampling so an in-flight paint cannot overtake the
         # panel's wait after playback revokes local admission.
         self.hidden.clear()
-        snapshot, video_ticket, scope, _ = self.playback.local_snapshot()
+        snapshot, video_ticket, scope, saver = self.playback.local_snapshot()
+        offer = self._eligible(snapshot, scope, saver)
         state = control_state(snapshot)
-        change_scope = scope is not self._painted_scope
+        change_scope = (
+            scope is not self._painted_scope or offer is not self._painted_offer
+        )
         if scope is None:
             state = ControlState()
         if change_scope:
-            self._hide_at = None
+            self._dismiss()
         if not state.enabled:
             self._hide_at = None
         visible = self._hide_at is not None and self.clock() < self._hide_at
-        state = replace(state, visible=visible)
+        if offer and offer.setup:
+            state = ControlState(enabled=True)
+            visible |= offer.warning
+        if visible and offer:
+            state = replace(
+                state,
+                visible=True,
+                keyboard=self._keyboard,
+                trusted="return" if offer.setup else "setup",
+                warning=offer.warning,
+            )
+        else:
+            self._keyboard = False
+            state = replace(state, visible=visible)
         # Hidden capability changes need no pipe traffic and never reset activity.
         sent = state if visible else ControlState(enabled=state.enabled)
         has_video_controls = sent.seekable or sent.audio or sent.can_raise_silent_volume
         painted_video = video_ticket if visible and has_video_controls else None
         change_video = painted_video is not self._painted_video
         if sent != self._sent or change_scope or change_video:
+            self._confirmation = None
             self.overlay.update(
                 sent,
                 timeout_seconds=0.5,
                 cancelled=self.cancelled,
                 discard_video_actions=change_video,
             )
+            self._painted_offer = offer
+            self._consumed = False
             self._sent = sent
             self._painted_video = painted_video
             self._painted_scope = scope
@@ -259,10 +396,15 @@ class Controls:
                 check_at = monotonic() + 1.0
             self.refresh()
             # The packaged compositor emitter has no original-dispatch scope.
-            self.channel.receive(timeout_seconds=0.1, cancelled=self.cancelled)
+            if (
+                self.channel.receive(timeout_seconds=0.1, cancelled=self.cancelled)
+                == REVEAL
+            ):
+                self.reveal()
             action = self.overlay.receive(timeout_seconds=0.1, cancelled=self.cancelled)
             if action is not None:
                 self.activity(action, scope=self._painted_scope)
+            self.execute_confirmation()
 
     def _retire(self, primary):
         reason = primary.reason if primary else "stopped"
@@ -283,6 +425,8 @@ class Controls:
                 if reason == "stopped":
                     reason = "cleanup_failed"
                 fatal = True
+        self._dismiss()
+        self._painted_offer = None
         self._hide_at = self._sent = self._pending = None
         self._painted_video = None
         self._painted_scope = None
