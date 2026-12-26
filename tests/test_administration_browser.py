@@ -147,8 +147,10 @@ def appliance(seat, sources_ui, catalog, monkeypatch, request):
     finally:
         host.request_shutdown()
         owner.join(8)
-        server.close()
-        web.join(2)
+        server.trigger.pull_trigger(server.close)
+        server.task_dispatcher.shutdown()
+        web.join(3)
+        assert not web.is_alive()
         assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 

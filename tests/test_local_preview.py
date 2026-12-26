@@ -139,5 +139,7 @@ def test_stalled_local_response(local, listener, catalog, reason, monkeypatch, c
         stalled.close()
     finally:
         channel.close()
-        server.close()
+        server.trigger.pull_trigger(server.close)
+        server.task_dispatcher.shutdown()
         thread.join(3)
+        assert not thread.is_alive()

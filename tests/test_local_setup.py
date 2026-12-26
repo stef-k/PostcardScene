@@ -49,12 +49,13 @@ class Administration:
     def start(self, visit, cancelled):
         assert not self.web.url
         self.visit = visit
-        self.open.set()
         self.launch()
         if self.failure or cancelled():
             raise ChromiumError(Failure.CANCELLED)
 
     def poll(self, cancelled):
+        # Only the first poll proves that login cleared the publication fence.
+        self.open.set()
         assert not self.web.url
         if self.failure:
             raise ChromiumError(Failure.BROWSER_EXITED)
@@ -150,7 +151,8 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
     if phase == "retiring":
         admin.retiring = sleep
     confirm(host, local, TrustedAction.SETUP)
-    assert admin.open.wait(2)
+    if phase != "entry":
+        assert admin.open.wait(2)
     if phase == "open":
         sleep()
     if phase == "retiring":
@@ -328,7 +330,7 @@ def test_recheck_offer_after_queued_confirmation(setup, monkeypatch):
     assert sleep.cancel()
     finish.set()
     wait_for(lambda: local.pending is None)
-    assert not local.held and not admin.open.is_set()
+    assert not local.held and admin.visit is None
 
 
 def test_uncertain_administration_stop_prevents_panel_sleep(
