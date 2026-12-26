@@ -547,8 +547,11 @@ local stream uses one watchdog within the existing two slots. It checks
 the connection, signed login lifetime and current administrator every
 100 ms. On cancellation it shuts down just the socket behind the pinned
 Waitress disconnect callback. Waitress owns buffer cleanup and wakes the
-blocked writer. Keep the watchdog through the final queued block. A missing
-channel fails local streaming closed. The isolated browser world checks
+blocked writer. Keep the watchdog through the final queued block.
+Validate the bound callback, live channel and socket before streaming.
+Cancel only the original request on that connection. A failed interruption
+reports a fixed diagnostic and retains the visit fence while bytes remain queued.
+The isolated browser world checks
 login once per second via a visit-only HEAD request to `/local/.session`.
 On revocation it clears the player and document before navigating to local
 login. A failed check retires the visit. Checks never renew inactivity.

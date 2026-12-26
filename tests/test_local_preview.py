@@ -1,7 +1,8 @@
 """Visit cancellation while stock Waitress is blocked writing a recording."""
 
+import socket
 from http.client import HTTPConnection
-from threading import Thread
+from threading import Event, Thread
 
 import pytest
 from test_local_visit import LOCAL, PREFIX, PROOF
@@ -33,8 +34,29 @@ def select(client, root, prefix):
     return result.json["url"]
 
 
-@pytest.mark.parametrize("reason", ["return", "reset"])
-def test_stalled_local_response(local, listener, catalog, reason):
+class BrokenChannel:
+    socket = None
+
+    def disconnected(self):
+        return False
+
+
+def test_unsupported_local_delivery(local, listener, catalog):
+    _, client, _, visit = local
+    listener.visit = visit
+    root = catalog[2]
+    (root / "clip.mp4").write_bytes(b"test")
+    url = select(client, root, PREFIX)
+    for callback in (None, lambda: False, BrokenChannel().disconnected, str.lower):
+        with client.get(
+            url, environ_overrides={"waitress.client_disconnected": callback}
+        ) as response:
+            assert response.status_code == 503
+    wait_for(lambda: not visit._media and not visit._readers)
+
+
+@pytest.mark.parametrize("reason", ["return", "reset", "shutdown_failure", "reuse"])
+def test_stalled_local_response(local, listener, catalog, reason, monkeypatch, capsys):
     app, client, remote, visit = local
     listener.visit = visit
     root = catalog[2]
@@ -62,6 +84,17 @@ def test_stalled_local_response(local, listener, catalog, reason):
         channel.request("GET", url, headers=headers | {"Range": "bytes=222-233"})
         seek = channel.getresponse()
         assert seek.status == 206 and seek.read() == bytes(12)
+        if reason == "reuse":
+            connection = channel.sock
+            name = "postcardscene_session"
+            headers["Cookie"] = name + "=" + remote.get_cookie(name).value
+            channel.request("GET", other, headers=headers)
+            stream = channel.getresponse()
+            assert stream.status == 200 and channel.sock is connection
+            visit.retire()
+            wait_for(visit.drained)
+            assert stream.read() == bytes(32 << 20)
+            return
         channel.request("GET", url, headers=headers)
         stalled = channel.getresponse()
         assert stalled.status == 200
@@ -72,7 +105,26 @@ def test_stalled_local_response(local, listener, catalog, reason):
             )
         )
         with remote.get(other, buffered=False) as independent:
-            if reason == "return":
+            if reason == "shutdown_failure":
+                failed = Event()
+                (target,) = server.active_channels.values()
+                shutdown = socket.socket.shutdown
+
+                def fail(sock, how):
+                    if sock is target.socket:
+                        failed.set()
+                        raise OSError
+                    shutdown(sock, how)
+
+                monkeypatch.setattr(socket.socket, "shutdown", fail)
+                assert not visit.retire() and failed.wait(2)
+                wait_for(lambda: not visit._readers)
+                assert target.total_outbufs_len and not visit.drained()
+                wait_for(lambda: "interruption failed" in capsys.readouterr().err)
+                stalled.close()
+                channel.close()
+                wait_for(visit.drained)
+            elif reason == "return":
                 assert not visit.retire()
                 wait_for(visit.drained)
                 assert next(independent.response) == bytes(65536)
