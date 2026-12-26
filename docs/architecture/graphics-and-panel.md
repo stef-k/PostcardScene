@@ -156,8 +156,12 @@ Pointer confirmation uses a separate GTK click.
 Ordinary item changes, including loading, preserve the setup offer and reveal
 deadline within the same eligible playback scope. When video controls change,
 acknowledge a fresh mapping and restore focus by action, falling back to Hide
-if the action disappeared. A held key can only block confirmation until
-release. Never transfer an armed action to the new mapping.
+if the action disappeared. On each focused mapping, including after helper
+replacement, the GTK helper reads the compositor's already-pressed keys from
+that surface's Wayland keyboard enter event on the same seat. It releases
+the temporary proxy immediately. Only GTK handles gestures. No keyboard
+confirmation is armed before that sample or while an activation key remains
+down. Never transfer an armed action to the new mapping.
 The warning stays visible without taking focus and offers Continue and Return.
 
 The runtime supplies an immutable `ControlOffer` per uninterrupted mode,

@@ -32,8 +32,24 @@ else:
     )
 
 
+class _WaylandArray(ctypes.Structure):
+    _fields_ = [
+        ("size", ctypes.c_size_t),
+        ("alloc", ctypes.c_size_t),
+        ("data", ctypes.POINTER(ctypes.c_uint32)),
+    ]
+
+
+class _WaylandArgument(ctypes.Union):
+    _fields_ = [
+        ("surface", ctypes.c_void_p),
+        ("fd", ctypes.c_int),
+        ("array", ctypes.POINTER(_WaylandArray)),
+    ]
+
+
 class MappingSync:
-    """One cancellable wl_display.sync on GTK's own Wayland event queue."""
+    """Observe hotspot mapping or keyboard focus on GTK's Wayland event queue."""
 
     def __init__(self, display, quit_main):
         self.quit_main = quit_main
@@ -51,6 +67,8 @@ class MappingSync:
         if not self.display:
             raise RuntimeError("Wayland display unavailable")
         client = ctypes.CDLL("libwayland-client.so.0")
+        self.gdk, self.client, self.capsule = gdk, client, capsule
+        self.keyboard_proxy = None
         self.interface = ctypes.addressof(
             ctypes.c_char.in_dll(client, "wl_callback_interface")
         )
@@ -67,6 +85,62 @@ class MappingSync:
         done = ctypes.CFUNCTYPE(None, ptr, ptr, ctypes.c_uint32)
         self.listener = (done * 1)(done(self._done))
         self.proxy = None
+
+    def keyboard(self, window, callback):
+        """Read only the keys already down at this panel's wl_keyboard.enter."""
+        ptr, uint = ctypes.c_void_p, ctypes.c_uint32
+        seat = self.gdk.gdk_wayland_seat_get_wl_seat
+        seat.argtypes, seat.restype = (ptr,), ptr
+        native = seat(
+            self.capsule(window.get_display().get_default_seat().__gpointer__, None)
+        )
+        get_version = self.client.wl_proxy_get_version
+        get_version.argtypes, get_version.restype = (ptr,), uint
+        if not native or (version := get_version(native)) < 3:
+            raise RuntimeError("Keyboard release unavailable")
+
+        # GTK3 doesn't expose the enter array. Use the same seat and event
+        # queue, then release the temporary proxy. GTK alone handles presses.
+        interface = ctypes.addressof(
+            ctypes.c_char.in_dll(self.client, "wl_keyboard_interface")
+        )
+        send = self.client.wl_proxy_marshal_flags
+        send.argtypes, send.restype = (ptr, uint, ptr, uint, uint), ptr
+        self.keyboard_proxy = send(
+            native, 1, interface, version, 0, None
+        )  # get_keyboard
+        self.keyboard_version = version
+
+        handler = ctypes.CFUNCTYPE(
+            ctypes.c_int, ptr, ptr, uint, ptr, ctypes.POINTER(_WaylandArgument)
+        )
+        self.dispatch = handler(self._keyboard_event)
+        add = self.client.wl_proxy_add_dispatcher
+        add.argtypes, add.restype = (ptr, handler, ptr, ptr), ctypes.c_int
+        if not self.keyboard_proxy or add(
+            self.keyboard_proxy, self.dispatch, None, None
+        ):
+            raise RuntimeError("Keyboard focus unavailable")
+        self.window, self.on_enter = window, callback
+
+    def _keyboard_event(self, _data, proxy, opcode, _message, args):
+        try:
+            if opcode == 0:  # keymap carries an owned fd even when unused
+                os.close(args[1].fd)
+            elif opcode == 1 and proxy == self.keyboard_proxy:
+                surface = self.gdk.gdk_wayland_window_get_wl_surface
+                surface.argtypes, surface.restype = (ctypes.c_void_p,), ctypes.c_void_p
+                current = surface(
+                    self.capsule(self.window.get_window().__gpointer__, None)
+                )
+                if current and current == args[1].surface:
+                    keys = args[2].array.contents
+                    self.on_enter(keys.data[: keys.size // 4] if keys.size else [])
+                    self.cancel()
+            return 0
+        except Exception:
+            self.quit_main()
+            return -1
 
     def request(self, callback):
         # wl_display.sync is opcode 0 with one new_id placeholder.
@@ -85,6 +159,12 @@ class MappingSync:
         callback()
 
     def cancel(self):
+        if self.keyboard_proxy:
+            # wl_keyboard.release (opcode 0) with WL_MARSHAL_FLAG_DESTROY.
+            self.client.wl_proxy_marshal_flags(
+                self.keyboard_proxy, 0, None, self.keyboard_version, 1
+            )
+            self.keyboard_proxy = self.window = self.on_enter = None
         if self.proxy:
             self.destroy(self.proxy)
             self.proxy = self.callback = None
@@ -96,7 +176,7 @@ class Panel:
         self.Gtk, self.Gdk, self.layer = Gtk, Gdk, layer
         self.emit = emit
         self.state = ControlState()
-        self.cover = self.keys = None
+        self.cover = None
         self._build("")
         css = Gtk.CssProvider()
         css.load_from_data(b"""
@@ -207,12 +287,8 @@ class Panel:
     def _bind_keyboard(self, emit):
         if self.state.keyboard:
             self.layer.set_keyboard_mode(self.panel, self.layer.KeyboardMode.EXCLUSIVE)
-            # A held key can only block a new gesture. Copy the codes so
-            # retired callbacks cannot change the new mapping's input state.
-            held = self.keys.held if self.keys else ()
-            self.keys = ConfirmationKeys(self.panel, self.Gdk, emit, held=held)
-        else:
-            self.keys = None
+            keys = ConfirmationKeys(self.panel, self.Gdk, emit)
+            self.mapping_sync.keyboard(self.panel, keys.enter)
 
     def _focus_target(self, state):
         if state.warning:
@@ -268,15 +344,27 @@ class Panel:
 class ConfirmationKeys:
     """Match press and release on a single focused native mapping."""
 
-    def __init__(self, window, gdk, emit, *, held=()):
+    def __init__(self, window, gdk, emit):
         self.emit = emit
         self.gdk = gdk
         self.down = None
         self.closed = False
-        self.held = set(held)
+        self.held = None
+        self.display = window.get_display()
         window.connect("key-press-event", self.press)
         window.connect("key-release-event", self.release)
         window.connect("focus-out-event", self.dismiss)
+
+    def enter(self, codes):
+        # Wayland uses evdev codes. GTK and XKB add eight.
+        down = set()
+        if codes:
+            keymap = self.gdk.Keymap.get_for_display(self.display)
+        for code in codes:
+            ok, _, keyvals = keymap.get_entries_for_keycode(code + 8)
+            if not ok or any(self.activation(val) for val in keyvals):
+                down.add(code + 8)
+        self.held = down
 
     def dismiss(self, *_):
         self.closed = True
@@ -284,8 +372,8 @@ class ConfirmationKeys:
         self.emit(TrustedAction.DISMISS.value)
         return True
 
-    def activation(self, event):
-        return event.keyval in (
+    def activation(self, keyval):
+        return keyval in (
             self.gdk.KEY_Return,
             self.gdk.KEY_KP_Enter,
             self.gdk.KEY_space,
@@ -294,12 +382,12 @@ class ConfirmationKeys:
     def press(self, window, event):
         if event.keyval == self.gdk.KEY_Escape:
             return self.dismiss()
-        if not self.activation(event):
+        if not self.activation(event.keyval):
             self.down = None
             return False
         # Overlap cancels the gesture. Repeats cannot arm another button
         # while any activation key from that gesture is still depressed.
-        if event.hardware_keycode in self.held:
+        if self.held is None or event.hardware_keycode in self.held:
             return True
         if self.held:
             self.down = None
@@ -309,9 +397,13 @@ class ConfirmationKeys:
         return True
 
     def release(self, window, event):
-        if not self.activation(event):
+        if not self.activation(event.keyval):
+            # A layout change can give the same physical key a different symbol.
+            if self.held and event.hardware_keycode in self.held:
+                self.held.remove(event.hardware_keycode)
+                self.down = None
             return False
-        if event.hardware_keycode not in self.held:
+        if self.held is None or event.hardware_keycode not in self.held:
             return True
         self.held.remove(event.hardware_keycode)
         down, self.down = self.down, None
