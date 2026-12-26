@@ -116,6 +116,7 @@ class Controls:
         self.stop_event = stop_event
         self.clock = clock
         self.offer, self.confirm = offer, confirm
+        self.retire_offer = None
         self._painted_offer = None
         self._keyboard = False
         self._confirmation = None
@@ -415,6 +416,8 @@ class Controls:
             self.execute_confirmation()
 
     def _retire(self, primary):
+        if self.retire_offer is not None:
+            self.retire_offer()
         self.covered.clear()
         reason = primary.reason if primary else "stopped"
         fatal = bool(primary and primary.cleanup_failed) or reason == "cleanup_failed"

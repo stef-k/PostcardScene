@@ -26,6 +26,7 @@ class LocalSetup:
         host.local_setup = self
         host.controls.offer = self.offer
         host.controls.confirm = self.confirm
+        host.controls.retire_offer = self._retire_offer
 
     def _new_visit(self):
         return LocalVisit(
@@ -67,6 +68,11 @@ class LocalSetup:
     def invalidate_entry(self):
         if not self.held:
             self._offer = None
+
+    def _retire_offer(self):
+        with self.mailbox:
+            self.pending = self._offer = None
+            self.mailbox.notify_all()
 
     def offer(self):
         with self.mailbox:
@@ -117,7 +123,8 @@ class LocalSetup:
         with self.mailbox:
             if self.player._commands:
                 return False
-            if not self.held and not self.pending:
+            pending = self.pending
+            if not self.held and not pending:
                 return False
         if self.held:
             self._reconcile()
@@ -125,7 +132,8 @@ class LocalSetup:
         active = self._can_handover()
         with self.mailbox:
             if (
-                self._claim() != TrustedAction.SETUP
+                self.pending is not pending
+                or self._claim() != TrustedAction.SETUP
                 or self.player._commands
                 or not active
                 or not self._ready()
@@ -176,6 +184,7 @@ class LocalSetup:
             visit = self.visit
             if (
                 self.player.local_snapshot()[2] is None
+                or self._offer is None
                 or not visit.live
                 or not self._ready()
                 or not self.host.controls.status.available

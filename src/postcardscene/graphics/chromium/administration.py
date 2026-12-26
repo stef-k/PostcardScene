@@ -45,11 +45,17 @@ _GUARD = """
     navigation.addEventListener('navigate', event => {
         if (!allowed(event.destination.url)) stop(event);
     });
+    const activity = time => {
+        if (!document.hidden && document.hasFocus() && performance.now() - time < 500)
+            frameInteraction('active');
+    };
     for (const name of ['keydown', 'pointerdown', 'wheel'])
         watch(name, event => {
-            if (event.isTrusted && !event.repeat && document.hasFocus()
-                && performance.now() - event.timeStamp < 500)
-                frameInteraction('active');
+            if (!event.isTrusted || event.repeat || document.hidden) return;
+            // The first press reaches capture before Chrome focuses the iframe.
+            if (name === 'pointerdown' && !document.hasFocus())
+                setTimeout(activity, 0, event.timeStamp);
+            else activity(event.timeStamp);
         });
 })();
 """

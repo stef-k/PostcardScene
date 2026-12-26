@@ -139,26 +139,104 @@ def appliance(seat, sources_ui, catalog, monkeypatch):
         assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 
+def confirm(appliance, action):
+    host, local, keys, _ = appliance
+    controls = host.controls
+    wait_for(
+        lambda: controls._painted_offer is local.offer() and controls._painted_offer
+    )
+    keys("-s", "150", "-k", "F12", "-s", "100")
+    wait_for(
+        lambda: (
+            controls._sent
+            and controls._sent.keyboard
+            and controls._sent.trusted == action
+        )
+    )
+    keys("-s", "100", "-k", "Return", "-s", "100")
+
+
+def test_helper_replacement_revokes_queued_entry(appliance, monkeypatch):
+    host, local, _, _ = appliance
+    controls = host.controls
+    schedule = host.schedule_worker
+    decide = schedule.active_now
+    checking, resume = Event(), Event()
+
+    def delayed():
+        checking.set()
+        assert resume.wait(6)
+        return decide()
+
+    monkeypatch.setattr(schedule, "active_now", delayed)
+    confirm(appliance, "setup")
+    assert checking.wait(2)
+    action, offer, scope = local.pending
+    helper = controls.overlay._process
+    try:
+        helper.child.terminate()
+        wait_for(lambda: not controls.status.available)
+        wait_for(lambda: controls.status.available and controls._painted_offer)
+        assert controls.overlay._process is not helper
+        assert controls._painted_offer is not offer
+        local.confirm(action, offer, scope)
+        assert local.pending is None
+    finally:
+        resume.set()
+    wait_for(lambda: host.playback_worker.status.video.position_seconds > 0)
+    assert not local.held and not local.visit
+    confirm(appliance, "setup")
+    wait_for(lambda: local.browser.profile.process and local.visit.live)
+
+
+def test_first_pointer_press_renews_warning(appliance, seat, monkeypatch):
+    from postcardscene.graphics.chromium import Failure
+
+    host, local, _, _ = appliance
+    confirm(appliance, "setup")
+    wait_for(
+        lambda: local.browser.profile.process and not host.controls.covered.is_set()
+    )
+    page = local.browser._page
+    inspect = page.inspect
+    position = []
+
+    def locate_username(deadline):
+        inspect(deadline)
+        if position:
+            return
+        expression = """(() => {
+            const frame = document.querySelector('iframe').contentDocument;
+            const field = frame.querySelector('input[name=username]');
+            if (!field || frame.hasFocus()) return null;
+            const r = field.getBoundingClientRect();
+            return [Math.round(r.x + r.width/2), Math.round(r.y + r.height/2)];
+        })()"""
+        result, _ = page._call(
+            "Runtime.evaluate",
+            dict(expression=expression, returnByValue=True),
+            deadline,
+            Failure.CDP_FAILED,
+        )
+        position.extend(result["result"].get("value") or [])
+
+    monkeypatch.setattr(page, "inspect", locate_username)
+    visit = local.visit
+    before = visit.deadline
+    visit.deadline -= 871
+    wait_for(lambda: host.controls._sent.warning and position)
+    env = dict(os.environ, **seat[0].client_environment())
+    for args in (("move", "-3000", "-3000"), ("move", *map(str, position)), ("click",)):
+        subprocess.run(["wlrctl", "pointer", *args], env=env, check=True, timeout=3)
+    wait_for(lambda: visit.deadline > before and not host.controls._sent.warning)
+
+
 def test_native_entry_and_return(appliance):
     host, local, keys, login_failed = appliance
     controls = host.controls
     profile = local.browser.profile
 
-    def confirm(action):
-        wait_for(
-            lambda: controls._painted_offer is local.offer() and controls._painted_offer
-        )
-        keys("-s", "150", "-k", "F12", "-s", "100")
-        wait_for(
-            lambda: (
-                controls._sent
-                and controls._sent.keyboard
-                and controls._sent.trusted == action
-            )
-        )
-        keys("-s", "100", "-k", "Return", "-s", "100")
-
-    confirm("setup")
+    confirm(appliance, "setup")
     wait_for(lambda: profile.process and not controls.covered.is_set(), 10)
     visit = local.visit
     path = profile.path
@@ -177,10 +255,10 @@ def test_native_entry_and_return(appliance):
     # Simulate the last 30 seconds. The actual controls own Continue.
     visit.deadline -= 871
     wait_for(lambda: controls._sent.warning)
-    confirm("return")
+    confirm(appliance, "return")
     wait_for(lambda: visit.deadline > before and not controls._sent.warning)
     assert visit.live
-    confirm("return")
+    confirm(appliance, "return")
     wait_for(lambda: host.playback_worker.status.state == "playing", 10)
     assert not visit.live and not path.exists()
 
