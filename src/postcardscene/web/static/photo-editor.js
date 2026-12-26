@@ -125,7 +125,10 @@ function stop({expired, unavailable, error = "Session unavailable."}) {
   if (expired) error += " Sign in and Resume. A backup only includes changes through its capture.";
   else if (!unavailable) error += " Check Drafts and saved presentations.";
   validate();
-  message(error + " Compare this tab and reapply changes manually.", "selection", null, {expired, unavailable});
+  const recovery = document.body.hasAttribute("data-local-login")
+    ? " Copy pending edits before opening the latest draft."
+    : " Compare this tab and reapply changes manually.";
+  message(error + recovery, "selection", null, {expired, unavailable});
 }
 
 async function post(action, fields, token = revision, signal = AbortSignal.timeout(12000)) {

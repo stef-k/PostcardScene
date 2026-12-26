@@ -34,7 +34,7 @@
           <p data-mode="signal">HDMI signal only disables the output. The display may stay on or fail to wake when the signal returns.</p>
           <p data-mode="signal_cec">HDMI signal + CEC wake is for TVs that ignore standby. Sleep removes HDMI immediately. The TV decides whether and when to enter standby. Wake requires managed CEC. After restart in Active, playback waits for a new Sleep then Active cycle.</p>
         </div>
-        <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/display.md#troubleshoot-panel-status" rel="noreferrer">Check display compatibility and troubleshoot wake</a>
+        {% if local_setup %}Check display compatibility and troubleshoot wake is available in remote administration.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/display.md#troubleshoot-panel-status" rel="noreferrer">Check display compatibility and troubleshoot wake</a>{% endif %}
       </fieldset>
       {{ field(form.display_wake_delay_seconds) }}
       {{ field(form.maximum_static_dwell_seconds) }}

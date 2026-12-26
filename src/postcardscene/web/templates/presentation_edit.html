@@ -30,9 +30,10 @@
     <a id="problem" href="#selection">Review selection</a>
     <button class="btn btn-theme" id="retry">Stay and retry</button>
     <button class="btn btn-theme" id="discard" hidden>Discard all unsaved selection changes</button>
-    <a id="reload" href="{{ request.script_root }}{{ request.path }}" target="_blank" rel="noopener">Check latest draft in a new tab</a>
-    <a href="{{ url_for('auth.login') }}" id="signin" target="_blank" rel="noopener">Sign in then Resume</a>
-    <a id="manager" href="{{ url_for('.index') }}" target="_blank" rel="noopener">Check Presentations in a new tab</a>
+    {% if local_setup %}<p>These links replace this page. Copy any pending edits first.</p>{% endif %}
+    <a id="reload" href="{{ request.script_root }}{{ request.path }}"{% if not local_setup %} target="_blank" rel="noopener"{% endif %}>Check latest draft{% if not local_setup %} in a new tab{% endif %}</a>
+    <a href="{{ url_for('auth.login') }}" id="signin"{% if not local_setup %} target="_blank" rel="noopener"{% endif %}>Sign in then Resume</a>
+    <a id="manager" href="{{ url_for('.index') }}"{% if not local_setup %} target="_blank" rel="noopener"{% endif %}>Check Presentations{% if not local_setup %} in a new tab{% endif %}</a>
     <button class="btn btn-theme" id="leave">Leave and abandon pending changes</button>
   </div>
   <div class="photo-grid">
@@ -63,7 +64,7 @@
       </form>
       <details class="mt-2"><summary>Folder requirements</summary>
         Use approved local paths or already mounted SMB/NFS paths without links.
-        <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Host setup</a>
+        {% if local_setup %}Host setup is available in remote administration.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Host setup</a>{% endif %}
       </details>
       <div id="folder" class="mt-3"></div>
     </section>

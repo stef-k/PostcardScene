@@ -359,3 +359,21 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
     assert get_playback_settings(db).active_sequence_id == (
         None if loss == "after" else shared[0]
     )
+
+
+def test_single_window_recovery(local):
+    _, client, remote, visit = local
+    page = client.get("/local/presentations")
+    editor = client.post(
+        "/local/presentations",
+        data=dict(action="create", csrf_token=field(page, "csrf_token")),
+        follow_redirects=True,
+    )
+    assert editor.request.path.startswith("/local/presentations/")
+    assert 'target="_blank"' not in editor.text
+    assert "Return to presentation" in editor.text
+    assert 'href="/local/login"' in editor.text
+    assert 'src="/local/static/photo-editor.js"' in editor.text
+    other = remote.get(editor.request.path.removeprefix("/local"))
+    assert 'target="_blank"' in other.text and "Return to presentation" not in other.text
+    assert visit.live

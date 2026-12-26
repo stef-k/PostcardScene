@@ -45,6 +45,30 @@ _GUARD = """
     navigation.addEventListener('navigate', event => {
         if (!allowed(event.destination.url)) stop(event);
     });
+    // Revocation also applies when Chrome already buffered the entire file.
+    // Destroy the media pipeline before waiting for a replacement document.
+    async function checkLogin() {
+        if (!document.body?.hasAttribute('data-local-login')) return;
+        try {
+            const response = await fetch('/local/.session', {
+                method: 'HEAD', cache: 'no-store', redirect: 'error',
+                signal: AbortSignal.timeout(3000)
+            });
+            if (response.status === 204) return setTimeout(checkLogin, 1000);
+            if (response.status !== 401) throw new Error();
+            for (const media of document.querySelectorAll('video')) {
+                media.muted = true;
+                media.pause();
+                media.removeAttribute('src');
+                media.load();
+            }
+            document.body.replaceChildren();
+            location.replace('/local/login');
+        } catch {
+            frameInteraction('unavailable');
+        }
+    }
+    watch('DOMContentLoaded', checkLogin);
     const activity = time => {
         if (!document.hidden && document.hasFocus() && performance.now() - time < 500)
             frameInteraction('active');
@@ -222,6 +246,7 @@ class _AdministrationPage(PageControl):
             if method == "Target.attachedToTarget":
                 _require(event["params"]["targetInfo"]["targetId"] == self._target)
             if method == "Runtime.bindingCalled":
+                _require(event["params"]["payload"] != "unavailable")
                 if (
                     event["sessionId"] == self._session
                     and event["params"]["name"] == "frameInteraction"

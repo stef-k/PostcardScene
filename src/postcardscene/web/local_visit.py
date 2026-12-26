@@ -1,4 +1,4 @@
-"""Internal mount for isolated local control. No production registration."""
+"""Visit-scoped mount of the shared control application."""
 
 import re
 import select
@@ -9,6 +9,7 @@ from time import monotonic
 
 from flask import has_request_context, request, session
 from flask.sessions import SecureCookieSessionInterface
+from flask_login import current_user
 from werkzeug.exceptions import Forbidden, SecurityError, ServiceUnavailable
 from werkzeug.wrappers import Request, Response
 
@@ -152,6 +153,20 @@ def mount_local(app, path):
     app.extensions["postcardscene.database"] = VisitDatabase(
         app.config["DATABASE_PATH"]
     )
+
+    @app.context_processor
+    def visit_context():
+        return {"local_setup": LEASE in request.environ}
+
+    @app.before_request
+    def login_state():
+        # A buffered recording can outlive every media request.
+        if (
+            LEASE in request.environ
+            and request.method == "HEAD"
+            and request.path == "/.session"
+        ):
+            return "", 204 if current_user.is_authenticated else 401
 
     @app.after_request
     def check_response(response):

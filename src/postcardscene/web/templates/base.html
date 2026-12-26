@@ -9,7 +9,7 @@
     <script type="module" src="{{ url_for('static', filename='control.js') }}"></script>
     <script defer src="{{ url_for('static', filename='vendor/bootstrap-5.3.8/bootstrap.bundle.min.js') }}"></script>
   </head>
-  <body>
+  <body{% if local_setup and current_user.is_authenticated %} data-local-login{% endif %}>
     <a class="skip-link visually-hidden-focusable" href="#main">Skip to content</a>
     <header class="control-header border-bottom">
       <div class="container py-3">
@@ -38,6 +38,10 @@
             <button id="theme-toggle" class="btn btn-theme" type="button" aria-pressed="false" hidden>Light theme</button>
           </div>
         </nav>
+        {% if local_setup %}
+        <p class="mt-3 mb-0">Press <kbd>F12</kbd> or move the pointer to the bottom edge, then choose
+          <strong>Return to presentation</strong>. Wait for “Draft saved” before leaving. Pending edits may be lost.</p>
+        {% endif %}
       </div>
     </header>
     <main id="main" class="container py-5" tabindex="-1">{% block content %}{% endblock %}</main>
