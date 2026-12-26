@@ -18,6 +18,7 @@ class StaticPlayback:
         self.exposure = StaticExposure(read, clock)
         self.admission, self.mailbox = admission, mailbox
         self.timezone = None
+        self.resume = None
         self.reset()
 
     def reset(self):
@@ -33,6 +34,8 @@ class StaticPlayback:
             self.saver = False
             self.admission(None)
         owner.content = None
+        if self.resume:
+            self.resume()
         owner.report("presenting", "loading")
 
     def selection(self, owner, *, reveal_cancelled=None):
@@ -69,14 +72,27 @@ class StaticPlayback:
             owner.report("degraded", "unavailable")
             return
         try:
+            if self.resume:
+                self.handover(owner)
             owner.presenter.show_saver(policy[1], cancelled=cancelled)
         except LaunchPending as pending:
             pending.retry = partial(self._retry_saver, owner)
             raise
-        self.saver = True
-        self.timezone = policy[1]
-        owner.report("paused" if owner.paused else "playing", "ready")
-        self.admission("saver")
+
+        def ready():
+            self.saver = True
+            self.timezone = policy[1]
+            owner.report("paused" if owner.paused else "playing", "ready")
+            self.admission("saver")
+
+        self._commit(ready)
+
+    def _commit(self, ready):
+        if self.resume:
+            self.resume(ready, final=True)
+        else:
+            with self.mailbox:
+                ready()
 
     def _retry_saver(self, owner, cancelled):
         if not cancelled() and self.selection(owner):
@@ -137,6 +153,7 @@ class StaticPlayback:
             authorize,
             lambda: self.handover(owner),
             match,
+            authorize_resume=self.resume,
             recover_web=(
                 match == "held"
                 and step.kind == "web_view"
@@ -179,7 +196,8 @@ class StaticPlayback:
                     if reveal_end is not None and cancelled()
                     else Outcome.UNAVAILABLE
                 )
-            with self.mailbox:
+
+            def ready():
                 require_current()
                 if attempt.recover_web:
                     if not attempt.permits(shown.static_key):
@@ -197,6 +215,8 @@ class StaticPlayback:
                     owner.planner.commit(result, epoch)
                 self.forward = None
                 self.admission("ordinary")
+
+            self._commit(ready)
         except LaunchPending as pending:
             # Keep the inspected candidate and uncommitted history position.
             pending.retry = partial(

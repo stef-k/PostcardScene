@@ -38,7 +38,7 @@ def configured(tmp_path, monkeypatch):
     monkeypatch.setattr(
         WaylandSession,
         "inspect",
-        lambda self: SimpleNamespace(available=readiness.is_set()),
+        lambda self, **_: SimpleNamespace(available=readiness.is_set()),
     )
     # Keep the real monitor/lifecycle without making host wlr-randr calls.
     monkeypatch.setattr(

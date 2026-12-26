@@ -22,7 +22,10 @@ from test_runtime_schedule import (
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
 from postcardscene.graphics.control_protocol import TrustedAction
 from postcardscene.graphics.output import DisplayStatus
-from postcardscene.operating_schedule import replace_operating_schedule
+from postcardscene.operating_schedule import (
+    replace_operating_schedule,
+    set_temporary_override,
+)
 from postcardscene.runtime import Lifecycle
 from postcardscene.runtime.local_setup import LocalSetup
 from postcardscene.runtime.presentation import Outcome
@@ -30,6 +33,8 @@ from postcardscene.settings import set_active_sequence
 
 
 class Administration:
+    compositor_pid = None
+
     def __init__(self, web):
         self.web = web
         self.visit = None
@@ -160,6 +165,89 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
     assert not local.held and not admin.visit.live
 
 
+@pytest.mark.parametrize("phase", ["clock", "handback", "navigation"])
+def test_sleep_committed_during_return_prevents_publication(setup, phase, monkeypatch):
+    host, local, admin = setup
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    schedule = host.schedule_worker
+    db = schedule.database
+    entered, resume, finished = Event(), Event(), Event()
+    method = "_clock" if phase == "clock" else "active_now"
+    original = getattr(schedule, method)
+    reconcile = local._reconcile
+
+    def delayed():
+        result = original()
+        if current_thread() is host.playback_worker.thread and local.visit is None:
+            entered.set()
+            assert resume.wait(3)
+        return result
+
+    def observe():
+        reconcile()
+        if entered.is_set():
+            finished.set()
+
+    monkeypatch.setattr(local, "_reconcile", observe)
+    if phase == "navigation":
+        admin.web.on_blank = delayed
+    else:
+        monkeypatch.setattr(schedule, method, delayed)
+    admin.web.calls.clear()
+    confirm(host, local, TrustedAction.RETURN)
+    assert entered.wait(2)
+    try:
+        if phase == "clock":
+            replace_operating_schedule(db, True, ())
+        else:
+            set_temporary_override(db, False, 5)
+        assert not schedule.active_now()
+    finally:
+        resume.set()
+    assert finished.wait(2)
+    assert local.held and not admin.web.url
+    schedule._tick(lambda: 15)
+    assert host.playback_worker.status.output_suppressed
+    assert all(action in ("blank", "stop") for _, action in admin.web.calls)
+
+
+@pytest.mark.parametrize("loss", ["peer", "output"])
+def test_late_loss_cancels_first_resumed_show(
+    setup, managed_configuration, monkeypatch, loss
+):
+    host, local, admin = setup
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    monitor = host.output_monitor
+    _, available = managed_configuration
+    presenter = host.playback_worker._machine.presenter
+    show = presenter.show
+    ready = monitor.status
+    finished = Event()
+
+    def delayed(*args, **kwargs):
+        if loss == "peer":
+            available.clear()
+        else:
+            monitor.status = type(ready)()
+        try:
+            return show(*args, **kwargs)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(presenter, "show", delayed)
+    admin.web.calls.clear()
+    confirm(host, local, TrustedAction.RETURN)
+    assert finished.wait(2)
+    assert local.held and not admin.web.url
+    assert not any(action == "blank" for _, action in admin.web.calls)
+    monkeypatch.setattr(presenter, "show", show)
+    available.set()
+    monitor.status = ready
+    wait_for(lambda: host.playback_worker.status.state == "playing")
+
+
 def test_outstanding_writer_and_readiness_loss_keep_output_blank(
     setup, managed_configuration, monkeypatch
 ):
@@ -191,7 +279,7 @@ def test_outstanding_writer_and_readiness_loss_keep_output_blank(
     inspect = type(session).inspect
     checked = Event()
 
-    def observe(session):
+    def observe(session, **kwargs):
         result = inspect(session)
         if current_thread() is host.playback_worker.thread and not result.available:
             checked.set()

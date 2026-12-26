@@ -128,7 +128,7 @@ class CanvasVideo:
                 _CANVAS, retire_delivery=self._close
             ) as browser:
                 if publication is not None and (
-                    not start_paused
+                    (not start_paused and publication.before_play is None)
                     or not callable(getattr(browser, "publish_frame", None))
                 ):
                     raise VideoError(VideoFailure.BROWSER)
@@ -160,14 +160,17 @@ class CanvasVideo:
                     state = self._check_audio_route(browser, deadline, state)
                 ready = _snapshot(state)
                 self._paused = start_paused
-                if not start_paused:
-                    state = self._play(browser, deadline)
-                    if not state["ended"]:
-                        state = self._check_audio_route(browser, deadline, state)
                 if publication is not None:
+                    # Reveal the prepared frame while still paused and muted.
                     browser.publish_frame(
                         self._delivery.url, publication, cancelled=cancelled
                     )
+                if not start_paused:
+                    if publication is not None:
+                        publication.before_play()
+                    state = self._play(browser, deadline)
+                    if not state["ended"]:
+                        state = self._check_audio_route(browser, deadline, state)
                 self._reset_progress(state)
             if state["ended"]:
                 # The decoded frame was authoritative before this very short

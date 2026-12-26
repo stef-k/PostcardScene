@@ -189,6 +189,8 @@ class ScenePresenter:
                     key = _static_key(step, target, start_paused)
                     self._preflight(attempt, key, retained=False)
                     _check_cancelled(cancelled)
+                    if attempt.authorize_resume:
+                        attempt.authorize_resume()
                     return target
 
                 self._web.show(
@@ -227,15 +229,27 @@ class ScenePresenter:
 
     @staticmethod
     def _publication(attempt, key, prepared, read_final_target):
-        if attempt is None or key is None or key != attempt.key:
+        if attempt is None:
+            return None
+        held = key is not None and key == attempt.key
+        if not held and not attempt.authorize_resume:
             return None
 
         def authorize(reveal_end):
             if read_final_target() != prepared:
                 raise PresentationError(Outcome.UNAVAILABLE)
-            attempt.authorize(reveal_end)
+            if attempt.authorize_resume:
+                attempt.authorize_resume()
+            if held:
+                attempt.authorize(reveal_end)
 
-        return CanvasPublication(attempt.deadline, attempt.clock, authorize)
+        # A new identity has only the controller's one-second reveal deadline.
+        return CanvasPublication(
+            attempt.deadline if held else float("inf"),
+            attempt.clock,
+            authorize,
+            before_play=attempt.authorize_resume,
+        )
 
     def _present_media(self, target, start_paused, cancelled, publication):
         # The adapters blank same-owner content before navigating. Image delivery

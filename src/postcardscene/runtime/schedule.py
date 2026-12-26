@@ -12,6 +12,7 @@ from postcardscene.operating_schedule import (
     compare_clear_override,
     evaluate_operating_schedule,
     get_operating_schedule,
+    read_operating_schedule,
 )
 
 POLL_SECONDS = 15.0
@@ -119,7 +120,10 @@ class ScheduleWorker:
 
     def _decision(self):
         snapshot = get_operating_schedule(self.database, nowait=True)
-        return snapshot, evaluate_operating_schedule(
+        return snapshot, self._evaluate(snapshot)
+
+    def _evaluate(self, snapshot):
+        return evaluate_operating_schedule(
             snapshot,
             self._clock(),
             override_already_expired=snapshot.override_revision
@@ -127,11 +131,17 @@ class ScheduleWorker:
         )
 
     def active_now(self):
-        """Revalidate a local handover without applying or consuming an override."""
+        """Return the active snapshot for later comparison, without consuming it."""
         try:
-            return self._decision()[1].active and self.active
+            snapshot, decision = self._decision()
+            return snapshot if decision.active and self.active else None
         except Exception:
-            return False
+            return None
+
+    def still_active(self, session, expected):
+        """Recheck the same authority and current time under the SQLite writer."""
+        snapshot = read_operating_schedule(session)
+        return snapshot == expected and self._evaluate(snapshot).active and self.active
 
     @property
     def active(self):

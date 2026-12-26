@@ -58,6 +58,7 @@ class CanvasPublication:
     end: float
     clock: Callable[[], float]
     authorize: Callable[[float], None]
+    before_play: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -71,6 +72,7 @@ class StaticAttempt:
     before_handover: Callable
     match: str = "either"
     recover_web: bool = False
+    authorize_resume: Callable[[], None] | None = None
 
     def permits(self, key):
         same = key is not None and key == self.key

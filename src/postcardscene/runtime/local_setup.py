@@ -21,6 +21,7 @@ class LocalSetup:
         self.browser = browser
         self.mailbox = host.stop_event.mailbox
         self.held = False
+        self._output = self._schedule = None
         self.pending = self.visit = self._offer = None
         self.player.setup = self
         host.local_setup = self
@@ -48,12 +49,15 @@ class LocalSetup:
             panel.state == "ready" and panel.operating_active and self._active_output()
         )
 
+    def _peer_ready(self):
+        # Never substitute a different compositor for the visit's pinned peer.
+        return self.host.output_monitor.session.inspect(
+            compositor_pid=self.browser.compositor_pid
+        ).available
+
     def _can_handover(self):
-        # The monitor may still advertise the last good sample after labwc exits.
-        return (
-            self.host.output_monitor.session.inspect().available
-            and self.host.schedule_worker.active_now()
-        )
+        snapshot = self.host.schedule_worker.active_now()
+        return snapshot if snapshot and self._peer_ready() else None
 
     def _active_output(self):
         output = self.host.output_monitor.status
@@ -230,29 +234,84 @@ class LocalSetup:
             self.held = False
             return
         try:
-            machine.configuration()
-            machine.discard_stale_epoch()
-            active = self._can_handover()
+            if self.player._pending_launch is None:
+                machine.configuration()
+                machine.discard_stale_epoch()
+                self._output = self.host.output_monitor.status
+                self._schedule = self._can_handover()
+            if self._ready() and not self._interrupted():
+                self._resume(machine)
         except (DatabaseError, SQLAlchemyError):
-            active = False
-        with self.mailbox:
-            if self.player._commands:
-                return
-            if (
-                active
-                and self._ready()
-                and self.host.panel_coordinator.while_active(self._release)
-                and not self.held
-            ):
-                return
-            self.mailbox.wait(0.2)
-
-    def _release(self):
-        if not self._active_output():
+            self._schedule = None
+        except PresentationError as error:
+            if error.outcome != Outcome.CANCELLED:
+                raise
+        if not self.held:
             return
-        machine = self.player._machine
-        machine.retry_at = 0
-        machine.static.setup_step = machine.current
-        machine.static.waking = machine.current is None
-        self.held = False
-        self.player._set_admission("ordinary")
+        if self._interrupted() or not self._ready():
+            self.player._cancel_launch()
+            self.player._set_admission(None)
+            if machine.reason != "setup":
+                machine.clear(retire_owner=True)
+                machine.report("idle", "setup")
+        with self.mailbox:
+            if not self.player._commands:
+                self.mailbox.wait(0.01 if self.player._pending_launch else 0.2)
+
+    def _interrupted(self):
+        return (
+            self.host.stop_event.is_set()
+            or bool(self.player._commands)
+            or not self._schedule
+            or self._output is not self.host.output_monitor.status
+            or not self._active_output()
+        )
+
+    def _resume(self, machine):
+        # Reuse the normal planner, static rules and deferred browser launch.
+        # Only this first tick needs setup authority at its publication points.
+        machine.static.resume = self._publish
+        try:
+            if self.player._pending_launch:
+                self.player._retry_launch(self._interrupted)
+            else:
+                machine.retry_at = 0
+                machine.static.setup_step = machine.current
+                machine.static.waking = machine.current is None
+                self.player._execute(machine.tick, self._interrupted)
+        finally:
+            machine.static.resume = None
+        if self.held and not self.player._pending_launch and not self._interrupted():
+            # Idle or normal content backoff has no presenter to release the hold.
+            self._publish(lambda: self.player._set_admission("ordinary"), final=True)
+
+    def _publish(self, change=None, *, final=False):
+        """Order a first presentation change against durable and queued Sleep."""
+        schedule = self.host.schedule_worker
+        applied = False
+
+        def apply():
+            nonlocal applied
+            if (
+                self._output is self.host.output_monitor.status
+                and self._active_output()
+            ):
+                if change is not None:
+                    change()
+                if final:
+                    self.held = False
+                applied = True
+
+        if not self._interrupted() and self._peer_ready():
+            try:
+                with schedule.database.transaction(write=True, nowait=True) as session:
+                    if schedule.still_active(session, self._schedule):
+                        with self.mailbox:
+                            if not self.player._commands:
+                                self.host.panel_coordinator.while_active(apply)
+            except (DatabaseError, SQLAlchemyError, ValueError):
+                if applied:
+                    raise
+        if not applied:
+            self._schedule = None
+            raise PresentationError(Outcome.CANCELLED)
