@@ -206,7 +206,20 @@ class Panel:
         window.connect("delete-event", lambda *_: True)
         return window
 
+    def _focus_target(self, state):
+        if state.warning:
+            return TrustedAction.CONTINUE
+        if self.state.keyboard and self.state.trusted == state.trusted == "setup":
+            # Carry only the action name across a playback repaint, never a
+            # widget or a press. A disappearing video action must not arm setup.
+            focused = self.panel.get_focus()
+            for action, button in self.controls.items():
+                if button is focused:
+                    return action
+        return state.trusted
+
     def update(self, state, tag):
+        target = self._focus_target(state) if state.keyboard else None
         # A retired native mapping cannot attribute queued events or a held
         # click/contact to the replacement. Callbacks retain their own tag.
         self.destroy()
@@ -231,7 +244,8 @@ class Panel:
                 button.set_visible(True)
             self.panel.show_all()
             if state.keyboard:
-                target = TrustedAction.CONTINUE if state.warning else state.trusted
+                if target not in self.controls:
+                    target = TrustedAction.DISMISS
                 self.controls[target].grab_focus()
         elif state.enabled:
             self.hotspot.show_all()

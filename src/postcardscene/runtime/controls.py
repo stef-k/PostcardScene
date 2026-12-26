@@ -190,7 +190,7 @@ class Controls:
         ):
             return None
         offer = self.offer()
-        if offer and (offer.setup or snapshot.state in {"idle", "playing", "paused"}):
+        if offer and (offer.setup or snapshot.allows_setup):
             return offer
         return None
 

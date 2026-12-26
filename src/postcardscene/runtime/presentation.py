@@ -100,6 +100,16 @@ class PlaybackStatus:
     remaining_seconds: float | None = None
     video: ContentSnapshot | None = None
 
+    @property
+    def allows_setup(self) -> bool:
+        """Ordinary loading retains setup eligibility within the same input scope."""
+        return not self.output_suppressed and self.state in {
+            "idle",
+            "presenting",
+            "playing",
+            "paused",
+        }
+
 
 class Presenter(Protocol):
     """All calls belong to one worker and must bound cancellation and cleanup.

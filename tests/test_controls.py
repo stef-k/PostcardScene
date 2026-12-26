@@ -569,9 +569,12 @@ def test_trusted_controls_require_current_visible_offer_and_consume_once(control
     owner.activity("setup", scope=scope)
     owner.execute_confirmation()
     owner.refresh()
-    clock.now += 20
-    owner.refresh()
-    assert owner.overlay.states[-1].keyboard and not actions
+    panel = owner.overlay.states[-1]
+    for state in ("playing", "presenting", "playing"):
+        clock.now += 15
+        owner.playback.status = PlaybackStatus(state=state, kind="image")
+        owner.refresh()
+        assert owner.overlay.states[-1] is panel and panel.keyboard and not actions
     owner.activity("return", scope=scope)
     owner.execute_confirmation()
     assert not actions

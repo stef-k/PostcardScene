@@ -145,7 +145,7 @@ class LocalSetup:
             or not self.host.controls.status.available
         ):
             return None
-        if not self.held and status.state not in ("idle", "paused", "playing"):
+        if not self.held and not status.allows_setup:
             return None
         return action
 

@@ -154,7 +154,7 @@ def appliance(seat, sources_ui, catalog, monkeypatch, request):
         assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 
-def confirm(appliance, action):
+def reveal(appliance, action):
     host, local, keys, _ = appliance
     controls = host.controls
     wait_for(
@@ -168,7 +168,11 @@ def confirm(appliance, action):
             and controls._sent.trusted == action
         )
     )
-    keys("-s", "100", "-k", "Return", "-s", "100")
+
+
+def confirm(appliance, action):
+    reveal(appliance, action)
+    appliance[2]("-s", "100", "-k", "Return", "-s", "100")
 
 
 def test_helper_replacement_revokes_queued_entry(appliance, monkeypatch):
@@ -251,7 +255,12 @@ def test_native_entry_and_return(appliance):
     controls = host.controls
     profile = local.browser.profile
 
-    confirm(appliance, "setup")
+    reveal(appliance, "setup")
+    ticket = controls._painted_video
+    assert ticket is not None
+    wait_for(lambda: controls._painted_video not in (None, ticket), 10)
+    assert controls._sent.keyboard and not local.visit
+    keys("-s", "100", "-k", "space", "-s", "100")
     wait_for(lambda: profile.process and not controls.covered.is_set(), 10)
     visit = local.visit
     path = profile.path

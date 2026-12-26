@@ -153,6 +153,10 @@ mapping even when the panel looks identical. Tab moves focus. Enter or Space
 must start and finish on the same focused button. Overlapping activation keys
 cancel confirmation until all are released and a fresh press begins.
 Pointer confirmation uses a separate GTK click.
+Ordinary item changes, including loading, preserve the setup offer and reveal
+deadline within the same eligible playback scope. When video controls change,
+acknowledge a fresh mapping and restore focus by action, falling back to Hide
+if the action disappeared. Never transfer an in-progress press.
 The warning stays visible without taking focus and offers Continue and Return.
 
 The runtime supplies an immutable `ControlOffer` per uninterrupted mode,
