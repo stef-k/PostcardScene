@@ -145,8 +145,7 @@ Flask and Chrome responsiveness. Restore ordinary Chrome typing, navigation,
 editing and focus keys in setup outside trusted controls. Playback's inert
 bindings and five-second hide timer must not obstruct confirmation.
 
-Unit B exercises a static labwc 0.9.3 fixture with the packaged bindings
-plus F12 on release. The existing private emitter sends only `reveal`.
+The managed labwc 0.9.3 configuration reserves F12 on release. The existing private emitter sends only `reveal`.
 The bottom edge reveals without taking keyboard focus. F12 gives the visible
 GTK panel exclusive keyboard focus until Escape, focus loss, confirmation
 or 60 seconds. A reveal at or after expiry requires a newly acknowledged
@@ -160,8 +159,8 @@ The runtime supplies an immutable `ControlOffer` per uninterrupted mode,
 visit and warning generation. Controls binds it and the playback scope to
 the acknowledged panel, checks both again before delivering a single
 confirmation and discards pending input on replacement. The receiver must
-preserve both identities through any later runtime work. Production supplies
-neither offers nor receiver and installs no F12 binding. Unit D gates production entry.
+preserve both identities through any later runtime work. A missing setup
+capability leaves ordinary playback controls available.
 
 Reuse the supervised controller with a dedicated administration context.
 Allocate a fresh runtime-private profile and cache per visit in transient
@@ -181,12 +180,16 @@ after paint cannot guarantee this. Keep enforcement specific to this context.
 On loss of control or uncertain target state, cover the display, silence and
 retire through the [runtime hold](runtime-and-scheduling.md#local-setup-hold-239).
 
-Unit C uses the same profile checks, pinned group and page controller.
-Only the isolated labwc fixture installs `setup_keyboard`. It consumes
+The graphics launcher prepares the packaged configuration in its private
+systemd directory before exec for labwc 0.9.3 with the installed emitter.
+Other builds retain the ordinary playback configuration. The setup keyboard consumes
 browser accelerators by selecting the current workspace and leaves ordinary
 editing keys available. Launch requires a matching keyboard configuration
-and the pinned compositor peer. The fixture owns that static configuration
-for the compositor lifetime. A keyboard file alone cannot prove live bindings.
+and the pinned compositor peer. Verify the recorded exec PID, its private
+`-C` directory and the complete generated keyboard again before Chrome starts.
+The launcher owns that configuration for the compositor lifetime.
+Check the same peer and setup capabilities again before taking the hold.
+When a seat arrives late, repeat private profile checks before offering setup.
 The GTK layer covers startup until the supervised page is ready.
 
 Each visit gets a fresh private home, profile, cache and scratch directory

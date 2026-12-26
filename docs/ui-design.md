@@ -263,8 +263,10 @@ and Back to browsing restore the originating control and position, or a
 nearby row in the same list if it disappeared. On narrow screens expand
 inline and collapse on return. Wrap full paths, names and
 actions at 320 CSS px. Aim for 44 px touch rows. No nested scrolling trap,
-hover-only action or second mobile editor. Leave room alongside Close draft for
-#239's future **Return to presentation**. Remote pages never offer takeover.
+hover-only action or second mobile editor. The appliance header explains
+how to reveal **Return to presentation**. Recovery links replace the current
+page. Warn before leaving pending edits in the single-window editor.
+Remote pages retain their new-tab recovery and never offer takeover.
 
 ### Autosave feedback
 

@@ -2,20 +2,24 @@
 
 import json
 import re
+import socket
+import sys
 from collections import OrderedDict
 from contextlib import ExitStack
 from secrets import token_urlsafe
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Event, Lock, Thread
 from time import monotonic, sleep
+from types import MethodType
 from urllib.parse import urlsplit
 
 from flask import Blueprint, Response, request, session, url_for
 from flask_login import current_user
 from sqlalchemy.exc import SQLAlchemyError
+from waitress.channel import HTTPChannel
 
 from postcardscene.draft_snapshot import TOKEN
 from postcardscene.persistence import DatabaseError
-from postcardscene.photo_client import REQUEST_LIMIT, PhotoClient
+from postcardscene.photo_client import REQUEST_LIMIT, PhotoClient, media_request
 from postcardscene.preview_reader import BLOCK, PREFIX, PULL
 from postcardscene.web.photo_editor import (
     NetworkReserved,
@@ -89,7 +93,74 @@ def _pull(client, start, end):
     return data[1:]
 
 
-def _body(client, first, start, end, resources, check):
+class _Delivery:
+    """One local response on the pinned Waitress channel and TCP connection."""
+
+    def __init__(self, callback):
+        if (
+            not isinstance(callback, MethodType)
+            or callback.__func__ is not HTTPChannel.check_client_disconnected
+            or not isinstance(callback.__self__, HTTPChannel)
+        ):
+            raise OSError
+        channel = self.channel = callback.__self__
+        sock = self.socket = getattr(channel, "socket", None)
+        if (
+            not isinstance(sock, socket.socket)
+            or sock.fileno() < 0
+            or not channel.connected
+            or not getattr(channel, "requests", None)
+            or channel.server.active_channels.get(sock.fileno()) is not channel
+        ):
+            raise OSError
+        if sock.getpeername() != channel.addr:
+            raise OSError
+        self.request = channel.requests[0]
+
+    def current(self):
+        channel = self.channel
+        return (
+            channel.connected
+            and channel.socket is self.socket
+            and channel.requests
+            and channel.requests[0] is self.request
+        )
+
+    def interrupt(self):
+        # Serialize with Waitress handle_close. Never resolve a saved descriptor
+        # or act on a successor request on a persistent connection.
+        with self.channel.outbuf_lock:
+            if self.current():
+                try:
+                    self.socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    print("Local preview interruption failed.", file=sys.stderr)
+
+
+def _watch_delivery(visit, delivery, done):
+    # Waitress can block inside write_soon indefinitely. Interrupt only this
+    # channel, leaving buffer disposal and request cleanup to its event loop.
+    while not done.wait(0.1):
+        try:
+            visit.check_media()
+        except (OSError, DatabaseError, SQLAlchemyError):
+            if not done.is_set():
+                delivery.interrupt()
+            return
+
+
+def _monitor(visit, delivery, resources):
+    if not delivery.current():
+        raise OSError
+    done = Event()
+    watcher = Thread(target=_watch_delivery, args=(visit, delivery, done), daemon=True)
+    watcher.start()
+    resources.callback(watcher.join)
+    resources.callback(done.set)
+    visit.streaming = True
+
+
+def _body(client, first, start, end, resources, check, delivery):
     try:
         check()
         yield first
@@ -101,13 +172,19 @@ def _body(client, first, start, end, resources, check):
             check()
             yield data
     except (OSError, ValueError, DatabaseError, SQLAlchemyError):
-        # Headers are committed. Waitress closes a short Content-Length response.
-        return
+        # Drop even queued local blocks. Remote responses retain the ordinary
+        # short Content-Length close.
+        if delivery:
+            delivery.interrupt()
     finally:
+        # Even on failed interruption, keep visit EOF fenced until Waitress
+        # discards or drains the last queued bytes below the high watermark.
+        while delivery and delivery.current() and delivery.channel.total_outbufs_len:
+            sleep(0.025)
         resources.close()
 
 
-def _response(client, size, name, resources, check):
+def _response(client, size, name, resources, check, delivery):
     header = (
         request.headers.get("Range")
         if request.method == "GET" and "If-Range" not in request.headers
@@ -128,7 +205,9 @@ def _response(client, size, name, resources, check):
     if request.method == "GET" and end > start:
         first = _pull(client, start, end)
         check()
-        body = _body(client, first, start, end, resources, check)
+        if delivery:
+            _monitor(client.visit, delivery, resources)
+        body = _body(client, first, start, end, resources, check, delivery)
     return Response(
         body,
         206 if header else 200,
@@ -138,7 +217,8 @@ def _response(client, size, name, resources, check):
 
 
 def _owner():
-    return current_user.id, session.get("csrf_token")
+    visit = media_request.get()
+    return current_user.id, session.get("csrf_token"), visit.binding if visit else None
 
 
 def _open_preview(client, packet):
@@ -167,6 +247,8 @@ def _request(choice, draft_id, identity=None):
         # Streaming outlives Flask's request context. Recheck in a short
         # snapshot, never holding SQLite across IPC or a WSGI yield.
         nonlocal draft
+        if client.visit:
+            client.visit.check_media()
         with book.database.transaction() as session:
             draft = book.current(session, draft_id, draft)
             check_location(session, draft, kind, path)
@@ -185,6 +267,12 @@ def _request(choice, draft_id, identity=None):
     streaming = False
 
     try:
+        # PhotoClient calls the callback on its very first exchange.
+        delivery = None
+        if client.visit and (
+            request.method == "GET" or client.disconnected is not None
+        ):
+            delivery = _Delivery(client.disconnected)
         check()
         result = _open_preview(client, packet)
         check()
@@ -199,7 +287,7 @@ def _request(choice, draft_id, identity=None):
                 if len(_choices) > 64:
                     _choices.popitem(last=False)
             return {"url": url_for(".stream", key=key)}
-        response = _response(client, result["size"], name, resources, check)
+        response = _response(client, result["size"], name, resources, check, delivery)
         if isinstance(response, Response) and response.is_streamed:
             # WSGI may close without ever starting the body iterator.
             response.call_on_close(resources.close)

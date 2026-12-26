@@ -3,11 +3,15 @@
 import json
 import socket
 from contextlib import closing, nullcontext
+from contextvars import ContextVar
 from itertools import batched
 from time import monotonic
 
 from postcardscene.photo_picks import CHECK_BATCH
 
+# Only the first packet of each connection carries a request binding.
+LOCAL_MEDIA = b"local:"
+media_request = ContextVar("media_request", default=None)
 SOCKET_PATH = "/run/postcardscene/photos.sock"
 REQUEST_LIMIT = 32 * 1024
 REPLY_LIMIT = 128 * 1024
@@ -52,6 +56,7 @@ class PhotoClient:
     """One lazy connection per operation, closed even on partial confirmation."""
 
     def __init__(self, *, disconnected=None):
+        self.visit = media_request.get()
         self.disconnected = disconnected
         self.connection = None
 
@@ -61,6 +66,10 @@ class PhotoClient:
             self.connection = None
 
     def exchange(self, packet, deadline):
+        if self.visit:
+            self.visit.check_media()
+            if self.connection is None:
+                packet = LOCAL_MEDIA + self.visit.media + packet
         if self.disconnected and self.disconnected():
             raise ConnectionAbortedError
         if self.connection is None:
@@ -74,14 +83,19 @@ class PhotoClient:
         while True:
             remaining = _remaining(deadline)
             self.connection.settimeout(
-                min(remaining, 0.05) if self.disconnected else remaining
+                min(remaining, 0.05) if self.disconnected or self.visit else remaining
             )
             try:
-                return self.connection.recv(REPLY_LIMIT + 1)
+                reply = self.connection.recv(REPLY_LIMIT + 1)
+                if self.visit:
+                    self.visit.check_media()
+                return reply
             except TimeoutError:
-                if not self.disconnected:
+                if self.visit:
+                    self.visit.check_media()
+                elif not self.disconnected:
                     raise
-                if self.disconnected():
+                if self.disconnected and self.disconnected():
                     raise ConnectionAbortedError
 
 

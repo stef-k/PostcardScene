@@ -6,12 +6,15 @@ import sys
 from collections.abc import Sequence
 from contextlib import contextmanager
 from datetime import timedelta
+from pathlib import Path
 
 from flask import request
 from waitress import serve
 
 from postcardscene.configuration import load_operator_config
 from postcardscene.web import create_app
+
+VISIT_SOCKET = Path("/run/postcardscene/visit.sock")
 
 
 def serving_options(config):
@@ -86,6 +89,14 @@ def production_app(config):
     if overrides["SESSION_COOKIE_SECURE"]:
         # Run before authentication/CSRF, including static and error requests.
         app.before_request_funcs[None].insert(0, require_https)
+    from postcardscene.web.local_visit import mount_local
+
+    try:
+        mount_local(app, VISIT_SOCKET)
+    except ValueError:
+        logging.getLogger(__name__).warning(
+            "Local setup unavailable. Check WEB_LOCAL_ORIGIN."
+        )
     return app, options
 
 

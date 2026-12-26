@@ -2,12 +2,14 @@
 
 import base64
 import json
+import os
 from pathlib import Path
+from threading import Lock
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
-from ..local_input import setup_keyboard
+from .. import local_input
 from ._cdp import PageControl
 from ._errors import ChromiumError, Deadline, Failure
 from ._visit_profile import VisitProfile
@@ -45,6 +47,30 @@ _GUARD = """
     navigation.addEventListener('navigate', event => {
         if (!allowed(event.destination.url)) stop(event);
     });
+    // Revocation also applies when Chrome already buffered the entire file.
+    // Destroy the media pipeline before waiting for a replacement document.
+    async function checkLogin() {
+        if (!document.body?.hasAttribute('data-local-login')) return;
+        try {
+            const response = await fetch('/local/.session', {
+                method: 'HEAD', cache: 'no-store', redirect: 'error',
+                signal: AbortSignal.timeout(3000)
+            });
+            if (response.status === 204) return setTimeout(checkLogin, 1000);
+            if (response.status !== 401) throw new Error();
+            for (const media of document.querySelectorAll('video')) {
+                media.muted = true;
+                media.pause();
+                media.removeAttribute('src');
+                media.load();
+            }
+            document.body.replaceChildren();
+            location.replace('/local/login');
+        } catch {
+            frameInteraction('unavailable');
+        }
+    }
+    watch('DOMContentLoaded', checkLogin);
     const activity = time => {
         if (!document.hidden && document.hasFocus() && performance.now() - time < 500)
             frameInteraction('active');
@@ -222,6 +248,7 @@ class _AdministrationPage(PageControl):
             if method == "Target.attachedToTarget":
                 _require(event["params"]["targetInfo"]["targetId"] == self._target)
             if method == "Runtime.bindingCalled":
+                _require(event["params"]["payload"] != "unavailable")
                 if (
                     event["sessionId"] == self._session
                     and event["params"]["name"] == "frameInteraction"
@@ -254,23 +281,44 @@ class _AdministrationPage(PageControl):
 class AdministrationBrowser:
     """A fixed visit under the same Chromium group, profile and page owners."""
 
-    def __init__(self, session, command, config, *, compositor_pid, emitter):
+    def __init__(self, session, command, config):
         from postcardscene.web.local_origin import local_origin
 
-        self.compositor_pid = compositor_pid
-        self.keyboard = setup_keyboard(emitter)
+        self.compositor_pid = None
+        self.keyboard = local_input.setup_keyboard(local_input.EMITTER)
         self.origin = local_origin(config)
         self.profile = VisitProfile(session, command)
         self._page = None
+        self._profile_lock = Lock()
 
     def recover(self):
+        # The PAM runtime directory can be absent at boot without a seat.
+        # Do not prevent unrelated runtime work or skip an existing profile.
+        try:
+            self.profile.parent.lstat()
+        except FileNotFoundError:
+            return
         self.profile.recover()
 
-    def _check_keyboard(self):
-        # The isolated labwc fixture starts with a fixed, private -C directory.
-        # Refuse an ordinary desktop or the unmodified production bindings.
-        argv = Path(f"/proc/{self.compositor_pid}/cmdline").read_bytes().split(b"\0")
+    def available(self):
+        """Return the qualified peer for an offer, without changing a live pin."""
+        try:
+            with self._profile_lock:
+                if self.profile.path is not None:
+                    return None
+                pid = self.profile.session._recorded_pid()
+                self._check_keyboard(pid)
+                # The seat or its private subtree may have appeared since boot.
+                self.profile.recover()
+                return pid
+        except (ChromiumError, OSError, ValueError, ElementTree.ParseError):
+            return None
+
+    def _check_keyboard(self, pid):
+        _require(os.access(local_input.EMITTER, os.X_OK))
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
         directory = Path(argv[argv.index(b"-C") + 1].decode())
+        _require(directory == self.profile.session.control_directory / "setup")
         root = ElementTree.parse(directory / "rc.xml")
         (actual,) = root.findall("keyboard")
         _require(ElementTree.tostring(actual) == ElementTree.tostring(self.keyboard))
@@ -284,9 +332,10 @@ class AdministrationBrowser:
         deadline = Deadline(10, cancelled)
         try:
             _require(self.profile.path is None and self._connected())
-            self._check_keyboard()
+            self._check_keyboard(self.compositor_pid)
             deadline.check(Failure.CDP_STARTUP)
-            self.profile.launch()
+            with self._profile_lock:
+                self.profile.launch()
             self._page = _AdministrationPage(self.profile, self.origin, visit)
             self._page.open(deadline)
         except (KeyError, TypeError, OSError, ValueError, ElementTree.ParseError):
@@ -300,5 +349,6 @@ class AdministrationBrowser:
             raise ChromiumError(Failure.CDP_FAILED) from None
 
     def stop(self):
-        self.profile.stop()
+        with self._profile_lock:
+            self.profile.stop()
         self._page = None

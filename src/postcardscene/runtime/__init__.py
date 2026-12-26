@@ -10,6 +10,7 @@ from postcardscene.power import CecBackend, DdcBackend, SignalBackend
 from postcardscene.runtime.catalog_refresh import CatalogRefreshWorker
 from postcardscene.runtime.controls import ControlsCleanupError
 from postcardscene.runtime.launch import playback_components
+from postcardscene.runtime.local_setup import LocalSetup
 from postcardscene.runtime.operating_target import ScheduleOperatingTarget
 from postcardscene.runtime.output import OutputMonitor
 from postcardscene.runtime.panel import PanelCoordinator
@@ -136,6 +137,28 @@ class RuntimeHost:
                     else None
                 ),
             )
+
+        if self.schedule_worker and self.photos and "TRUSTED_HOSTS" in config:
+            self._configure_setup(session, config)
+
+    def _configure_setup(self, session, config):
+        from postcardscene.graphics.chromium._managed import LAUNCHER
+        from postcardscene.graphics.chromium.administration import AdministrationBrowser
+
+        launch = config["PLAYBACK_LAUNCH"]
+        command = (str(LAUNCHER),) if launch == "managed" else launch["command"]
+        try:
+            browser = AdministrationBrowser(session, command, config)
+        except ValueError:
+            logging.getLogger(__name__).warning(
+                "Local setup unavailable. Check WEB_LOCAL_ORIGIN."
+            )
+            return
+
+        def available():
+            return self.photos.thread.is_alive() and browser.available()
+
+        LocalSetup(self, browser, available=available)
 
     @property
     def display_status(self):

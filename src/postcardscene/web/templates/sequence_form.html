@@ -46,8 +46,10 @@
 </div></section>
 <script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% elif sequence_id and request.method == "POST" %}
-<p>Deletion requires a fresh review of the saved Sequence. Keep this tab open to preserve unsaved changes.
-Open <a href="{{ url_for('sequences.index') }}" target="_blank" rel="noopener">Sequences in a new tab</a>, then choose Edit to review before deleting.</p>
+<p>Deletion requires a fresh review of the saved Sequence. {% if local_setup %}
+Leaving discards unsaved changes. Open <a href="{{ url_for('sequences.index') }}">Sequences</a>
+{% else %}Keep this tab open to preserve unsaved changes.
+Open <a href="{{ url_for('sequences.index') }}" target="_blank" rel="noopener">Sequences in a new tab</a>{% endif %}, then choose Edit to review before deleting.</p>
 {% endif %}
 </div></div>
 {% endblock %}

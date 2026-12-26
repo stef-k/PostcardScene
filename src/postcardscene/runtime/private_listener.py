@@ -20,6 +20,8 @@ class PrivateListener:
     Ancestors must be trusted and cannot be writable by other users.
     """
 
+    backlog = 1
+
     def __init__(self, stop_event, path, *, name, directory_owner=None):
         self.directory_owner = directory_owner
         self.stop_event = stop_event
@@ -103,7 +105,7 @@ class PrivateListener:
             if self._group is not None:
                 os.chown(self.path, -1, self._group)
             self.path.chmod(0o660 if self._group is not None else 0o600)
-            listener.listen(1)
+            listener.listen(self.backlog)
             listener.settimeout(0.1)
             self.thread.start()
         except BaseException:

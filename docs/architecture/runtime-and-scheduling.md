@@ -352,7 +352,10 @@ schedule worker.
 
 ## Local setup hold (#239)
 
-In the isolated Unit C assembly, `LocalSetup` runs on the playback thread.
+`LocalSetup` runs on the playback thread. The runtime shares only the
+operator's public serving settings needed to resolve the origin. A local
+offer requires the panel, active schedule, playback, ready graphics session,
+trusted controls, configured roots and running photo listener.
 Its single pending confirmation retains both the offer and the input scope
 until execution under the mailbox. Retiring the controls helper revokes its
 offer and any unclaimed confirmation. The hold blocks ordinary commands and
@@ -368,7 +371,10 @@ generation. A failed peer probe invalidates the last output sample.
 Under a nonwaiting SQLite writer reservation, compare the schedule and
 override snapshot, reevaluate the current instant and order authorization
 with queued Sleep and settled panel intent. Retry on uncertainty or change.
-Browser I/O stays outside the reservation. Recheck before web navigation,
+The same reservation orders release of the login cover for the live visit.
+Browser I/O stays outside the reservation. After confirmed retirement a
+replacement playback peer needs a new ready sample, independent of setup
+input availability. Recheck before web navigation,
 prepared Canvas or utility clock reveal, video play and the final in-memory
 handback. Apply the same checks to fallback and deferred attempts.
 

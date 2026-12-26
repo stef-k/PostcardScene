@@ -195,14 +195,40 @@ Both modes retain HttpOnly, SameSite=Lax and the 12-hour session limit.
 #26/#28 own proxy prerequisites/examples; this command installs no proxy, TLS
 certificate, firewall rule or DNS configuration.
 
-Local setup (#239) remains disabled in shipped installations. For isolated
-qualification, direct HTTP prefers the trusted listener address and bind port.
+### Setup on the appliance
+
+On an awake frame, press **F12** or move the pointer to the bottom edge.
+Choose **Set up frame** with a fresh Enter, Space or click. Tab changes focus
+and Escape hides controls. Sign in with the normal administrator account.
+Playback pauses while you work. Open **Presentations** to prepare photos or
+preview a recording. Video starts muted. Use its controls to unmute or seek.
+
+Wait for **Draft saved** before leaving. **Save inactive** preserves the
+selection. Reveal controls again and choose **Return to presentation** even
+if the browser stops responding. A confirmed **Show on frame** ends setup.
+Saving a selection in Settings leaves setup open. Return uses the latest
+selection, including remote changes, subject to Sleep and media availability.
+A warning appears after 14½ minutes without local input. Choose Continue
+before 15 minutes to stay. Sleep and expiry can discard pending edits.
+Return ends only this visit. Logout and password reset revoke all logins.
+
+If setup is missing, check managed playback, panel scheduling, approved
+media roots, the photo listener, the installed input emitter and the GTK
+overlay. The setup bindings require labwc 0.9.3. Other versions keep ordinary
+display operation. Restart graphics and runtime after provisioning the
+bindings. Remote administration remains independent.
+
+Use the same serving settings for both services. Direct HTTP prefers the
+trusted listener address and bind port.
 Otherwise one exact trusted hostname can supply the host. HTTPS uses the
 external proxy origin (default port 443). For ambiguous hosts, patterns or
 a different external port, set `WEB_LOCAL_ORIGIN` to the complete trusted
 origin, for example `"https://display.example.com:8443"`. Use the configured
-transport and omit credentials, paths, query and fragment. This setting
-cannot enable setup or change remote serving.
+transport and omit credentials, paths, query and fragment. The appliance
+must reach and trust the proxy certificate at that name. There is no direct
+backend fallback. Restart both services after changing the origin.
+
+### Login throttling
 
 Login protection allows five failures per client IP in a rolling five minutes.
 The fifth still shows ordinary login failure; later POSTs return 429 and a

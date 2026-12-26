@@ -109,7 +109,18 @@ def load_runtime_config():
     # An archived managed selector is an assertion, not a legacy route.
     if provision and not approved:
         cec = None
+    # Only public serving authority crosses to the display owner. Never pass
+    # Flask configuration, session secrets or unvalidated browser destinations.
+    serving = (
+        "WEB_TRANSPORT_MODE",
+        "WEB_BIND_HOST",
+        "WEB_BIND_PORT",
+        "WEB_ALLOW_INSECURE_REMOTE_HTTP",
+        "TRUSTED_HOSTS",
+        "WEB_LOCAL_ORIGIN",
+    )
     return {
+        **{key: config[key] for key in serving if enabled and key in config},
         "PANEL_POWER_RUNTIME_ENABLED": enabled,
         "CEC_DEVICE": cec,
         "CEC_PROVISION_PLAYBACK": approved,

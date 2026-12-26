@@ -16,12 +16,13 @@
 <section class="card card-body mb-3">
   <h3 class="h5">{{ loop.index }} · {{ 'Local' if group.saved.kind=='local_directory' else 'Network (NAS)' }}</h3>
   <p>{{ group.reason or 'Ready at last refresh' }}</p>
-  {% if group.reason %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#refresh-the-catalog">Refresh help</a>{% endif %}
+  {% if group.reason %}{% if local_setup %}Refresh help is available in remote administration.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#refresh-the-catalog">Refresh help</a>{% endif %}{% endif %}
   {% if group.unavailable %}<p>Some picks are missing or ineligible. Restore the original names and refresh under Advanced → Sources.</p>{% endif %}
   {{ summary(group.saved.choices, group.unavailable) }}
 </section>
 {% endfor %}
 {% if not reason and review.active != review.id %}
+{% if local_setup %}<p>Confirming Show on frame ends setup.</p>{% endif %}
 <p>Inactive. Show on frame selects {{ incoming }} and replaces {{ selected or 'the empty selection' }}{% if selected %} ({{ selected.summary }} · {{ selected.state }}){% endif %} at a normal playback boundary. The frame may briefly go black. Pause and scheduled Sleep can prevent visible playback.</p>
 <form method="post" action="{{ url_for('.review',identity=review.id) }}" class="mb-3">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

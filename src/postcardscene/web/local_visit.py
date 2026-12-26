@@ -1,19 +1,24 @@
-"""Internal mount for isolated local control. No production registration."""
+"""Visit-scoped mount of the shared control application."""
 
 import re
+import secrets
 import select
 import socket
 import struct
-from contextlib import contextmanager
-from time import monotonic
+from contextlib import ExitStack, contextmanager
+from hashlib import sha256
+from time import monotonic, time
 
-from flask import has_request_context, request, session
+from flask import current_app, has_request_context, request, session
 from flask.sessions import SecureCookieSessionInterface
+from flask_login import current_user
 from werkzeug.exceptions import Forbidden, SecurityError, ServiceUnavailable
 from werkzeug.wrappers import Request, Response
+from werkzeug.wsgi import ClosingIterator
 
 from postcardscene.accounts import Administrator
 from postcardscene.persistence import Database
+from postcardscene.photo_client import media_request
 from postcardscene.web.local_origin import local_origin
 
 PREFIX = "/local"
@@ -26,6 +31,9 @@ class VisitRequest:
     """A fresh connection pins all checks and replies to one runtime admission."""
 
     def __init__(self, peer, path, proof):
+        self.binding = sha256(proof.encode()).digest()
+        self.media = None
+        self.streaming = False
         self.peer = peer
         peer.settimeout(0.5)
         peer.connect(str(path))
@@ -50,6 +58,30 @@ class VisitRequest:
         ):
             raise Forbidden
 
+    def check_media(self):
+        if self.media is None:
+            self.check()
+            app = current_app
+            self.database = app.extensions["postcardscene.database"].media
+            self.login = current_user.get_id()
+            serializer = app.session_interface.get_signing_serializer(app)
+            _, issued = serializer.loads(request.cookies[LOCAL], return_timestamp=True)
+            self.expiry = (
+                issued.timestamp() + app.permanent_session_lifetime.total_seconds()
+            )
+            self.media = secrets.token_bytes(16)
+            self.report(b"media" + self.media)
+        # Runtime keeps the visit connection open across genuine activity.
+        # The watchdog and the WSGI thread cannot share a poll instance.
+        poll = select.poll()
+        poll.register(self.peer, select.POLLIN)
+        if poll.poll(0) or time() >= self.expiry:
+            raise ConnectionAbortedError
+        with self.database.transaction() as db:
+            admin = db.get(Administrator, 1)
+            if admin is None or admin.session_id != self.login:
+                raise ConnectionAbortedError
+
     def report(self, packet):
         try:
             self.peer.sendall(packet)
@@ -62,6 +94,12 @@ class VisitRequest:
 
 class VisitDatabase(Database):
     """Apply the same fence to every management writer, including retries."""
+
+    def __init__(self, path, *, timeout=5.0):
+        super().__init__(path, timeout=timeout)
+        # Opening a WAL snapshot can contend with the last connection closing.
+        # Bound the independent cancellation check below the retirement budget.
+        self.media = Database(path, timeout=0.1)
 
     @contextmanager
     def transaction(self, *, write=False, nowait=False):
@@ -145,13 +183,27 @@ def _deny(environ, start_response):
 
 
 def mount_local(app, path):
-    """Mount only in an isolated application with validated serving settings."""
+    """Resolve the trusted origin before registering any local behavior."""
     origin = local_origin(app.config)
     dispatch = app.wsgi_app
     app.session_interface = VisitSessions()
     app.extensions["postcardscene.database"] = VisitDatabase(
         app.config["DATABASE_PATH"]
     )
+
+    @app.context_processor
+    def visit_context():
+        return {"local_setup": LEASE in request.environ}
+
+    @app.before_request
+    def login_state():
+        # A buffered recording can outlive every media request.
+        if (
+            LEASE in request.environ
+            and request.method == "HEAD"
+            and request.path == "/.session"
+        ):
+            return "", 204 if current_user.is_authenticated else 401
 
     @app.after_request
     def check_response(response):
@@ -171,7 +223,10 @@ def mount_local(app, path):
             if PROOF in req.cookies or LOCAL in req.cookies:
                 return _deny(environ, start_response)
             return dispatch(environ, start_response)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as peer:
+        with ExitStack() as resources:
+            peer = resources.enter_context(
+                socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            )
             try:
                 proof = _proof(req, app.config, origin)
                 visit = VisitRequest(peer, path, proof)
@@ -181,6 +236,13 @@ def mount_local(app, path):
             environ[LEASE] = visit
             environ["SCRIPT_NAME"] = PREFIX
             environ["PATH_INFO"] = environ["PATH_INFO"][len(PREFIX) :]
-            return dispatch(environ, start_response)
+            token = media_request.set(visit)
+            try:
+                result = dispatch(environ, start_response)
+            finally:
+                media_request.reset(token)
+            if visit.streaming:
+                return ClosingIterator(result, resources.pop_all().close)
+            return result
 
     app.wsgi_app = local

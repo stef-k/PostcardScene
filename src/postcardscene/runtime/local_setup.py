@@ -13,12 +13,13 @@ from postcardscene.runtime.presentation import Outcome, PresentationError
 
 
 class LocalSetup:
-    """Internal assembly only. No configuration or production entry point."""
+    """Coordinate the visit with the existing playback and controls owners."""
 
-    def __init__(self, host, browser):
+    def __init__(self, host, browser, *, available=None):
         self.host = host
         self.player = host.playback_worker
         self.browser = browser
+        self.available = available
         self.mailbox = host.stop_event.mailbox
         self.held = False
         self._output = self._schedule = None
@@ -52,10 +53,23 @@ class LocalSetup:
     def _peer_ready(self):
         # Never substitute a different compositor for the visit's pinned peer.
         monitor = self.host.output_monitor
-        peer = monitor.session.inspect(compositor_pid=self.browser.compositor_pid)
-        if not peer.available:
+        pid = self.browser.compositor_pid
+        if pid is not None and self.held and self.visit is None:
+            # Only the playback owner reaches handback, after confirmed teardown.
+            # Playback needs the recorded peer, even without setup bindings.
+            try:
+                pid = monitor.session._recorded_pid()
+            except (OSError, ValueError):
+                monitor.invalidate_peer()
+                return False
+        peer = monitor.session.inspect(compositor_pid=pid)
+        if not peer.available or pid != self.browser.compositor_pid:
+            if peer.available:
+                self.browser.compositor_pid = pid
+            # Discard in-flight work and wait for a new monitor generation.
             monitor.invalidate_peer()
-        return peer.available
+            return False
+        return True
 
     def _can_handover(self):
         snapshot = self.host.schedule_worker.active_now()
@@ -83,11 +97,28 @@ class LocalSetup:
 
     def offer(self):
         with self.mailbox:
-            if not self.held:
-                if not self._ready() or not self.host.controls.status.available:
-                    self._offer = None
-                elif self._offer is None:
-                    self._offer = ControlOffer()
+            if self.held:
+                return self._offer
+            output = self.host.output_monitor.readiness
+            if not self._ready() or not self.host.controls.status.available:
+                self._offer = None
+                return None
+            if self._offer and self._output is output:
+                return self._offer
+            self._offer = None
+        peer = self.available() if self.available else None
+        with self.mailbox:
+            if (
+                not self.held
+                and self._offer is None
+                and (not self.available or peer)
+                and output is self.host.output_monitor.readiness
+                and self._ready()
+                and self.host.controls.status.available
+            ):
+                self.browser.compositor_pid = peer
+                self._output = output
+                self._offer = ControlOffer()
             return self._offer
 
     def confirm(self, action, offer, scope):
@@ -136,17 +167,20 @@ class LocalSetup:
         if self.held:
             self._reconcile()
             return True
-        active = self._can_handover()
+        self._schedule = self._can_handover()
+        peer = self.available() if self.available else None
         with self.mailbox:
             if (
                 self.pending is not pending
                 or self._claim() != TrustedAction.SETUP
-                or self.player._commands
-                or not active
+                or peer != self.browser.compositor_pid
+                or self._interrupted()
                 or not self._ready()
                 or not self.host.panel_coordinator.while_active(self._acquire)
                 or not self.held
             ):
+                if pending[1] is self._offer:
+                    self._offer = None
                 return True
         self._run()
         return True
@@ -159,10 +193,16 @@ class LocalSetup:
         machine.clear(retire_owner=True)
         machine.report("idle", "setup")
         try:
-            visit.start()
+            try:
+                visit.start()
+            except (OSError, ValueError, RuntimeError):
+                return
+            if self.host.photos:
+                self.host.photos.visit = visit
             with self.mailbox:
                 self._offer = ControlOffer(setup=True)
                 self.player._set_admission("setup")
+                scope = self.player.local_snapshot()[2]
             controls = self.host.controls
             controls.cover.set()
             end = monotonic() + 1
@@ -172,9 +212,10 @@ class LocalSetup:
             if self._cancelled() or not self._can_handover():
                 return
             self.browser.start(visit, self._cancelled)
-            if self._cancelled() or not self._can_handover():
+            if self._cancelled() or not self._authorize(
+                controls.cover.clear, visit, scope
+            ):
                 return
-            controls.cover.clear()
             while not self._cancelled():
                 self.browser.poll(self._cancelled)
                 with self.mailbox:
@@ -218,6 +259,8 @@ class LocalSetup:
             return
         self.host.controls.cover.set()
         drained = visit.retire()
+        if self.host.photos:
+            self.host.photos.visit = None
         try:
             self.browser.stop()
         except (OSError, ChromiumError):
@@ -294,8 +337,8 @@ class LocalSetup:
         ):
             self._publish(lambda: self.player._set_admission("ordinary"), final=True)
 
-    def _publish(self, change=None, *, final=False):
-        """Order a first presentation change against durable and queued Sleep."""
+    def _authorize(self, change, visit=None, scope=None):
+        """Order cover release and first playback publication against Sleep."""
         schedule = self.host.schedule_worker
         applied = False
 
@@ -304,10 +347,17 @@ class LocalSetup:
             # The panel intent lock is held. Do not query panel status here.
             if self._interrupted():
                 return
-            if change is not None:
-                change()
-            if final:
-                self.held = False
+            if visit is not None and (
+                visit is not self.visit
+                or not visit.live
+                or self._offer is None
+                or scope is not self.player.local_snapshot()[2]
+                or self.pending
+                or not self.host.controls.status.available
+                or not self.host.controls.covered.is_set()
+            ):
+                return
+            change()
             applied = True
 
         if not self._interrupted() and self._peer_ready():
@@ -319,6 +369,15 @@ class LocalSetup:
             except (DatabaseError, SQLAlchemyError):
                 if applied:
                     raise
-        if not applied:
+        return applied
+
+    def _publish(self, change=None, *, final=False):
+        def publish():
+            if change is not None:
+                change()
+            if final:
+                self.held = False
+
+        if not self._authorize(publish):
             self._schedule = None
             raise PresentationError(Outcome.CANCELLED)

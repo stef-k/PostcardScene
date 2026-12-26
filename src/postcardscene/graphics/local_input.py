@@ -14,6 +14,7 @@ from . import WaylandSession
 from ._capability import CapabilityError, CapabilityStatus, Deadline
 from .control_protocol import Action
 
+EMITTER = Path("/opt/postcardscene/venv/bin/postcardscene-input-emitter")
 REVEAL = "reveal"
 EVENTS = frozenset(action.value.encode("ascii") for action in Action) | {
     REVEAL.encode()
@@ -288,7 +289,7 @@ def emit(session, event):
 
 
 def probe_keybinding(emitter: Path, *, trusted=False):
-    """Test-only XML fragment; deliberately not installed in production rc.xml.
+    """Build the probe or the fixed reveal-only appliance binding.
 
     A provisioned console script is the single executable. No shell metacharacters,
     expansion, arbitrary arguments, configured keys or runtime paths enter XML.
@@ -312,7 +313,7 @@ def probe_keybinding(emitter: Path, *, trusted=False):
 
 
 def setup_keyboard(emitter):
-    """Isolated labwc fixture only. Consume browser accelerators before Chrome."""
+    """Consume browser accelerators before Chrome while preserving editing keys."""
     keyboard = ElementTree.Element("keyboard")
     keyboard.append(ElementTree.fromstring(probe_keybinding(emitter, trusted=True)))
     # 'None' clears a mapping and passes the key to Chrome. Switching to

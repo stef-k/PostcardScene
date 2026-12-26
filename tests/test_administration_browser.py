@@ -2,34 +2,42 @@
 
 import os
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import sleep
-from xml.etree import ElementTree
 
 import pytest
-from flask import request
+from flask import request as flask_request
 from test_canvas_video_browser import composition, wait_for
 from test_panel_coordinator import Backend
 from waitress.server import create_server
 
 from postcardscene.graphics import WaylandSession
-from postcardscene.graphics.chromium.administration import AdministrationBrowser
-from postcardscene.graphics.local_input import setup_keyboard
+from postcardscene.graphics.cli import setup_directory
 from postcardscene.power import Kind, State
 from postcardscene.runtime import Lifecycle, RuntimeHost
-from postcardscene.runtime.local_setup import LocalSetup
 from postcardscene.runtime.output import DisplayStatus
 from postcardscene.runtime.panel_control import PanelControl
 from postcardscene.settings import set_display_power_settings
-from postcardscene.web.local_visit import mount_local
 from postcardscene.web.server import production_app
 
 
+def seat_environment(session):
+    return dict(
+        os.environ,
+        **session.client_environment(),
+        WLR_BACKENDS="headless",
+        WLR_RENDERER="pixman",
+        WLR_HEADLESS_OUTPUTS="1",
+        WLR_LIBINPUT_NO_DEVICES="1",
+    )
+
+
 @pytest.fixture
-def seat():
+def seat(monkeypatch):
     labwc = os.environ.get("POSTCARDSCENE_TEST_LABWC")
     if not labwc:
         pytest.skip("Set POSTCARDSCENE_TEST_LABWC for the private Wayland seat")
@@ -43,19 +51,12 @@ def seat():
             f"    sender.sendto(b'reveal', '{root}/postcardscene-input.sock')\n"
         )
         emitter.chmod(0o700)
-        config = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
-        config.getroot().remove(config.find("keyboard"))
-        config.getroot().append(setup_keyboard(emitter))
-        config.write(path / "rc.xml")
-        env = dict(
-            os.environ,
-            **session.client_environment(),
-            WLR_BACKENDS="headless",
-            WLR_RENDERER="pixman",
-            WLR_HEADLESS_OUTPUTS="1",
-            WLR_LIBINPUT_NO_DEVICES="1",
-        )
-        with subprocess.Popen([labwc, "-C", root], env=env) as compositor:
+        monkeypatch.setattr("postcardscene.graphics.local_input.EMITTER", emitter)
+        directory = setup_directory(session, labwc)
+        assert directory == path / "setup"
+        env = seat_environment(session)
+        with subprocess.Popen([labwc, "-C", str(directory)], env=env) as compositor:
+            session.record_compositor(compositor.pid)
             try:
                 wait_for(
                     lambda: session.inspect(compositor_pid=compositor.pid).available
@@ -64,18 +65,22 @@ def seat():
                 def keys(*args):
                     subprocess.run(["wtype", *args], env=env, check=True, timeout=3)
 
-                yield session, emitter, compositor.pid, keys
+                yield session, emitter, compositor, keys
             finally:
                 compositor.terminate()
                 compositor.wait(timeout=4)
 
 
 @pytest.fixture
-def appliance(seat, sources_ui, catalog, monkeypatch):
-    session, emitter, pid, keys = seat
+def appliance(seat, sources_ui, catalog, monkeypatch, request):
+    session, _, _, keys = seat
     path = session.runtime_directory
     command = (shutil.which("google-chrome"),)
-    db, policy, _ = composition(catalog)
+    initial = getattr(request, "param", "playing")
+    if initial == "idle":
+        db, _, _, policy = catalog
+    else:
+        db, policy, _ = composition(catalog)
     set_display_power_settings(db, "signal", 0, 1800)
     (path / "run").mkdir(mode=0o700)
     signal = Backend(Kind.SIGNAL, State.OFF)
@@ -96,46 +101,56 @@ def appliance(seat, sources_ui, catalog, monkeypatch):
     for profile in ("trusted_profile", "web_profile"):
         (path / profile).mkdir(mode=0o700)
         group[profile] = path / profile
-    host = RuntimeHost(
-        db, policy, dict(PLAYBACK_LAUNCH=group, PANEL_POWER_RUNTIME_ENABLED=True)
+    monkeypatch.setattr(
+        "postcardscene.web.server.VISIT_SOCKET", path / "run/visit.sock"
     )
-    app, options = production_app(
-        dict(TRUSTED_HOSTS=["127.0.0.1"], DATABASE_PATH=db.path)
+    monkeypatch.setattr(
+        "postcardscene.photo_client.SOCKET_PATH", str(path / "run/photos.sock")
     )
-    options["port"] = 0
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = dict(
+        TRUSTED_HOSTS=["127.0.0.1"],
+        DATABASE_PATH=db.path,
+        WEB_BIND_PORT=port,
+        MEDIA_ALLOWED_ROOTS=[str(catalog[2])],
+        PLAYBACK_LAUNCH=group,
+        PANEL_POWER_RUNTIME_ENABLED=True,
+    )
+    host = RuntimeHost(db, policy, config)
+    app, options = production_app(config)
     server = create_server(app, **options)
-    app.config["WEB_BIND_PORT"] = int(server.effective_port)
-    mount_local(app, path / "run/visit.sock")
-    browser = AdministrationBrowser(
-        session, command, app.config, compositor_pid=pid, emitter=emitter
-    )
     login_failed = Event()
 
     @app.after_request
     def observe(response):
         if (
-            request.method == "POST"
-            and request.path == "/login"
+            flask_request.method == "POST"
+            and flask_request.path == "/login"
             and response.status_code != 302
         ):
             login_failed.set()
         return response
 
-    local = LocalSetup(host, browser)
+    local = host.local_setup
+    assert local is not None
     web = Thread(target=server.run, daemon=True)
     owner = Thread(target=host.run)
     web.start()
     owner.start()
     try:
         wait_for(
-            lambda: host.playback_worker.status.state == "playing" and local.offer(), 10
+            lambda: host.playback_worker.status.state == initial and local.offer(), 10
         )
         yield host, local, keys, login_failed
     finally:
         host.request_shutdown()
         owner.join(8)
-        server.close()
-        web.join(2)
+        server.trigger.pull_trigger(server.close)
+        server.task_dispatcher.shutdown()
+        web.join(3)
+        assert not web.is_alive()
         assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 
@@ -371,3 +386,124 @@ def test_sleep_before_first_saver_reveal(appliance, monkeypatch):
     assert local.held and not revealed.is_set()
     schedule._tick(lambda: 15)
     assert player.status.output_suppressed
+
+
+def test_sleep_during_final_peer_check_keeps_login_covered(appliance, monkeypatch):
+    from postcardscene.operating_schedule import replace_operating_schedule
+
+    host, local, _, _ = appliance
+    controls = host.controls
+    schedule = host.schedule_worker
+    check, release = local._peer_ready, controls.cover.clear
+    entered, resume, exposed = Event(), Event(), Event()
+
+    def delayed():
+        if local.browser._page:
+            entered.set()
+            assert resume.wait(5)
+        return check()
+
+    def uncover():
+        if local.browser.profile.process:
+            exposed.set()
+        release()
+
+    monkeypatch.setattr(local, "_peer_ready", delayed)
+    monkeypatch.setattr(controls.cover, "clear", uncover)
+    confirm(appliance, "setup")
+    assert entered.wait(8)
+    try:
+        replace_operating_schedule(schedule.database, True, ())
+        assert not schedule.active_now() and controls.covered.is_set()
+    finally:
+        resume.set()
+    wait_for(lambda: exposed.is_set() or not local.browser.profile.path)
+    assert not exposed.is_set()
+    schedule._tick(lambda: 15)
+    assert host.playback_worker.status.output_suppressed
+
+
+def test_replacement_compositor_resumes_without_setup_input(appliance, seat):
+    host, local, _, _ = appliance
+    session, emitter, compositor, _ = seat
+    confirm(appliance, "setup")
+    wait_for(
+        lambda: local.browser.profile.process and not host.controls.covered.is_set()
+    )
+    visit = local.visit
+    compositor.terminate()
+    compositor.wait(timeout=4)
+    wait_for(lambda: not visit.live and not local.browser.profile.path)
+    emitter.chmod(0o600)
+    (session.control_directory / "compositor.pid").unlink()
+    with subprocess.Popen(
+        compositor.args, env=seat_environment(session)
+    ) as replacement:
+        try:
+            session.record_compositor(replacement.pid)
+            wait_for(lambda: session.inspect(compositor_pid=replacement.pid).available)
+            wait_for(
+                lambda: (
+                    not local.held and host.playback_worker.status.state == "playing"
+                ),
+                12,
+            )
+            assert not local.offer()
+        finally:
+            replacement.terminate()
+            replacement.wait(timeout=4)
+
+
+def test_late_private_directory(seat):
+    from postcardscene.graphics.chromium.administration import AdministrationBrowser
+
+    session = seat[0]
+    browser = AdministrationBrowser(session, (), dict(TRUSTED_HOSTS=["127.0.0.1"]))
+    path = session.runtime_directory
+    hidden = path.rename(path.with_suffix(".hidden"))
+    try:
+        browser.recover()
+        assert not browser.available()
+    finally:
+        hidden.rename(path)
+    path.chmod(0o755)
+    try:
+        browser.recover()
+        assert not browser.available()
+    finally:
+        path.chmod(0o700)
+    assert browser.available()
+    parent = browser.profile.parent
+    parent.rename(path / "previous")
+    parent.mkdir(mode=0o700)
+    foreign = parent / "unknown"
+    foreign.mkdir(mode=0o700)
+    assert not browser.available() and foreign.exists()
+    foreign.rmdir()
+    assert browser.available()
+
+
+def test_emitter_loss_after_reveal_preserves_playback(appliance, seat, monkeypatch):
+    host, local, keys, _ = appliance
+    emitter = seat[1]
+    controls = host.controls
+    offer = local.offer()
+    player = host.playback_worker
+    interrupted = Event()
+    clear = player._machine.clear
+
+    def observe(*args, **kwargs):
+        interrupted.set()
+        return clear(*args, **kwargs)
+
+    monkeypatch.setattr(player._machine, "clear", observe)
+    keys("-s", "150", "-k", "F12", "-s", "100")
+    wait_for(lambda: controls._sent.keyboard and controls._sent.trusted == "setup")
+    emitter.chmod(0o600)
+    assert not local.browser.available()
+    keys("-s", "100", "-k", "Return", "-s", "100")
+    wait_for(lambda: local.offer() is not offer)
+    assert not interrupted.is_set() and player.status.state == "playing"
+    emitter.chmod(0o700)
+    confirm(appliance, "setup")
+    wait_for(lambda: local.browser.profile.process and not controls.covered.is_set())

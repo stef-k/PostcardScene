@@ -53,7 +53,8 @@ def login(client, password="sources test password"):
 
 
 @pytest.fixture
-def local(sources_ui, tmp_path):
+def local(sources_ui, tmp_path, monkeypatch):
+    monkeypatch.setattr("postcardscene.web.server.VISIT_SOCKET", tmp_path / "run/visit")
     _, shipped, db, _, root = sources_ui
     app, _ = production_app(
         dict(
@@ -73,7 +74,7 @@ def local(sources_ui, tmp_path):
         remote.set_cookie(
             "postcardscene_session", shipped.get_cookie("postcardscene_session").value
         )
-        mount_local(app, visit.path)
+
         client = browser(app, visit)
         assert login(client).location == "/local/"
         yield app, client, remote, visit
@@ -300,6 +301,7 @@ def test_control_origin(local):
 @pytest.mark.parametrize("loss", ["before", "after", "none", "rollback", "timeout"])
 def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
     app, client, _, visit = local
+    listener.visit = visit
     db = visit.database
     direct(catalog)
     path = f"/local/presentations/{shared[0]}"
@@ -324,6 +326,8 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
             "commit",
         )
         def suspend(conn):
+            if not conn.get_execution_options().get("sqlite_write"):
+                return
             wait_for(lambda: visit.outcome == "unknown")
             assert not visit.retire()
 
@@ -338,6 +342,8 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
             "commit",
         )
         def disconnect(conn):
+            if not conn.get_execution_options().get("sqlite_write"):
+                return
             request.environ[LEASE].peer.close()
             raise SQLAlchemyError()
 
@@ -359,3 +365,52 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
     assert get_playback_settings(db).active_sequence_id == (
         None if loss == "after" else shared[0]
     )
+
+
+def test_single_window_recovery(local):
+    _, client, remote, visit = local
+    page = client.get("/local/presentations")
+    editor = client.post(
+        "/local/presentations",
+        data=dict(action="create", csrf_token=field(page, "csrf_token")),
+        follow_redirects=True,
+    )
+    assert editor.request.path.startswith("/local/presentations/")
+    assert 'target="_blank"' not in editor.text
+    assert "Return to presentation" in editor.text
+    assert 'href="/local/login"' in editor.text
+    assert 'src="/local/static/photo-editor.js"' in editor.text
+    other = remote.get(editor.request.path.removeprefix("/local"))
+    assert (
+        'target="_blank"' in other.text and "Return to presentation" not in other.text
+    )
+    assert visit.live
+
+
+def test_old_show_completion_cannot_retire_replacement(
+    local, shared, listener, catalog, monkeypatch
+):
+    app, client, _, visit = local
+    listener.visit = visit
+    direct(catalog)
+    path = f"/local/presentations/{shared[0]}"
+    page = client.get(path)
+    data = {name: field(page, name) for name in ("csrf_token", "confirm")}
+    report = VisitRequest.report
+    replacement = LocalVisit(Event(), visit.path, visit.database)
+
+    def delayed(self, packet):
+        if packet == b"committed":
+            self.peer.close()
+            wait_for(lambda: visit.outcome == "unknown")
+            visit.stop()
+            replacement.start()
+        report(self, packet)
+
+    monkeypatch.setattr(VisitRequest, "report", delayed)
+    try:
+        assert client.post(path, data=data).status_code in (403, 503)
+        assert replacement.live and replacement.outcome is None
+        assert get_playback_settings(visit.database).active_sequence_id == shared[0]
+    finally:
+        replacement.stop()

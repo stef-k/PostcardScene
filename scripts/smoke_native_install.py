@@ -57,14 +57,13 @@ def worker(action):
             visit.stop()
             server.stop()
     elif action == "web-access":
-        from postcardscene.web.local_visit import PREFIX, PROOF, mount_local
+        from postcardscene.web.local_visit import PREFIX, PROOF
         from postcardscene.web.server import production_app
 
         assert len(read_secret(KEY)) == 32
         app, _ = production_app(
             dict(TRUSTED_HOSTS=["localhost"], SERVER_NAME="localhost:8080")
         )
-        mount_local(app, VISIT)
         browser = app.test_client()
         assert browser.get("/local/login").status_code == 403
         browser.set_cookie(PROOF, os.read(int(sys.argv[3]), 64).decode(), path=PREFIX)

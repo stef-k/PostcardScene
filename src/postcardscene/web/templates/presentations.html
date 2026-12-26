@@ -35,9 +35,9 @@
 {% endfor %}
 <p id="recovery" role="alert" class="alert alert-warning" tabindex="-1" {% if not error %}hidden{% endif %}>{{ error or '' }}</p>
 {% if not roots %}
-<p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. <a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a></p>
+<p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. {% if local_setup %}Folder requirements are available in remote administration.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a>{% endif %}</p>
 {% else %}
-<p>Combine folders or individual photos. The frame keeps playing while you prepare.</p>
+<p>Combine folders or individual photos. {% if local_setup %}Playback is on hold during setup.{% else %}The frame keeps playing while you prepare.{% endif %}</p>
 <form method="post" action="{{ manage }}">{{ csrf() }}{{ acknowledgement('create') }}
 <button id="create"{% if deleted == 'create' %} aria-describedby="deleted"{% endif %} class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
 {% endif %}

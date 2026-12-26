@@ -130,6 +130,10 @@ class Panel:
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             self.panel.add(column)
             column.set_border_width(8)
+            if self.state.trusted == TrustedAction.RETURN and not self.state.warning:
+                column.add(
+                    Gtk.Label(label="Returning ends setup. Pending edits may be lost.")
+                )
             if self.state.warning:
                 column.add(
                     Gtk.Label(
