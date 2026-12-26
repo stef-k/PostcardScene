@@ -583,6 +583,33 @@ def test_trusted_controls_require_current_visible_offer_and_consume_once(control
     assert not submitted
 
 
+@pytest.mark.parametrize("confirm_first", [False, True])
+def test_late_reveal_requires_a_new_acknowledged_mapping(controls, confirm_first):
+    owner, clock, _ = controls
+    scope = owner.playback.scope
+    offer = controls_module.ControlOffer()
+    actions = []
+    owner.offer = lambda: offer
+    owner.confirm = lambda *args: actions.append(args)
+    owner.refresh()
+    owner.reveal()
+    owner.refresh()
+    original = owner.overlay.states[-1]
+    if confirm_first:
+        owner.activity("setup", scope=scope)
+    clock.now = controls_module.TRUSTED_HIDE_SECONDS
+    owner.reveal()
+    if not confirm_first:
+        owner.activity("setup", scope=scope)
+    owner.execute_confirmation()
+    assert not actions
+    owner.refresh()
+    assert owner.overlay.states[-2:] == [original, original]
+    owner.activity("setup", scope=scope)
+    owner.execute_confirmation()
+    assert actions == [("setup", offer, scope)]
+
+
 @pytest.mark.parametrize(
     "invalidate", ["visit", "scope", "sleep", "dismiss", "saver", "stop"]
 )

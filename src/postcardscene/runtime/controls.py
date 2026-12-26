@@ -192,9 +192,22 @@ class Controls:
 
     def reveal(self):
         """Unscoped labwc input can only request temporary focus."""
-        if self._painted_offer is not None and not self._consumed:
-            self._keyboard = True
-            self._hide_at = self.clock() + TRUSTED_HIDE_SECONDS
+        if self._painted_offer is not None:
+            self._show(keyboard=True)
+
+    def _show(self, *, keyboard=False):
+        now = self.clock()
+        if self._painted_offer and self._hide_at is not None and now >= self._hide_at:
+            # A poll can cross expiry. Reject queued input until refresh
+            # acknowledges a replacement, even for an identical panel.
+            self._dismiss()
+            self._sent = None
+        elif keyboard and self._consumed:
+            return
+        self._keyboard |= keyboard
+        self._hide_at = now + (
+            TRUSTED_HIDE_SECONDS if self._painted_offer else AUTO_HIDE_SECONDS
+        )
 
     def _dismiss(self):
         self._confirmation = self._hide_at = None
@@ -271,9 +284,7 @@ class Controls:
         health = self.overlay.status
         if not health.available:
             raise CapabilityError(health.reason)
-        self._hide_at = self.clock() + (
-            TRUSTED_HIDE_SECONDS if self._painted_offer else AUTO_HIDE_SECONDS
-        )
+        self._show()
         outcome = Outcome.OK if action == Action.ACTIVITY else Outcome.UNAVAILABLE
         if command is not None:
             if self._pending is not None and not self._pending.done():
