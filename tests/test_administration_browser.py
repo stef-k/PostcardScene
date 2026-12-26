@@ -10,7 +10,7 @@ from threading import Event, Thread
 from time import sleep
 
 import pytest
-from flask import request
+from flask import request as flask_request
 from test_canvas_video_browser import composition, wait_for
 from test_panel_coordinator import Backend
 from waitress.server import create_server
@@ -68,11 +68,15 @@ def seat(monkeypatch):
 
 
 @pytest.fixture
-def appliance(seat, sources_ui, catalog, monkeypatch):
+def appliance(seat, sources_ui, catalog, monkeypatch, request):
     session, emitter, pid, keys = seat
     path = session.runtime_directory
     command = (shutil.which("google-chrome"),)
-    db, policy, _ = composition(catalog)
+    initial = getattr(request, "param", "playing")
+    if initial == "idle":
+        db, _, _, policy = catalog
+    else:
+        db, policy, _ = composition(catalog)
     set_display_power_settings(db, "signal", 0, 1800)
     (path / "run").mkdir(mode=0o700)
     signal = Backend(Kind.SIGNAL, State.OFF)
@@ -118,8 +122,8 @@ def appliance(seat, sources_ui, catalog, monkeypatch):
     @app.after_request
     def observe(response):
         if (
-            request.method == "POST"
-            and request.path == "/login"
+            flask_request.method == "POST"
+            and flask_request.path == "/login"
             and response.status_code != 302
         ):
             login_failed.set()
@@ -133,7 +137,7 @@ def appliance(seat, sources_ui, catalog, monkeypatch):
     owner.start()
     try:
         wait_for(
-            lambda: host.playback_worker.status.state == "playing" and local.offer(), 10
+            lambda: host.playback_worker.status.state == initial and local.offer(), 10
         )
         yield host, local, keys, login_failed
     finally:

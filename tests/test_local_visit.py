@@ -385,3 +385,32 @@ def test_single_window_recovery(local):
         'target="_blank"' in other.text and "Return to presentation" not in other.text
     )
     assert visit.live
+
+
+def test_old_show_completion_cannot_retire_replacement(
+    local, shared, listener, catalog, monkeypatch
+):
+    app, client, _, visit = local
+    listener.visit = visit
+    direct(catalog)
+    path = f"/local/presentations/{shared[0]}"
+    page = client.get(path)
+    data = {name: field(page, name) for name in ("csrf_token", "confirm")}
+    report = VisitRequest.report
+    replacement = LocalVisit(Event(), visit.path, visit.database)
+
+    def delayed(self, packet):
+        if packet == b"committed":
+            self.peer.close()
+            wait_for(lambda: visit.outcome == "unknown")
+            visit.stop()
+            replacement.start()
+        report(self, packet)
+
+    monkeypatch.setattr(VisitRequest, "report", delayed)
+    try:
+        assert client.post(path, data=data).status_code in (403, 503)
+        assert replacement.live and replacement.outcome is None
+        assert get_playback_settings(visit.database).active_sequence_id == shared[0]
+    finally:
+        replacement.stop()
