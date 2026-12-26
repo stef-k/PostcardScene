@@ -96,7 +96,7 @@ class Panel:
         self.Gtk, self.Gdk, self.layer = Gtk, Gdk, layer
         self.emit = emit
         self.state = ControlState()
-        self.cover = None
+        self.cover = self.keys = None
         self._build("")
         css = Gtk.CssProvider()
         css.load_from_data(b"""
@@ -161,9 +161,7 @@ class Panel:
             button.connect("clicked", lambda _button, event=action: emit(event.value))
             self.box.pack_start(button, False, False, 0)
             self.controls[action] = button
-        if self.state.keyboard:
-            layer.set_keyboard_mode(self.panel, layer.KeyboardMode.EXCLUSIVE)
-            ConfirmationKeys(self.panel, Gdk, emit)
+        self._bind_keyboard(emit)
         self.hotspot = self.window(Gtk, layer, "PostcardScene edge reveal")
         self.hotspot.set_name("psc-edge")
         layer.set_anchor(self.hotspot, layer.Edge.LEFT, True)
@@ -205,6 +203,16 @@ class Panel:
         layer.set_keyboard_mode(window, layer.KeyboardMode.NONE)
         window.connect("delete-event", lambda *_: True)
         return window
+
+    def _bind_keyboard(self, emit):
+        if self.state.keyboard:
+            self.layer.set_keyboard_mode(self.panel, self.layer.KeyboardMode.EXCLUSIVE)
+            # A held key can only block a new gesture. Copy the codes so
+            # retired callbacks cannot change the new mapping's input state.
+            held = self.keys.held if self.keys else ()
+            self.keys = ConfirmationKeys(self.panel, self.Gdk, emit, held=held)
+        else:
+            self.keys = None
 
     def _focus_target(self, state):
         if state.warning:
@@ -260,12 +268,12 @@ class Panel:
 class ConfirmationKeys:
     """Match press and release on a single focused native mapping."""
 
-    def __init__(self, window, gdk, emit):
+    def __init__(self, window, gdk, emit, *, held=()):
         self.emit = emit
         self.gdk = gdk
         self.down = None
         self.closed = False
-        self.held = set()
+        self.held = set(held)
         window.connect("key-press-event", self.press)
         window.connect("key-release-event", self.release)
         window.connect("focus-out-event", self.dismiss)

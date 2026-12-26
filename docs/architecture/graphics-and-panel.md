@@ -156,7 +156,8 @@ Pointer confirmation uses a separate GTK click.
 Ordinary item changes, including loading, preserve the setup offer and reveal
 deadline within the same eligible playback scope. When video controls change,
 acknowledge a fresh mapping and restore focus by action, falling back to Hide
-if the action disappeared. Never transfer an in-progress press.
+if the action disappeared. A held key can only block confirmation until
+release. Never transfer an armed action to the new mapping.
 The warning stays visible without taking focus and offers Continue and Return.
 
 The runtime supplies an immutable `ControlOffer` per uninterrupted mode,
