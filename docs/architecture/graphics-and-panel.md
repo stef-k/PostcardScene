@@ -149,8 +149,11 @@ Unit B exercises a static labwc 0.9.3 fixture with the packaged bindings
 plus F12 on release. The existing private emitter sends only `reveal`.
 The bottom edge reveals without taking keyboard focus. F12 gives the visible
 GTK panel exclusive keyboard focus until Escape, focus loss, confirmation
-or 60 seconds. Tab moves focus. Enter or Space must start and finish on
-the same focused button. Pointer confirmation uses a separate GTK click.
+or 60 seconds. A reveal at or after expiry requires a newly acknowledged
+mapping even when the panel looks identical. Tab moves focus. Enter or Space
+must start and finish on the same focused button. Overlapping activation keys
+cancel confirmation until all are released and a fresh press begins.
+Pointer confirmation uses a separate GTK click.
 The warning stays visible without taking focus and offers Continue and Return.
 
 The runtime supplies an immutable `ControlOffer` per uninterrupted mode,

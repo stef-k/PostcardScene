@@ -231,7 +231,7 @@ class ConfirmationKeys:
         self.gdk = gdk
         self.down = None
         self.closed = False
-        self.held = None
+        self.held = set()
         window.connect("key-press-event", self.press)
         window.connect("key-release-event", self.release)
         window.connect("focus-out-event", self.dismiss)
@@ -255,21 +255,23 @@ class ConfirmationKeys:
         if not self.activation(event):
             self.down = None
             return False
-        # Repeated presses must never retarget a held key after Tab.
-        if self.held is None:
-            self.held = event.hardware_keycode
-            if not self.closed and window.has_toplevel_focus():
-                self.down = window.get_focus()
-        elif self.held != event.hardware_keycode:
+        # Overlap cancels the gesture. Repeats cannot arm another button
+        # while any activation key from that gesture is still depressed.
+        if event.hardware_keycode in self.held:
+            return True
+        if self.held:
             self.down = None
+        elif not self.closed and window.has_toplevel_focus():
+            self.down = window.get_focus()
+        self.held.add(event.hardware_keycode)
         return True
 
     def release(self, window, event):
         if not self.activation(event):
             return False
-        if self.held != event.hardware_keycode:
+        if event.hardware_keycode not in self.held:
             return True
-        self.held = None
+        self.held.remove(event.hardware_keycode)
         down, self.down = self.down, None
         button = window.get_focus()
         if button and window.has_toplevel_focus() and down is button:
