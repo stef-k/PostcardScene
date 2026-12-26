@@ -22,6 +22,7 @@ class LocalSetup:
         self.available = available
         self.mailbox = host.stop_event.mailbox
         self.held = False
+        self._recheck_entry = False
         self._output = self._schedule = None
         self.pending = self.visit = self._offer = None
         self.player.setup = self
@@ -86,9 +87,12 @@ class LocalSetup:
             and output.display.state == "ready"
         )
 
-    def invalidate_entry(self):
+    def playback_changed(self, status):
+        """Recheck capabilities off the playback thread without retiring valid input."""
         if not self.held:
-            self._offer = None
+            self._recheck_entry = True
+            if not status.allows_setup:
+                self._offer = None
 
     def _retire_offer(self):
         with self.mailbox:
@@ -103,19 +107,25 @@ class LocalSetup:
             if not self._ready() or not self.host.controls.status.available:
                 self._offer = None
                 return None
-            if self._offer and self._output is output:
+            if self._output is not output:
+                self._offer = None
+            if self._offer and not self._recheck_entry:
                 return self._offer
-            self._offer = None
+            previous = self._offer
+            self._recheck_entry = False
         peer = self.available() if self.available else None
         with self.mailbox:
+            if self.held or self._offer is not previous:
+                return self._offer
             if (
-                not self.held
-                and self._offer is None
-                and (not self.available or peer)
-                and output is self.host.output_monitor.readiness
-                and self._ready()
-                and self.host.controls.status.available
+                (self.available and not peer)
+                or output is not self.host.output_monitor.readiness
+                or not self._ready()
+                or not self.host.controls.status.available
+                or not self.player.status.allows_setup
             ):
+                self._offer = None
+            elif previous is None or peer != self.browser.compositor_pid:
                 self.browser.compositor_pid = peer
                 self._output = output
                 self._offer = ControlOffer()

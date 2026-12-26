@@ -598,6 +598,9 @@ def test_late_reveal_requires_a_new_acknowledged_mapping(controls, confirm_first
     owner.reveal()
     owner.refresh()
     original = owner.overlay.states[-1]
+    clock.now += 30
+    owner.playback.status = PlaybackStatus(state="presenting")
+    owner.refresh()
     if confirm_first:
         owner.activity("setup", scope=scope)
     clock.now = controls_module.TRUSTED_HIDE_SECONDS

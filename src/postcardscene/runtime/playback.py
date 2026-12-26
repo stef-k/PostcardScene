@@ -158,8 +158,8 @@ class PlaybackWorker:
                     self._video_ticket = None
                 elif self._video_ticket is None:
                     self._video_ticket = object()
-                if self.setup and not status.allows_setup:
-                    self.setup.invalidate_entry()
+                if self.setup and self._status.state != status.state:
+                    self.setup.playback_changed(status)
                 self._status = status
 
     def start(self, *, initially_suppressed=False):

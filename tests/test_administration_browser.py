@@ -172,7 +172,8 @@ def reveal(appliance, action):
 
 def confirm(appliance, action):
     reveal(appliance, action)
-    appliance[2]("-s", "100", "-k", "Return", "-s", "100")
+    _, _, keys, _ = appliance
+    keys("-s", "100", "-k", "Return", "-s", "100")
 
 
 def test_helper_replacement_revokes_queued_entry(appliance, monkeypatch):
@@ -513,6 +514,13 @@ def test_emitter_loss_after_reveal_preserves_playback(appliance, seat, monkeypat
     keys("-s", "100", "-k", "Return", "-s", "100")
     wait_for(lambda: local.offer() is not offer)
     assert not interrupted.is_set() and player.status.state == "playing"
+
+    # Loss without a confirmation must also revoke the next item's offer.
+    emitter.chmod(0o700)
+    reveal(appliance, "setup")
+    emitter.chmod(0o600)
+    wait_for(lambda: not controls._sent.trusted, 10)
+    assert not local.visit
     emitter.chmod(0o700)
     confirm(appliance, "setup")
     wait_for(lambda: local.browser.profile.process and not controls.covered.is_set())
