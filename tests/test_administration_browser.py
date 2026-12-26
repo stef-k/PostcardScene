@@ -293,3 +293,81 @@ def test_restart_refuses_live_or_unowned_profiles(tmp_path):
     with pytest.raises(ChromiumError):
         replacement.recover()
     assert old.is_symlink() and foreign.exists()
+
+
+def test_sleep_during_return_after_unavailable_video(appliance, catalog, monkeypatch):
+    from postcardscene.operating_schedule import replace_operating_schedule
+    from postcardscene.runtime.presentation import PresentationError
+
+    host, local, _, _ = appliance
+    confirm(appliance, "setup")
+    wait_for(
+        lambda: local.browser.profile.process and not host.controls.covered.is_set()
+    )
+    schedule = host.schedule_worker
+    presenter = host.playback_worker._machine.presenter
+    show = presenter.show
+    play = presenter._video._play
+    source = catalog[2] / "private-original.webm"
+    missing = source.rename(source.with_suffix(".missing"))
+    failed, committed, played = Event(), Event(), Event()
+
+    def interrupt(*args, **kwargs):
+        if not failed.is_set():
+            try:
+                return show(*args, **kwargs)
+            except PresentationError:
+                missing.rename(source)
+                failed.set()
+                raise
+        if not committed.is_set():
+            replace_operating_schedule(schedule.database, True, ())
+            committed.set()
+        return show(*args, **kwargs)
+
+    def observe(*args, **kwargs):
+        state = play(*args, **kwargs)
+        played.set()
+        return state
+
+    monkeypatch.setattr(presenter, "show", interrupt)
+    monkeypatch.setattr(presenter._video, "_play", observe)
+    confirm(appliance, "return")
+    assert committed.wait(5)
+    assert not schedule.active_now()
+    wait_for(lambda: played.is_set() or host.playback_worker.status.reason == "setup")
+    assert local.held and not played.is_set()
+    schedule._tick(lambda: 15)
+    assert host.playback_worker.status.output_suppressed
+
+
+def test_sleep_before_first_saver_reveal(appliance, monkeypatch):
+    from postcardscene.graphics.chromium import ChromiumController
+    from postcardscene.operating_schedule import replace_operating_schedule
+    from postcardscene.runtime.presentation import Outcome
+
+    host, local, _, _ = appliance
+    player = host.playback_worker
+    assert player.submit("pause").result(3) == Outcome.OK
+    confirm(appliance, "setup")
+    wait_for(
+        lambda: local.browser.profile.process and not host.controls.covered.is_set()
+    )
+    player._machine.static.exposure.since -= 1801
+    schedule = host.schedule_worker
+    update = ChromiumController.update_utility
+    committed, revealed = Event(), Event()
+
+    def interrupt(*args, **kwargs):
+        replace_operating_schedule(schedule.database, True, ())
+        committed.set()
+        update(*args, **kwargs)
+        revealed.set()
+
+    monkeypatch.setattr(ChromiumController, "update_utility", interrupt)
+    confirm(appliance, "return")
+    assert committed.wait(5)
+    wait_for(lambda: player.status.reason == "setup")
+    assert local.held and not revealed.is_set()
+    schedule._tick(lambda: 15)
+    assert player.status.output_suppressed

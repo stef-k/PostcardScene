@@ -202,15 +202,22 @@ class PageControl:
         if self._frame_url(current) != url or identity != self._frame_document:
             raise ChromiumError(Failure.NAVIGATION_FAILED)
 
-    def video(self, url, expression, deadline, *, user_gesture):
+    def video(self, url, expression, deadline, *, user_gesture, authorize=None):
         failure = Failure.VIDEO_TIMEOUT
-        status = self.evaluate_frame(url, expression, deadline, failure, user_gesture)
+        status = self.evaluate_frame(
+            url, expression, deadline, failure, user_gesture, authorize=authorize
+        )
         if not isinstance(status, dict):
             raise ChromiumError(Failure.CDP_FAILED)
         return status
 
-    def evaluate_frame(self, url, expression, deadline, failure, user_gesture=False):
+    def evaluate_frame(
+        self, url, expression, deadline, failure, user_gesture=False, *, authorize=None
+    ):
         self.check_frame(url, deadline, failure)
+        # Revalidate after the target and loader round trips, before reveal/play.
+        if authorize is not None:
+            authorize()
         value = self.evaluate(expression, deadline, failure, user_gesture)
         self.check_frame(url, deadline, failure)
         return value

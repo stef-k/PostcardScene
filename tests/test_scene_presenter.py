@@ -79,16 +79,20 @@ class Browser:
         if cancelled():
             raise ChromiumError(Failure.CANCELLED)
 
-    def navigate(self, url, *, timeout_seconds, cancelled):
+    def navigate(self, url, *, timeout_seconds, cancelled, authorize=None):
         assert self.url is None
+        if authorize is not None:
+            authorize()
         self.url = url
         self.calls.append((self.context, url))
 
     def browser_exited(self):
         return self.dead
 
-    def show_utility(self, timezone, *, cancelled):
+    def show_utility(self, timezone, *, cancelled, authorize=None):
         assert self.url is None
+        if authorize is not None:
+            authorize()
         self.calls.append((self.context, "saver"))
         self.url = "utility"
 

@@ -75,7 +75,9 @@ class StaticPlayback:
         try:
             if self.resume:
                 self.handover(owner)
-            owner.presenter.show_saver(policy[1], cancelled=cancelled)
+            owner.presenter.show_saver(
+                policy[1], cancelled=cancelled, authorize=self.resume
+            )
         except LaunchPending as pending:
             pending.retry = partial(self._retry_saver, owner)
             raise
@@ -387,22 +389,20 @@ class StaticPlayback:
             if outcome != Outcome.UNAVAILABLE or cancelled():
                 return
             owner.failures += 1
+        # Ordinary retries bypass StaticAttempt. Until setup handback finishes,
+        # keep fallback candidates on the guarded inspection/publication path.
         if (
-            owner.retry_previous
+            not self.resume
             and not waking
             and self.exposure.key is None
             and not self.saver
         ):
-            owner.previous(cancelled)
-            return
-        if (
-            not waking
-            and owner.current is not None
-            and self.exposure.key is None
-            and not self.saver
-        ):
-            owner.present(cancelled)
-            return
+            if owner.retry_previous:
+                owner.previous(cancelled)
+                return
+            if owner.current is not None:
+                owner.present(cancelled)
+                return
         if owner.paused and not waking:
             if self.exposure.deadline is not None:
                 outcome = self.present(owner, owner.current, cancelled, match="held")

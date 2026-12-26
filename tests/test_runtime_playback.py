@@ -251,7 +251,7 @@ def test_runtime_exit_cancels_pending_delivery_and_joins_owners(
     actual = []
     pending = Event()
 
-    def navigate(url, *, cancelled, timeout_seconds):
+    def navigate(url, *, cancelled, timeout_seconds, authorize=None):
         actual.append(url)
         pending.set()
         wait_for(cancelled)

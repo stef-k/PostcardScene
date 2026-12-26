@@ -58,7 +58,7 @@ class CanvasPublication:
     end: float
     clock: Callable[[], float]
     authorize: Callable[[float], None]
-    before_play: Callable[[], None] | None = None
+    authorize_resume: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True, repr=False)

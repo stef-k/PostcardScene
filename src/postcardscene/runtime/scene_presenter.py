@@ -189,14 +189,13 @@ class ScenePresenter:
                     key = _static_key(step, target, start_paused)
                     self._preflight(attempt, key, retained=False)
                     _check_cancelled(cancelled)
-                    if attempt.authorize_resume:
-                        attempt.authorize_resume()
                     return target
 
                 self._web.show(
                     target,
                     cancelled=cancelled,
-                    **({"authorize": authorize_web} if attempt is not None else {}),
+                    authorize=authorize_web if attempt else None,
+                    authorize_resume=attempt.authorize_resume if attempt else None,
                 )
                 if attempt is not None and attempt.recover_web:
                     # Compare with the target authorized for the successful navigation.
@@ -238,8 +237,6 @@ class ScenePresenter:
         def authorize(reveal_end):
             if read_final_target() != prepared:
                 raise PresentationError(Outcome.UNAVAILABLE)
-            if attempt.authorize_resume:
-                attempt.authorize_resume()
             if held:
                 attempt.authorize(reveal_end)
 
@@ -248,7 +245,7 @@ class ScenePresenter:
             attempt.deadline if held else float("inf"),
             attempt.clock,
             authorize,
-            before_play=attempt.authorize_resume,
+            authorize_resume=attempt.authorize_resume,
         )
 
     def _present_media(self, target, start_paused, cancelled, publication):
@@ -278,14 +275,16 @@ class ScenePresenter:
             )
         return ContentSnapshot()
 
-    def show_saver(self, timezone, *, cancelled):
+    def show_saver(self, timezone, *, cancelled, authorize=None):
         self._require_usable()
         _check_cancelled(cancelled)
         try:
             with self._surfaces.launch_priority(ContentClass.TRUSTED_IMAGE):
                 self._stop()
                 with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
-                    browser.show_utility(timezone, cancelled=cancelled)
+                    browser.show_utility(
+                        timezone, cancelled=cancelled, authorize=authorize
+                    )
                 _check_cancelled(cancelled)
         except (ChromiumError, CapabilityError) as error:
             self._presentation_failed(error)

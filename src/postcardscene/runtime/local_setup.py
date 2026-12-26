@@ -284,8 +284,14 @@ class LocalSetup:
                 self.player._execute(machine.tick, self._interrupted)
         finally:
             machine.static.resume = None
-        if self.held and not self.player._pending_launch and not self._interrupted():
-            # Idle or normal content backoff has no presenter to release the hold.
+        # Only settled Idle/backoff may finish without a ready presenter.
+        # A failed deferred launch still needs a guarded retry.
+        if (
+            self.held
+            and machine.retry_at
+            and not self.player._pending_launch
+            and not self._interrupted()
+        ):
             self._publish(lambda: self.player._set_admission("ordinary"), final=True)
 
     def _publish(self, change=None, *, final=False):
