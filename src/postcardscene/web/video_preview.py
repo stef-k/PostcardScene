@@ -90,6 +90,13 @@ def _pull(client, start, end):
     return data[1:]
 
 
+def _interrupt(channel):
+    try:
+        channel.socket.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
 def _watch_delivery(visit, channel, done):
     # Waitress can block inside write_soon indefinitely. Interrupt only this
     # channel, leaving buffer disposal and request cleanup to its event loop.
@@ -98,10 +105,7 @@ def _watch_delivery(visit, channel, done):
             visit.check_media()
         except (OSError, DatabaseError, SQLAlchemyError):
             if not done.is_set():
-                try:
-                    channel.socket.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+                _interrupt(channel)
             return
 
 
@@ -136,7 +140,10 @@ def _body(client, first, start, end, resources, check, channel):
         while channel and channel.connected and channel.total_outbufs_len:
             sleep(0.025)
     except (OSError, ValueError, DatabaseError, SQLAlchemyError):
-        # Headers are committed. Waitress closes a short Content-Length response.
+        # Drop even queued local blocks. Remote responses retain the ordinary
+        # short Content-Length close.
+        if channel:
+            _interrupt(channel)
         return
     finally:
         resources.close()

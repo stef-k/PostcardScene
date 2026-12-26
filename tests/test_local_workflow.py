@@ -234,8 +234,10 @@ def test_resume_acknowledged_draft_after_return(appliance, sources_ui, monkeypat
         """
         q("#name").value = "Saved before Return";
         q("#name").dispatchEvent(new Event("input", {bubbles:true}));
+        q('a[href="/local/settings"]').click();
     """,
     )
+    step('q("#departure")?.open', 'q("#departure button[value=stay]").click();')
     step('q("#status").textContent.startsWith("Draft saved")')
     confirm(appliance, "return")
     wait_for(lambda: not appliance[1].held, 10)

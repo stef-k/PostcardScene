@@ -434,9 +434,35 @@ get("leave").onclick = () => {
   stopped = true;
   location.assign(workspace.dataset.home);
 };
+function pendingEdits() {
+  return !abandoning && (dirty || failed || pendingPicks.size || mutations.has(nextAction?.action) ||
+    mutations.has(busy) || busy === "save");
+}
+
+// The kiosk sandbox suppresses browser confirmation dialogs. Keep this
+// warning inside the editor, independent of emergency Return and expiry.
+const departure = get("departure");
+if (departure) {
+  function warn(event) {
+    if (!pendingEdits() || event.defaultPrevented) return;
+    const link = event.target.closest("a[href]");
+    if (event.type === "click" && (!link || link.hash)) return;
+    event.preventDefault();
+    departure.onclose = () => {
+      if (departure.returnValue !== "leave") return;
+      abandoning = true;
+      if (link) location.assign(link.href);
+      else event.target.requestSubmit();
+    };
+    departure.returnValue = "";
+    departure.showModal();
+  }
+  document.addEventListener("click", warn);
+  document.querySelector("header form")?.addEventListener("submit", warn);
+}
+
 window.addEventListener("beforeunload", event => {
-  if (!abandoning && (dirty || failed || pendingPicks.size || mutations.has(nextAction?.action) ||
-      mutations.has(busy) || busy === "save")) {
+  if (pendingEdits()) {
     event.preventDefault();
     event.returnValue = true;
   }

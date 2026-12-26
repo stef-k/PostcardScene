@@ -352,7 +352,10 @@ schedule worker.
 
 ## Local setup hold (#239)
 
-In the isolated Unit C assembly, `LocalSetup` runs on the playback thread.
+`LocalSetup` runs on the playback thread. The runtime shares only the
+operator's public serving settings needed to resolve the origin. A local
+offer requires the panel, active schedule, playback, ready graphics session,
+trusted controls, configured roots and running photo listener.
 Its single pending confirmation retains both the offer and the input scope
 until execution under the mailbox. Retiring the controls helper revokes its
 offer and any unclaimed confirmation. The hold blocks ordinary commands and

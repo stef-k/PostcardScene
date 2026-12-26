@@ -409,7 +409,11 @@ Use one AF_UNIX seqpacket connection per request to `/run/postcardscene/visit.so
 with the panel listener's UID, directory and socket protections. Web verifies
 the runtime peer UID before sending proof. Cap active requests at 16 and
 web socket waits at 500 ms per call. Limit exchanges to this visit's validation,
-operation lifetime and guided **Show on frame** outcome. Web cannot mint a
+operation lifetime and guided **Show on frame** outcome. A media operation
+registers a fresh 16-byte request identifier on this connection. The first
+packet on each related photo or video connection carries that identifier.
+A queued open needs a live matching request. Retirement shuts down the
+runtime write half and waits for web EOF, reader cleanup and the writer fence. Web cannot mint a
 visit, command the display or extend inactivity. Leave panel status v3 unchanged.
 
 Return, Sleep, inactivity expiry and browser failure retire only the local
@@ -537,6 +541,17 @@ declared response so the client detects incomplete delivery. Waitress uses
 a 512 KiB output high watermark and one request of lookahead for disconnect
 detection. Backpressure can suspend WSGI iteration until the client drains
 or disconnects. The runtime reader expires independently.
+
+A local GET retains its visit connection until WSGI close. Each active
+local stream uses one watchdog within the existing two slots. It checks
+the connection, signed login lifetime and current administrator every
+100 ms. On cancellation it shuts down just the socket behind the pinned
+Waitress disconnect callback. Waitress owns buffer cleanup and wakes the
+blocked writer. Keep the watchdog through the final queued block. A missing
+channel fails local streaming closed. The isolated browser world checks
+login once per second via a visit-only HEAD request to `/local/.session`.
+On revocation it clears the player and document before navigating to local
+login. A failed check retires the visit. Checks never renew inactivity.
 
 ## Authentication, network exposure, and secrets
 

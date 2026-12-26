@@ -107,6 +107,15 @@
     <button class="btn btn-primary" id="save" aria-describedby="save-scope save-effect" disabled>Save inactive</button>
   </section>
 </div>
+{% if local_setup %}
+<dialog id="departure" class="rounded border p-3" aria-labelledby="departure-warning">
+  <p id="departure-warning">Some changes are still pending. Leaving may lose them.</p>
+  <form method="dialog">
+    <button class="btn btn-primary" value="stay" autofocus>Stay in draft</button>
+    <button class="btn btn-theme" value="leave">Leave anyway</button>
+  </form>
+</dialog>
+{% endif %}
 <dialog id="inspection" class="rounded border p-3" aria-labelledby="photo-name" aria-describedby="photo-status">
   <div class="d-flex align-items-center justify-content-between mb-2">
     <strong>Individual photo</strong>

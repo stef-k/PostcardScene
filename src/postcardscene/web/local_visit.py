@@ -72,11 +72,10 @@ class VisitRequest:
             self.media = secrets.token_bytes(16)
             self.report(b"media" + self.media)
         # Runtime keeps the visit connection open across genuine activity.
-        if (
-            self.peer.fileno() < 0
-            or select.select([self.peer], [], [], 0)[0]
-            or time() >= self.expiry
-        ):
+        # The watchdog and the WSGI thread cannot share a poll instance.
+        poll = select.poll()
+        poll.register(self.peer, select.POLLIN)
+        if poll.poll(0) or time() >= self.expiry:
             raise ConnectionAbortedError
         with self.database.transaction() as db:
             admin = db.get(Administrator, 1)

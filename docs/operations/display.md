@@ -126,7 +126,8 @@ The dedicated `-C` configuration directory prevents fallback to personal/distro
 configuration or autostart files. Explicit inert key/mouse bindings prevent
 labwc 0.7.1 from restoring its terminal/menu defaults when lists are empty.
 `XKB_DEFAULT_OPTIONS=srvrkeys:none` removes ordinary VT-switch keysyms. There are
-no launch actions, menus, panel, notifications or wallpaper helper. Empty labwc/
+no menus, desktop panel, notifications or wallpaper helper. The only setup
+launch action sends a fixed reveal request through the private emitter. Empty labwc/
 wlroots scene composition clears to opaque black, including between renderer
 surfaces. This is graphical fallback, not panel standby, boot-firmware blanking,
 or a physical-access security boundary. #26/#66 must verify boot console/getty
@@ -387,9 +388,9 @@ not inherited application secrets or X11 state.
 
 The helper writes `ready` after toolkit/layer-shell initialization and a Wayland
 round trip, initially with neither input surface mapped. The parent sends closed
-JSON state with exactly `enabled`, `visible`, `paused`, `seekable`, `audio`, `muted`
-and `volume`. The first five fields are booleans, `muted` is boolean/null, and
-`volume` is integer 0–100/null. Commands carry a 48-digit lowercase hexadecimal
+JSON state with boolean `enabled`, `visible`, `paused`, `seekable`, `audio`,
+`keyboard`, `warning` and `covered`. The `trusted` action is setup, return or
+null, `muted` is boolean/null and `volume` is integer 0–100/null. Commands carry a 48-digit lowercase hexadecimal
 tag (16 digits of sequence and 32 of random challenge), followed by a space.
 After applying the command and completing a Wayland round trip, the helper
 replies with the same tag and `updated`, `shown` or `hidden` as appropriate.
@@ -404,9 +405,10 @@ Helper output tags closed navigation, transport and hotspot events with the
 acknowledged paint. The inherited-pipe parent retains at most 16 frames.
 `InputChannel` still verifies and owns the private 0600 socket in the 0700 runtime
 directory, but its legacy action-only datagrams cannot invoke playback or show
-controls. Unknown or oversized datagrams fail closed. Packaged labwc bindings
-reserve the old playback keys with `None`. The disposable W-F12 emitter probe
-continues to test transport, not production input authority.
+controls. Unknown or oversized datagrams fail closed. For
+[local setup](runtime.md#setup-on-the-appliance) the graphics launcher uses
+a private copy of the packaged configuration. F12 sends only `reveal`.
+Confirmation requires fresh input on the visible trusted panel.
 
 The compact dark control panel unmaps on hide. Its separate 8-logical-pixel
 hotspot maps only while enabled and hidden. During ordinary playback, moving
@@ -419,7 +421,9 @@ no full-screen interceptor. Suppression disables both surfaces.
 One cancellable Controls thread updates changed state and submits only scoped
 paint actions to the playback mailbox. Both input sources still use bounded
 reads and existing helper/socket retirement. Controls auto-hide after five
-monotonic seconds without activity, including while paused. Video commands
+monotonic seconds without activity, including while paused. Trusted controls
+allow 60 seconds for confirmation. The inactivity warning stays visible
+until activity or expiry. Video commands
 also require their original video generation.
 Unknown mute/volume values are not guessed. Ordinary helper or Wayland
 loss can recover after both endpoints retire and Wayland is ready again. A

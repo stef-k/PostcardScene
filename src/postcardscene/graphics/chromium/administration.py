@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 from pathlib import Path
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
@@ -289,11 +290,19 @@ class AdministrationBrowser:
         self._page = None
 
     def recover(self):
+        # The PAM runtime directory can be absent at boot without a seat.
+        # Do not prevent unrelated runtime work or skip an existing profile.
+        try:
+            self.profile.session.runtime_directory.lstat()
+        except FileNotFoundError:
+            return
         self.profile.recover()
 
     def available(self):
         """Pin the compositor started with the private setup configuration."""
         try:
+            if not self.profile.parent.is_dir():
+                return False
             self.compositor_pid = self.profile.session._recorded_pid()
             self._check_keyboard()
             return True
@@ -301,6 +310,7 @@ class AdministrationBrowser:
             return False
 
     def _check_keyboard(self):
+        _require(os.access(local_input.EMITTER, os.X_OK))
         argv = Path(f"/proc/{self.compositor_pid}/cmdline").read_bytes().split(b"\0")
         directory = Path(argv[argv.index(b"-C") + 1].decode())
         _require(directory == self.profile.session.control_directory / "setup")
