@@ -1,0 +1,304 @@
+"""One private kiosk visit. No caller-supplied navigation or CDP commands."""
+
+import base64
+import json
+from pathlib import Path
+from time import monotonic
+from urllib.parse import urljoin, urlsplit
+from xml.etree import ElementTree
+
+from ..local_input import setup_keyboard
+from ._cdp import PageControl
+from ._errors import ChromiumError, Deadline, Failure
+from ._visit_profile import VisitProfile
+
+# A fixed outer document stays in the only tab. Frame CSP and sandbox apply
+# before navigation, including paths that never pass through the network.
+_SHELL = """<!doctype html><title>Frame setup</title>
+<style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}</style>
+<iframe title="Frame administration" sandbox="allow-scripts allow-same-origin allow-forms"
+ allowfullscreen src="/local/"></iframe>"""
+
+# Chromium isolated world. No credentials, key values or DOM content cross
+# the binding. Bound the age both at dispatch and on the runtime pipe.
+_GUARD = """
+(() => {
+    const allowed = value => {
+        const url = new URL(value, location.href);
+        return url.origin === location.origin && !url.username && !url.password
+            && url.protocol === location.protocol && url.pathname.startsWith('/local/');
+    };
+    const stop = event => {event.preventDefault(); event.stopImmediatePropagation();};
+    const watch = (name, fn) => addEventListener(name, fn, true);
+    for (const name of ['contextmenu','auxclick','dragstart','drop'])
+        watch(name, stop);
+    watch('click', event => {
+        const link = event.target.closest?.('a,area');
+        if (link && (event.ctrlKey || event.shiftKey || event.metaKey ||
+            event.altKey || link.target || link.download || !allowed(link.href))) stop(event);
+    });
+    watch('submit', event => {
+        if (event.target.target || !allowed(event.submitter?.formAction || event.target.action))
+            stop(event);
+    });
+    if (window === top) return;
+    navigation.addEventListener('navigate', event => {
+        if (!allowed(event.destination.url)) stop(event);
+    });
+    const activity = time => {
+        if (!document.hidden && document.hasFocus() && performance.now() - time < 500)
+            frameInteraction('active');
+    };
+    for (const name of ['keydown', 'pointerdown', 'wheel'])
+        watch(name, event => {
+            if (!event.isTrusted || event.repeat || document.hidden) return;
+            // The first press reaches capture before Chrome focuses the iframe.
+            if (name === 'pointerdown' && !document.hasFocus())
+                setTimeout(activity, 0, event.timeStamp);
+            else activity(event.timeStamp);
+        });
+})();
+"""
+
+
+def _require(condition):
+    if not condition:
+        raise ChromiumError(Failure.NAVIGATION_FAILED)
+
+
+class _AdministrationPage(PageControl):
+    def __init__(self, profile, origin, visit):
+        super().__init__(profile.pipe, profile.process)
+        self.origin = origin
+        self.visit = visit
+        self.shell = origin + "/local/.frame"
+        self.initial = True
+        self.pending = set()
+        self._tag = 0
+        self.last_poll = monotonic()
+
+    def open(self, deadline):
+        self.attach(deadline)
+
+        def command(method, **params):
+            return self._call(method, params, deadline, Failure.CDP_STARTUP)[0]
+
+        self._call(
+            "Target.setAutoAttach",
+            {
+                "autoAttach": True,
+                "flatten": True,
+                "waitForDebuggerOnStart": True,
+                "filter": [{"type": "page"}],
+            },
+            deadline,
+            Failure.CDP_STARTUP,
+            browser=True,
+        )
+        command("Runtime.enable")
+
+        command(
+            "Runtime.addBinding", name="frameInteraction", executionContextName="frame"
+        )
+        command(
+            "Page.addScriptToEvaluateOnNewDocument", source=_GUARD, worldName="frame"
+        )
+        command("Network.setBypassServiceWorker", bypass=True)
+        command("Network.setCacheDisabled", cacheDisabled=True)
+        command(
+            "Fetch.enable",
+            patterns=[
+                {"urlPattern": "*"},
+                {
+                    "urlPattern": "*",
+                    "resourceType": "Document",
+                    "requestStage": "Response",
+                },
+            ],
+        )
+        self.check(deadline)
+        _require(
+            command("Network.setCookie", **self.visit.cookie(self.origin)).get(
+                "success"
+            )
+        )
+        self._check_cookie(deadline)
+        _require(self.navigate(self.shell, deadline) == self.shell)
+        self.inspect(deadline)
+
+    def inspect(self, deadline):
+        self.check(deadline)
+        tree = self._call("Page.getFrameTree", {}, deadline, Failure.CDP_FAILED)[0][
+            "frameTree"
+        ]
+        _require(tree["frame"]["url"] == self.shell)
+        children = tree.get("childFrames", [])
+        _require(len(children) == 1 and not children[0].get("childFrames"))
+        child = children[0]["frame"]
+        _require(not child.get("unreachableUrl") and self._local(child["url"]))
+        if monotonic() >= self.check_cookie_at:
+            self._check_cookie(deadline)
+        self.last_poll = monotonic()
+
+    def _check_cookie(self, deadline):
+        result, _ = self._call(
+            "Network.getCookies",
+            {"urls": [self.origin + "/local/"]},
+            deadline,
+            Failure.CDP_FAILED,
+        )
+        expected = self.visit.cookie(self.origin)
+        proofs = [
+            item for item in result["cookies"] if item["name"] == expected["name"]
+        ]
+        _require(
+            len(proofs) == 1
+            and proofs[0]["session"]
+            and all(
+                proofs[0].get(key) == value
+                for key, value in expected.items()
+                if key != "url"
+            )
+        )
+        self.check_cookie_at = monotonic() + 1
+
+    def _local(self, url):
+        return url.startswith(self.origin + "/local/") and url != self.shell
+
+    def _request(self, event):
+        url = event["request"]["url"]
+        if self.initial:
+            self.initial = False
+            _require(url == self.shell and event["frameId"] == self._target)
+            return "fulfillRequest", {
+                "responseCode": 200,
+                "responseHeaders": [
+                    {"name": "Content-Type", "value": "text/html"},
+                    {
+                        "name": "Content-Security-Policy",
+                        "value": f"default-src 'none'; style-src 'unsafe-inline'; frame-src {self.origin}/local/; base-uri 'none'",
+                    },
+                ],
+                "body": base64.b64encode(_SHELL.encode()).decode(),
+            }
+        document = event["resourceType"] == "Document"
+        if not document and url.startswith(self.origin + "/favicon.ico"):
+            return "failRequest", {"errorReason": "BlockedByClient"}
+        _require(
+            self._local(url)
+            or (not document and url.startswith(self.origin + "/static/"))
+        )
+        if document:
+            _require(event["frameId"] != self._target)
+        if "responseErrorReason" in event:
+            raise ChromiumError(Failure.NAVIGATION_FAILED)
+        if "responseStatusCode" in event:
+            headers = {h["name"].lower(): h["value"] for h in event["responseHeaders"]}
+            if 300 <= event["responseStatusCode"] < 400:
+                target = urljoin(url, headers["location"])
+                _require(self._local(target) and not urlsplit(target).username)
+            else:
+                _require(headers.get("x-postcardscene-visit") == "local")
+                _require(headers.get("content-type", "").startswith("text/html"))
+                _require("content-disposition" not in headers)
+        return "continueRequest", {}
+
+    def _receive(self, deadline, failure):
+        # Fetch must be answered while Page.navigate or a health call is
+        # awaiting its own reply. Negative IDs cannot alias ordinary calls.
+        while True:
+            event = super()._receive(deadline, failure)
+            if event.get("id") in self.pending:
+                self.pending.remove(event["id"])
+                _require(event.get("sessionId") == self._session and "result" in event)
+                continue
+            method = event.get("method")
+            if method in (
+                "Page.windowOpen",
+                "Page.interstitialShown",
+                "Page.javascriptDialogOpening",
+            ):
+                raise ChromiumError(Failure.NAVIGATION_FAILED)
+            if method == "Target.attachedToTarget":
+                _require(event["params"]["targetInfo"]["targetId"] == self._target)
+            if method == "Runtime.bindingCalled":
+                if (
+                    event["sessionId"] == self._session
+                    and event["params"]["name"] == "frameInteraction"
+                    and event["params"]["payload"] == "active"
+                    and monotonic() - self.last_poll < 1
+                ):
+                    self.visit.activity(monotonic())
+                continue
+            if method != "Fetch.requestPaused":
+                return event
+            _require(event["sessionId"] == self._session and len(self.pending) < 64)
+            params = event["params"]
+            operation, options = self._request(params)
+            self._tag -= 1
+            self.pending.add(self._tag)
+            self.connection.send_command(
+                json.dumps(
+                    {
+                        "id": self._tag,
+                        "method": "Fetch." + operation,
+                        "sessionId": self._session,
+                        "params": {"requestId": params["requestId"], **options},
+                    }
+                ),
+                deadline,
+                failure,
+            )
+
+
+class AdministrationBrowser:
+    """A fixed visit under the same Chromium group, profile and page owners."""
+
+    def __init__(self, session, command, config, *, compositor_pid, emitter):
+        from postcardscene.web.local_origin import local_origin
+
+        self.compositor_pid = compositor_pid
+        self.keyboard = setup_keyboard(emitter)
+        self.origin = local_origin(config)
+        self.profile = VisitProfile(session, command)
+        self._page = None
+
+    def recover(self):
+        self.profile.recover()
+
+    def _check_keyboard(self):
+        # The isolated labwc fixture starts with a fixed, private -C directory.
+        # Refuse an ordinary desktop or the unmodified production bindings.
+        argv = Path(f"/proc/{self.compositor_pid}/cmdline").read_bytes().split(b"\0")
+        directory = Path(argv[argv.index(b"-C") + 1].decode())
+        root = ElementTree.parse(directory / "rc.xml")
+        (actual,) = root.findall("keyboard")
+        _require(ElementTree.tostring(actual) == ElementTree.tostring(self.keyboard))
+
+    def _connected(self):
+        return self.profile.session.inspect(
+            compositor_pid=self.compositor_pid
+        ).available
+
+    def start(self, visit, cancelled):
+        deadline = Deadline(10, cancelled)
+        try:
+            _require(self.profile.path is None and self._connected())
+            self._check_keyboard()
+            deadline.check(Failure.CDP_STARTUP)
+            self.profile.launch()
+            self._page = _AdministrationPage(self.profile, self.origin, visit)
+            self._page.open(deadline)
+        except (KeyError, TypeError, OSError, ValueError, ElementTree.ParseError):
+            raise ChromiumError(Failure.CDP_STARTUP) from None
+
+    def poll(self, cancelled):
+        try:
+            _require(self._connected())
+            self._page.inspect(Deadline(1, cancelled))
+        except (KeyError, TypeError, OSError, ValueError):
+            raise ChromiumError(Failure.CDP_FAILED) from None
+
+    def stop(self):
+        self.profile.stop()
+        self._page = None

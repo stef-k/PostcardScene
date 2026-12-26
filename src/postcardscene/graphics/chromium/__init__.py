@@ -236,9 +236,10 @@ class ChromiumController:
         *,
         cancelled: Callable[[], bool] | None = None,
         timeout_seconds: float = 15,
+        authorize: Callable[[], None] | None = None,
     ):
         _validate_url(url, self.context)  # Invalid caller input never reaches Chromium.
-        self._navigate(url, Deadline(timeout_seconds, cancelled))
+        self._navigate(url, Deadline(timeout_seconds, cancelled), authorize=authorize)
 
     def blank(
         self, *, cancelled: Callable[[], bool] | None = None, timeout_seconds: float = 5
@@ -258,7 +259,14 @@ class ChromiumController:
         self._control.check_frame(url, Deadline(timeout_seconds, cancelled))
 
     def control_video(
-        self, url, command, value=None, *, cancelled=None, timeout_seconds=1
+        self,
+        url,
+        command,
+        value=None,
+        *,
+        cancelled=None,
+        timeout_seconds=1,
+        authorize=None,
     ):
         """Issue only fixed media commands to the exact trusted document."""
         self._validate_frame_url(url)
@@ -270,6 +278,7 @@ class ChromiumController:
             expression,
             Deadline(timeout_seconds, cancelled),
             user_gesture=command == VideoCommand.PLAY,
+            authorize=authorize,
         )
 
     def publish_frame(self, url, publication, *, cancelled):
@@ -308,16 +317,21 @@ class ChromiumController:
         publication.authorize(deadline.end)
         # No authorization or mailbox is involved in sending or receiving.
         # On failure the enclosing surface operation retires the exact owner.
-        if control.evaluate_frame(url, reveal, deadline, failure) is not True:
+        if (
+            control.evaluate_frame(
+                url, reveal, deadline, failure, authorize=publication.authorize_resume
+            )
+            is not True
+        ):
             raise ChromiumError(failure)
 
-    def show_utility(self, timezone, *, cancelled):
+    def show_utility(self, timezone, *, cancelled, authorize=None):
         if self.context != BrowserContext.TRUSTED_IMAGE:
             raise ChromiumError(Failure.INVALID_SPEC)
         self._navigate(UTILITY_PAGE, Deadline(5, cancelled), frame=True)
-        self.update_utility(timezone, cancelled=cancelled)
+        self.update_utility(timezone, cancelled=cancelled, authorize=authorize)
 
-    def update_utility(self, timezone, *, cancelled):
+    def update_utility(self, timezone, *, cancelled, authorize=None):
         if self.context != BrowserContext.TRUSTED_IMAGE or self._control is None:
             raise ChromiumError(Failure.INVALID_SPEC)
         ready = self._control.evaluate_frame(
@@ -325,6 +339,7 @@ class ChromiumController:
             timezone_expression(timezone),
             Deadline(1, cancelled),
             Failure.CDP_FAILED,
+            authorize=authorize,
         )
         if ready is not True:
             raise ChromiumError(Failure.CDP_FAILED)
@@ -337,7 +352,7 @@ class ChromiumController:
             raise ChromiumError(Failure.INVALID_SPEC)
         _validate_url(url, self.context)
 
-    def _navigate(self, url, deadline, *, frame=False):
+    def _navigate(self, url, deadline, *, frame=False, authorize=None):
         try:
             self._start(deadline)
             if frame:
@@ -349,6 +364,8 @@ class ChromiumController:
                 if final_url != url:
                     raise ChromiumError(Failure.NAVIGATION_FAILED)
                 return
+            if authorize is not None:
+                authorize()
             final_url = self._control.navigate(url, deadline)
             if url != BLACK_PAGE:
                 try:

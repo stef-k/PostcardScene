@@ -262,7 +262,24 @@ def _cache_arguments(spec, context):
     return (f"--disk-cache-dir={directory}", f"--disk-cache-size={mib * 1024**2}")
 
 
-def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
+def launch_arguments(
+    spec: ChromiumLaunchSpec, profile: Profile, *, private_pipe=False
+) -> list[str]:
+    debugging = (
+        (
+            "--remote-debugging-pipe",
+            "--incognito",
+            "--disable-session-restore",
+            "--disable-print-preview",
+            "--disable-pinch",
+            "--disable-translate",
+            "--disable-default-apps",
+            "--disable-component-update",
+            "--disable-breakpad",
+        )
+        if private_pipe
+        else ("--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0")
+    )
     return [
         *spec.command,
         "--ozone-platform=wayland",
@@ -280,8 +297,7 @@ def launch_arguments(spec: ChromiumLaunchSpec, profile: Profile) -> list[str]:
         "--disable-background-networking",
         "--disable-background-mode",
         *_audio_arguments(spec, profile.context),
-        "--remote-debugging-address=127.0.0.1",
-        "--remote-debugging-port=0",
+        *debugging,
         BLACK_PAGE,
     ]
 
@@ -321,7 +337,7 @@ class OwnedProcess:
     Launcher children must not escape with setsid; systemd is outer supervision.
     """
 
-    def __init__(self, argv: list[str], environment: dict[str, str]):
+    def __init__(self, argv: list[str], environment: dict[str, str], *, pass_fds=()):
         try:
             self._child = subprocess.Popen(
                 argv,
@@ -332,6 +348,7 @@ class OwnedProcess:
                 shell=False,
                 start_new_session=True,
                 close_fds=True,
+                pass_fds=pass_fds,
                 umask=0o077,
             )
         except OSError:
@@ -362,13 +379,14 @@ class OwnedProcess:
         except ProcessLookupError:
             return False
 
-    def stop(self):
+    def stop(self, *, immediate=False):
         if self._reaped:
             return
         try:
             self.exited()  # Verify that we still own the unreaped leader.
-            self._signal_group(signal.SIGTERM)
-            time.sleep(0.25)
+            if not immediate:
+                self._signal_group(signal.SIGTERM)
+                time.sleep(0.25)
             self._signal_group(signal.SIGKILL)
             # Allow for delayed process exit, including under Pi load, without
             # extending the budget on each /proc pass or releasing the PID pin.

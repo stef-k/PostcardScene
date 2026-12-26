@@ -81,6 +81,7 @@ class PlaybackWorker:
             stop_event.mailbox if isinstance(stop_event, RuntimeStop) else Condition()
         )
         self._commands = deque()
+        self.setup = None
         self._pending_launch = None
         self._executing_local = False
         self._check_static = False
@@ -157,6 +158,8 @@ class PlaybackWorker:
                     self._video_ticket = None
                 elif self._video_ticket is None:
                     self._video_ticket = object()
+                if self.setup and self._status.state != status.state:
+                    self.setup.invalidate_entry()
                 self._status = status
 
     def start(self, *, initially_suppressed=False):
@@ -198,6 +201,7 @@ class PlaybackWorker:
             if (
                 self._closed
                 or self.stop_event.is_set()
+                or (self.setup and self.setup.held and not _is_sleep(name, value))
                 or not valid_command(name, value)
                 or not self._admitted(scope)
                 or (scope is not _INTERNAL and name == "set_output_suppressed")
@@ -374,6 +378,8 @@ class PlaybackWorker:
 
     def _loop(self):
         while not self.stop_event.is_set():
+            if self.setup and self.setup.service():
+                continue
             with self._condition:
                 check_static = self._check_static
                 self._check_static = False
@@ -381,6 +387,9 @@ class PlaybackWorker:
                 command, outcome = (
                     (None, None) if check_static else self._claim_command()
                 )
+                if self.setup and self.setup.held and command is None:
+                    # Even a cancelled queued Sleep must return through reconciliation.
+                    continue
                 # Replace only under the mailbox lock, so intent arriving during
                 # an operation cannot be erased by an event.clear race.
                 token = Event()
@@ -415,6 +424,7 @@ class PlaybackWorker:
             with self._condition:
                 if (
                     not self._commands
+                    and not (self.setup and self.setup.pending)
                     and not self._check_static
                     and not self.stop_event.is_set()
                 ):

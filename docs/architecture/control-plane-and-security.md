@@ -393,7 +393,10 @@ local entry with actionable feedback while remote control remains available.
 
 Runtime creates fresh unpredictable proof for one visit and installs it through
 private browser supervision before first local navigation. Unit A supplies
-the cookie parameters in memory. Unit C owns delivery. Scope the proof
+the cookie parameters in memory. Unit C delivers and rechecks the proof
+through Chrome's private pipe. Only visit-bound responses allow same-origin
+framing inside the kiosk shell. They retain a sandbox and deny nested frames.
+Ordinary control responses still deny embedding. Scope the proof
 (`postcardscene_visit`) and session (`postcardscene_local`) to `/local` as
 host-only HttpOnly session cookies with SameSite=Lax and Secure on HTTPS.
 Use a separate per-visit signing salt.

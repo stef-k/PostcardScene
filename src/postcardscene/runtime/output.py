@@ -1,7 +1,7 @@
 """One runtime consumer of the graphics monitor, serialized with signal power."""
 
 from dataclasses import dataclass, replace
-from threading import Thread
+from threading import Lock, Thread
 
 from postcardscene.graphics.output import (
     DisplayStatus,
@@ -34,9 +34,29 @@ class OutputMonitor:
         self.connector_override = connector_override
         self.panel_coordinator = panel_coordinator
         self.on_sample = on_sample
-        self.status = OutputMonitorStatus()
+        self._status = OutputMonitorStatus()
+        self.readiness = None
+        self._mailbox = getattr(stop_event, "mailbox", Lock())
         self.failure = None
         self.thread = Thread(target=self.run, name="output-monitor", daemon=True)
+
+    @property
+    def status(self):
+        return self._status
+
+    @status.setter
+    def status(self, value):
+        with self._mailbox:
+            # Equal samples keep the same generation across a long launch.
+            # A loss followed by an identical recovery always gets a new one.
+            if value != self._status or self.readiness is None:
+                self.readiness = object()
+            self._status = value
+
+    def invalidate_peer(self):
+        """A failed direct probe requires a fresh monitor sample before handback."""
+        with self._mailbox:
+            self.readiness = None
 
     def start(self):
         self.thread.start()

@@ -12,6 +12,7 @@ from postcardscene.operating_schedule import (
     compare_clear_override,
     evaluate_operating_schedule,
     get_operating_schedule,
+    read_operating_schedule,
 )
 
 POLL_SECONDS = 15.0
@@ -117,15 +118,47 @@ class ScheduleWorker:
         if self.failure is not None:
             raise RuntimeError("Schedule worker failed: " + self.failure)
 
+    def _decision(self):
+        snapshot = get_operating_schedule(self.database, nowait=True)
+        return snapshot, self._evaluate(snapshot)
+
+    def _evaluate(self, snapshot):
+        return evaluate_operating_schedule(
+            snapshot,
+            self._clock(),
+            override_already_expired=snapshot.override_revision
+            == self._expired_override,
+        )
+
+    def active_now(self):
+        """Return the active snapshot for later comparison, without consuming it."""
+        try:
+            snapshot, decision = self._decision()
+            return snapshot if decision.active and self.active else None
+        except Exception:
+            return None
+
+    def still_active(self, session, expected):
+        """Recheck the same authority and current time under the SQLite writer."""
+        try:
+            snapshot = read_operating_schedule(session)
+            return (
+                snapshot == expected and self._evaluate(snapshot).active and self.active
+            )
+        except Exception:
+            return False
+
+    @property
+    def active(self):
+        status = self.status
+        return (
+            status.state == "ready" and status.applied_active and status.desired_active
+        )
+
     def _tick(self, remaining):
         try:
-            snapshot = get_operating_schedule(self.database, nowait=True)
+            snapshot, decision = self._decision()
             revision = snapshot.override_revision
-            decision = evaluate_operating_schedule(
-                snapshot,
-                self._clock(),
-                override_already_expired=revision == self._expired_override,
-            )
         except Exception:
             self._publish(state="degraded", reason="unavailable")
             return

@@ -96,9 +96,11 @@ class Panel:
         self.Gtk, self.Gdk, self.layer = Gtk, Gdk, layer
         self.emit = emit
         self.state = ControlState()
+        self.cover = None
         self._build("")
         css = Gtk.CssProvider()
         css.load_from_data(b"""
+            #psc-cover {background: black;}
             #psc-edge { background-color: transparent; background-image: none;
                         border: none; box-shadow: none; padding: 0; margin: 0; }
             #psc-controls { background: rgba(20, 25, 32, 0.94); color: #f5f7fa;
@@ -205,6 +207,20 @@ class Panel:
         # click/contact to the replacement. Callbacks retain their own tag.
         self.destroy()
         self.state = state
+        if state.covered and self.cover is None:
+            self.cover = self.window(self.Gtk, self.layer, "Frame setup")
+            self.cover.set_name("psc-cover")
+            for edge in (
+                self.layer.Edge.TOP,
+                self.layer.Edge.LEFT,
+                self.layer.Edge.RIGHT,
+            ):
+                self.layer.set_anchor(self.cover, edge, True)
+            self.layer.set_keyboard_mode(self.cover, self.layer.KeyboardMode.EXCLUSIVE)
+            self.cover.show_all()
+        elif not state.covered and self.cover is not None:
+            self.cover.destroy()
+            self.cover = None
         self._build(tag)
         if state.visible:
             for button in self.controls.values():

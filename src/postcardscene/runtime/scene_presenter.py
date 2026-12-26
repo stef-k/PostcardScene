@@ -194,7 +194,8 @@ class ScenePresenter:
                 self._web.show(
                     target,
                     cancelled=cancelled,
-                    **({"authorize": authorize_web} if attempt is not None else {}),
+                    authorize=authorize_web if attempt else None,
+                    authorize_resume=attempt.authorize_resume if attempt else None,
                 )
                 if attempt is not None and attempt.recover_web:
                     # Compare with the target authorized for the successful navigation.
@@ -227,15 +228,25 @@ class ScenePresenter:
 
     @staticmethod
     def _publication(attempt, key, prepared, read_final_target):
-        if attempt is None or key is None or key != attempt.key:
+        if attempt is None:
+            return None
+        held = key is not None and key == attempt.key
+        if not held and not attempt.authorize_resume:
             return None
 
         def authorize(reveal_end):
             if read_final_target() != prepared:
                 raise PresentationError(Outcome.UNAVAILABLE)
-            attempt.authorize(reveal_end)
+            if held:
+                attempt.authorize(reveal_end)
 
-        return CanvasPublication(attempt.deadline, attempt.clock, authorize)
+        # A new identity has only the controller's one-second reveal deadline.
+        return CanvasPublication(
+            attempt.deadline if held else float("inf"),
+            attempt.clock,
+            authorize,
+            authorize_resume=attempt.authorize_resume,
+        )
 
     def _present_media(self, target, start_paused, cancelled, publication):
         # The adapters blank same-owner content before navigating. Image delivery
@@ -264,14 +275,16 @@ class ScenePresenter:
             )
         return ContentSnapshot()
 
-    def show_saver(self, timezone, *, cancelled):
+    def show_saver(self, timezone, *, cancelled, authorize=None):
         self._require_usable()
         _check_cancelled(cancelled)
         try:
             with self._surfaces.launch_priority(ContentClass.TRUSTED_IMAGE):
                 self._stop()
                 with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
-                    browser.show_utility(timezone, cancelled=cancelled)
+                    browser.show_utility(
+                        timezone, cancelled=cancelled, authorize=authorize
+                    )
                 _check_cancelled(cancelled)
         except (ChromiumError, CapabilityError) as error:
             self._presentation_failed(error)

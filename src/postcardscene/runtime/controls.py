@@ -116,10 +116,13 @@ class Controls:
         self.stop_event = stop_event
         self.clock = clock
         self.offer, self.confirm = offer, confirm
+        self.retire_offer = None
         self._painted_offer = None
         self._keyboard = False
         self._confirmation = None
         self._consumed = False
+        self.cover = Event()
+        self.covered = Event()
         self.hidden = Event()
         self.hidden.set()
         self._stop = Event()
@@ -158,7 +161,8 @@ class Controls:
             self._retiring_reason = retiring_reason
             if fatal:
                 self._failure = "cleanup_failed"
-                self.stop_event.set()
+        if fatal:
+            self.stop_event.set()
 
     def cancelled(self):
         return self._stop.is_set() or self.stop_event.is_set()
@@ -330,6 +334,7 @@ class Controls:
             state = replace(state, visible=visible)
         # Hidden capability changes need no pipe traffic and never reset activity.
         sent = state if visible else ControlState(enabled=state.enabled)
+        sent = replace(sent, covered=self.cover.is_set())
         has_video_controls = sent.seekable or sent.audio or sent.can_raise_silent_volume
         painted_video = video_ticket if visible and has_video_controls else None
         change_video = painted_video is not self._painted_video
@@ -341,6 +346,10 @@ class Controls:
                 cancelled=self.cancelled,
                 discard_video_actions=change_video,
             )
+            if sent.covered:
+                self.covered.set()
+            else:
+                self.covered.clear()
             self._painted_offer = offer
             self._consumed = False
             self._sent = sent
@@ -407,6 +416,9 @@ class Controls:
             self.execute_confirmation()
 
     def _retire(self, primary):
+        if self.retire_offer is not None:
+            self.retire_offer()
+        self.covered.clear()
         reason = primary.reason if primary else "stopped"
         fatal = bool(primary and primary.cleanup_failed) or reason == "cleanup_failed"
         if not fatal and reason == "cancelled" and self.cancelled():

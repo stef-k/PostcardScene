@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
+INACTIVITY_SECONDS = 15 * 60
 SHOW_TIMEOUT = 5.0
 
 
@@ -22,12 +23,27 @@ class LocalVisit(PrivateListener):
         )
         self.database = database
         self.proof = secrets.token_hex(32)
-        self.deadline = monotonic() + 900
+        self.deadline = monotonic() + INACTIVITY_SECONDS
         self.outcome = None
         self._show = None
         self._clients = set()
         self._lock = Lock()
         self._admitting = False
+
+    @property
+    def live(self):
+        with self._lock:
+            return self._admitting and monotonic() < self.deadline
+
+    def activity(self, when):
+        """Only runtime-observed activity may extend a still-live visit."""
+        with self._lock:
+            now = monotonic()
+            if (
+                self._admitting
+                and self.deadline - INACTIVITY_SECONDS < when <= now < self.deadline
+            ):
+                self.deadline = when + INACTIVITY_SECONDS
 
     def cookie(self, origin):
         """Private supervision handoff for a resolved origin, before navigation."""
@@ -41,7 +57,7 @@ class LocalVisit(PrivateListener):
             secure=origin.startswith("https://"),
         )
 
-    def _drained(self):
+    def drained(self):
         # Also required on restart. A dead socket invalidates queued writers,
         # but an earlier final authorization can still own SQLite's writer.
         try:
@@ -52,7 +68,7 @@ class LocalVisit(PrivateListener):
 
     def start(self):
         super().start()
-        if not self._drained():
+        if not self.drained():
             self.stop()
             raise RuntimeError("Visit writer retirement unconfirmed.")
         with self._lock:
@@ -71,7 +87,7 @@ class LocalVisit(PrivateListener):
         """Close admission first. False requires continued suppression and retry."""
         with self._lock:
             self._revoke()
-        return self._drained()
+        return self.drained()
 
     def _run(self):
         try:

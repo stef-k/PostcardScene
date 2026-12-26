@@ -47,7 +47,14 @@ class WebRenderer:
     def __init__(self, surfaces: ContentSurfaces):
         self._surfaces = surfaces
 
-    def show(self, target: WebTarget, *, cancelled=None, authorize=None):
+    def show(
+        self,
+        target: WebTarget,
+        *,
+        cancelled=None,
+        authorize=None,
+        authorize_resume=None,
+    ):
         try:
             if (
                 type(target) is not WebTarget
@@ -74,7 +81,10 @@ class WebRenderer:
                     if authorize is not None:
                         target = authorize()
                     browser.navigate(
-                        target.url, timeout_seconds=15, cancelled=cancelled
+                        target.url,
+                        timeout_seconds=15,
+                        cancelled=cancelled,
+                        authorize=authorize_resume,
                     )
                 return
             except ChromiumError as error:

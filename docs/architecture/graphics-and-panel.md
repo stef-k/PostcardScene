@@ -161,8 +161,7 @@ visit and warning generation. Controls binds it and the playback scope to
 the acknowledged panel, checks both again before delivering a single
 confirmation and discards pending input on replacement. The receiver must
 preserve both identities through any later runtime work. Production supplies
-neither offers nor receiver and installs no F12 binding. Unit C owns the
-hold and warning lifecycle. Unit D gates production entry.
+neither offers nor receiver and installs no F12 binding. Unit D gates production entry.
 
 Reuse the supervised controller with a dedicated administration context.
 Allocate a fresh runtime-private profile and cache per visit in transient
@@ -181,6 +180,35 @@ inline media. Kiosk flags, request filtering alone and checking a final URL
 after paint cannot guarantee this. Keep enforcement specific to this context.
 On loss of control or uncertain target state, cover the display, silence and
 retire through the [runtime hold](runtime-and-scheduling.md#local-setup-hold-239).
+
+Unit C uses the same profile checks, pinned group and page controller.
+Only the isolated labwc fixture installs `setup_keyboard`. It consumes
+browser accelerators by selecting the current workspace and leaves ordinary
+editing keys available. Launch requires a matching keyboard configuration
+and the pinned compositor peer. The fixture owns that static configuration
+for the compositor lifetime. A keyboard file alone cannot prove live bindings.
+The GTK layer covers startup until the supervised page is ready.
+
+Each visit gets a fresh private home, profile, cache and scratch directory
+under the session runtime directory, outside managed profiles and backup.
+Incognito, startup preferences and download denial prevent session reuse,
+restoration and downloads. An inherited debugging pipe carries the visit
+cookie. There is no debug listener. On retirement kill and verify the group
+before releasing the pipe and removing the pinned directory. On restart
+require a private marked directory, a valid launch record and no live group
+members. Never adopt an orphan or signal a recorded PID.
+
+The only tab contains a fixed controller-supplied frame host. Its frame
+policy and sandbox restrict the embedded application before paint, including
+popups, external handlers and top navigation. A Chrome isolated world
+guards navigation, link and form actions, context menus and drops. Only
+the pinned `/local/` application and same-origin static resources may pass
+request interception. Inspect document responses and redirects before
+continuing them. Require the local response marker and normal TLS validation.
+Pause additional page targets at creation and fail closed on unexpected
+targets, frame trees, dialogs, certificate errors or loss of control.
+A final URL check alone cannot provide containment. On failure request
+cover and retire through the [runtime hold](runtime-and-scheduling.md#local-setup-hold-239).
 
 ### Supervised Chromium controller (#64)
 

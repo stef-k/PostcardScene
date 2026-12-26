@@ -60,6 +60,7 @@ class ControlState:
     trusted: str | None = None
     keyboard: bool = False
     warning: bool = False
+    covered: bool = False
 
     def __post_init__(self):
         if (
@@ -79,6 +80,7 @@ class ControlState:
                 self.audio,
                 self.keyboard,
                 self.warning,
+                self.covered,
             )
         ):
             raise ValueError("invalid_state")

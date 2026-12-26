@@ -175,6 +175,9 @@ class PlaybackState:
         if self.static:
             # Selection invalidates logical steps, not physical exposure to the
             # same content under the replacement Sequence.
+            if self.static.setup_step is not None:
+                self.static.setup_step = None
+                self.static.waking = True
             self.static.forward = None
             self.static.interrupted_web = None
         # Epoch ownership outlives reverse intent, including the final cooldown.
@@ -336,12 +339,13 @@ class PlaybackState:
         self.ready(self.current, presented)
         return Outcome.OK
 
-    def ready(self, step, presented, *, renew=False):
+    def ready(self, step, presented, *, renew=False, restore=False):
         self.accept_content(presented.content)
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
         self.current = step
-        self.remaining = dwell_seconds(presented.configuration, step.kind)
+        if not restore:
+            self.remaining = dwell_seconds(presented.configuration, step.kind)
         self.updated = self.clock()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0

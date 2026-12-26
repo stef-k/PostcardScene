@@ -38,7 +38,7 @@ def configured(tmp_path, monkeypatch):
     monkeypatch.setattr(
         WaylandSession,
         "inspect",
-        lambda self: SimpleNamespace(available=readiness.is_set()),
+        lambda self, **_: SimpleNamespace(available=readiness.is_set()),
     )
     # Keep the real monitor/lifecycle without making host wlr-randr calls.
     monkeypatch.setattr(
@@ -251,7 +251,7 @@ def test_runtime_exit_cancels_pending_delivery_and_joins_owners(
     actual = []
     pending = Event()
 
-    def navigate(url, *, cancelled, timeout_seconds):
+    def navigate(url, *, cancelled, timeout_seconds, authorize=None):
         actual.append(url)
         pending.set()
         wait_for(cancelled)

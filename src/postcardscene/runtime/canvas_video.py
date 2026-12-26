@@ -128,7 +128,7 @@ class CanvasVideo:
                 _CANVAS, retire_delivery=self._close
             ) as browser:
                 if publication is not None and (
-                    not start_paused
+                    (not start_paused and publication.authorize_resume is None)
                     or not callable(getattr(browser, "publish_frame", None))
                 ):
                     raise VideoError(VideoFailure.BROWSER)
@@ -160,14 +160,16 @@ class CanvasVideo:
                     state = self._check_audio_route(browser, deadline, state)
                 ready = _snapshot(state)
                 self._paused = start_paused
-                if not start_paused:
-                    state = self._play(browser, deadline)
-                    if not state["ended"]:
-                        state = self._check_audio_route(browser, deadline, state)
                 if publication is not None:
+                    # Reveal the prepared frame while still paused and muted.
                     browser.publish_frame(
                         self._delivery.url, publication, cancelled=cancelled
                     )
+                if not start_paused:
+                    authorize = publication.authorize_resume if publication else None
+                    state = self._play(browser, deadline, authorize=authorize)
+                    if not state["ended"]:
+                        state = self._check_audio_route(browser, deadline, state)
                 self._reset_progress(state)
             if state["ended"]:
                 # The decoded frame was authoritative before this very short
@@ -180,13 +182,22 @@ class CanvasVideo:
         except (ChromiumError, CapabilityError) as error:
             raise _mapped(error) from None
 
-    def _request(self, browser, deadline, command=VideoCommand.STATUS, value=None):
+    def _request(
+        self,
+        browser,
+        deadline,
+        command=VideoCommand.STATUS,
+        value=None,
+        *,
+        authorize=None,
+    ):
         self._delivery.check()
         state = browser.control_video(
             self._delivery.url,
             command,
             value,
             cancelled=deadline.cancelled,
+            authorize=authorize,
             timeout_seconds=min(_REQUEST_SECONDS, _remaining(deadline)),
         )
         self._delivery.check()
@@ -200,8 +211,8 @@ class CanvasVideo:
             state = self._request(browser, deadline)
         return state
 
-    def _play(self, browser, deadline):
-        state = self._request(browser, deadline, VideoCommand.PLAY)
+    def _play(self, browser, deadline, *, authorize=None):
+        state = self._request(browser, deadline, VideoCommand.PLAY, authorize=authorize)
         return self._wait(browser, deadline, state, lambda state: state["playing"])
 
     def _reset_progress(self, state):

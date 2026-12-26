@@ -67,6 +67,7 @@ class RuntimeHost:
         )
 
         self.output_monitor = None
+        self.local_setup = None
         mutation_guard = DisplayMutationGuard()
         session = WaylandSession.managed() if config is not None else None
         self.playback_worker, self.controls, self.cache_cleanup = playback_components(
@@ -207,6 +208,8 @@ class RuntimeHost:
             raise
 
     def _start_components(self, started):
+        if self.local_setup:
+            self.local_setup.recover()
         # Reserve the local panel endpoint before any hardware work can run.
         for component in (
             self.catalog_worker,

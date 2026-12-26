@@ -18,6 +18,7 @@ class StaticPlayback:
         self.exposure = StaticExposure(read, clock)
         self.admission, self.mailbox = admission, mailbox
         self.timezone = None
+        self.resume = None
         self.reset()
 
     def reset(self):
@@ -25,6 +26,7 @@ class StaticPlayback:
         self.saver = False
         self.forward = None
         self.waking = False
+        self.setup_step = None
         self.interrupted_web = None
 
     def handover(self, owner):
@@ -32,7 +34,10 @@ class StaticPlayback:
             self.saver = False
             self.admission(None)
         owner.content = None
-        owner.report("presenting", "loading")
+        if self.resume:
+            self.resume(lambda: owner.report("presenting", "loading"))
+        else:
+            owner.report("presenting", "loading")
 
     def selection(self, owner, *, reveal_cancelled=None):
         config = owner.configuration()
@@ -68,14 +73,29 @@ class StaticPlayback:
             owner.report("degraded", "unavailable")
             return
         try:
-            owner.presenter.show_saver(policy[1], cancelled=cancelled)
+            if self.resume:
+                self.handover(owner)
+            owner.presenter.show_saver(
+                policy[1], cancelled=cancelled, authorize=self.resume
+            )
         except LaunchPending as pending:
             pending.retry = partial(self._retry_saver, owner)
             raise
-        self.saver = True
-        self.timezone = policy[1]
-        owner.report("paused" if owner.paused else "playing", "ready")
-        self.admission("saver")
+
+        def ready():
+            self.saver = True
+            self.timezone = policy[1]
+            owner.report("paused" if owner.paused else "playing", "ready")
+            self.admission("saver")
+
+        self._commit(ready)
+
+    def _commit(self, ready):
+        if self.resume:
+            self.resume(ready, final=True)
+        else:
+            with self.mailbox:
+                ready()
 
     def _retry_saver(self, owner, cancelled):
         if not cancelled() and self.selection(owner):
@@ -136,8 +156,14 @@ class StaticPlayback:
             authorize,
             lambda: self.handover(owner),
             match,
+            authorize_resume=self.resume,
             recover_web=(
-                match == "held" and not owner.paused and step is self.interrupted_web
+                match == "held"
+                and step.kind == "web_view"
+                and (
+                    step is self.setup_step
+                    or (not owner.paused and step is self.interrupted_web)
+                )
             ),
         )
 
@@ -173,7 +199,8 @@ class StaticPlayback:
                     if reveal_end is not None and cancelled()
                     else Outcome.UNAVAILABLE
                 )
-            with self.mailbox:
+
+            def ready():
                 require_current()
                 if attempt.recover_web:
                     if not attempt.permits(shown.static_key):
@@ -184,11 +211,15 @@ class StaticPlayback:
                     and not unexpired(reveal_end)
                 ):
                     raise PresentationError(Outcome.UNAVAILABLE)
-                owner.ready(step, shown, renew=renew)
+                restore = step is self.setup_step and result is None
+                owner.ready(step, shown, renew=renew, restore=restore)
+                self.setup_step = None
                 if result is not None:
                     owner.planner.commit(result, epoch)
                 self.forward = None
                 self.admission("ordinary")
+
+            self._commit(ready)
         except LaunchPending as pending:
             # Keep the inspected candidate and uncommitted history position.
             pending.retry = partial(
@@ -343,27 +374,35 @@ class StaticPlayback:
         waking, self.waking = self.waking, False
         if not self.selection(owner):
             return
+        if self.setup_step is not None and self.setup_step is owner.current:
+            match = "held" if self.exposure.key is not None else "either"
+            outcome = self.present(owner, owner.current, cancelled, match=match)
+            if outcome != Outcome.UNAVAILABLE or cancelled():
+                return
+            self.setup_step = None
+            if owner.paused:
+                self.fallback(owner, cancelled)
+                return
+            owner.failures += 1
         if waking and owner.current is not None:
             outcome = self.present(owner, owner.current, cancelled)
             if outcome != Outcome.UNAVAILABLE or cancelled():
                 return
             owner.failures += 1
+        # Ordinary retries bypass StaticAttempt. Until setup handback finishes,
+        # keep fallback candidates on the guarded inspection/publication path.
         if (
-            owner.retry_previous
+            not self.resume
             and not waking
             and self.exposure.key is None
             and not self.saver
         ):
-            owner.previous(cancelled)
-            return
-        if (
-            not waking
-            and owner.current is not None
-            and self.exposure.key is None
-            and not self.saver
-        ):
-            owner.present(cancelled)
-            return
+            if owner.retry_previous:
+                owner.previous(cancelled)
+                return
+            if owner.current is not None:
+                owner.present(cancelled)
+                return
         if owner.paused and not waking:
             if self.exposure.deadline is not None:
                 outcome = self.present(owner, owner.current, cancelled, match="held")
