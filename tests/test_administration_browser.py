@@ -154,7 +154,7 @@ def appliance(seat, sources_ui, catalog, monkeypatch, request):
         assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
 
 
-def confirm(appliance, action):
+def reveal(appliance, action):
     host, local, keys, _ = appliance
     controls = host.controls
     wait_for(
@@ -168,6 +168,11 @@ def confirm(appliance, action):
             and controls._sent.trusted == action
         )
     )
+
+
+def confirm(appliance, action):
+    reveal(appliance, action)
+    _, _, keys, _ = appliance
     keys("-s", "100", "-k", "Return", "-s", "100")
 
 
@@ -251,7 +256,12 @@ def test_native_entry_and_return(appliance):
     controls = host.controls
     profile = local.browser.profile
 
-    confirm(appliance, "setup")
+    reveal(appliance, "setup")
+    ticket = controls._painted_video
+    assert ticket is not None
+    wait_for(lambda: controls._painted_video not in (None, ticket), 10)
+    assert controls._sent.keyboard and not local.visit
+    keys("-s", "100", "-k", "space", "-s", "100")
     wait_for(lambda: profile.process and not controls.covered.is_set(), 10)
     visit = local.visit
     path = profile.path
@@ -504,6 +514,13 @@ def test_emitter_loss_after_reveal_preserves_playback(appliance, seat, monkeypat
     keys("-s", "100", "-k", "Return", "-s", "100")
     wait_for(lambda: local.offer() is not offer)
     assert not interrupted.is_set() and player.status.state == "playing"
+
+    # Loss without a confirmation must also revoke the next item's offer.
+    emitter.chmod(0o700)
+    reveal(appliance, "setup")
+    emitter.chmod(0o600)
+    wait_for(lambda: not controls._sent.trusted, 10)
+    assert not local.visit
     emitter.chmod(0o700)
     confirm(appliance, "setup")
     wait_for(lambda: local.browser.profile.process and not controls.covered.is_set())

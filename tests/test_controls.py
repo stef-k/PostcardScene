@@ -569,9 +569,12 @@ def test_trusted_controls_require_current_visible_offer_and_consume_once(control
     owner.activity("setup", scope=scope)
     owner.execute_confirmation()
     owner.refresh()
-    clock.now += 20
-    owner.refresh()
-    assert owner.overlay.states[-1].keyboard and not actions
+    panel = owner.overlay.states[-1]
+    for state in ("playing", "presenting", "playing"):
+        clock.now += 15
+        owner.playback.status = PlaybackStatus(state=state, kind="image")
+        owner.refresh()
+        assert owner.overlay.states[-1] is panel and panel.keyboard and not actions
     owner.activity("return", scope=scope)
     owner.execute_confirmation()
     assert not actions
@@ -595,6 +598,9 @@ def test_late_reveal_requires_a_new_acknowledged_mapping(controls, confirm_first
     owner.reveal()
     owner.refresh()
     original = owner.overlay.states[-1]
+    clock.now += 30
+    owner.playback.status = PlaybackStatus(state="presenting")
+    owner.refresh()
     if confirm_first:
         owner.activity("setup", scope=scope)
     clock.now = controls_module.TRUSTED_HIDE_SECONDS

@@ -43,6 +43,12 @@ class Widget:
     def set_label(self, value):
         self.label = value
 
+    def grab_focus(self):
+        self.properties["focused"] = True
+
+    def clicked(self):
+        self.signals["clicked"](self)
+
     def get_frame_clock(self):
         return self
 
@@ -83,12 +89,17 @@ def make_panel():
         Window=Widget,
         Box=Widget,
         Button=Widget,
-        Orientation=SimpleNamespace(HORIZONTAL=0),
+        Label=Widget,
+        Orientation=SimpleNamespace(HORIZONTAL=0, VERTICAL=1),
         CssProvider=lambda: SimpleNamespace(load_from_data=css.append),
         StyleContext=SimpleNamespace(add_provider_for_screen=lambda *_: None),
         STYLE_PROVIDER_PRIORITY_APPLICATION=600,
     )
     gdk = SimpleNamespace(
+        KEY_Escape=1,
+        KEY_Return=28,
+        KEY_KP_Enter=96,
+        KEY_space=57,
         EventMask=SimpleNamespace(
             ENTER_NOTIFY_MASK=1,
             LEAVE_NOTIFY_MASK=16,
@@ -114,7 +125,7 @@ def make_panel():
     layer = SimpleNamespace(
         Edge=SimpleNamespace(BOTTOM="bottom", LEFT="left", RIGHT="right"),
         Layer=SimpleNamespace(OVERLAY="overlay"),
-        KeyboardMode=SimpleNamespace(NONE="none"),
+        KeyboardMode=SimpleNamespace(NONE="none", EXCLUSIVE="exclusive"),
         **{
             name: record(name)
             for name in (
@@ -179,6 +190,53 @@ def test_native_panel_buttons_and_exclusive_edge_input_geometry():
     assert not panel.panel.visible and not panel.hotspot.visible
 
 
+def test_playback_remap_requires_release_of_all_held_keys():
+    panel, events, _, _ = make_panel()
+    enter = SimpleNamespace(keyval=28, hardware_keycode=36)
+    space = SimpleNamespace(keyval=57, hardware_keycode=65)
+
+    def keyboard(window, enter_focus):
+        window.enter_focus = enter_focus
+
+    panel.mapping_sync.keyboard = keyboard
+    panel.Gdk.Keymap = SimpleNamespace(get_for_display=lambda display: display)
+
+    def paint(tag, seekable):
+        panel.update(
+            ControlState(
+                enabled=True,
+                visible=True,
+                keyboard=True,
+                trusted="setup",
+                seekable=seekable,
+            ),
+            tag,
+        )
+        window = panel.panel
+        window.has_toplevel_focus = lambda: True
+        window.get_focus = lambda: panel.controls["dismiss"]
+        return window
+
+    first = paint("video", True)
+    first.enter_focus([])
+    assert panel.controls["setup"].properties["focused"]
+    # Tab moves to Hide before the press. The replacement must keep that action.
+    first.signals["key-press-event"](first, enter)
+    current = paint("photo", False)
+    assert panel.controls["dismiss"].properties["focused"]
+    press = current.signals["key-press-event"]
+    release = current.signals["key-release-event"]
+    current.get_entries_for_keycode = lambda code: (True, [], [enter.keyval])
+    current.enter_focus([28])
+    press(current, space)
+    release(current, space)
+    release(current, enter)
+    assert not events
+    press(current, enter)
+    release(current, enter)
+    assert events == ["photo dismiss"]
+
+
 def test_overlapping_keys_cannot_rearm_on_focus_change_and_repeat():
     window = Widget()
     window.has_toplevel_focus = lambda: True
@@ -186,12 +244,16 @@ def test_overlapping_keys_cannot_rearm_on_focus_change_and_repeat():
     focus = SimpleNamespace(clicked=lambda: clicked.append("hide"))
     window.get_focus = lambda: focus
     gdk = SimpleNamespace(KEY_Escape=1, KEY_Return=28, KEY_KP_Enter=96, KEY_space=57)
-    ConfirmationKeys(window, gdk, clicked.append)
+    keys = ConfirmationKeys(window, gdk, clicked.append)
     press = window.signals["key-press-event"]
     release = window.signals["key-release-event"]
     enter = SimpleNamespace(keyval=gdk.KEY_Return, hardware_keycode=36)
     space = SimpleNamespace(keyval=gdk.KEY_space, hardware_keycode=65)
 
+    press(window, enter)
+    release(window, enter)
+    assert not clicked
+    keys.enter([])
     press(window, enter)
     press(window, space)
     release(window, enter)
