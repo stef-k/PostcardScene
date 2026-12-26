@@ -109,6 +109,12 @@ class PanelCoordinator:
             release()
             return True
 
+    def while_active(self, change):
+        """A setup hold can change only under the settled Active intent."""
+        with self._lock:
+            current = self._settled
+        return current is not None and self.release_if_ready(current, change)
+
     @property
     def intentional_signal_sleep(self) -> bool:
         """Yield #63 output mutation to the panel through a signal sleep/wake."""
@@ -170,7 +176,7 @@ class PanelCoordinator:
         with self._lock:
             if self._status.state not in {"stopped", "error"}:
                 self._status = replace(self._status, state="stopping")
-            self.stop_event.set()
+        self.stop_event.set()
         self._changed.set()
         self.thread.join(JOIN_SECONDS)
         if self.thread.is_alive():
@@ -189,7 +195,7 @@ class PanelCoordinator:
                 signal=State.UNKNOWN,
                 evidence="none",
             )
-            self.stop_event.set()
+        self.stop_event.set()
         self._changed.set()
 
     def _settle(self, generation, outcome):

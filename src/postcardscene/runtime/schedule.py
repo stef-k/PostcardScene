@@ -117,15 +117,33 @@ class ScheduleWorker:
         if self.failure is not None:
             raise RuntimeError("Schedule worker failed: " + self.failure)
 
+    def _decision(self):
+        snapshot = get_operating_schedule(self.database, nowait=True)
+        return snapshot, evaluate_operating_schedule(
+            snapshot,
+            self._clock(),
+            override_already_expired=snapshot.override_revision
+            == self._expired_override,
+        )
+
+    def active_now(self):
+        """Revalidate a local handover without applying or consuming an override."""
+        try:
+            return self._decision()[1].active and self.active
+        except Exception:
+            return False
+
+    @property
+    def active(self):
+        status = self.status
+        return (
+            status.state == "ready" and status.applied_active and status.desired_active
+        )
+
     def _tick(self, remaining):
         try:
-            snapshot = get_operating_schedule(self.database, nowait=True)
+            snapshot, decision = self._decision()
             revision = snapshot.override_revision
-            decision = evaluate_operating_schedule(
-                snapshot,
-                self._clock(),
-                override_already_expired=revision == self._expired_override,
-            )
         except Exception:
             self._publish(state="degraded", reason="unavailable")
             return

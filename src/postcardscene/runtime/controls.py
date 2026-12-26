@@ -158,7 +158,8 @@ class Controls:
             self._retiring_reason = retiring_reason
             if fatal:
                 self._failure = "cleanup_failed"
-                self.stop_event.set()
+        if fatal:
+            self.stop_event.set()
 
     def cancelled(self):
         return self._stop.is_set() or self.stop_event.is_set()

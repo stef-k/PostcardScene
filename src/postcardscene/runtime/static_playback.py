@@ -25,6 +25,7 @@ class StaticPlayback:
         self.saver = False
         self.forward = None
         self.waking = False
+        self.setup_step = None
         self.interrupted_web = None
 
     def handover(self, owner):
@@ -137,7 +138,12 @@ class StaticPlayback:
             lambda: self.handover(owner),
             match,
             recover_web=(
-                match == "held" and not owner.paused and step is self.interrupted_web
+                match == "held"
+                and step.kind == "web_view"
+                and (
+                    step is self.setup_step
+                    or (not owner.paused and step is self.interrupted_web)
+                )
             ),
         )
 
@@ -184,7 +190,9 @@ class StaticPlayback:
                     and not unexpired(reveal_end)
                 ):
                     raise PresentationError(Outcome.UNAVAILABLE)
-                owner.ready(step, shown, renew=renew)
+                restore = step is self.setup_step and result is None
+                owner.ready(step, shown, renew=renew, restore=restore)
+                self.setup_step = None
                 if result is not None:
                     owner.planner.commit(result, epoch)
                 self.forward = None
@@ -343,6 +351,16 @@ class StaticPlayback:
         waking, self.waking = self.waking, False
         if not self.selection(owner):
             return
+        if self.setup_step is not None and self.setup_step is owner.current:
+            match = "held" if self.exposure.key is not None else "either"
+            outcome = self.present(owner, owner.current, cancelled, match=match)
+            if outcome != Outcome.UNAVAILABLE or cancelled():
+                return
+            self.setup_step = None
+            if owner.paused:
+                self.fallback(owner, cancelled)
+                return
+            owner.failures += 1
         if waking and owner.current is not None:
             outcome = self.present(owner, owner.current, cancelled)
             if outcome != Outcome.UNAVAILABLE or cancelled():
