@@ -21,6 +21,13 @@ def control_response(response):
             "Content-Security-Policy": CSP,
         }
     )
+    if "postcardscene.visit" in request.environ:
+        # The isolated kiosk embeds only this authenticated namespace.
+        response.headers["X-PostcardScene-Visit"] = "local"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Content-Security-Policy"] = CSP.replace(
+            "frame-ancestors 'none'", "frame-ancestors 'self'"
+        ) + "; sandbox allow-forms allow-scripts allow-same-origin"
     if request.endpoint != "static":
         response.headers["Cache-Control"] = "no-store"
     return response

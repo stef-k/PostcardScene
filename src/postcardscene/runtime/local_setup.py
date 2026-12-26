@@ -135,9 +135,18 @@ class LocalSetup:
             with self.mailbox:
                 self._offer = ControlOffer(setup=True)
                 self.player._set_admission("setup")
-            if self._cancelled():
+            controls = self.host.controls
+            controls.cover.set()
+            end = monotonic() + 1
+            while not controls.covered.wait(0.025):
+                if self._cancelled() or monotonic() >= end:
+                    return
+            if self._cancelled() or not self.host.schedule_worker.active_now():
                 return
             self.browser.start(visit, self._cancelled)
+            if self._cancelled() or not self.host.schedule_worker.active_now():
+                return
+            controls.cover.clear()
             while not self._cancelled():
                 self.browser.poll(self._cancelled)
                 with self.mailbox:
@@ -178,6 +187,7 @@ class LocalSetup:
             visit, self.visit = self.visit, None
         if visit is None:
             return
+        self.host.controls.cover.set()
         drained = visit.retire()
         try:
             self.browser.stop()
@@ -190,6 +200,7 @@ class LocalSetup:
             if monotonic() >= end:
                 raise PresentationError(Outcome.CLEANUP_FAILED)
             sleep(0.025)
+        self.host.controls.cover.clear()
 
     def _reconcile(self):
         machine = self.player._machine

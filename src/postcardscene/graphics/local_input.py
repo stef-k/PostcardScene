@@ -325,3 +325,28 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def setup_keyboard(emitter):
+    """Isolated labwc fixture only. Consume browser accelerators before Chrome."""
+    keyboard = ElementTree.Element("keyboard")
+    keyboard.append(ElementTree.fromstring(probe_keybinding(emitter, trusted=True)))
+    # 'None' clears a mapping and passes the key to Chrome. Switching to
+    # the current desktop consumes it without launching a helper or moving focus.
+    for modifier, keys in (
+        (
+            "",
+            "F1 F3 F5 F6 F7 F10 F11 Menu XF86Back XF86Forward XF86HomePage XF86Search",
+        ),
+        ("S-", "F3 F5 F6 F10 F11 F12"),
+        ("A-", "Left Right Home F4 d e f space"),
+        (
+            "C-",
+            "b d e f g h i j k l m n o p q r s t u w F4 F5 F6 F12 Tab Page_Up Page_Down 1 2 3 4 5 6 7 8 9",
+        ),
+        ("C-S-", "a b c d e f g h i j k l m n o p q r s t u w Delete Tab F12"),
+    ):
+        for key in keys.split():
+            binding = ElementTree.SubElement(keyboard, "keybind", key=modifier + key)
+            ElementTree.SubElement(binding, "action", name="GoToDesktop", to="current")
+    return keyboard
