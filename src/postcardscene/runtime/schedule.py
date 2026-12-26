@@ -140,8 +140,13 @@ class ScheduleWorker:
 
     def still_active(self, session, expected):
         """Recheck the same authority and current time under the SQLite writer."""
-        snapshot = read_operating_schedule(session)
-        return snapshot == expected and self._evaluate(snapshot).active and self.active
+        try:
+            snapshot = read_operating_schedule(session)
+            return (
+                snapshot == expected and self._evaluate(snapshot).active and self.active
+            )
+        except Exception:
+            return False
 
     @property
     def active(self):

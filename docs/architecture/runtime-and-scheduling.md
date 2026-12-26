@@ -354,13 +354,22 @@ schedule worker.
 
 In the isolated Unit C assembly, `LocalSetup` runs on the playback thread.
 Its single pending confirmation retains both the offer and the input scope
-until execution under the mailbox. The hold blocks ordinary commands and
+until execution under the mailbox. Retiring the controls helper revokes its
+offer and any unclaimed confirmation. The hold blocks ordinary commands and
 ticks independently of schedule suppression. Sleep can still queue and
 cancel the browser. Startup checks abandoned profiles and the SQLite writer
 before starting any presentation or panel work. Retirement immediately
 revokes admission and checks again for a busy writer for up to one second
 after browser and listener shutdown. Uncertain cleanup stops the host.
-The existing schedule worker supplies a fresh decision for entry and release.
+The schedule worker supplies a fresh decision for entry and handback.
+Keep the hold through the first resumed publication. After blocking work,
+probe the pinned Wayland peer and require an uninterrupted ready output
+generation. A failed peer probe invalidates the last output sample.
+Under a nonwaiting SQLite writer reservation, compare the schedule and
+override snapshot, reevaluate the current instant and order authorization
+with queued Sleep and settled panel intent. Retry on uncertainty or change.
+Browser I/O stays outside the reservation. Recheck before web navigation,
+prepared Canvas reveal, video play and the final in-memory handback.
 
 RuntimeHost admits one [trusted confirmation](graphics-and-panel.md#local-administration-context-239)
 from awake Idle or ordinary playback, including Pause. Require current Active
@@ -379,8 +388,10 @@ Ignore background traffic, playback, polling, synthetic activity, stale input
 and remote actions. No setting or grace extension. Check expiry even during
 startup, failed login or stalls. The isolated browser world reports only
 a fixed activity signal for fresh trusted key presses, pointer presses and
-wheel input. Auto-repeat and scripted events do not count. The local visit
-owns the deadline across login changes. Trusted Continue also renews it.
+wheel input. Check focus after the first pointer press transfers it into the
+visible frame, retaining the original event time. Auto-repeat and scripted
+events do not count. The local visit owns the deadline across login changes.
+Trusted Continue also renews it.
 
 Only a confirmed guided **Show on frame** commit for this visit triggers
 automatic exit on selection, even if the browser misses the HTTP response.

@@ -51,9 +51,11 @@ class LocalSetup:
 
     def _peer_ready(self):
         # Never substitute a different compositor for the visit's pinned peer.
-        return self.host.output_monitor.session.inspect(
-            compositor_pid=self.browser.compositor_pid
-        ).available
+        monitor = self.host.output_monitor
+        peer = monitor.session.inspect(compositor_pid=self.browser.compositor_pid)
+        if not peer.available:
+            monitor.invalidate_peer()
+        return peer.available
 
     def _can_handover(self):
         snapshot = self.host.schedule_worker.active_now()
@@ -63,6 +65,7 @@ class LocalSetup:
         output = self.host.output_monitor.status
         return (
             self.host.schedule_worker.active
+            and self.host.output_monitor.readiness is not None
             and output.state == "running"
             and output.display
             and output.display.session_available
@@ -237,7 +240,7 @@ class LocalSetup:
             if self.player._pending_launch is None:
                 machine.configuration()
                 machine.discard_stale_epoch()
-                self._output = self.host.output_monitor.status
+                self._output = self.host.output_monitor.readiness
                 self._schedule = self._can_handover()
             if self._ready() and not self._interrupted():
                 self._resume(machine)
@@ -263,7 +266,7 @@ class LocalSetup:
             self.host.stop_event.is_set()
             or bool(self.player._commands)
             or not self._schedule
-            or self._output is not self.host.output_monitor.status
+            or self._output is not self.host.output_monitor.readiness
             or not self._active_output()
         )
 
@@ -292,24 +295,22 @@ class LocalSetup:
 
         def apply():
             nonlocal applied
-            if (
-                self._output is self.host.output_monitor.status
-                and self._active_output()
-            ):
-                if change is not None:
-                    change()
-                if final:
-                    self.held = False
-                applied = True
+            # The panel intent lock is held. Do not query panel status here.
+            if self._interrupted():
+                return
+            if change is not None:
+                change()
+            if final:
+                self.held = False
+            applied = True
 
         if not self._interrupted() and self._peer_ready():
             try:
                 with schedule.database.transaction(write=True, nowait=True) as session:
                     if schedule.still_active(session, self._schedule):
                         with self.mailbox:
-                            if not self.player._commands:
-                                self.host.panel_coordinator.while_active(apply)
-            except (DatabaseError, SQLAlchemyError, ValueError):
+                            self.host.panel_coordinator.while_active(apply)
+            except (DatabaseError, SQLAlchemyError):
                 if applied:
                     raise
         if not applied:

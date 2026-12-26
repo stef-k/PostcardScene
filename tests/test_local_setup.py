@@ -212,7 +212,7 @@ def test_sleep_committed_during_return_prevents_publication(setup, phase, monkey
     assert all(action in ("blank", "stop") for _, action in admin.web.calls)
 
 
-@pytest.mark.parametrize("loss", ["peer", "output"])
+@pytest.mark.parametrize("loss", ["peer", "output", "recovered"])
 def test_late_loss_cancels_first_resumed_show(
     setup, managed_configuration, monkeypatch, loss
 ):
@@ -231,6 +231,8 @@ def test_late_loss_cancels_first_resumed_show(
             available.clear()
         else:
             monitor.status = type(ready)()
+            if loss == "recovered":
+                monitor.status = ready
         try:
             return show(*args, **kwargs)
         finally:
@@ -280,7 +282,7 @@ def test_outstanding_writer_and_readiness_loss_keep_output_blank(
     checked = Event()
 
     def observe(session, **kwargs):
-        result = inspect(session)
+        result = inspect(session, **kwargs)
         if current_thread() is host.playback_worker.thread and not result.available:
             checked.set()
         return result

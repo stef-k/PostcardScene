@@ -35,8 +35,9 @@ class StaticPlayback:
             self.admission(None)
         owner.content = None
         if self.resume:
-            self.resume()
-        owner.report("presenting", "loading")
+            self.resume(lambda: owner.report("presenting", "loading"))
+        else:
+            owner.report("presenting", "loading")
 
     def selection(self, owner, *, reveal_cancelled=None):
         config = owner.configuration()
