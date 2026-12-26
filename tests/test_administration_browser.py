@@ -183,3 +183,35 @@ def test_native_entry_and_return(appliance):
     confirm("return")
     wait_for(lambda: host.playback_worker.status.state == "playing", 10)
     assert not visit.live and not path.exists()
+
+
+def test_restart_refuses_live_or_unowned_profiles(tmp_path):
+    from postcardscene.graphics.chromium import ChromiumError
+    from postcardscene.graphics.chromium._visit_profile import VisitProfile
+
+    session = WaylandSession(tmp_path)
+    # Stand in for a launched package that outlives the previous controller.
+    launcher = tmp_path / "launcher"
+    launcher.write_text("#!/bin/sh\nexec /bin/sleep 30\n")
+    launcher.chmod(0o700)
+    original = VisitProfile(session, (str(launcher),))
+    replacement = VisitProfile(session, (str(launcher),))
+    original.recover()
+    original.launch()
+    old = original.path
+    try:
+        wait_for(lambda: (old / ".group").is_file())
+        with pytest.raises(ChromiumError, match="cleanup_failed"):
+            replacement.recover()
+        assert old.exists() and not original.process.exited()
+    finally:
+        original.process.stop()
+        original.pipe.disconnect()
+    replacement.recover()
+    assert not old.exists()
+    foreign = tmp_path / "foreign"
+    foreign.mkdir(mode=0o700)
+    old.symlink_to(foreign, target_is_directory=True)
+    with pytest.raises(ChromiumError):
+        replacement.recover()
+    assert old.is_symlink() and foreign.exists()

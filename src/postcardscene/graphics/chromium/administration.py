@@ -68,6 +68,7 @@ class _AdministrationPage(PageControl):
         self.shell = origin + "/local/.frame"
         self.initial = True
         self.pending = set()
+        self._tag = 0
         self.last_poll = monotonic()
 
     def open(self, deadline):
@@ -115,6 +116,7 @@ class _AdministrationPage(PageControl):
                 "success"
             )
         )
+        self._check_cookie(deadline)
         _require(self.navigate(self.shell, deadline) == self.shell)
         self.inspect(deadline)
 
@@ -128,7 +130,31 @@ class _AdministrationPage(PageControl):
         _require(len(children) == 1 and not children[0].get("childFrames"))
         child = children[0]["frame"]
         _require(not child.get("unreachableUrl") and self._local(child["url"]))
+        if monotonic() >= self.check_cookie_at:
+            self._check_cookie(deadline)
         self.last_poll = monotonic()
+
+    def _check_cookie(self, deadline):
+        result, _ = self._call(
+            "Network.getCookies",
+            {"urls": [self.origin + "/local/"]},
+            deadline,
+            Failure.CDP_FAILED,
+        )
+        expected = self.visit.cookie(self.origin)
+        proofs = [
+            item for item in result["cookies"] if item["name"] == expected["name"]
+        ]
+        _require(
+            len(proofs) == 1
+            and proofs[0]["session"]
+            and all(
+                proofs[0].get(key) == value
+                for key, value in expected.items()
+                if key != "url"
+            )
+        )
+        self.check_cookie_at = monotonic() + 1
 
     def _local(self, url):
         return url.startswith(self.origin + "/local/") and url != self.shell
@@ -196,19 +222,19 @@ class _AdministrationPage(PageControl):
                     and event["params"]["payload"] == "active"
                     and monotonic() - self.last_poll < 1
                 ):
-                    self.visit.activity(self.last_poll)
+                    self.visit.activity(monotonic())
                 continue
             if method != "Fetch.requestPaused":
                 return event
             _require(event["sessionId"] == self._session and len(self.pending) < 64)
             params = event["params"]
             operation, options = self._request(params)
-            tag = next(n for n in range(-1, -66, -1) if n not in self.pending)
-            self.pending.add(tag)
+            self._tag -= 1
+            self.pending.add(self._tag)
             self.connection.send_command(
                 json.dumps(
                     {
-                        "id": tag,
+                        "id": self._tag,
                         "method": "Fetch." + operation,
                         "sessionId": self._session,
                         "params": {"requestId": params["requestId"], **options},

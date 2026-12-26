@@ -42,12 +42,15 @@ class LocalSetup:
             raise RuntimeError("Visit writer retirement unconfirmed.")
 
     def _ready(self):
-        output = self.host.output_monitor.status
         panel = self.host.panel_coordinator.status
         return (
+            panel.state == "ready" and panel.operating_active and self._active_output()
+        )
+
+    def _active_output(self):
+        output = self.host.output_monitor.status
+        return (
             self.host.schedule_worker.active
-            and panel.state == "ready"
-            and panel.operating_active
             and output.state == "running"
             and output.display
             and output.display.session_available
@@ -96,6 +99,8 @@ class LocalSetup:
         return action
 
     def _acquire(self):
+        if not self._active_output():
+            return
         self.held = True
         self._offer = None
         self.player._set_admission(None)
@@ -118,6 +123,7 @@ class LocalSetup:
                 or not active
                 or not self._ready()
                 or not self.host.panel_coordinator.while_active(self._acquire)
+                or not self.held
             ):
                 return True
         self._run()
@@ -220,11 +226,14 @@ class LocalSetup:
                 active
                 and self._ready()
                 and self.host.panel_coordinator.while_active(self._release)
+                and not self.held
             ):
                 return
             self.mailbox.wait(0.2)
 
     def _release(self):
+        if not self._active_output():
+            return
         machine = self.player._machine
         machine.retry_at = 0
         machine.static.setup_step = machine.current

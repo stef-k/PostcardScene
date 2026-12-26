@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
+INACTIVITY_SECONDS = 15 * 60
 SHOW_TIMEOUT = 5.0
 
 
@@ -22,7 +23,7 @@ class LocalVisit(PrivateListener):
         )
         self.database = database
         self.proof = secrets.token_hex(32)
-        self.deadline = monotonic() + 900
+        self.deadline = monotonic() + INACTIVITY_SECONDS
         self.outcome = None
         self._show = None
         self._clients = set()
@@ -38,8 +39,11 @@ class LocalVisit(PrivateListener):
         """Only runtime-observed activity may extend a still-live visit."""
         with self._lock:
             now = monotonic()
-            if self._admitting and self.deadline - 900 < when <= now < self.deadline:
-                self.deadline = when + 900
+            if (
+                self._admitting
+                and self.deadline - INACTIVITY_SECONDS < when <= now < self.deadline
+            ):
+                self.deadline = when + INACTIVITY_SECONDS
 
     def cookie(self, origin):
         """Private supervision handoff for a resolved origin, before navigation."""

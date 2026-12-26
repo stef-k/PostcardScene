@@ -153,3 +153,98 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
     schedule._tick(lambda: 15)
     wait_for(lambda: player.status.state == "playing")
     assert not local.held and not admin.visit.live
+
+
+def test_outstanding_writer_and_readiness_loss_keep_output_blank(setup, monkeypatch):
+    host, local, admin = setup
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    panel = host.panel_coordinator
+    release = panel.while_active
+    monitor = host.output_monitor
+    ready = monitor.status
+    lost = Event()
+
+    def lose_output(change):
+        monitor.status = type(ready)()
+        lost.set()
+        return release(change)
+
+    monkeypatch.setattr(panel, "while_active", lose_output)
+    with host.schedule_worker.database.transaction(write=True):
+        confirm(host, local, TrustedAction.RETURN)
+        assert admin.closed.wait(2)
+        assert not admin.visit.drained() and not lost.is_set()
+        assert local.held and not admin.web.url
+    assert lost.wait(2)
+    assert local.held and not admin.web.url
+    monkeypatch.setattr(panel, "while_active", release)
+    monitor.status = ready
+    wait_for(lambda: host.playback_worker.status.state == "playing")
+
+
+def test_failed_browser_cannot_renew_expired_static_exposure(setup):
+    host, local, admin = setup
+    player = host.playback_worker
+    assert player.submit("pause").result(2) == Outcome.OK
+    state = player._machine
+    held = state.current
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    state.static.exposure.since -= 1801
+    admin.failure = True
+    assert admin.closed.wait(2)
+    wait_for(lambda: player.local_snapshot()[3])
+    assert state.current is held and state.static.exposure.expired
+    assert player.status.paused and not admin.web.url
+
+
+def test_recheck_offer_after_queued_confirmation(setup, monkeypatch):
+    host, local, admin = setup
+    schedule = host.schedule_worker
+    entered, finish = Event(), Event()
+
+    def blocked():
+        entered.set()
+        return finish.wait(2)
+
+    monkeypatch.setattr(schedule, "active_now", blocked)
+    confirm(host, local, TrustedAction.SETUP)
+    assert entered.wait(2)
+    sleep = host.playback_worker.set_output_suppressed(True)
+    assert sleep.cancel()
+    finish.set()
+    wait_for(lambda: local.pending is None)
+    assert not local.held and not admin.open.is_set()
+
+
+def test_uncertain_administration_stop_prevents_panel_sleep(
+    scheduled_host, endpoints, monkeypatch
+):
+    host, signal = scheduled_host
+    monkeypatch.setattr(
+        "postcardscene.runtime.output.reconcile_display",
+        lambda *a, **k: DisplayStatus(True, "ready", "ready"),
+    )
+    admin = Administration(endpoints.browsers[BrowserContext.UNTRUSTED_WEB])
+    local = LocalSetup(host, admin)
+    schedule = host.schedule_worker
+
+    def fail():
+        raise ChromiumError(Failure.CLEANUP_FAILED)
+
+    def sleep_after_entry(_):
+        wait_for(
+            lambda: host.playback_worker.status.state == "playing" and local.offer()
+        )
+        confirm(host, local, TrustedAction.SETUP)
+        assert admin.open.wait(2)
+        replace_operating_schedule(schedule.database, True, ())
+
+    admin.retiring = fail
+    schedule._wait = sleep_after_entry
+    with pytest.raises(RuntimeError):
+        host.run()
+    assert host.playback_worker.failure == "cleanup_failed"
+    assert not admin.visit.live and local.held
+    assert "off" not in signal.calls and not admin.web.url
