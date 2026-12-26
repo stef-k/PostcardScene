@@ -13,12 +13,13 @@ from postcardscene.runtime.presentation import Outcome, PresentationError
 
 
 class LocalSetup:
-    """Internal assembly only. No configuration or production entry point."""
+    """Coordinate the visit with the existing playback and controls owners."""
 
-    def __init__(self, host, browser):
+    def __init__(self, host, browser, *, available=None):
         self.host = host
         self.player = host.playback_worker
         self.browser = browser
+        self.available = available
         self.mailbox = host.stop_event.mailbox
         self.held = False
         self._output = self._schedule = None
@@ -82,6 +83,13 @@ class LocalSetup:
             self.mailbox.notify_all()
 
     def offer(self):
+        if (
+            not self.held
+            and self._offer is None
+            and self.available
+            and not self.available()
+        ):
+            return None
         with self.mailbox:
             if not self.held:
                 if not self._ready() or not self.host.controls.status.available:
@@ -159,7 +167,10 @@ class LocalSetup:
         machine.clear(retire_owner=True)
         machine.report("idle", "setup")
         try:
-            visit.start()
+            try:
+                visit.start()
+            except (OSError, ValueError, RuntimeError):
+                return
             if self.host.photos:
                 self.host.photos.visit = visit
             with self.mailbox:

@@ -53,7 +53,8 @@ def login(client, password="sources test password"):
 
 
 @pytest.fixture
-def local(sources_ui, tmp_path):
+def local(sources_ui, tmp_path, monkeypatch):
+    monkeypatch.setattr("postcardscene.web.server.VISIT_SOCKET", tmp_path / "run/visit")
     _, shipped, db, _, root = sources_ui
     app, _ = production_app(
         dict(
@@ -73,7 +74,7 @@ def local(sources_ui, tmp_path):
         remote.set_cookie(
             "postcardscene_session", shipped.get_cookie("postcardscene_session").value
         )
-        mount_local(app, visit.path)
+
         client = browser(app, visit)
         assert login(client).location == "/local/"
         yield app, client, remote, visit

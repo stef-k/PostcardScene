@@ -19,6 +19,9 @@ SHOW_TIMEOUT = 5.0
 class LocalVisit(PrivateListener):
     """Each authenticated connection spans exactly one Flask request."""
 
+    # Parallel page assets can arrive together on all Waitress threads.
+    backlog = 16
+
     def __init__(self, stop_event, path, database, *, directory_owner=None):
         super().__init__(
             stop_event, path, name="local-visit", directory_owner=directory_owner
@@ -183,7 +186,7 @@ class LocalVisit(PrivateListener):
                 with self._lock:
                     if (
                         self._admitting
-                        and len(self._clients) < 16
+                        and len(self._clients) < self.backlog
                         and monotonic() < self.deadline
                     ):
                         peer.setblocking(False)

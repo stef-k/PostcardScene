@@ -96,8 +96,8 @@ class VisitRequest:
 class VisitDatabase(Database):
     """Apply the same fence to every management writer, including retries."""
 
-    def __init__(self, path):
-        super().__init__(path)
+    def __init__(self, path, *, timeout=5.0):
+        super().__init__(path, timeout=timeout)
         # Opening a WAL snapshot can contend with the last connection closing.
         # Bound the independent cancellation check below the retirement budget.
         self.media = Database(path, timeout=0.1)
@@ -184,7 +184,7 @@ def _deny(environ, start_response):
 
 
 def mount_local(app, path):
-    """Mount only in an isolated application with validated serving settings."""
+    """Resolve the trusted origin before registering any local behavior."""
     origin = local_origin(app.config)
     dispatch = app.wsgi_app
     app.session_interface = VisitSessions()

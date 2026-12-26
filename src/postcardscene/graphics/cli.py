@@ -5,13 +5,16 @@ import errno
 import fcntl
 import json
 import os
+import shutil
 import socket
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
+from xml.etree import ElementTree
 
-from postcardscene.graphics import WaylandSession
+from postcardscene.graphics import WaylandSession, local_input
 
 ASSETS = Path(__file__).parent
 
@@ -61,6 +64,36 @@ def _require_stale_socket(path: Path) -> None:
     raise ValueError("Wayland socket is already listening.")
 
 
+def setup_directory(session, labwc):
+    """Prepare bindings before exec for this compositor generation only."""
+    base = ASSETS / "labwc"
+    emitter = local_input.EMITTER
+    if not emitter.is_file() or not os.access(emitter, os.X_OK):
+        return base
+    try:
+        result = subprocess.run(
+            [labwc, "--version"],
+            capture_output=True,
+            timeout=2,
+            check=True,
+            env={"PATH": "/usr/bin:/bin"},
+        )
+        if result.stdout.split()[:2] != [b"labwc", b"0.9.3"]:
+            return base
+        target = session.control_directory / "setup"
+        config = ElementTree.parse(base / "rc.xml")
+        config.getroot().remove(config.find("keyboard"))
+        config.getroot().append(local_input.setup_keyboard(emitter))
+        target.mkdir(mode=0o700)
+        for name in ("autostart", "environment", "menu.xml", "shutdown"):
+            shutil.copyfile(base / name, target / name)
+        config.write(target / "rc.xml")
+        return target
+    except (OSError, subprocess.SubprocessError, ValueError, ElementTree.ParseError):
+        print("Local setup bindings unavailable.", file=sys.stderr)
+        return base
+
+
 def launch(session: WaylandSession) -> None:
     session.validate_directory()
     _validate_socket_slot(session)
@@ -84,9 +117,11 @@ def launch(session: WaylandSession) -> None:
     for key in ("XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR"):
         if key in os.environ:
             environment[key] = os.environ[key]
+    directory = ASSETS / "labwc"
     if session.runtime_directory != session.control_directory:
         session.record_compositor(os.getpid())
-    os.execve("/usr/bin/labwc", ["labwc", "-C", str(ASSETS / "labwc")], environment)
+        directory = setup_directory(session, "/usr/bin/labwc")
+    os.execve("/usr/bin/labwc", ["labwc", "-C", str(directory)], environment)
 
 
 def wait_ready(session: WaylandSession, compositor_pid: int) -> int:

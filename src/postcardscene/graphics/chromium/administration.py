@@ -7,7 +7,7 @@ from time import monotonic
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
-from ..local_input import setup_keyboard
+from .. import local_input
 from ._cdp import PageControl
 from ._errors import ChromiumError, Deadline, Failure
 from ._visit_profile import VisitProfile
@@ -279,11 +279,11 @@ class _AdministrationPage(PageControl):
 class AdministrationBrowser:
     """A fixed visit under the same Chromium group, profile and page owners."""
 
-    def __init__(self, session, command, config, *, compositor_pid, emitter):
+    def __init__(self, session, command, config):
         from postcardscene.web.local_origin import local_origin
 
-        self.compositor_pid = compositor_pid
-        self.keyboard = setup_keyboard(emitter)
+        self.compositor_pid = None
+        self.keyboard = local_input.setup_keyboard(local_input.EMITTER)
         self.origin = local_origin(config)
         self.profile = VisitProfile(session, command)
         self._page = None
@@ -291,11 +291,19 @@ class AdministrationBrowser:
     def recover(self):
         self.profile.recover()
 
+    def available(self):
+        """Pin the compositor started with the private setup configuration."""
+        try:
+            self.compositor_pid = self.profile.session._recorded_pid()
+            self._check_keyboard()
+            return True
+        except (ChromiumError, OSError, ValueError, ElementTree.ParseError):
+            return False
+
     def _check_keyboard(self):
-        # The isolated labwc fixture starts with a fixed, private -C directory.
-        # Refuse an ordinary desktop or the unmodified production bindings.
         argv = Path(f"/proc/{self.compositor_pid}/cmdline").read_bytes().split(b"\0")
         directory = Path(argv[argv.index(b"-C") + 1].decode())
+        _require(directory == self.profile.session.control_directory / "setup")
         root = ElementTree.parse(directory / "rc.xml")
         (actual,) = root.findall("keyboard")
         _require(ElementTree.tostring(actual) == ElementTree.tostring(self.keyboard))

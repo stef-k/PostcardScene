@@ -2,12 +2,12 @@
 
 import os
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import sleep
-from xml.etree import ElementTree
 
 import pytest
 from flask import request
@@ -16,20 +16,17 @@ from test_panel_coordinator import Backend
 from waitress.server import create_server
 
 from postcardscene.graphics import WaylandSession
-from postcardscene.graphics.chromium.administration import AdministrationBrowser
-from postcardscene.graphics.local_input import setup_keyboard
+from postcardscene.graphics.cli import setup_directory
 from postcardscene.power import Kind, State
 from postcardscene.runtime import Lifecycle, RuntimeHost
-from postcardscene.runtime.local_setup import LocalSetup
 from postcardscene.runtime.output import DisplayStatus
 from postcardscene.runtime.panel_control import PanelControl
 from postcardscene.settings import set_display_power_settings
-from postcardscene.web.local_visit import mount_local
 from postcardscene.web.server import production_app
 
 
 @pytest.fixture
-def seat():
+def seat(monkeypatch):
     labwc = os.environ.get("POSTCARDSCENE_TEST_LABWC")
     if not labwc:
         pytest.skip("Set POSTCARDSCENE_TEST_LABWC for the private Wayland seat")
@@ -43,10 +40,9 @@ def seat():
             f"    sender.sendto(b'reveal', '{root}/postcardscene-input.sock')\n"
         )
         emitter.chmod(0o700)
-        config = ElementTree.parse("src/postcardscene/graphics/labwc/rc.xml")
-        config.getroot().remove(config.find("keyboard"))
-        config.getroot().append(setup_keyboard(emitter))
-        config.write(path / "rc.xml")
+        monkeypatch.setattr("postcardscene.graphics.local_input.EMITTER", emitter)
+        directory = setup_directory(session, labwc)
+        assert directory == path / "setup"
         env = dict(
             os.environ,
             **session.client_environment(),
@@ -55,7 +51,8 @@ def seat():
             WLR_HEADLESS_OUTPUTS="1",
             WLR_LIBINPUT_NO_DEVICES="1",
         )
-        with subprocess.Popen([labwc, "-C", root], env=env) as compositor:
+        with subprocess.Popen([labwc, "-C", str(directory)], env=env) as compositor:
+            session.record_compositor(compositor.pid)
             try:
                 wait_for(
                     lambda: session.inspect(compositor_pid=compositor.pid).available
@@ -96,19 +93,26 @@ def appliance(seat, sources_ui, catalog, monkeypatch):
     for profile in ("trusted_profile", "web_profile"):
         (path / profile).mkdir(mode=0o700)
         group[profile] = path / profile
-    host = RuntimeHost(
-        db, policy, dict(PLAYBACK_LAUNCH=group, PANEL_POWER_RUNTIME_ENABLED=True)
+    monkeypatch.setattr(
+        "postcardscene.web.server.VISIT_SOCKET", path / "run/visit.sock"
     )
-    app, options = production_app(
-        dict(TRUSTED_HOSTS=["127.0.0.1"], DATABASE_PATH=db.path)
+    monkeypatch.setattr(
+        "postcardscene.photo_client.SOCKET_PATH", str(path / "run/photos.sock")
     )
-    options["port"] = 0
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    config = dict(
+        TRUSTED_HOSTS=["127.0.0.1"],
+        DATABASE_PATH=db.path,
+        WEB_BIND_PORT=port,
+        MEDIA_ALLOWED_ROOTS=[str(catalog[2])],
+        PLAYBACK_LAUNCH=group,
+        PANEL_POWER_RUNTIME_ENABLED=True,
+    )
+    host = RuntimeHost(db, policy, config)
+    app, options = production_app(config)
     server = create_server(app, **options)
-    app.config["WEB_BIND_PORT"] = int(server.effective_port)
-    mount_local(app, path / "run/visit.sock")
-    browser = AdministrationBrowser(
-        session, command, app.config, compositor_pid=pid, emitter=emitter
-    )
     login_failed = Event()
 
     @app.after_request
@@ -121,7 +125,8 @@ def appliance(seat, sources_ui, catalog, monkeypatch):
             login_failed.set()
         return response
 
-    local = LocalSetup(host, browser)
+    local = host.local_setup
+    assert local is not None
     web = Thread(target=server.run, daemon=True)
     owner = Thread(target=host.run)
     web.start()
