@@ -352,6 +352,16 @@ schedule worker.
 
 ## Local setup hold (#239)
 
+In the isolated Unit C assembly, `LocalSetup` runs on the playback thread.
+Its single pending confirmation retains both the offer and the input scope
+until execution under the mailbox. The hold blocks ordinary commands and
+ticks independently of schedule suppression. Sleep can still queue and
+cancel the browser. Startup checks abandoned profiles and the SQLite writer
+before starting any presentation or panel work. Retirement immediately
+revokes admission and checks again for a busy writer for up to one second
+after browser and listener shutdown. Uncertain cleanup stops the host.
+The existing schedule worker supplies a fresh decision for entry and release.
+
 RuntimeHost admits one [trusted confirmation](graphics-and-panel.md#local-administration-context-239)
 from awake Idle or ordinary playback, including Pause. Require current Active
 intent, output readiness and healthy ownership at execution. Never wake for
@@ -367,7 +377,10 @@ remaining. Fresh local keyboard or pointer interaction, including Continue,
 resets it before expiry. Observe activity without recording typed content.
 Ignore background traffic, playback, polling, synthetic activity, stale input
 and remote actions. No setting or grace extension. Check expiry even during
-startup, failed login or stalls.
+startup, failed login or stalls. The isolated browser world reports only
+a fixed activity signal for fresh trusted key presses, pointer presses and
+wheel input. Auto-repeat and scripted events do not count. The local visit
+owns the deadline across login changes. Trusted Continue also renews it.
 
 Only a confirmed guided **Show on frame** commit for this visit triggers
 automatic exit on selection, even if the browser misses the HTTP response.
