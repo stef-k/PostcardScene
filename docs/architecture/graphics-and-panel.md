@@ -188,6 +188,8 @@ editing keys available. Launch requires a matching keyboard configuration
 and the pinned compositor peer. Verify the recorded exec PID, its private
 `-C` directory and the complete generated keyboard again before Chrome starts.
 The launcher owns that configuration for the compositor lifetime.
+Check the same peer and setup capabilities again before taking the hold.
+When a seat arrives late, repeat private profile checks before offering setup.
 The GTK layer covers startup until the supervised page is ready.
 
 Each visit gets a fresh private home, profile, cache and scratch directory

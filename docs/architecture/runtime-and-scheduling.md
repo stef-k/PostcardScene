@@ -371,7 +371,10 @@ generation. A failed peer probe invalidates the last output sample.
 Under a nonwaiting SQLite writer reservation, compare the schedule and
 override snapshot, reevaluate the current instant and order authorization
 with queued Sleep and settled panel intent. Retry on uncertainty or change.
-Browser I/O stays outside the reservation. Recheck before web navigation,
+The same reservation orders release of the login cover for the live visit.
+Browser I/O stays outside the reservation. After confirmed retirement a
+replacement playback peer needs a new ready sample, independent of setup
+input availability. Recheck before web navigation,
 prepared Canvas or utility clock reveal, video play and the final in-memory
 handback. Apply the same checks to fallback and deferred attempts.
 
