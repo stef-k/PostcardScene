@@ -14,13 +14,13 @@ class PreviewWorkers:
         self.owner = owner
         self.jobs = []
 
-    def submit(self, client, packet):
+    def submit(self, client, packet, reader):
         self.jobs = [job for job in self.jobs if job.active()]
         if len(self.jobs) >= 2:
             client.sendall(b'{"error":"busy"}')
             return
         duplicate = client.dup()
-        thread = PreviewJob(self.owner, duplicate, packet)
+        thread = PreviewJob(self.owner, duplicate, packet, reader)
         try:
             thread.start()
         except RuntimeError:
@@ -38,8 +38,9 @@ class PreviewWorkers:
 class PreviewJob(Thread):
     """Keep admission charged for a kernel-blocked reader even after SIGKILL."""
 
-    def __init__(self, owner, client, packet):
+    def __init__(self, owner, client, packet, reader):
         super().__init__(target=self._run, args=(client, packet), daemon=True)
+        self.reader = reader
         self.owner = owner
         self.pending = None
 
@@ -50,6 +51,8 @@ class PreviewJob(Thread):
         deadline = monotonic() + timeout
         while not self.owner._closed.is_set() and not self.owner.stop_event.is_set():
             ready = wait(peers, 0.1)
+            if self.authorized and not self.authorized():
+                raise ConnectionAbortedError
             if monotonic() >= deadline:
                 raise TimeoutError
             if ready:
@@ -76,7 +79,7 @@ class PreviewJob(Thread):
         with client:
             try:
                 parent, child = socket.socketpair(type=socket.SOCK_SEQPACKET)
-                with parent, child:
+                with parent, child, self.reader as self.authorized:
                     parent.settimeout(0.25)
                     process = get_context("spawn").Process(
                         target=read_video,
@@ -95,6 +98,8 @@ class PreviewJob(Thread):
                             process.join(0.4)
                         if process.is_alive():
                             self.pending = process
+                            if self.authorized:
+                                raise ChildProcessError
                         else:
                             process.close()
             except TimeoutError:

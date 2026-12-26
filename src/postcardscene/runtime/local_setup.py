@@ -160,6 +160,8 @@ class LocalSetup:
         machine.report("idle", "setup")
         try:
             visit.start()
+            if self.host.photos:
+                self.host.photos.visit = visit
             with self.mailbox:
                 self._offer = ControlOffer(setup=True)
                 self.player._set_admission("setup")
@@ -218,6 +220,8 @@ class LocalSetup:
             return
         self.host.controls.cover.set()
         drained = visit.retire()
+        if self.host.photos:
+            self.host.photos.visit = None
         try:
             self.browser.stop()
         except (OSError, ChromiumError):

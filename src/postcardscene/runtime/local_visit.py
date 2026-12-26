@@ -2,6 +2,8 @@
 
 import secrets
 import select
+import socket
+from contextlib import contextmanager
 from threading import Lock
 from time import monotonic
 
@@ -27,6 +29,8 @@ class LocalVisit(PrivateListener):
         self.outcome = None
         self._show = None
         self._clients = set()
+        self._media = {}
+        self._readers = 0
         self._lock = Lock()
         self._admitting = False
 
@@ -57,7 +61,53 @@ class LocalVisit(PrivateListener):
             secure=origin.startswith("https://"),
         )
 
+    @contextmanager
+    def reader(self, token):
+        """Fence queued opens and keep retirement pending through reader cleanup."""
+
+        def authorized():
+            with self._lock:
+                return (
+                    self._admitting
+                    and token in self._media.values()
+                    and monotonic() < self.deadline
+                )
+
+        with self._lock:
+            if not self._admitting or token not in self._media.values():
+                raise ConnectionAbortedError
+            self._readers += 1
+        retired = True
+        try:
+            yield authorized
+        except ChildProcessError:
+            # An unkillable child still owns admission. Fail stopped.
+            retired = False
+            self.stop_event.set()
+            raise
+        finally:
+            if retired:
+                with self._lock:
+                    self._readers -= 1
+
     def drained(self):
+        with self._lock:
+            if self._admitting and self._media:
+                return False
+            # SHUT_WR signals cancellation. EOF acknowledges web teardown,
+            # including a Waitress writer blocked above its high watermark.
+            for peer in list(self._media):
+                try:
+                    if peer.recv(1):
+                        return False
+                except BlockingIOError:
+                    return False
+                except OSError:
+                    pass
+                self._media.pop(peer)
+                peer.close()
+            if self._readers:
+                return False
         # Also required on restart. A dead socket invalidates queued writers,
         # but an earlier final authorization can still own SQLite's writer.
         try:
@@ -80,7 +130,13 @@ class LocalVisit(PrivateListener):
             self.outcome = "unknown"
             self._show = None
         for client in self._clients:
-            client.close()
+            if client in self._media:
+                try:
+                    client.shutdown(socket.SHUT_WR)
+                except OSError:
+                    client.close()
+            else:
+                client.close()
         self._clients.clear()
 
     def retire(self):
@@ -112,7 +168,7 @@ class LocalVisit(PrivateListener):
             if now >= self.deadline or (self._show and now >= self._show_until):
                 self._revoke()
             for peer in clients:
-                if peer.fileno() in ready:
+                if peer in self._clients and peer.fileno() in ready:
                     self._message(peer)
         if self._listener.fileno() in ready:
             peer, _ = self._listener.accept()
@@ -142,7 +198,15 @@ class LocalVisit(PrivateListener):
         # One outstanding guided selection. Disconnect after admission is
         # ambiguous even if a different selection is now visible in SQLite.
         try:
-            packet = peer.recv(16)
+            packet = peer.recv(32)
+            if (
+                packet.startswith(b"media")
+                and len(packet) == 21
+                and peer not in self._media
+            ):
+                self._media[peer] = packet[5:]
+                peer.sendall(b"ok")
+                return
             if packet == b"show" and self._show is None:
                 self._show = peer
                 self._show_until = monotonic() + SHOW_TIMEOUT
@@ -161,5 +225,6 @@ class LocalVisit(PrivateListener):
         if peer is self._show or self.outcome == "committed":
             self._revoke()
         else:
+            self._media.pop(peer, None)
             self._clients.remove(peer)
             peer.close()

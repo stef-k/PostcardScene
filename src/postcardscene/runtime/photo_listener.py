@@ -2,10 +2,16 @@
 
 import json
 import socket
+from contextlib import nullcontext
 from multiprocessing import get_context
 from time import monotonic
 
-from postcardscene.photo_client import REPLY_LIMIT, REQUEST_LIMIT, SOCKET_PATH
+from postcardscene.photo_client import (
+    LOCAL_MEDIA,
+    REPLY_LIMIT,
+    REQUEST_LIMIT,
+    SOCKET_PATH,
+)
 from postcardscene.preview_reader import PREFIX
 from postcardscene.runtime.preview_workers import PreviewWorkers
 from postcardscene.runtime.private_listener import PrivateListener
@@ -38,6 +44,7 @@ class PhotoListener(PrivateListener):
         path = panel.path.with_name("photos.sock") if panel else SOCKET_PATH
         super().__init__(stop_event, path, name="photo-setup", directory_owner=panel)
         self.policy = policy
+        self.visit = None
         self.child = None
         self.previews = PreviewWorkers(self)
 
@@ -59,19 +66,27 @@ class PhotoListener(PrivateListener):
         try:
             if not self._authorized(client):
                 return
-            packet = client.recv(REQUEST_LIMIT + 1)
+            packet = client.recv(REQUEST_LIMIT + len(LOCAL_MEDIA) + 17)
+            reader = nullcontext(None)
+            if packet.startswith(LOCAL_MEDIA):
+                visit = self.visit
+                if visit is None:
+                    return
+                offset = len(LOCAL_MEDIA)
+                reader = visit.reader(packet[offset : offset + 16])
+                packet = packet[offset + 16 :]
             if not packet or len(packet) > REQUEST_LIMIT:
                 return
             if packet.startswith(PREFIX):
-                self.previews.submit(client, packet[len(PREFIX) :])
+                self.previews.submit(client, packet[len(PREFIX) :], reader)
                 return
             parent, child = socket.socketpair(type=socket.SOCK_SEQPACKET)
-            with parent, child:
-                self._sample(client, parent, child, packet)
+            with parent, child, reader as authorized:
+                self._sample(client, parent, child, packet, authorized)
         except (OSError, RuntimeError):
             return
 
-    def _sample(self, client, parent, child, packet):
+    def _sample(self, client, parent, child, packet, authorized):
         if self.child is not None and self.child.is_alive():
             client.sendall(b'{"error":"runtime"}')
             return
@@ -85,11 +100,11 @@ class PhotoListener(PrivateListener):
         try:
             parent.settimeout(0.1)
             for _ in range(MAX_PACKETS):
-                if monotonic() >= deadline:
+                if (authorized and not authorized()) or monotonic() >= deadline:
                     client.sendall(b'{"error":"timeout"}')
                     break
                 parent.sendall(packet)
-                reply = self._reply(parent, deadline)
+                reply = self._reply(parent, deadline, authorized)
                 client.sendall(reply)
                 if json.loads(reply).get("error") not in (None, "no_picks"):
                     break
@@ -104,16 +119,18 @@ class PhotoListener(PrivateListener):
             if process.is_alive():
                 process.kill()
                 process.join(0.4)
+                if authorized and process.is_alive():
+                    raise ChildProcessError
 
-    def _reply(self, parent, deadline):
+    def _reply(self, parent, deadline, authorized):
         while not self.stop_event.is_set() and not self._closed.is_set():
-            if monotonic() >= deadline:
+            if (authorized and not authorized()) or monotonic() >= deadline:
                 return b'{"error":"timeout"}'
             try:
                 reply = parent.recv(REPLY_LIMIT)
             except TimeoutError:
                 continue
-            if monotonic() >= deadline:
+            if (authorized and not authorized()) or monotonic() >= deadline:
                 return b'{"error":"timeout"}'
             return reply or b'{"error":"runtime"}'
         return b'{"error":"runtime"}'

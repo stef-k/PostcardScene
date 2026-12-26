@@ -300,6 +300,7 @@ def test_control_origin(local):
 @pytest.mark.parametrize("loss", ["before", "after", "none", "rollback", "timeout"])
 def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
     app, client, _, visit = local
+    listener.visit = visit
     db = visit.database
     direct(catalog)
     path = f"/local/presentations/{shared[0]}"
@@ -324,6 +325,8 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
             "commit",
         )
         def suspend(conn):
+            if not conn.get_execution_options().get("sqlite_write"):
+                return
             wait_for(lambda: visit.outcome == "unknown")
             assert not visit.retire()
 
@@ -338,6 +341,8 @@ def test_guided_outcome(local, catalog, shared, listener, monkeypatch, loss):
             "commit",
         )
         def disconnect(conn):
+            if not conn.get_execution_options().get("sqlite_write"):
+                return
             request.environ[LEASE].peer.close()
             raise SQLAlchemyError()
 
@@ -375,5 +380,7 @@ def test_single_window_recovery(local):
     assert 'href="/local/login"' in editor.text
     assert 'src="/local/static/photo-editor.js"' in editor.text
     other = remote.get(editor.request.path.removeprefix("/local"))
-    assert 'target="_blank"' in other.text and "Return to presentation" not in other.text
+    assert (
+        'target="_blank"' in other.text and "Return to presentation" not in other.text
+    )
     assert visit.live

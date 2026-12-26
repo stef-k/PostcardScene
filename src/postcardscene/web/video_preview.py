@@ -2,10 +2,11 @@
 
 import json
 import re
+import socket
 from collections import OrderedDict
 from contextlib import ExitStack
 from secrets import token_urlsafe
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Event, Lock, Thread
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
@@ -15,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene.draft_snapshot import TOKEN
 from postcardscene.persistence import DatabaseError
-from postcardscene.photo_client import REQUEST_LIMIT, PhotoClient
+from postcardscene.photo_client import REQUEST_LIMIT, PhotoClient, media_request
 from postcardscene.preview_reader import BLOCK, PREFIX, PULL
 from postcardscene.web.photo_editor import (
     NetworkReserved,
@@ -89,7 +90,38 @@ def _pull(client, start, end):
     return data[1:]
 
 
-def _body(client, first, start, end, resources, check):
+def _watch_delivery(visit, channel, done):
+    # Waitress can block inside write_soon indefinitely. Interrupt only this
+    # channel, leaving buffer disposal and request cleanup to its event loop.
+    while not done.wait(0.1):
+        try:
+            visit.check_media()
+        except (OSError, DatabaseError, SQLAlchemyError):
+            if not done.is_set():
+                try:
+                    channel.socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            return
+
+
+def _monitor(visit, resources):
+    # The pinned Waitress server supplies a bound method for each channel.
+    channel = getattr(
+        request.environ.get("waitress.client_disconnected"), "__self__", None
+    )
+    if channel is None or not hasattr(channel, "socket"):
+        raise OSError
+    done = Event()
+    watcher = Thread(target=_watch_delivery, args=(visit, channel, done), daemon=True)
+    watcher.start()
+    resources.callback(watcher.join)
+    resources.callback(done.set)
+    visit.streaming = True
+    return channel
+
+
+def _body(client, first, start, end, resources, check, channel):
     try:
         check()
         yield first
@@ -100,6 +132,9 @@ def _body(client, first, start, end, resources, check):
             start += len(data)
             check()
             yield data
+        # The final blocks can still be queued below the high watermark.
+        while channel and channel.connected and channel.total_outbufs_len:
+            sleep(0.025)
     except (OSError, ValueError, DatabaseError, SQLAlchemyError):
         # Headers are committed. Waitress closes a short Content-Length response.
         return
@@ -128,7 +163,8 @@ def _response(client, size, name, resources, check):
     if request.method == "GET" and end > start:
         first = _pull(client, start, end)
         check()
-        body = _body(client, first, start, end, resources, check)
+        channel = _monitor(client.visit, resources) if client.visit else None
+        body = _body(client, first, start, end, resources, check, channel)
     return Response(
         body,
         206 if header else 200,
@@ -138,7 +174,8 @@ def _response(client, size, name, resources, check):
 
 
 def _owner():
-    return current_user.id, session.get("csrf_token")
+    visit = media_request.get()
+    return current_user.id, session.get("csrf_token"), visit.binding if visit else None
 
 
 def _open_preview(client, packet):
@@ -167,6 +204,8 @@ def _request(choice, draft_id, identity=None):
         # Streaming outlives Flask's request context. Recheck in a short
         # snapshot, never holding SQLite across IPC or a WSGI yield.
         nonlocal draft
+        if client.visit:
+            client.visit.check_media()
         with book.database.transaction() as session:
             draft = book.current(session, draft_id, draft)
             check_location(session, draft, kind, path)
