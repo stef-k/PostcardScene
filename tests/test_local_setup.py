@@ -1,6 +1,6 @@
 """Drive the internal hold on the real host, schedule, SQLite and playback owner."""
 
-from threading import Event, Thread
+from threading import Event, Thread, current_thread
 
 import pytest
 from test_runtime_schedule import (
@@ -94,6 +94,9 @@ def test_return_preserves_pause_dwell_and_rejects_stale_input(setup):
     player = host.playback_worker
     assert player.submit("pause").result(2) == Outcome.OK
     paused = player.status
+    machine = player._machine
+    held, history = machine.current, machine.planner.history
+    remaining, since = machine.remaining, machine.static.exposure.since
     entry = confirm(host, local, TrustedAction.SETUP)
     assert admin.open.wait(2)
     assert player.submit("next").result(2) == Outcome.REJECTED
@@ -102,6 +105,8 @@ def test_return_preserves_pause_dwell_and_rejects_stale_input(setup):
     assert admin.closed.wait(2)
     wait_for(lambda: player.status.state == "paused")
     assert player.status == paused
+    assert machine.current is held and machine.planner.history == history
+    assert (machine.remaining, machine.static.exposure.since) == (remaining, since)
     local.confirm(TrustedAction.SETUP, *entry)
     assert local.offer() is not entry[0] and not local.held
 
@@ -155,7 +160,9 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
     assert not local.held and not admin.visit.live
 
 
-def test_outstanding_writer_and_readiness_loss_keep_output_blank(setup, monkeypatch):
+def test_outstanding_writer_and_readiness_loss_keep_output_blank(
+    setup, managed_configuration, monkeypatch
+):
     host, local, admin = setup
     confirm(host, local, TrustedAction.SETUP)
     assert admin.open.wait(2)
@@ -179,7 +186,23 @@ def test_outstanding_writer_and_readiness_loss_keep_output_blank(setup, monkeypa
     assert lost.wait(2)
     assert local.held and not admin.web.url
     monkeypatch.setattr(panel, "while_active", release)
+    # Even a ready monitor sample can outlive the compositor.
+    session, available = managed_configuration
+    inspect = type(session).inspect
+    checked = Event()
+
+    def observe(session):
+        result = inspect(session)
+        if current_thread() is host.playback_worker.thread and not result.available:
+            checked.set()
+        return result
+
+    available.clear()
+    monkeypatch.setattr(type(session), "inspect", observe)
     monitor.status = ready
+    assert checked.wait(2)
+    assert local.held and not admin.web.url
+    available.set()
     wait_for(lambda: host.playback_worker.status.state == "playing")
 
 

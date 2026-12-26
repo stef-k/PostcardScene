@@ -47,6 +47,13 @@ class LocalSetup:
             panel.state == "ready" and panel.operating_active and self._active_output()
         )
 
+    def _can_handover(self):
+        # The monitor may still advertise the last good sample after labwc exits.
+        return (
+            self.host.output_monitor.session.inspect().available
+            and self.host.schedule_worker.active_now()
+        )
+
     def _active_output(self):
         output = self.host.output_monitor.status
         return (
@@ -115,7 +122,7 @@ class LocalSetup:
         if self.held:
             self._reconcile()
             return True
-        active = self.host.schedule_worker.active_now()
+        active = self._can_handover()
         with self.mailbox:
             if (
                 self._claim() != TrustedAction.SETUP
@@ -147,10 +154,10 @@ class LocalSetup:
             while not controls.covered.wait(0.025):
                 if self._cancelled() or monotonic() >= end:
                     return
-            if self._cancelled() or not self.host.schedule_worker.active_now():
+            if self._cancelled() or not self._can_handover():
                 return
             self.browser.start(visit, self._cancelled)
-            if self._cancelled() or not self.host.schedule_worker.active_now():
+            if self._cancelled() or not self._can_handover():
                 return
             controls.cover.clear()
             while not self._cancelled():
@@ -216,7 +223,7 @@ class LocalSetup:
         try:
             machine.configuration()
             machine.discard_stale_epoch()
-            active = self.host.schedule_worker.active_now()
+            active = self._can_handover()
         except (DatabaseError, SQLAlchemyError):
             active = False
         with self.mailbox:
