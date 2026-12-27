@@ -122,6 +122,26 @@ def test_failed_logout_keeps_sessions_until_successful_retry(app, failure):
     assert client.get("/").status_code == other.get("/settings").status_code == 302
 
 
+def test_create_admin_corrects_only_invalid_fields(tmp_path):
+    app = create_app({"TESTING": True, "DATABASE_PATH": tmp_path / "state.sqlite3"})
+    runner = app.test_cli_runner()
+    assert runner.invoke(args=["db", "upgrade"]).exit_code == 0
+    result = runner.invoke(
+        args=["auth", "create-admin"],
+        input=f" admin\nadmin\nshort\n{PASSWORD}\nwrong\n{PASSWORD}\n{PASSWORD}\n",
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.index("Ubuntu") < result.output.index("Username:")
+    assert result.output.index("1–64") < result.output.index("Username:")
+    assert result.output.index("12–128") < result.output.index("Password:")
+    assert result.output.count("Username:") == 2
+    assert result.output.count("Password:") == 3
+    assert result.output.count("Confirm password:") == 2
+    assert "do not match" in result.output
+    assert all(value not in result.output for value in (PASSWORD, "short", "wrong"))
+    assert login(app.test_client()).status_code == 302
+
+
 def test_restart_reset_hashing_and_bootstrap_refusal(app):
     client = app.test_client()
     login(client)
