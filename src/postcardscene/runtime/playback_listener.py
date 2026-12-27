@@ -18,6 +18,11 @@ def _sample(status, schedule):
     if status.state in ("playing", "paused"):
         if status.kind is None:
             code = "paused_saver" if status.paused else "saver"
+        elif status.kind == "video" and (
+            status.video is None or not status.video.active or status.video.ended
+        ):
+            # A Pause or Resume can observe EOF before the next video poll.
+            code = "unavailable"
         elif re.fullmatch("[0-9a-f]{64}", status.sequence_instance or ""):
             code = f"{status.state} {status.sequence_instance}"
         else:

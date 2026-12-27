@@ -20,7 +20,7 @@ STATES = {
     "sleep": "Sleep",
     "idle": "Idle",
     "loading": "Loading",
-    "setup": "On hold for local setup",
+    "setup": "Playback on hold",
     "waiting": "Waiting for schedule or display",
     "saver": "Screensaver",
     "paused_saver": "Screensaver · Paused",
@@ -43,6 +43,7 @@ def _outage(session, active):
         .join(MediaCatalogState, MediaCatalogState.source_id == source.id)
         .where(
             member.sequence_id == active,
+            source.enabled,
             MediaCatalogState.last_result.in_(("unavailable", "error")),
         )
         .order_by(member.position, placement.position)

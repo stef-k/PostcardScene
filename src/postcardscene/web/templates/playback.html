@@ -30,7 +30,7 @@
       {% elif sample.code == 'sleep' %}
         <p>Playback is on hold. Check active hours and temporary overrides in <a href="{{ url_for('schedule.index') }}">Schedule</a>.</p>
       {% elif sample.code == 'setup' %}
-        <p>Choose Return to presentation on the appliance to leave setup.</p>
+        <p>If setup is open on the appliance, choose Return to presentation. If you already left setup, check Schedule and Display status while playback resumes.</p>
       {% elif sample.code in ('paused', 'paused_saver') %}
         <p>Use the controls on the appliance to resume playback.</p>
       {% elif sample.code == 'waiting' %}

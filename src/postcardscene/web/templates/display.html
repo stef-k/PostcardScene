@@ -32,7 +32,7 @@
           <p data-mode="cec">HDMI-CEC asks the TV to enter standby and wake. Some TVs ignore standby or report On while asleep.</p>
           <p data-mode="ddc">DDC/CI asks a compatible monitor to sleep or wake directly. It needs power control and readback over VCP D6.</p>
           <p data-mode="signal">HDMI signal only disables the output. The display may stay on or fail to wake when the signal returns.</p>
-          <p data-mode="signal_cec">HDMI signal + CEC wake is an opt-in option for TVs that ignore standby. Sleep removes the signal. Only the TV knows whether or when it enters standby. Wake restores HDMI and requires managed CEC. After a restart, playback may need a new Sleep then Active cycle.</p>
+          <p data-mode="signal_cec">HDMI signal + CEC wake is optional. Use it if your TV ignores standby. Sleep removes the signal. The TV decides whether and when to enter standby. Wake restores HDMI and requires managed CEC. After a restart, playback may need a new Sleep then Active cycle.</p>
         </div>
         {% if local_setup %}See remote administration for display compatibility and wake troubleshooting.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/display.md#troubleshoot-panel-status" rel="noreferrer">Check display compatibility and troubleshoot wake</a>{% endif %}
       </fieldset>
