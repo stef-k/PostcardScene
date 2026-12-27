@@ -7,10 +7,12 @@ from time import monotonic_ns
 from types import SimpleNamespace
 
 import pytest
+from test_canvas_video_browser import browser as browser
+from test_canvas_video_browser import composition, wait_for
 from test_playback_worker import Harness
 from test_scene_presenter import rendering as rendering
 from test_scene_presenter import scene
-from test_static_canvas import single_image
+from test_static_canvas import evaluate, single_image
 
 from postcardscene import domain, playback_client
 from postcardscene.catalog import MediaCatalogState
@@ -222,3 +224,39 @@ def test_expired_photo_withdrawn_before_utility_ready(
     observed = playback_client.read_status()
     assert observed.code == ("paused_saver" if paused else "saver")
     assert observed.instance is None
+
+
+def test_timed_video_withdrawn_before_revalidating_replacement(listener):
+    video = Harness("video", override=1)
+    listener.player = video
+    video.tick()
+    assert playback_client.read_status().code == "playing"
+    revalidate = video.planner.revalidate
+
+    def after_clear(step):
+        observed = playback_client.read_status()
+        assert observed.code == "loading" and observed.instance is None
+        return revalidate(step)
+
+    video.planner.revalidate = after_clear
+    video.tick(1)
+    assert video.status.membership_id == 2
+
+
+def test_seek_discovering_eof_retires_playback_without_claiming_success(
+    listener, catalog, browser
+):
+    controller, surfaces, _ = browser
+    db, policy, _ = composition(catalog, media="video")
+    worker = PlaybackWorker.for_surfaces(db, policy, surfaces, Event())
+    listener.player = worker
+    state = worker._machine
+    state.tick(lambda: False)
+    assert playback_client.read_status().code == "playing"
+    # Drive the worker synchronously so the seek observes EOF before a poll.
+    wait_for(lambda: evaluate(controller, "document.querySelector('video').ended"), 8)
+    assert state.command("seek_relative", 1, lambda: False) == "unavailable"
+    assert surfaces.active == "none"
+    observed = playback_client.read_status()
+    assert observed.code == "unavailable" and observed.instance is None
+    assert worker.control_snapshot()[1] is None

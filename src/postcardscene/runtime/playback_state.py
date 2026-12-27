@@ -302,6 +302,8 @@ class PlaybackState:
         return self.present(cancelled)
 
     def present(self, cancelled):
+        # The prior surface is already clear, even if revalidation blocks.
+        self.report("presenting", "loading")
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         result = self.planner.revalidate(self.current)
@@ -318,7 +320,6 @@ class PlaybackState:
                 self.current.kind != "video" or self.paused
             ):
                 raise PresentationError(Outcome.UNAVAILABLE)
-        self.report("presenting", "loading")
         try:
             presented = self.presenter.show(
                 self.current,
@@ -551,6 +552,9 @@ class PlaybackState:
             raise
         before = self.content.frame_seconds
         self.accept_content(content)
+        if self.content.ended:
+            self.report()
+            return Outcome.UNAVAILABLE
         if (
             self.static
             and self.paused
