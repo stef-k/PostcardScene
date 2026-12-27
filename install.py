@@ -15,7 +15,7 @@ from pathlib import Path
 # Reviewed #138/#139 input pins, checked against source by release-input validation.
 # These are installer inputs, not a release manifest or published-bundle schema.
 INPUT_HASHES = {
-    "install_lifecycle.py": "5b64d527c4636c2e1c832053c6b0f373565478e86238220e3eb866faa6cc1a06",
+    "install_lifecycle.py": "cdd03e8a928c17aaf9f4e09e21ae5d2cc5568e96b5079cbd02e06b051f41c94a",
     "install_inputs.py": "b9238f3ad67e1a7b9825f07ae2aa303ac5c432432b547f0990daec0c4b293a8b",
     "install_services.py": "242374f2d91d18a25998e7cf9001351537a56b76902869dd600bbc95ffd47568",
     "install_host.py": "785cf7e5e809d662da52571d21edc763cd995d08ab356a4ee7eaffbd4ad6fb48",

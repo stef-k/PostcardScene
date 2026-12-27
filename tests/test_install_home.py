@@ -1,8 +1,11 @@
 """Root-owned home publication and recovery without adopting foreign authority."""
 
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -106,9 +109,6 @@ def test_existing_managed_home_keeps_legacy_data_with_fresh_chrome_profiles(
 
 @pytest.fixture
 def installed_layout(managed, monkeypatch, tmp_path, bundle):
-    import sqlite3
-    from contextlib import closing
-
     update, target, current, pf = managed
     host = update.host
     lifecycle = sys.modules["postcardscene_install_lifecycle"]
@@ -186,6 +186,46 @@ def installed_layout(managed, monkeypatch, tmp_path, bundle):
     return installer.Installation(bundle, run), current, external, legacy, approval
 
 
+def test_interrupted_purge_blocks_reinstall_and_preserves_uncheckpointed_wal(
+    installed_layout, monkeypatch
+):
+    operation, *_ = installed_layout
+    host = sys.modules["postcardscene_install_host"]
+    # Exit without closing SQLite so the committed change lives only in the WAL.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os, sqlite3, sys; db = sqlite3.connect(sys.argv[1]); "
+            "db.execute('PRAGMA user_version=21'); os._exit(0)",
+            host.DATABASE,
+        ],
+        check=True,
+    )
+    wal = Path(str(host.DATABASE) + "-wal")
+    assert wal.stat().st_size > 0
+    unlink = Path.unlink
+
+    def interrupt(path, **kwargs):
+        if path == host.DATABASE:
+            raise OSError("interrupted database deletion")
+        unlink(path, **kwargs)
+
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    monkeypatch.setattr(Path, "unlink", interrupt)
+    with pytest.raises(OSError, match="interrupted database deletion"):
+        operation.remove(purge=True)
+    assert host.DATABASE.exists() and host.KEY.exists()
+    assert not (host.ROOT / "retained-accounts").exists()
+    monkeypatch.setattr(
+        host, "stage_payload", lambda *a: pytest.fail("reinstall admitted")
+    )
+    with pytest.raises(installer.InstallError, match="manual_reconciliation_required"):
+        operation.install()
+    with closing(sqlite3.connect(host.DATABASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (21,)
+
+
 def test_complete_removal_and_fresh_install_keep_external_data(
     installed_layout, monkeypatch
 ):
@@ -222,6 +262,15 @@ def test_complete_removal_and_fresh_install_keep_external_data(
         operation.remove(purge=True)
     assert residue.exists() and current.exists() and (host.ROOT / "venv").is_symlink()
     residue.unlink()
+    cache = home.HOME / home.COMMON / "trusted_image/cache"
+    cache.mkdir(mode=0o700)
+    (cache / "fontconfig").mkdir()
+    (cache / "dconf").mkdir()
+    cache.chmod(0o775)
+    with pytest.raises(installer.InstallError, match="managed_authority_invalid"):
+        operation.remove(purge=True)
+    assert current.exists()
+    cache.chmod(0o755)
     operation.remove(purge=True)
     assert operation.phase == "purged"
     assert not any(

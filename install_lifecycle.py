@@ -12,6 +12,7 @@ import postcardscene_install_host as host
 import postcardscene_install_inputs as inputs
 import postcardscene_install_update as update
 from postcardscene_install_services import InstallError, service_state
+from postcardscene_install_update_assets import sync
 from postcardscene_install_update_database import verified_revision
 from postcardscene_install_update_recovery import mutation_lock
 
@@ -213,7 +214,15 @@ def check_profiles(chrome, runtime, shared):
         for name in ("config", "cache"):
             path = context / name
             if os.path.lexists(path):
-                host.metadata(path, runtime, shared, 0o700, stat.S_ISDIR)
+                # Chrome can create its XDG cache as 0755 inside the private context.
+                mode = 0o700
+                if (
+                    chrome == home.HOME / home.COMMON
+                    and name == "cache"
+                    and stat.S_IMODE(path.lstat().st_mode) == 0o755
+                ):
+                    mode = 0o755
+                host.metadata(path, runtime, shared, mode, stat.S_ISDIR)
         links.update(
             context / "profile" / name
             for name in ("SingletonCookie", "SingletonLock", "SingletonSocket")
@@ -289,11 +298,16 @@ def purge(version, wheel_name, wheel, preflight, run):
 
 
 def erase_state(lock, record, profiles):
+    # Revoke preserved reinstall durably before erasing any application data.
+    pending = host.MARKER.rename(host.ROOT / "purge-in-progress")
+    sync(host.ROOT)
     for profile in profiles:
         shutil.rmtree(profile)
+    # A surviving main file must never lose its committed WAL transactions.
+    host.DATABASE.unlink()
+    sync(host.DATABASE.parent)
     for suffix in ("-shm", "-wal"):
         Path(str(host.DATABASE) + suffix).unlink(missing_ok=True)
-    host.DATABASE.unlink()
     host.DATABASE.parent.rmdir()
     CONFIG.unlink()
     if not any(CONFIG.parent.iterdir()):
@@ -301,5 +315,6 @@ def erase_state(lock, record, profiles):
     host.KEY.unlink()
     lock.unlink()
     host.KEY.parent.rmdir()
-    host.MARKER.unlink()
     host.write_new(host.ROOT / "retained-accounts", record, 0o600)
+    pending.unlink()
+    sync(host.ROOT)
