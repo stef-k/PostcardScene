@@ -273,19 +273,33 @@ For [Overview](control-plane-and-security.md#playback-observations-240), only a
 ready presentation supplies its immutable Sequence instance. Date that evidence
 with the local monotonic clock on content acceptance, including video polls and
 static browser checks. A socket read or an unchanged dwell report cannot renew it.
-Omit identity during loading, setup, idle, suppression and screensaver use,
-even with a held step or Pause. During suppression use the schedule sample.
+Omit identity during loading, setup, idle, suppression and screensaver use.
+During suppression use the schedule sample.
 Only a ready Sleep decision with matching desired and applied state confirms
 Sleep. Startup and unsettled wake remain unconfirmed. Thirty seconds allows
 two normal schedule intervals before expiry. This makes no physical display claim.
 
 The controls owner gets that snapshot, the opaque video generation and the
-private input scope together.
+private input scope together. Once the playback worker establishes that a
+presentation has retired during ordinary progression, replacement, fallback,
+setup or suppression, it withdraws that presentation's observed Sequence
+instance and media-specific capabilities before further blocking work. The
+published snapshot and video ticket must agree. A retired video has no valid
+ticket, even if the snapshot reports EOF. A held step, a retained decoded
+frame or logical Pause alone cannot establish live playback.
+
+On final shutdown, the stop request closes input admission immediately.
+The `stopping` snapshot may temporarily retain the previous identity,
+media-specific capabilities and ticket, but it cannot authorize commands
+or confirm playback. The final `stopped` snapshot clears all three.
+
 Capability-dependent commands carry the same generation through mailbox admission
 and execution. Replacing the video invalidates the ticket even when replaying
 the same catalog identity. Ordinary transport stays independent of media
 generations, subject to the [#115 local admission boundary](#local-action-admission)
-across saver, suppression and stop transitions.
+across saver, suppression and stop transitions. [Local setup](#local-setup-hold-239)
+retains its own admission rules.
+
 Unexpected thread failure or uncertain cleanup sets a fixed `failure` and the shared
 host stop event; no replacement content starts after authority loss. The owner must
 call `join()` when that event wakes: join cancels/wakes the operation or dwell wait,

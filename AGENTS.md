@@ -52,6 +52,28 @@ issue number
 
 Issue number by itself is never scheduling authority. A cross-epic dependency can make a later-listed epic or child runnable before an earlier-listed epic is complete; dependency readiness wins. Do not skip an earlier ready item merely for convenience.
 
+### Implementation and correction
+
+Keep routine single-owner changes lightweight. For shared state, lifecycle
+transitions, durable identity, concurrency, cancellation, recovery or authority
+across subsystems, use the existing implementation plan to identify the invariant
+and its authoritative owner before coding. Trace which events establish,
+preserve, replace or revoke it, who consumes the state, where actions are
+admitted and which intermediate states could expose incorrect behavior.
+No separate planning document is needed.
+
+Have an independent reviewer challenge the design before implementation
+when introducing a new authority boundary, a novel ordering mechanism or
+an irreversible change to durable state, or when a cross-subsystem decision
+remains unresolved. Routine changes need no additional design reviewer.
+
+For a material defect, reproduce the failure and identify the violated
+invariant and root cause. Inspect related reachable paths that establish,
+consume or revoke the same state. Assess how the proposed fix affects
+compatibility, capacity, ordering, recovery and availability. Implement and
+validate the smallest complete correction across those paths. Keep unrelated
+refactoring out of scope.
+
 ### Parallel and blocked work
 
 Parallel work is allowed only when the graph makes it independent. If a branch is blocked by unavailable physical hardware, an external prerequisite, or another genuine evidence dependency:
@@ -340,6 +362,17 @@ guide rather than creating one-topic files.
 Before a public distributable release, include the project license and required third-party notices/attributions. Hardware/support claims must distinguish physically tested evidence from intended but unverified configurations.
 
 ## Project validation targets
+
+Verify relevant intermediate states as well as final outcomes. Prefer
+deterministic barriers and assertions about observable behavior. Focus each
+correction cycle on the risks of the change. Reuse applicable independent
+evidence for unchanged behavior, recording its original revision, why it
+still applies and its limitations.
+
+Distinguish acceptance of a correction from acceptance of the full feature.
+Assess inherited behavior against the applicable contract and reachable
+consequences regardless of when it was introduced. All required independent
+reviews, acceptance checks and release gates still apply.
 
 In addition to the globally supplied testing/review workflow, select the relevant product-specific validation seams below according to the changed behavior and actual risk. These are validation areas, not a mandatory per-change checklist or a requirement for separate tests at every layer. Prefer existing behavioral coverage and representative integrated evidence.
 
