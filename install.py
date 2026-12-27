@@ -15,10 +15,10 @@ from pathlib import Path
 # Reviewed #138/#139 input pins, checked against source by release-input validation.
 # These are installer inputs, not a release manifest or published-bundle schema.
 INPUT_HASHES = {
-    "install_lifecycle.py": "ed8dd76b54bd11ba8c17a93df7ddab4d93a1150144bc348fe4113c16d454f6a1",
+    "install_lifecycle.py": "a1fc4e72a78a42349134c21b0ebe8bd2b02a7059a67a4e326f7e4d11c6377ad0",
     "install_inputs.py": "b9238f3ad67e1a7b9825f07ae2aa303ac5c432432b547f0990daec0c4b293a8b",
-    "install_services.py": "0974c2f102098dfcb5a6ab1a71d18930bd1b28bb02f4eab8e62e7065a2245ee8",
-    "install_host.py": "60338f72a999396a95461de0b501c0f80f9b25d9c0650d9f6d08cdf4dbea9313",
+    "install_services.py": "242374f2d91d18a25998e7cf9001351537a56b76902869dd600bbc95ffd47568",
+    "install_host.py": "e5a3cde1d623770c61481a82c9f5c169a52e797a8f3f4f6dd89403c6c8bf9680",
     "install_home.py": "97b020ab11965d82b46b8fd17195afd6f89dbbb8bd59be955bed2fcd2999187e",
     "install_chrome.py": "e1985c09ca9b5b10f56351698f45441196cf4980a0cd547aa659491dbb2bd888",
     "install_preflight.py": "8e15e463c30ab4a6f6daedb2ac1ff504d3772b74122aad201617b554673498d8",
@@ -26,7 +26,7 @@ INPUT_HASHES = {
     "install_update.py": "9eab292d1145ff167347d893d75a2e7903336f53aa7e032af26be5ee4d37d0a2",
     "runtime-requirements.txt": "b80898c7ee79fd9c3c57051cafdaf354cd8edca1f480963003bcf713afd79fee",
     "install_update_recovery.py": "9f73ea1c7af10b1c9c7c87fe0c46fb0b0bcdc23ccc11c6f6ada20e7d26577743",
-    "install_update_database.py": "6a165ead4c9911578be1d297d29aae8cfc7139287659197d1abfc4410cd9bc3a",
+    "install_update_database.py": "01db5a25f8a7f9f8c86ca7bbc11671b99218142316966706ef6f28546e418956",
     "install_update_transaction.py": "0424baf5491f6f76147de1b0c40d8460f545fac579f1d3abaf37cb4dbba9cf2e",
     "install_update_assets.py": "073f31cd9c404f5f9749eeb4583cc76425685df949b1625a109e690e80646a6c",
     "install_update_finish.py": "c5c051c3eae172ec55418722a34ab1277a5fa2ce248472310506fa10fc9b25cc",
@@ -160,31 +160,36 @@ class Installation:
             self.run = self.host.command
         try:
             self._install(*validated)
-        except self.host.InstallError as error:
+        except (self.host.InstallError, validated[-2].Rejected) as error:
             raise InstallError(str(error)) from None
 
     def _install(self, version, wheel_name, wheel, requirements, preflight, host):
         state = host.classify(version, wheel, preflight)
-        if state == "partial_or_unknown" and os.path.lexists(
-            host.ROOT / "pending-admin"
-        ):
-            if os.geteuid() != 0 or not sys.stdin.isatty():
-                raise InstallError("root_interactive_terminal_required")
-            return self._administrator(version, wheel, preflight, resume=True)
-        if state not in ("clean", "removed_preserved"):
-            raise InstallError("partial_or_unknown_manual_reconciliation_required")
         if state == "removed_preserved":
             return self._reinstall(
                 version, wheel_name, wheel, requirements, preflight, host
             )
-        result = preflight.preflight()
+        lifecycle = sys.modules["postcardscene_install_lifecycle"]
+        if state == "partial_or_unknown" and os.path.lexists(
+            host.ROOT / "pending-admin"
+        ):
+            self._require_terminal()
+            return self._administrator(version, wheel, preflight, resume=True)
+        if state != "clean":
+            if state != "partial_or_unknown" or not os.path.lexists(
+                host.ROOT / "retained-accounts"
+            ):
+                raise InstallError("partial_or_unknown_manual_reconciliation_required")
+            lifecycle.purged_accounts(preflight)
+        after_purge = state != "clean"
+        options = {"installation": "preserved"} if after_purge else {}
+        result = preflight.preflight(**options)
         if not result.ok:
             raise InstallError("preflight_rejected")
-        if os.geteuid() != 0 or not sys.stdin.isatty():
-            raise InstallError("root_interactive_terminal_required")
+        self._require_terminal()
         self.phase = "packages"
         host.install_packages(result.plan, self.run, preflight)
-        result = preflight.preflight()
+        result = preflight.preflight(**options)
         if (
             not result.ok
             or result.plan.missing_packages
@@ -192,23 +197,34 @@ class Installation:
         ):
             raise InstallError("post_package_preflight_rejected")
         self.phase = "payload"
-        host.directory(Path("/opt/postcardscene"))
-        host.directory(Path("/opt/postcardscene/releases"))
-        self.release = Path("/opt/postcardscene/releases") / version
+        if after_purge:
+            identities = lifecycle.purged_accounts(preflight)
+        else:
+            host.directory(host.ROOT)
+        parent = host.directory(host.RELEASES)
+        if after_purge:
+            self.reinstall_parent = parent
+        self.release = host.RELEASES / version
         python = host.stage_payload(
             self.release, wheel_name, wheel, requirements, result.plan, self.run
         )
         self.phase = "identities_and_roots"
-        identities = host.provision_identities(self.run)
+        if after_purge:
+            host.require_no_processes(identities)
+            (host.ROOT / "retained-accounts").unlink()
+        else:
+            identities = host.provision_identities(self.run)
         runtime, web, shared, private = identities
         sys.modules["postcardscene_install_home"].provision(
-            identities, self.run, fresh=True
+            identities, self.run, fresh=not after_purge
         )
-        host.directory(Path("/etc/postcardscene"), gid=shared, mode=0o750)
-        host.write_new(Path("/etc/postcardscene/config.py"), host.CONFIG, 0o640, shared)
-        host.directory(Path("/var/lib/postcardscene"), runtime, shared, 0o2770)
-        host.directory(Path("/var/lib/postcardscene-web"), web, private, 0o700)
-        host.directory(Path("/var/cache/postcardscene"), runtime, shared, 0o700)
+        config = lifecycle.CONFIG
+        if not after_purge or not os.path.lexists(config.parent):
+            host.directory(config.parent, gid=shared, mode=0o750)
+        host.write_new(config, host.CONFIG, 0o640, shared)
+        host.directory(host.DATABASE.parent, runtime, shared, 0o2770)
+        host.directory(host.KEY.parent, web, private, 0o700)
+        host.directory(host.CACHE, runtime, shared, 0o700)
         self.phase = "assets"
         host.install_assets(wheel, self.run)
         host.reserve_graphics(preflight, self.run)
@@ -219,6 +235,11 @@ class Installation:
         self.durable = True
         host.bootstrap(python, self.run)
         self._administrator(version, wheel, preflight, resume=False)
+
+    @staticmethod
+    def _require_terminal():
+        if os.geteuid() != 0 or not sys.stdin.isatty():
+            raise InstallError("root_interactive_terminal_required")
 
     def _administrator(self, version, wheel, preflight, *, resume):
         self.phase = "administrator"
@@ -287,13 +308,19 @@ class Installation:
             raise InstallError("reinstalled_authority_incoherent")
         self.phase = "complete"
 
-    def remove(self):
-        version, _, wheel, _, preflight, self.host = validate_inputs(self.bundle)
+    def remove(self, *, purge=False):
+        version, name, wheel, _, preflight, self.host = validate_inputs(self.bundle)
         if self.run is None:
             self.run = self.host.command
         if os.geteuid() != 0:
             raise InstallError("root_required")
         try:
+            if purge:
+                self._require_terminal()
+                self.phase = sys.modules["postcardscene_install_lifecycle"].purge(
+                    version, name, wheel, preflight, self.run
+                )
+                return
             state = self.host.classify(version, wheel, preflight)
             if state == "removed_preserved":
                 self.phase = "already_removed_preserved"
@@ -308,7 +335,11 @@ class Installation:
             if self.host.classify(version, wheel, preflight) != "removed_preserved":
                 raise InstallError("removal_incomplete_manual_reconciliation_required")
             self.phase = "removed_preserved"
-        except (self.host.InstallError, preflight.Rejected) as error:
+        except (
+            self.host.InstallError,
+            preflight.Rejected,
+            sys.modules["postcardscene_install_inputs"].InstallError,
+        ) as error:
             raise InstallError(str(error)) from None
 
     def update(self, destination=None, archive=None):
@@ -404,18 +435,27 @@ class Installation:
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("action", choices=("install", "remove", "update"))
+    parser.add_argument(
+        "--purge",
+        action="store_true",
+        help="With remove, permanently erase managed application data after confirmation.",
+    )
     recovery = parser.add_mutually_exclusive_group()
     recovery.add_argument("--backup-destination")
     recovery.add_argument("--recovery-archive")
     args = parser.parse_args()
+    if args.purge and args.action != "remove":
+        parser.error("--purge requires remove.")
     if args.action != "update" and (args.backup_destination or args.recovery_archive):
         parser.error("Recovery options require update.")
     operation = Installation(Path(__file__).resolve().parent)
     try:
         if args.action == "update":
             operation.update(args.backup_destination, args.recovery_archive)
+        elif args.purge:
+            operation.remove(purge=True)
         else:
             getattr(operation, args.action)()
     except (
@@ -428,6 +468,7 @@ def main():
         zipfile.BadZipFile,
         subprocess.SubprocessError,
         KeyboardInterrupt,
+        EOFError,
     ) as error:
         if isinstance(error, InstallError):
             print("Install reason: " + str(error), file=sys.stderr)
@@ -445,7 +486,13 @@ def main():
                 file=sys.stderr,
             )
         return 1
-    if args.action == "remove":
+    if operation.phase == "cancelled":
+        print("Removal cancelled. Nothing changed.")
+    elif operation.phase == "purged":
+        print(
+            "PostcardScene and its data removed. Original media, backups, host packages and service accounts kept. Run sudo python3 -B install.py install for a fresh start."
+        )
+    elif args.action == "remove":
         print(
             f"{operation.phase}: preserved config, durable database/admin, private signing key, backups, service identities and /opt/postcardscene/service-conflicts.json. Host packages retained."
         )

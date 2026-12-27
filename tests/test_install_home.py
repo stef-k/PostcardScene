@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from test_native_install import bundle as bundle
 from test_native_install import installer
+from test_update_host import managed as managed
 
 pytestmark = pytest.mark.skipif(os.geteuid() != 0, reason="requires root ownership")
 
@@ -101,3 +102,128 @@ def test_existing_managed_home_keeps_legacy_data_with_fresh_chrome_profiles(
     assert data.read_bytes() == b"old profile remains untouched"
     assert os.path.samestat(old, data.stat())
     home.provision(identities, lambda _: pytest.fail("replaced an existing home"))
+
+
+def test_complete_removal_and_fresh_install_keep_external_data(
+    managed, monkeypatch, tmp_path, bundle
+):
+    import sqlite3
+    from contextlib import closing
+
+    update, target, current, pf = managed
+    host = update.host
+    lifecycle = sys.modules["postcardscene_install_lifecycle"]
+    monkeypatch.setattr(host, "trusted_parent", lambda path: path.relative_to(tmp_path))
+    home = lifecycle.home
+    # The disposable managed release fixture substitutes systemd, accounts and
+    # device authority. All removal targets, the lock and SQLite are real files.
+    pf.ROOTS = (str(host.ROOT),)
+    pf.Host = object
+    pf.Rejected = RuntimeError
+    pf.service_check = lambda *a: ()
+    pf.preflight = lambda **kw: SimpleNamespace(
+        ok=True, plan=SimpleNamespace(tools=(), missing_packages=())
+    )
+    monkeypatch.setattr(home, "check_storage", lambda: None)
+    monkeypatch.setattr(home, "HOME", tmp_path / "home")
+    monkeypatch.setattr(host, "KEY", tmp_path / "web/session.key")
+    monkeypatch.setattr(host, "DATABASE", tmp_path / "state/postcardscene.sqlite3")
+    monkeypatch.setattr(lifecycle, "CONFIG", tmp_path / "etc/config.py")
+    monkeypatch.setattr(host, "preserved_identities", host.preserved_authority)
+    for name in (
+        "require_no_processes",
+        "require_stopped",
+        "require_auxiliary_stopped",
+        "restore_graphics",
+        "reserve_graphics",
+        "install_assets",
+    ):
+        monkeypatch.setattr(host, name, lambda *a: None)
+    for path in (home.HOME, host.KEY.parent, host.DATABASE.parent):
+        path.mkdir(mode=0o700)
+    lifecycle.CONFIG.parent.mkdir(mode=0o750)
+    lifecycle.CONFIG.write_bytes(host.CONFIG)
+    approval = lifecycle.CONFIG.with_name("cec-playback")
+    approval.write_bytes(b"HDMI-A-2\n")
+    approval.chmod(0o640)
+    host.KEY.write_bytes(os.urandom(32))
+    (home.HOME / home.RECORD).write_bytes(home.RECORD_BYTES)
+    external = home.HOME / "unrelated"
+    external.write_bytes(b"keep")
+    legacy = home.HOME / "snap/chromium/common/postcardscene"
+    for base in (home.HOME / home.COMMON, legacy):
+        for parent in reversed(base.parents):
+            if not parent.exists():
+                parent.mkdir(mode=0o700)
+        for directory in home.profile_directories(base):
+            directory.mkdir(mode=0o700)
+        for context in home.CONTEXTS:
+            marker = base / context / home.MARKER
+            marker.write_bytes(context.encode())
+            marker.chmod(0o600)
+            (marker.parent / "profile/SingletonSocket").symlink_to(external)
+    with closing(sqlite3.connect(host.DATABASE)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA application_id=1347633998")
+        db.execute("CREATE TABLE alembic_version(version_num TEXT)")
+        db.execute("INSERT INTO alembic_version VALUES ('0012_backup_policy')")
+        db.commit()
+
+    inputs = (
+        target.version,
+        target.wheel_name,
+        target.wheel,
+        target.requirements,
+        pf,
+        host,
+    )
+    monkeypatch.setattr(installer, "validate_inputs", lambda _: inputs)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+
+    def run(args):
+        if args[0] == "/usr/bin/mv":
+            subprocess.run(args, check=True)
+
+    operation = installer.Installation(bundle, run)
+    monkeypatch.setattr("builtins.input", lambda _: "no")
+    operation.remove(purge=True)
+    assert operation.phase == "cancelled" and current.exists()
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    foreign = host.DATABASE.parent / "backup.tar.gz"
+    foreign.touch()
+    with pytest.raises(installer.InstallError, match="unexpected_database_files"):
+        operation.remove(purge=True)
+    assert current.exists() and foreign.exists()
+    foreign.unlink()
+    with (
+        lifecycle.mutation_lock(),
+        pytest.raises(installer.InstallError, match="operation_busy"),
+    ):
+        operation.remove(purge=True)
+    assert host.KEY.exists() and current.exists()
+    operation.remove(purge=True)
+    assert operation.phase == "purged"
+    assert not any(
+        path.exists()
+        for path in (
+            host.DATABASE.parent,
+            host.KEY.parent,
+            lifecycle.CONFIG,
+            home.HOME / home.COMMON,
+            legacy,
+            host.RELEASES,
+        )
+    )
+    assert approval.read_bytes() == b"HDMI-A-2\n" and external.read_bytes() == b"keep"
+    monkeypatch.setattr(host, "stage_payload", lambda *a: "/staged/python")
+    monkeypatch.setattr(
+        host, "provision_identities", lambda *a: pytest.fail("recreated users")
+    )
+    monkeypatch.setattr(host, "activate_payload", lambda *a: None)
+    monkeypatch.setattr(host, "bootstrap", lambda *a: None)
+    monkeypatch.setattr(lifecycle, "finish_setup", lambda *a, **kw: None)
+    operation.install()
+    assert operation.phase == "complete"
+    assert lifecycle.CONFIG.read_bytes() == host.CONFIG
+    assert (home.HOME / home.COMMON).is_dir() and not legacy.exists()
+    assert not (host.ROOT / "retained-accounts").exists()

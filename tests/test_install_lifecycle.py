@@ -45,6 +45,12 @@ def test_install_continues_interrupted_admin_without_rebootstrap(
         path = tmp_path / name
         path.write_text(name)
         monkeypatch.setattr(managed, name, path)
+    monkeypatch.setattr(lifecycle, "CONFIG", tmp_path / "config.py")
+    lifecycle.CONFIG.write_bytes(managed.CONFIG)
+    monkeypatch.setattr(lifecycle.update, "installed_distribution", lambda *a: None)
+    release = root / "releases" / version
+    release.mkdir(parents=True)
+    (release / "runtime-requirements.txt").write_bytes(inputs[3])
     monkeypatch.setattr(managed, "ROOT", root)
     monkeypatch.setattr(managed, "RELEASES", root / "releases")
     monkeypatch.setattr(installer, "validate_inputs", lambda _: inputs)

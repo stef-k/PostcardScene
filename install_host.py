@@ -24,6 +24,7 @@ from postcardscene_install_services import (
     service_state,
     stop_auxiliary,
 )
+from postcardscene_install_services import require_stopped as require_stopped
 
 ASSETS = {
     f"{name}/systemd/postcardscene-{name}.service": f"/etc/systemd/system/postcardscene-{name}.service"
@@ -224,12 +225,6 @@ def reserve_graphics(preflight, run, *, preserved=False):
         if state["LoadState"] == "loaded":
             run(("/usr/bin/systemctl", "disable", "--now", unit))
     run(("/usr/bin/systemctl", "mask", "getty@tty1.service"))
-
-
-def require_stopped(preflight):
-    for unit in SERVICES:
-        if service_state(preflight, unit)["ActiveState"] != "inactive":
-            raise InstallError("services_must_be_stopped")
 
 
 def bootstrap(python, run):
@@ -439,13 +434,19 @@ def require_unmounted(root):
             raise InstallError("unsafe_removal_tree")
 
 
-def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
+def validate_tree(
+    root, uid, gid, *, payload=False, allow_missing_links=False, allowed_links=()
+):
     # No mount crossing, hardlinks, devices or service-controlled symlink traversal.
     require_unmounted(root)
     device = root.lstat().st_dev
     count = 0
-    for parent, directories, files in os.walk(root, followlinks=False):
-        for path in (Path(parent), *(Path(parent) / n for n in directories + files)):
+
+    def unreadable(error):
+        raise error
+
+    for parent, directories, files in root.walk(on_error=unreadable):
+        for path in (parent, *(parent / name for name in directories + files)):
             count += 1
             info = path.lstat()
             if count > 100000 or (info.st_dev, info.st_uid, info.st_gid) != (
@@ -454,7 +455,10 @@ def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
                 gid,
             ):
                 raise InstallError("unsafe_removal_tree")
-            if stat.S_ISLNK(info.st_mode) and payload:
+            link = stat.S_ISLNK(info.st_mode)
+            if link and path in allowed_links and info.st_nlink == 1:
+                continue
+            if link and payload:
                 resolved = path.resolve(strict=not allow_missing_links)
                 if not resolved.is_relative_to(root) and not (
                     path.parent.name == "bin"
@@ -473,7 +477,7 @@ def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
                 and info.st_nlink == 1
             ):
                 raise InstallError("unsafe_removal_tree")
-            if payload and not stat.S_ISLNK(info.st_mode) and info.st_mode & 0o022:
+            if payload and not link and info.st_mode & 0o022:
                 raise InstallError("unsafe_removal_tree")
 
 
