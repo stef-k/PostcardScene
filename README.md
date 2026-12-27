@@ -228,8 +228,8 @@ uv run flask --app postcardscene.web:create_app run --host 127.0.0.1 --no-debug
 ```
 
 Open <http://127.0.0.1:5000/> and log in. Authentication protects Overview, Settings, Sources, Widgets, Scenes, Sequences, Schedule and Display. Overview shows the application
-version, database/schema health and unavailable runtime status; playback controls
-are not implemented.
+version, database/schema health and the selected presentation. Playback controls
+remain on the appliance.
 The command starts only the web process. Stop it with Ctrl-C.
 
 The Flask development server is for local development only. It is not the managed
@@ -278,8 +278,8 @@ drives playback suppression and panel intent. Standalone development without bot
 owners does not run that schedule. See [runtime operations](docs/operations/runtime.md) and
 [panel runtime operations](docs/operations/display.md#live-panel-runtime-and-local-control-113).
 Automatic catalog scans are not connected.
-Web and runtime restart independently; Overview still reports runtime unavailable
-until a later issue chooses and connects IPC.
+Web and runtime restart independently. Without both playback and panel power,
+Overview shows player status as unavailable.
 
 ### Persistence development
 
@@ -497,8 +497,9 @@ only after the shared database health check succeeds. An unsuccessful check show
 **Needs attention** with an unverified revision, without raw errors or paths; use
 `db check` on the host for diagnosis. Authentication itself still requires a
 compatible, readable database; the dashboard is not an out-of-band recovery tool.
-Runtime/player status is **Unavailable / Not yet connected** until #17 establishes
-its real contract. No runtime service is probed or controlled by these pages.
+**Overview** separates the saved selection from the player's last observation.
+[Check playback](docs/operations/runtime.md#check-playback) for Pause, Sleep,
+stale status and source recovery. Refreshing status sends no playback command.
 
 ### Local authentication and recovery
 

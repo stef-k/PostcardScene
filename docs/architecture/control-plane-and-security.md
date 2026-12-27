@@ -72,8 +72,8 @@ validated IANA names use Python `zoneinfo` and short shared transactions. This i
 durable appliance configuration; #9 retains scheduling/DST ownership. Status
 composition lives in a small explicit `postcardscene.status` view model using
 `Database.check()`, with sanitized failure rows. Later owning issues add concrete
-contributors that contain their own failures, without a registry. Runtime is only
-unavailable/not yet connected until a later issue selects and wires IPC. Authentication still depends
+contributors that contain their own failures, without a registry. [Playback observations](#playback-observations-240)
+are independent of these health checks. Authentication still depends
 on a compatible readable database; status does not bypass that boundary.
 
 Issue #25 adds the authenticated filesystem `sources` blueprint: list,
@@ -491,6 +491,29 @@ change and no migration is needed. Enforcement and the utility saver are Unit B.
 Cleanup failure requires runtime recovery and is never retried from Flask. General runtime/playback
 IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).
 See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
+
+## Playback observations (#240)
+
+Only authenticated Overview reads this optional status. With playback and
+panel power enabled, RuntimeHost owns a separate sibling socket at
+`/run/postcardscene/playback.sock`. Reuse the [panel listener](#local-panel-control-113)
+directory lock, cleanup, permissions and peer checks. Web also requires the
+peer UID to match the non-root runtime directory owner. Keep panel v3 unchanged.
+
+One Linux seqpacket connection takes only the ASCII packet `playback/1`.
+The reply repeats that prefix followed by monotonic nanoseconds, a fixed code
+and, only for `playing` or `paused`, the 64 lowercase hex characters of the
+Sequence instance. Fields use single spaces. Other codes are `idle`, `sleep`,
+`setup`, `loading`, `waiting`, `saver`, `paused_saver` and `unavailable`.
+Allow at most 128 bytes and 100 ms per socket operation, without retries.
+Reject invalid data. No names, media, paths, input authority or commands cross
+this boundary. No database transaction spans the socket read.
+
+Web discards future or 30-second-old samples and never caches success. Resolve
+only the exact instance against the saved presentation list, using its current
+name and distinct display reference. A missing match cannot identify a new
+occupant of the same row ID. Keep catalog failures separate and scoped to the
+saved selection. General status and transport remain open.
 
 ## Individual video preview (#247)
 

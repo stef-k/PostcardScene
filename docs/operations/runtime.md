@@ -106,7 +106,7 @@ a durable cache or an application log tree.
 both configured IP transport modes; no private network namespace is introduced.
 The runtime-owned 0750 `/run/postcardscene` remains visible and read-only: connecting
 to its 0660 sockets does not require directory writes. The shared primary GID
-satisfies SO_PEERCRED for panel status and the separate photo reader.
+satisfies SO_PEERCRED for the panel, playback, visit and photo sockets.
 Web gets no device supplementary groups or hardware command authority.
 
 #26 provisions both identities, trusted config, shared DB/WAL/SHM permissions,
@@ -316,6 +316,35 @@ and service access. If warning or critical persists, **free space on the affecte
 filesystem** and refresh. Check host usage and journal retention with the host
 administrator. [Chrome cache cleanup](#chrome-disk-cache) can recover only
 replaceable files on the cache filesystem.
+
+## Check playback
+
+Open **Overview** and compare **Selected for the frame** with **Observed by the
+player**. Match the reference beside the name when names repeat. A selection
+can change before the player reaches the next item. Even a matching reference
+identifies the presentation only. It cannot confirm the latest edit, a
+specific photo or a visible picture on the TV.
+
+- **Idle** with no selection is intentional. Choose a show in **Presentations**
+  and confirm **Show on frame**. Enable a disabled selection in **Advanced →
+  Sequences** or choose another.
+- **Paused** waits for the appliance controls. A clock can replace still content
+  or appear while items are unavailable. Leave local setup with **Return to
+  presentation**.
+- For **Sleep** or a long wait, check [active hours and overrides](#weekly-schedule-and-temporary-overrides)
+  and [Display status](display.md#troubleshoot-panel-status). Sleep holds
+  playback even when the TV manages its own standby timer.
+- A failed folder refresh can affect part of a show. Check storage and mounts,
+  then [refresh the source](../sources.md#refresh-the-catalog). Retained files
+  in the catalog do not prove the folder is online.
+
+**Refresh status** reads a new snapshot. Samples expire after 30 seconds.
+With scripts disabled the page shows only the snapshot at load. Stale or
+missing status cannot confirm playback. After startup, check the
+[runtime service](#installed-runtime-service-122), [playback configuration](#playback-worker-capability-89)
+and [panel service settings](display.md#live-panel-runtime-and-local-control-113).
+Both features must be enabled for player status. Check runtime directory
+permissions if the socket cannot start. Administration remains available.
 
 ## Playback worker capability (#89)
 

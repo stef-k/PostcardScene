@@ -269,6 +269,16 @@ no physical-power claim.
 Frozen thread-safe `status` contains fixed state/reason, composition IDs, remaining
 dwell at the last update and optional bounded video progress/audio capabilities.
 Media paths and web targets never enter it. No playback state is persisted.
+For [Overview](control-plane-and-security.md#playback-observations-240), only a
+ready presentation supplies its immutable Sequence instance. Date that evidence
+with the local monotonic clock on content acceptance, including video polls and
+static browser checks. A socket read or an unchanged dwell report cannot renew it.
+Omit identity during loading, setup, idle, suppression and screensaver use,
+even with a held step or Pause. During suppression use the schedule sample.
+Only a ready Sleep decision with matching desired and applied state confirms
+Sleep. Startup and unsettled wake remain unconfirmed. Thirty seconds allows
+two normal schedule intervals before expiry. This makes no physical display claim.
+
 The controls owner gets that snapshot, the opaque video generation and the
 private input scope together.
 Capability-dependent commands carry the same generation through mailbox admission
