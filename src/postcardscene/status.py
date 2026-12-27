@@ -51,7 +51,7 @@ def storage_status() -> StatusRow:
     return StatusRow(
         "Owned storage",
         worst.capitalize(),
-        " ".join(details) + " Refreshing this page only checks storage. "
+        " ".join(details) + " Checking storage does not start cleanup. "
         "When cache storage runs low, managed playback can clear HTTP and code caches "
         "while the corresponding browser is inactive. It preserves profiles, website data, original media and durable state. "
         "If space stays low, free space on the affected filesystem. "
@@ -60,17 +60,7 @@ def storage_status() -> StatusRow:
 
 
 def dashboard_status(database) -> DashboardStatus:
-    # Later owning issues add concrete rows here, containing their own check failures.
-    # Runtime status must wait for #17's actual contract, not probe an invented service.
     return DashboardStatus(
         application_version=version("postcardscene"),
-        rows=(
-            database_status(database),
-            storage_status(),
-            StatusRow(
-                "Runtime / player",
-                "Unavailable",
-                "Not yet connected. Playback status is not available yet.",
-            ),
-        ),
+        rows=(database_status(database), storage_status()),
     )

@@ -226,8 +226,12 @@ class LocalSetup:
                 controls.cover.clear, visit, scope
             ):
                 return
+            next_sample = monotonic() + 15
             while not self._cancelled():
                 self.browser.poll(self._cancelled)
+                if monotonic() >= next_sample:
+                    machine.report()
+                    next_sample = monotonic() + 15
                 with self.mailbox:
                     if not self.pending and not self.player._commands:
                         self.mailbox.wait(0.05)

@@ -141,6 +141,7 @@ h1 {
 a:focus-visible,
 button:focus-visible,
 .form-control:focus-visible,
+#power-mode .form-check-input:focus-visible,
 main:focus-visible {
   outline: 3px solid var(--psc-focus);
   outline-offset: 4px;
@@ -220,6 +221,7 @@ html:has(#workspace) {
   min-width: 0;
   min-height: 2.75rem;
 }
+#power-mode .form-check-input:not(:checked),
 .photo-row input[name="pick"]:enabled:not(:checked, :focus) {
   border-color: var(--psc-muted);
 }

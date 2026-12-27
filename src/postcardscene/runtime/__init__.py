@@ -17,6 +17,7 @@ from postcardscene.runtime.panel import PanelCoordinator
 from postcardscene.runtime.panel_control import PanelControl, panel_status
 from postcardscene.runtime.photo_listener import PhotoListener
 from postcardscene.runtime.playback import RuntimeStop
+from postcardscene.runtime.playback_listener import PlaybackListener
 from postcardscene.runtime.schedule import ScheduleWorker
 
 
@@ -119,6 +120,13 @@ class RuntimeHost:
                     self.stop_event,
                 )
 
+        self.playback_listener = (
+            PlaybackListener(
+                self.playback_worker, self.schedule_worker, self.panel_control
+            )
+            if self.schedule_worker
+            else None
+        )
         self.photos = (
             PhotoListener(policy, self.stop_event, self.panel_control)
             if config is not None and policy and policy.allowed_roots
@@ -244,6 +252,7 @@ class RuntimeHost:
             self.controls,
             self.schedule_worker,
             self.cache_cleanup,
+            self.playback_listener,
         ):
             if self._shutdown_pending():
                 break

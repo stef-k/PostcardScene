@@ -5,7 +5,7 @@
 <div class="row"><div class="col-lg-10 col-xl-9">
   <p class="eyebrow mb-3">Your ambient display</p>
   <h1 class="mb-4">Display</h1>
-  <p class="lead text-body-secondary">Panel policy and observed power.</p>
+  <p class="lead text-body-secondary">Choose how your display sleeps and wakes. <a href="{{ url_for('schedule.index') }}">Schedule</a> sets the hours.</p>
   {% for message in get_flashed_messages() %}<p class="alert alert-info" role="status">{{ message }}</p>{% endfor %}
   {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
   <section class="card mt-4" aria-labelledby="policy-title"><div class="card-body p-4 p-md-5">
@@ -13,8 +13,8 @@
     {% set modes = form.display_power_backend %}
     {% set backends = dict(modes.choices) %}
     {% if policy %}<p>Saved power mode: <strong>{{ backends[policy.display_power_backend] }}</strong>. Changes apply only after Save.</p>{% endif %}
-    <p>Explicit modes are strict and have no automatic fallback.</p>
-    <p>Wake delay applies after an actual wake transition before presentation release. Saving sends no runtime command; the runtime reads policy on its bounded reconciliation cadence.</p>
+    <p>The choice below is a draft. Explicit modes are strict and have no automatic fallback. <a href="#status-title">See the mode the player reports</a>.</p>
+    <p>Wake delay applies after an actual wake transition before playback can resume. The player checks saved settings periodically.</p>
     <form method="post" action="{{ url_for('display.index') }}">
       {{ form.hidden_tag() }}
       <fieldset id="power-mode" class="mb-4">
@@ -28,11 +28,11 @@
         {% endfor %}
         <div id="power-error" class="text-danger-emphasis" role="alert">{% for message in modes.errors %}{{ message }}{% endfor %}</div>
         <div id="power-help" class="mt-3" aria-live="polite" aria-atomic="true">
-          <p data-mode="auto">Automatic tries HDMI-CEC → DDC/CI → signal. A detected capability does not guarantee standby.</p>
+          <p data-mode="auto">Automatic tries HDMI-CEC → DDC/CI → signal. Direct power on compatible displays avoids waiting for a standby timer. Automatic never selects signal + CEC wake.</p>
           <p data-mode="cec">HDMI-CEC asks the TV to enter standby and wake. Some TVs ignore standby or report On while asleep.</p>
-          <p data-mode="ddc">DDC/CI needs a monitor that supports power control and readback over VCP D6.</p>
+          <p data-mode="ddc">DDC/CI asks a compatible monitor to sleep or wake directly. It needs power control and readback over VCP D6.</p>
           <p data-mode="signal">HDMI signal only disables the output. The display may stay on or fail to wake when the signal returns.</p>
-          <p data-mode="signal_cec">HDMI signal + CEC wake is for TVs that ignore standby. Sleep removes HDMI immediately. The TV decides whether and when to enter standby. Wake requires managed CEC. After restart in Active, playback waits for a new Sleep then Active cycle.</p>
+          <p data-mode="signal_cec">HDMI signal + CEC wake is optional. Use it if your TV ignores standby. Sleep removes the signal. The TV decides whether and when to enter standby. Wake restores HDMI and requires managed CEC. After a restart, playback may need a new Sleep then Active cycle.</p>
         </div>
         {% if local_setup %}See remote administration for display compatibility and wake troubleshooting.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/display.md#troubleshoot-panel-status" rel="noreferrer">Check display compatibility and troubleshoot wake</a>{% endif %}
       </fieldset>
@@ -44,10 +44,10 @@
   </div></section>
   <section class="card mt-4" aria-labelledby="status-title"><div class="card-body p-4 p-md-5">
     <h2 id="status-title" class="h4">Live panel status</h2>
-    <p>Snapshot at page load. Configured policy is separate from live status.</p>
+    <p>Snapshot at page load. The applied mode can differ from the saved policy during a change or when Automatic chooses a mode. Signal Off means there is no picture. It cannot confirm standby.</p>
     {% set s = live.status %}
     {% if not s or live.outcome != 'accepted' %}
-      <p role="status">Runtime panel status unavailable</p>
+      <p role="status">Runtime panel status unavailable. Refresh after startup or ask the administrator to check the runtime service.</p>
       {% if live.outcome == 'cleanup_failed' %}<p>Runtime panel failure; runtime recovery is required.</p>{% endif %}
     {% else %}
       {% set is_cec = s.active_backend in ('cec', 'signal_cec') %}
@@ -86,7 +86,7 @@
     <h2 id="static-duration-title" class="h4">Static duration</h2>
     {% if policy %}<p>Configured maximum static dwell: {{ policy.maximum_static_dwell_seconds }} seconds.</p>{% endif %}
     <p>The utility screensaver is a playback precaution. It does not request panel standby.</p>
-    <p>Use Schedule to manage standby and playback, including temporary Sleep and Keep active overrides. Display settings and status make no physical hardware support claim.</p>
+    <p>Use <a href="{{ url_for('schedule.index') }}">Schedule</a> to manage standby and playback, including temporary Sleep and Keep active overrides. Display settings and status make no physical hardware support claim.</p>
   </div></section>
 </div></div>
 {% endblock %}

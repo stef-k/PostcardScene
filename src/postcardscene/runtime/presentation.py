@@ -49,6 +49,7 @@ class PresentedStep:
     content: ContentSnapshot
     configuration: PlaybackConfiguration
     static_key: tuple | None = field(default=None, repr=False)
+    retired: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,8 @@ class PlaybackStatus:
     kind: str | None = None
     remaining_seconds: float | None = None
     video: ContentSnapshot | None = None
+    sequence_instance: str | None = field(default=None, repr=False)
+    observed_ns: int = field(default=0, compare=False, repr=False)
 
     @property
     def allows_setup(self) -> bool:

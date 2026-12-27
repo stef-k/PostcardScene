@@ -42,3 +42,16 @@ if (powerMode) {
   window.addEventListener("pageshow", explainSelection);
   explainSelection();
 }
+
+// Age the page-load observation without polling or fetching during local setup.
+const sample = document.querySelector("[data-sample-ms]");
+if (sample) {
+  const expiry = Number(sample.dataset.sampleMs);
+  function expire() {
+    sample.textContent = "Stale player status. Refresh to check playback.";
+  }
+  window.setTimeout(expire, Math.max(0, expiry - performance.now()));
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) expire();
+  });
+}

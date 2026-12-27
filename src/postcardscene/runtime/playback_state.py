@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from math import isfinite
+from time import monotonic_ns
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -74,6 +75,8 @@ class PlaybackState:
         self.publish = publish
         self.current = None
         self.content = None
+        self.sequence_instance = None
+        self.observed_ns = 0
         self.paused = False
         self.suppressed = False
         self.remaining = None
@@ -98,6 +101,11 @@ class PlaybackState:
         if reason is not None:
             self.reason = reason
         step = self.current
+        video = self.content if step and step.kind == "video" else None
+        # A clip retired during startup retains its decoded frame until the
+        # first EOF poll. Only the terminal snapshot may outlive its instance.
+        if video and self.sequence_instance is None and not video.ended:
+            video = None
         self.publish(
             PlaybackStatus(
                 state=self.state,
@@ -111,8 +119,10 @@ class PlaybackState:
                 kind=step.kind
                 if step and not (self.static and self.static.saver)
                 else None,
+                sequence_instance=self.sequence_instance if self.content else None,
+                observed_ns=self.observed_ns if self.content else monotonic_ns(),
                 remaining_seconds=self.remaining,
-                video=self.content if step and step.kind == "video" else None,
+                video=video,
             )
         )
 
@@ -297,6 +307,8 @@ class PlaybackState:
         return self.present(cancelled)
 
     def present(self, cancelled):
+        # The prior surface is already clear, even if revalidation blocks.
+        self.report("presenting", "loading")
         if cancelled():
             raise PresentationError(Outcome.CANCELLED)
         result = self.planner.revalidate(self.current)
@@ -313,7 +325,6 @@ class PlaybackState:
                 self.current.kind != "video" or self.paused
             ):
                 raise PresentationError(Outcome.UNAVAILABLE)
-        self.report("presenting", "loading")
         try:
             presented = self.presenter.show(
                 self.current,
@@ -344,6 +355,9 @@ class PlaybackState:
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
         self.current = step
+        self.sequence_instance = (
+            None if presented.retired else presented.configuration.sequence.instance
+        )
         if not restore:
             self.remaining = dwell_seconds(presented.configuration, step.kind)
         self.updated = self.clock()
@@ -370,6 +384,7 @@ class PlaybackState:
                 else None
             )
 
+        self.observed_ns = monotonic_ns()
         self.content = replace(
             content,
             active=content.active is True,
@@ -383,6 +398,8 @@ class PlaybackState:
             if type(content.volume) is int and 0 <= content.volume <= 100
             else None,
         )
+        if self.content.ended:
+            self.sequence_instance = None
 
     def tick(self, cancelled):
         self.account_time()
@@ -417,6 +434,10 @@ class PlaybackState:
             self.poll_at = self.clock() + VIDEO_POLL_SECONDS
             if content is not None:
                 self.accept_content(content)
+                if self.content.ended:
+                    # Canvas has retired the video. Revoke its ticket and
+                    # observation before cancellation or planning can delay us.
+                    self.report()
             if cancelled():
                 return 0.0
         if not self.paused and (self.remaining == 0 or (video and self.content.ended)):
@@ -431,11 +452,13 @@ class PlaybackState:
 
     def check_static_owner(self, cancelled):
         if self.static and self.static.saver:
-            self.presenter.snapshot(cancelled=cancelled)
+            if self.presenter.snapshot(cancelled=cancelled) is not None:
+                self.report()
         elif self.content is not None and self.current.kind != "video":
             content = self.presenter.snapshot(cancelled=cancelled)
             if content is not None:
                 self.accept_content(content)
+                self.report()
 
     def _release_output(self):
         self.suppressed = False
@@ -534,6 +557,9 @@ class PlaybackState:
             raise
         before = self.content.frame_seconds
         self.accept_content(content)
+        if self.content.ended:
+            self.report()
+            return Outcome.UNAVAILABLE
         if (
             self.static
             and self.paused

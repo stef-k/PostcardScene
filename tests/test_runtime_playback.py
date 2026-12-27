@@ -210,6 +210,9 @@ def test_runtime_reuses_local_controls_and_retires_lost_paused_owner(
         wait_for(lambda: host.controls._painted_scope is not None)
         endpoints.actions.put("previous")
         wait_for(lambda: endpoints.calls[-1][1] == "https://example.test/0")
+        # Navigation starts before Previous completes. Pause during that
+        # interval is correctly rejected as busy by the local controls.
+        wait_for(lambda: host.controls._pending is None)
         endpoints.actions.put("toggle_pause")
         wait_for(lambda: host.playback_worker.status.state == "paused")
         before = len(endpoints.calls)

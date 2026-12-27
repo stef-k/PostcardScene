@@ -133,7 +133,7 @@ class Configuration:
         self.reads.append(membership_id)
         return SimpleNamespace(
             eligibility=self.eligibility,
-            sequence=SimpleNamespace(id=1),
+            sequence=SimpleNamespace(id=1, instance="a" * 64),
             scene=SimpleNamespace(
                 id=membership_id, widget_id=1, duration_seconds=self.duration
             ),

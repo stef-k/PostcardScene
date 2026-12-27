@@ -219,7 +219,11 @@ class ScenePresenter:
                 error.retained = True
             raise
         self._ready = True
-        return PresentedStep(snapshot, config, key)
+        # A short clip can retire after its first frame, before show returns.
+        # Keep the ready frame for normal EOF progression, never as live evidence.
+        return PresentedStep(
+            snapshot, config, key, retired=self._surfaces.active == ContentClass.NONE
+        )
 
     @staticmethod
     def _preflight(attempt, key, *, retained):
@@ -399,7 +403,8 @@ class ScenePresenter:
                 content = self._video.transport(command, value, cancelled=cancelled)
             except VideoError as error:
                 self._presentation_failed(error)
-            if content is not None and (flow or not content.ended):
+            # Even an unavailable seek or audio command can discover EOF.
+            if content is not None:
                 return content
         if flow:
             # Pause/Resume are logical for static content, never page controls.
