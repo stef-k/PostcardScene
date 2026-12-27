@@ -104,9 +104,8 @@ def test_existing_managed_home_keeps_legacy_data_with_fresh_chrome_profiles(
     home.provision(identities, lambda _: pytest.fail("replaced an existing home"))
 
 
-def test_complete_removal_and_fresh_install_keep_external_data(
-    managed, monkeypatch, tmp_path, bundle
-):
+@pytest.fixture
+def installed_layout(managed, monkeypatch, tmp_path, bundle):
     import sqlite3
     from contextlib import closing
 
@@ -184,7 +183,15 @@ def test_complete_removal_and_fresh_install_keep_external_data(
         if args[0] == "/usr/bin/mv":
             subprocess.run(args, check=True)
 
-    operation = installer.Installation(bundle, run)
+    return installer.Installation(bundle, run), current, external, legacy, approval
+
+
+def test_complete_removal_and_fresh_install_keep_external_data(
+    installed_layout, monkeypatch
+):
+    operation, current, external, legacy, approval = installed_layout
+    lifecycle = sys.modules["postcardscene_install_lifecycle"]
+    host, home = lifecycle.host, lifecycle.home
     monkeypatch.setattr("builtins.input", lambda _: "no")
     operation.remove(purge=True)
     assert operation.phase == "cancelled" and current.exists()
@@ -201,6 +208,20 @@ def test_complete_removal_and_fresh_install_keep_external_data(
     ):
         operation.remove(purge=True)
     assert host.KEY.exists() and current.exists()
+    link = host.CACHE / "unexpected"
+    link.symlink_to(external)
+    with pytest.raises(installer.InstallError, match="unsafe_removal_tree"):
+        operation.remove(purge=True)
+    assert current.exists() and (host.ROOT / "venv").is_symlink()
+    link.unlink()
+    runtime = host.TRANSIENTS[0]
+    runtime.mkdir(mode=0o750)
+    residue = runtime / "keep"
+    residue.touch()
+    with pytest.raises(installer.InstallError, match="runtime_files_remain"):
+        operation.remove(purge=True)
+    assert residue.exists() and current.exists() and (host.ROOT / "venv").is_symlink()
+    residue.unlink()
     operation.remove(purge=True)
     assert operation.phase == "purged"
     assert not any(
@@ -220,7 +241,7 @@ def test_complete_removal_and_fresh_install_keep_external_data(
         host, "provision_identities", lambda *a: pytest.fail("recreated users")
     )
     monkeypatch.setattr(host, "activate_payload", lambda *a: None)
-    monkeypatch.setattr(host, "bootstrap", lambda *a: None)
+    monkeypatch.setattr(lifecycle, "bootstrap", lambda *a: None)
     monkeypatch.setattr(lifecycle, "finish_setup", lambda *a, **kw: None)
     operation.install()
     assert operation.phase == "complete"

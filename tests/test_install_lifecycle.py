@@ -5,13 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 from test_native_install import bundle as bundle
-from test_native_install import host, installer
+from test_native_install import installer
 
 
 def test_bootstrap_uses_web_cli_without_password_arguments(bundle):
     installer.load_support(bundle)
     calls = []
-    host.bootstrap(
+    sys.modules["postcardscene_install_lifecycle"].bootstrap(
         "/release/venv/bin/python", lambda args, **kw: calls.append((args, kw))
     )
     sys.modules["postcardscene_install_lifecycle"].create_admin(

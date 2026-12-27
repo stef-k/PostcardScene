@@ -16,6 +16,20 @@ from postcardscene_install_update_database import verified_revision
 from postcardscene_install_update_recovery import mutation_lock
 
 
+def bootstrap(python, run):
+    # SQLite's initial 0644 creation mode cannot gain group write from umask.
+    # Reserve only a new empty file as its runtime owner; Alembic owns all content.
+    reserve_database = (
+        "import os; fd=os.open('/var/lib/postcardscene/postcardscene.sqlite3', "
+        "os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660); os.close(fd)"
+    )
+    run((python, "-I", "-c", reserve_database), user="postcardscene")
+    cli = (python, "-I", "-m", "flask", "--app", "postcardscene.web:create_app")
+    run((*cli, "auth", "init-secret"), user="postcardscene-web")
+    run((*cli, "db", "upgrade"), user="postcardscene-web")
+    run((*cli, "db", "check"), user="postcardscene-web")
+
+
 def setup_record(bundle):
     """Bind the initialized files to this exact verified bundle without reading secrets."""
     manifest = host.read_regular(bundle / "release-manifest.json")

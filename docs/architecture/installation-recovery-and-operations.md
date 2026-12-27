@@ -389,9 +389,9 @@ authority.
 ### Managed removal and reinstall (#142)
 
 `install.py` owns lifecycle dispatch and staged-application compatibility checks;
-`install_host.py` owns DB/key bootstrap, managed-state inspection, removal and
-reprovisioning. Authenticated `install_lifecycle.py` recognizes two additional
-footprints that would otherwise be partial installations.
+`install_host.py` owns managed-state inspection, removal and reprovisioning.
+Authenticated `install_lifecycle.py` bootstraps the database and key and recognizes
+two additional footprints that would otherwise be partial installations.
 
 After schema validation, a root-only `pending-admin` record binds the verified
 manifest, service identities, configuration, conflict record, database and key
