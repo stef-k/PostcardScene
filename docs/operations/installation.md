@@ -310,6 +310,9 @@ password of 12–128 characters twice. Correct mistakes at the prompt.
 **If administrator setup is interrupted**, repeat the same command in the same
 bundle. It checks the existing installation and continues without reinstalling
 dependencies, initializing the database or replacing the key or administrator.
+If a staged application file is missing or differs from the verified wheel,
+setup stops with `staged_application_invalid`. Keep services stopped and
+preserve the staged files and `pending-admin` record for inspection.
 
 The installer validates the wheel, Python metadata, entry points, assets and
 RECORD hashes. It checks every support module and the requirements against
@@ -538,7 +541,9 @@ media roots and playback settings again.
 This also works after ordinary removal. The installer checks the release,
 host, managed files and database before proceeding. If a backup or restore is
 busy, let it finish. Unknown files, mounts or changed ownership require inspection.
-An interrupted deletion cannot be rolled back by rerunning install.
+Once data deletion begins, the installer refuses to reuse the old installation.
+If deletion stops partway through, preserve the remaining files for inspection.
+Keep the SQLite database and its WAL together.
 
 ### Keep data for reinstall
 

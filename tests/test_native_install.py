@@ -53,6 +53,7 @@ def bundle(tmp_path, request):
             "graphics/chromium/_managed.py",
             "graphics/labwc/rc.xml",
             "graphics/labwc/autostart",
+            "web/templates/login.html",
             "migrations/env.py",
             "persistence.py",
             *(

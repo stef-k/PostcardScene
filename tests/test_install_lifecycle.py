@@ -1,6 +1,8 @@
 """Recovery and deliberate complete removal in disposable application roots."""
 
+import io
 import sys
+import zipfile
 from types import SimpleNamespace
 
 import pytest
@@ -47,9 +49,11 @@ def test_install_continues_interrupted_admin_without_rebootstrap(
         monkeypatch.setattr(managed, name, path)
     monkeypatch.setattr(lifecycle, "CONFIG", tmp_path / "config.py")
     lifecycle.CONFIG.write_bytes(managed.CONFIG)
-    monkeypatch.setattr(lifecycle.update, "installed_distribution", lambda *a: None)
     release = root / "releases" / version
     release.mkdir(parents=True)
+    site = release / "venv/lib/python3.12/site-packages"
+    with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
+        archive.extractall(site)
     (release / "runtime-requirements.txt").write_bytes(inputs[3])
     monkeypatch.setattr(managed, "ROOT", root)
     monkeypatch.setattr(managed, "RELEASES", root / "releases")
@@ -105,6 +109,16 @@ def test_install_continues_interrupted_admin_without_rebootstrap(
         installer.Installation(bundle, run).install()
     assert not activated
     marker.write_bytes(original)
+    template = site / "postcardscene/web/templates/login.html"
+    content = template.read_bytes()
+    if committed:
+        template.write_bytes(b"!" * len(content))
+    else:
+        template.unlink()
+    with pytest.raises(installer.InstallError, match="staged_application_invalid"):
+        installer.Installation(bundle, run).install()
+    assert marker.read_bytes() == original and calls == ["admin"] and not activated
+    template.write_bytes(content)
     installer.Installation(bundle, run).install()
     assert activated == [managed.RELEASES / version]
     assert len(calls) == (1 if committed else 2)

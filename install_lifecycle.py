@@ -52,7 +52,10 @@ def check_pending(marker, bundle, version, wheel, preflight):
         raise InstallError("administrator_setup_changed")
     host.installed_authority(version, wheel, pending=marker)
     release = host.RELEASES / version
-    update.installed_distribution(release, version, wheel)
+    try:
+        update.installed_distribution(release, version, wheel, verify_package=True)
+    except (OSError, InstallError) as error:
+        raise InstallError("staged_application_invalid") from error
     if host.read_regular(release / "runtime-requirements.txt") != host.read_regular(
         bundle / "runtime-requirements.txt"
     ):
