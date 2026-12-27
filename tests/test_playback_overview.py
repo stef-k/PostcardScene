@@ -7,19 +7,23 @@ from time import monotonic_ns
 from types import SimpleNamespace
 
 import pytest
+from test_playback_worker import Harness
+from test_scene_presenter import rendering as rendering
 from test_scene_presenter import scene
+from test_static_canvas import single_image
 
 from postcardscene import domain, playback_client
 from postcardscene.catalog import MediaCatalogState
 from postcardscene.runtime.panel_control import PanelControl
+from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.playback_listener import PlaybackListener
-from postcardscene.runtime.presentation import PlaybackStatus
+from postcardscene.runtime.presentation import ContentSnapshot, PlaybackStatus
 from postcardscene.runtime.schedule import ScheduleStatus
 from postcardscene.settings import set_active_sequence
 
 
 @pytest.fixture
-def player(tmp_path, monkeypatch):
+def listener(tmp_path, monkeypatch):
     panel = PanelControl(None, Event(), tmp_path / "panel.sock")
     owner = SimpleNamespace(status=PlaybackStatus(observed_ns=monotonic_ns()))
     schedule = SimpleNamespace(status=ScheduleStatus())
@@ -28,10 +32,15 @@ def player(tmp_path, monkeypatch):
     panel.start()
     try:
         listener.start()
-        yield owner, schedule
+        yield listener
     finally:
         listener.stop()
         panel.stop()
+
+
+@pytest.fixture
+def player(listener):
+    return listener.player, listener.schedule
 
 
 def test_selection_and_partial_outage_do_not_replace_observed_identity(
@@ -127,10 +136,6 @@ def test_status_is_read_only_and_expires_without_reusing_held_identity(
 
 
 def test_pause_at_video_end_cannot_confirm_retired_content(player):
-    from test_playback_worker import Harness
-
-    from postcardscene.runtime.presentation import ContentSnapshot
-
     owner, _ = player
     video = Harness("video")
     video.tick()
@@ -145,8 +150,6 @@ def test_pause_at_video_end_cannot_confirm_retired_content(player):
 
 
 def test_clip_retired_before_show_returns_cannot_confirm_playback(player):
-    from test_playback_worker import Harness
-
     owner, _ = player
     video = Harness("video")
     show = video.presenter.show
@@ -154,3 +157,68 @@ def test_clip_retired_before_show_returns_cannot_confirm_playback(player):
     video.tick()
     owner.status = video.status
     assert playback_client.read_status().code == "unavailable"
+
+
+def test_video_eof_withdraws_playback_before_planning(listener):
+    video = Harness("video")
+    worker = PlaybackWorker(
+        None,
+        video.presenter,
+        Event(),
+        planner=video.planner,
+        configuration=video.configuration,
+        clock=lambda: video.now,
+    )
+    listener.player = worker
+    state = worker._machine
+    state.tick(lambda: False)
+    assert playback_client.read_status().code == "playing"
+    ticket = worker.control_snapshot()[1]
+    assert ticket is not None
+    plan = video.planner.next
+
+    def next_after_eof():
+        observed = playback_client.read_status()
+        assert observed.code == "unavailable" and observed.instance is None
+        status, current = worker.control_snapshot()
+        assert status.video.ended and status.sequence_instance is None
+        assert current is None
+        return plan()
+
+    video.planner.next = next_after_eof
+    video.presenter.content = ContentSnapshot(active=False, ended=True)
+    video.now = state.poll_at
+    state.tick(lambda: False)
+    assert worker.status.membership_id == 2
+    assert worker.control_snapshot()[1] not in (None, ticket)
+    assert playback_client.read_status().code == "playing"
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_expired_photo_withdrawn_before_utility_ready(
+    listener, catalog, rendering, paused
+):
+    db, policy = single_image(catalog)
+    worker = PlaybackWorker.for_surfaces(db, policy, rendering.surfaces, Event())
+    listener.player = worker
+    state = worker._machine
+    now = 0
+    state.clock = state.static.exposure.clock = lambda: now
+    state.tick(lambda: False)
+    if paused:
+        state.command("pause", None, lambda: False)
+    assert playback_client.read_status().code == ("paused" if paused else "playing")
+    show = rendering.trusted.show_utility
+
+    def start_clock(*args, **kwargs):
+        assert rendering.trusted.url is None
+        observed = playback_client.read_status()
+        assert observed.code == "loading" and observed.instance is None
+        show(*args, **kwargs)
+
+    rendering.trusted.show_utility = start_clock
+    now = 301
+    state.tick(lambda: False)
+    observed = playback_client.read_status()
+    assert observed.code == ("paused_saver" if paused else "saver")
+    assert observed.instance is None

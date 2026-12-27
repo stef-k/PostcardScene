@@ -392,6 +392,8 @@ class PlaybackState:
             if type(content.volume) is int and 0 <= content.volume <= 100
             else None,
         )
+        if self.content.ended:
+            self.sequence_instance = None
 
     def tick(self, cancelled):
         self.account_time()
@@ -426,6 +428,10 @@ class PlaybackState:
             self.poll_at = self.clock() + VIDEO_POLL_SECONDS
             if content is not None:
                 self.accept_content(content)
+                if self.content.ended:
+                    # Canvas has retired the video. Revoke its ticket and
+                    # observation before cancellation or planning can delay us.
+                    self.report()
             if cancelled():
                 return 0.0
         if not self.paused and (self.remaining == 0 or (video and self.content.ended)):

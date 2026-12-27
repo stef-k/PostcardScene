@@ -67,14 +67,12 @@ class StaticPlayback:
                 self.timezone = policy[1]
             return
         self.admission(None)
-        owner.content = None
         if policy is None:
             owner.clear()
             owner.report("degraded", "unavailable")
             return
         try:
-            if self.resume:
-                self.handover(owner)
+            self.handover(owner)
             owner.presenter.show_saver(
                 policy[1], cancelled=cancelled, authorize=self.resume
             )
@@ -255,6 +253,7 @@ class StaticPlayback:
             return Outcome.CANCELLED
         self.exposure.refresh(boundary=True)
         if self.exposure.expired and owner.content is not None:
+            self.handover(owner)
             owner.clear()
         if not self.selection(owner):
             return Outcome.UNAVAILABLE
