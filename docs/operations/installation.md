@@ -190,6 +190,14 @@ installed versions must be represented by the official Ubuntu ports/archive/
 security or Debian deb/security/Raspberry Pi archive URLs; custom mirrors and
 locally supplied package versions require explicit operator resolution.
 
+A distro prerequisite needs a healthy ARM64 or architecture-independent
+dpkg record matching the installed version in APT policy. A foreign record
+alone does not satisfy it. For `package_state_invalid`, inspect `dpkg --audit`
+and check the installed version against `apt-cache policy`. Once all direct
+packages are present, preflight runs a read-only `apt-get -s check` across
+the host. Resolve any unmet dependencies before retrying if preflight reports
+`package_dependencies_invalid`.
+
 Installed executable authority is checked against dpkg ownership/integrity and
 root-controlled paths before bounded version probes. Missing installed executables and malformed versions fail closed. The two
 Wayland clients use package metadata so no compositor is required. Ubuntu
@@ -317,11 +325,13 @@ The mutation sequence is:
    `apt-get install` when all prerequisites pass. Read-only checks still use
    `apt-cache policy` and, on Ubuntu, `apt-get indextargets` for the separately
    installed Chrome package. If distro packages are missing, the installer
-   refreshes APT (600-second limit) and requests only the preflight plan's
-   `missing_packages` (900-second limit). APT resolves dependencies as usual.
-   Either way, preflight runs again and must confirm every required package
-   and tool before application provisioning. Package failures leave application
-   state untouched. Inspect the package manager's records for any host changes.
+   refreshes APT (600-second limit). A failed refresh stops provisioning.
+   Preflight then rechecks package origins and recomputes `missing_packages`.
+   Only packages still missing are requested (900-second limit). APT resolves
+   dependencies with removals forbidden. A final preflight must confirm all
+   packages, dependencies and tools before application provisioning. Package
+   failures leave application state untouched. Inspect the package manager's
+   records for any host changes.
 2. Create a root-controlled `/opt/postcardscene/releases/<wheel-version>/venv`,
    using the supported distro Python. Bootstrap hash-pinned pip as described
    above, then install pinned requirements with required

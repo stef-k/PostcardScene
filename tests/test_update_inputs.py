@@ -9,7 +9,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from test_install_preflight import FixtureHost, pf
+from test_install_preflight import DEPENDENCY_CHECK, FixtureHost, pf
 from test_native_install import bundle as bundle
 from test_native_install import installer
 
@@ -178,7 +178,11 @@ def test_managed_preflight_requires_installed_packages(monkeypatch):
     )
     assert not any(
         c[0] == "/usr/sbin/useradd"
-        or (c[0] == "/usr/bin/apt-get" and c[1] != "indextargets")
+        or (
+            c[0] == "/usr/bin/apt-get"
+            and c[1] != "indextargets"
+            and c != DEPENDENCY_CHECK
+        )
         for c in host.commands
     )
 

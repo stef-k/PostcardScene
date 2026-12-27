@@ -327,11 +327,13 @@ no-follow, regular-file, one-link checks and authenticates all SHA-256 pins befo
 executing any helper. Only verified bytes are loaded; no ordinary sibling imports
 or preinstalled application are needed. #143 includes these modules in the fixed
 manifest/member hashes and clean archive smoke described below. Clean install and
-preserved-state reinstall refresh APT and request packages only for the missing
-subset of the closed distro plan. Both repeat preflight and require all packages
-and tools before provisioning application state, even when APT provisioning was
-skipped. These installer input pins are not #143's final release manifest;
-published-bundle integrity additionally requires the #143 gate above.
+preserved-state reinstall refresh APT only for missing distro packages.
+After refresh, preflight revalidates candidate origins and determines which
+packages still need installation. A prepared plan requires healthy native or
+architecture-independent dpkg records matching APT policy and a successful
+read-only dependency check. Both paths repeat preflight before provisioning
+application state, even when they skip APT provisioning. Published bundles
+also require the #143 manifest and integrity checks above.
 
 The initial path selects logind/PAM, stages a root-controlled versioned venv,
 provisions distinct locked runtime/web UIDs with shared primary group and setgid

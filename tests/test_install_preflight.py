@@ -25,6 +25,14 @@ load_support("install_chrome")
 pf = load_support("install_preflight")
 
 
+STATUS_QUERY = (
+    "/usr/bin/dpkg-query",
+    "-W",
+    "-f=${db:Status-Eflag} ${db:Status-Status} ${Version}",
+)
+DEPENDENCY_CHECK = ("/usr/bin/apt-get", *pf.APT_READ_OPTIONS, "-s", "check")
+
+
 class FixtureHost:
     def __init__(self, distro="ubuntu", version="24.04", code="noble"):
         self.files = {
@@ -122,10 +130,15 @@ class FixtureHost:
                 "/opt/google/chrome/chrome": pf.chrome.PACKAGE,
             }.get(args[2], Path(args[2]).name)
             return 0, f"{package}: {args[2]}\n"
-        if args[:2] == ("/usr/bin/dpkg-query", "-W"):
-            if args[2] == "-f=${Version}":
-                return 0, "135.0.0-1"
-            return (0, "installed") if args[-1] in self.installed else (1, "")
+        if args[:-1] == STATUS_QUERY:
+            name, _, arch = args[-1].partition(":")
+            if args[-1] == "google-chrome-stable:arm64" and args[-1] in self.installed:
+                return 0, "ok installed 158.0.8127.107-1"
+            if arch == "arm64" and name in self.installed:
+                return 0, "ok installed 1.0.0"
+            return 1, ""
+        if args == DEPENDENCY_CHECK:
+            return 0, ""
         if args[0] == "/usr/bin/python3":
             assert args[1:3] == ("-I", "-B")
             return 0, json.dumps(self.python)
@@ -143,9 +156,10 @@ class FixtureHost:
                 if self.distro == "ubuntu"
                 else "deb.debian.org/debian"
             )
+            installed = "1.0.0" if args[-1] in self.installed else "(none)"
             return (
                 0,
-                f"{args[-1]}:\n  Installed: (none)\n  Candidate: 1.0.0\n  Version table:\n     1.0.0 500\n        500 http://{domain} {self.codename}/main arm64 Packages\n",
+                f"{args[-1]}:\n  Installed: {installed}\n  Candidate: 1.0.0\n  Version table:\n     1.0.0 500\n        500 http://{domain} {self.codename}/main arm64 Packages\n",
             )
         if args[0] == "/usr/bin/systemctl" and args[1] in (
             "list-unit-files",
@@ -398,29 +412,40 @@ def test_installed_tool_validation_and_manual_conflict():
 
 def test_package_origin_and_unavailability():
     host = FixtureHost()
-    command = (
-        "/usr/bin/apt-cache",
-        "-o",
-        "Dir::Cache::pkgcache=",
-        "-o",
-        "Dir::Cache::srcpkgcache=",
-        "policy",
-        "labwc",
-    )
+    command = ("/usr/bin/apt-cache", *pf.APT_READ_OPTIONS, "policy", "labwc")
     host.overrides[command] = (0, "Candidate: (none)\n")
     assert pf.preflight(host).reasons == ("package_unavailable",)
     host.overrides[command] = (
         0,
-        "Candidate: 1.0\n     1.0 500\n        500 https://secret.invalid/ noble/main arm64 Packages\n",
+        "Installed: (none)\n  Candidate: 1.0\n     1.0 500\n        500 https://secret.invalid/ noble/main arm64 Packages\n",
     )
     assert pf.preflight(host).reasons == ("unsupported_package_authority",)
 
 
-def test_incomplete_library_installation_is_not_a_missing_package():
+@pytest.mark.parametrize(
+    "record",
+    ["ok half-configured 1.0.0", "reinstreq installed 1.0.0", "ok installed 2.0.0"],
+)
+def test_damaged_or_inconsistent_library_is_not_a_missing_package(record):
     host = FixtureHost()
-    query = ("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "python3-gi")
-    host.overrides[query] = (0, "half-configured")
+    host.installed.add("python3-gi")
+    host.overrides[(*STATUS_QUERY, "python3-gi:arm64")] = (0, record)
     assert pf.preflight(host) == pf.Result(False, ("package_state_invalid",))
+
+
+def test_native_and_architecture_independent_records_satisfy_prerequisites():
+    host = FixtureHost()
+    host.install_prerequisites()
+    gtk = "gir1.2-gtk-3.0"
+    host.overrides[(*STATUS_QUERY, gtk)] = (0, "ok installed 1.0.0" * 2)
+    assert pf.preflight(host).plan.missing_packages == ()
+    host.installed.remove(gtk)
+    host.overrides[(*STATUS_QUERY, gtk)] = (0, "ok installed 1.0.0")
+    assert pf.preflight(host).plan.missing_packages == (gtk,)
+    host.installed.add(gtk)
+    host.overrides[(*STATUS_QUERY, gtk + ":arm64")] = (1, "")
+    host.overrides[(*STATUS_QUERY, gtk + ":all")] = (0, "ok installed 1.0.0")
+    assert pf.preflight(host).plan.missing_packages == ()
 
 
 def test_browser_authorities_do_not_launch_browser():
@@ -586,15 +611,7 @@ def test_command_output_limit_and_fail_closed_read_error():
 )
 def test_mixed_or_wrong_release_package_authority_fails(source):
     host = FixtureHost()
-    command = (
-        "/usr/bin/apt-cache",
-        "-o",
-        "Dir::Cache::pkgcache=",
-        "-o",
-        "Dir::Cache::srcpkgcache=",
-        "policy",
-        "labwc",
-    )
+    command = ("/usr/bin/apt-cache", *pf.APT_READ_OPTIONS, "policy", "labwc")
     _, output = host.command(command)
     host.overrides[command] = (0, output + "        " + source + "\n")
     assert pf.preflight(host).reasons == ("unsupported_package_authority",)

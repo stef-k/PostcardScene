@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_install_preflight import FixtureHost, pf
+from test_install_preflight import DEPENDENCY_CHECK, FixtureHost, pf
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
@@ -275,24 +275,37 @@ def test_unavailable_service_state_uses_installer_recovery(operation):
 
 
 @pytest.mark.parametrize("prepared", [False, True])
-def test_install_packages_requests_only_missing_distro_prerequisites(prepared):
+def test_install_packages_requests_only_missing_distro_prerequisites(
+    prepared, monkeypatch
+):
     machine = FixtureHost()
     if prepared:
         machine.install_prerequisites()
     plan = pf.preflight(machine).plan
     calls = []
-    host.install_packages(plan, lambda args, **kw: calls.append(args))
+    monkeypatch.setattr(pf, "Host", lambda: machine)
+
+    def run(args, **kw):
+        calls.append(args)
+        if args[-1] == "update":
+            machine.installed.add("python3-gi")
+
+    host.install_packages(plan, run, pf)
     if prepared:
         assert calls == []
+        machine.overrides[DEPENDENCY_CHECK] = (100, "unmet dependency libgtk-3-0t64")
+        assert pf.preflight(machine).reasons == ("package_dependencies_invalid",)
         return
     expected = tuple(p for p in pf.BASE_PACKAGES if p not in machine.installed)
     assert calls[0][-1] == "update"
+    assert "--no-remove" in calls[1]
     assert calls[1][calls[1].index("install") + 1 :] == expected
     assert len(calls) == 2
 
 
 @pytest.mark.parametrize("state", ["clean", "removed_preserved"])
-def test_missing_library_after_apt_blocks_payload(bundle, monkeypatch, state):
+@pytest.mark.parametrize("failure", ["origin", "missing", "dependency"])
+def test_package_failure_blocks_payload(bundle, monkeypatch, state, failure):
     inputs = installer.validate_inputs(bundle)
     preflight, loaded_host = inputs[-2:]
     machine = FixtureHost()
@@ -305,7 +318,36 @@ def test_missing_library_after_apt_blocks_payload(bundle, monkeypatch, state):
     monkeypatch.setattr(loaded_host, "directory", lambda *a: pytest.fail("mutation"))
     monkeypatch.setattr(preflight, "Host", lambda: machine)
     calls = []
-    operation = installer.Installation(bundle, lambda args, **kw: calls.append(args))
+
+    def run(args, **kw):
+        calls.append(args)
+        if args[-1] == "update" and failure == "origin":
+            policy = (
+                "/usr/bin/apt-cache",
+                *pf.APT_READ_OPTIONS,
+                "policy",
+                "python3-gi",
+            )
+            _, cached = machine.command(policy)
+            machine.overrides[policy] = (
+                0,
+                cached.replace("ports.ubuntu.com", "mirror.invalid"),
+            )
+        if "install" in args and failure == "dependency":
+            machine.installed.add("python3-gi")
+            machine.overrides[DEPENDENCY_CHECK] = (
+                100,
+                "unmet dependency libgtk-3-0t64",
+            )
+
+    operation = installer.Installation(bundle, run)
+    if failure == "origin":
+        with pytest.raises(
+            installer.InstallError, match="post_refresh_preflight_rejected"
+        ):
+            operation.install()
+        assert len(calls) == 1 and calls[0][-1] == "update"
+        return
     with pytest.raises(installer.InstallError, match="post_package_preflight_rejected"):
         operation.install()
     assert len(calls) == 2 and calls[0][-1] == "update"

@@ -71,6 +71,7 @@ UNIT_FILE_STATES = {
     "bad",
 }
 LOCAL_FILESYSTEMS = frozenset({"ext4", "ext3", "ext2", "btrfs", "xfs", "f2fs", "zfs"})
+APT_READ_OPTIONS = ("-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=")
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "LANG": "C"}
 
 
@@ -222,20 +223,24 @@ def platform_check(host):
         raise Rejected("unsupported_architecture")
 
 
-def package_status(host, package):
-    status, output = host.command(
-        (
-            "/usr/bin/dpkg-query",
-            "-W",
-            "-f=${db:Status-Status}",
-            package,
+def installed_version(host, package):
+    # dpkg-query without a qualifier can return foreign records as well.
+    names = (package,) if ":" in package else (package + ":arm64", package + ":all")
+    fields_format = "-f=${db:Status-Eflag} ${db:Status-Status} ${Version}"
+    for name in names:
+        status, output = host.command(
+            ("/usr/bin/dpkg-query", "-W", fields_format, name)
         )
-    )
-    if status == 1:
-        return False
-    if status or output.strip() not in ("installed", "not-installed", "config-files"):
-        raise Rejected("package_state_invalid")
-    return output.strip() == "installed"
+        if status == 1:
+            continue
+        fields = output.split()
+        if status or len(fields) not in (2, 3) or fields[0] != "ok":
+            raise Rejected("package_state_invalid")
+        if fields[1] == "installed" and len(fields) == 3:
+            return fields[2]
+        if fields[1] not in ("not-installed", "config-files"):
+            raise Rejected("package_state_invalid")
+    return None
 
 
 def package_file(host, package, path, *, prefix="/usr/"):
@@ -265,17 +270,9 @@ def package_integrity(host, package):
         raise Rejected("unsupported_tool_authority")
 
 
-def package_available(host, package, distro, release):
+def package_available(host, package, distro, release, dpkg_version):
     status, output = host.command(
-        (
-            "/usr/bin/apt-cache",
-            "-o",
-            "Dir::Cache::pkgcache=",
-            "-o",
-            "Dir::Cache::srcpkgcache=",
-            "policy",
-            package,
-        )
+        ("/usr/bin/apt-cache", *APT_READ_OPTIONS, "policy", package)
     )
     if status or not re.search(r"Candidate: (?!\(none\))\S+", output):
         raise Rejected("package_unavailable")
@@ -299,6 +296,8 @@ def package_available(host, package, distro, release):
         repository = r"https?://(?:" + domains + r")/\S*"
         codename = {"24.04": "noble", "26.04": "resolute", "13": "trixie"}[release]
         suite = codename + r"(?:-updates|-security|-backports)?/\S+"
+    if not installed or installed.group(1) != (dpkg_version or "(none)"):
+        raise Rejected("package_state_invalid")
     for version in versions:
         section = re.search(
             r"^ +(?:\*\*\* )?" + re.escape(version) + r" \d+\n((?: {8,}.*\n?)*)",
@@ -329,7 +328,9 @@ def package_available(host, package, distro, release):
 
 
 def python_check(host):
-    if not package_status(host, "python3") or not package_status(host, "python3-venv"):
+    if not installed_version(host, "python3") or not installed_version(
+        host, "python3-venv"
+    ):
         raise Rejected("python_bootstrap_required")
     owned(host, "python3-minimal", "/usr/bin/python3")
     resolved = host.realpath("/usr/bin/python3")
@@ -501,30 +502,23 @@ def service_check(host, seat, installation="clean"):
     return tuple(actions)
 
 
-def tool_check(host, package, executable, *, installed):
+def tool_check(host, package, executable, *, version):
     path = "/usr/bin/" + executable
     for directory in ("/usr/local/bin/", "/usr/local/sbin/"):
         if host.exists(directory + executable):
             raise Rejected("unsupported_tool_authority")
     if not host.exists(path):
-        if installed:
+        if version:
             raise Rejected("tool_unavailable")
         return Tool(package, path, "install_required")
-    if not installed:
+    if not version:
         raise Rejected("unsupported_tool_authority")
     owned(host, package, path)
     if not host.lstat(host.realpath(path)).st_mode & 0o111:
         raise Rejected("tool_unavailable")
     if executable in ("wlr-randr", "wlopm"):
         # Wayland clients may connect instead of printing a version.
-        status, output = host.command(
-            (
-                "/usr/bin/dpkg-query",
-                "-W",
-                "-f=${Version}",
-                package,
-            )
-        )
+        status, output = 0, version
     else:
         status, output = host.command((path, "--version"))
     match = re.search(r"\b(\d+)\.(\d+)(?:\.(\d+))?", output)
@@ -536,10 +530,11 @@ def tool_check(host, package, executable, *, installed):
 
 
 def chrome_check(host, distro, release):
-    if not package_status(host, chrome.PACKAGE + ":arm64"):
+    version = installed_version(host, chrome.PACKAGE + ":arm64")
+    if not version:
         raise Rejected("chrome_package_required")
     chrome.verify_source(host)
-    package_available(host, chrome.PACKAGE + ":arm64", distro, release)
+    package_available(host, chrome.PACKAGE + ":arm64", distro, release, version)
     for path in (chrome.LAUNCHER, "/opt/google/chrome/chrome"):
         package_file(host, chrome.PACKAGE, path, prefix="/opt/google/chrome/")
         mode = host.lstat(path).st_mode
@@ -566,17 +561,19 @@ def preflight(host=None, *, seat="logind", installation="clean"):
         packages = BASE_PACKAGES
         seat_packages = ("seatd",) if seat == "seatd" else ()
         required = packages + seat_packages
-        for package in required:
-            package_available(host, package, distro, release)
-        missing = []
-        for package in required:
-            if not package_status(host, package):
-                if installation == "installed_managed":
-                    raise Rejected("update_prerequisites_missing")
-                missing.append(package)
-        tools = tuple(
-            tool_check(host, p, e, installed=p not in missing) for p, e in TOOLS
-        )
+        versions = {p: installed_version(host, p) for p in required}
+        for package, version in versions.items():
+            package_available(host, package, distro, release, version)
+        missing = tuple(p for p in required if not versions[p])
+        if missing and installation == "installed_managed":
+            raise Rejected("update_prerequisites_missing")
+        if not missing:
+            status, _ = host.command(
+                ("/usr/bin/apt-get", *APT_READ_OPTIONS, "-s", "check")
+            )
+            if status:
+                raise Rejected("package_dependencies_invalid")
+        tools = tuple(tool_check(host, p, e, version=versions[p]) for p, e in TOOLS)
         if distro == "ubuntu":
             tools += (chrome_check(host, distro, release),)
         if installation == "installed_managed" and any(
@@ -598,7 +595,7 @@ def preflight(host=None, *, seat="logind", installation="clean"):
                 else "debian-rpi-archive",
                 packages,
                 seat_packages,
-                tuple(missing),
+                missing,
                 seat,
                 tools,
                 actions,

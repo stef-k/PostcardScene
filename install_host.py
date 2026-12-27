@@ -115,11 +115,16 @@ def provision_identities(run):
     return preserved_identities()
 
 
-def install_packages(plan, run):
+def install_packages(plan, run, preflight):
     if not plan.missing_packages:
         return
     apt = ("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=60")
-    run((*apt, "update"), timeout=600)
+    run((*apt, "--error-on=any", "update"), timeout=600)
+    refreshed = preflight.preflight(seat=plan.seat, installation=plan.installation)
+    if not refreshed.ok:
+        raise InstallError("post_refresh_preflight_rejected")
+    if not refreshed.plan.missing_packages:
+        return
     run(
         (
             *apt,
@@ -127,7 +132,7 @@ def install_packages(plan, run):
             "--no-install-recommends",
             "--no-remove",
             "install",
-            *plan.missing_packages,
+            *refreshed.plan.missing_packages,
         ),
         timeout=900,
     )
