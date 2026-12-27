@@ -9,7 +9,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from test_install_preflight import FixtureHost, pf
+from test_install_preflight import DEPENDENCY_CHECK, PACKAGE_STATES, FixtureHost, pf
 from test_native_install import bundle as bundle
 from test_native_install import installer
 
@@ -136,13 +136,7 @@ def test_exact_version_rejected_before_staging(update, monkeypatch):
 
 def test_managed_preflight_requires_installed_packages(monkeypatch):
     host = FixtureHost()
-    host.installed.update(pf.BASE_PACKAGES)
-    for package, executable in pf.TOOLS:
-        host.present.add("/usr/bin/" + executable)
-        host.overrides[("/usr/bin/dpkg-query", "-S", "/usr/bin/" + executable)] = (
-            0,
-            f"{package}: /usr/bin/{executable}\n",
-        )
+    host.install_prerequisites()
     for unit in pf.UNITS:
         args = (
             "/usr/bin/systemctl",
@@ -161,6 +155,11 @@ def test_managed_preflight_requires_installed_packages(monkeypatch):
     assert "mpv" not in host.installed
     assert "mpv" not in result.plan.apt_packages
     assert "/usr/bin/mpv" not in host.present
+    host.overrides[PACKAGE_STATES] = (0, "ok installed\nok half-configured\n")
+    assert pf.preflight(host, installation="installed_managed").reasons == (
+        "package_state_invalid",
+    )
+    del host.overrides[PACKAGE_STATES]
     host.installed.remove("gir1.2-gtklayershell-0.1")
     assert pf.preflight(host, installation="installed_managed").reasons == (
         "update_prerequisites_missing",
@@ -184,7 +183,11 @@ def test_managed_preflight_requires_installed_packages(monkeypatch):
     )
     assert not any(
         c[0] == "/usr/sbin/useradd"
-        or c[:2] in {("/usr/bin/apt-get", "update"), ("/usr/bin/apt-get", "install")}
+        or (
+            c[0] == "/usr/bin/apt-get"
+            and c[1] != "indextargets"
+            and c != DEPENDENCY_CHECK
+        )
         for c in host.commands
     )
 

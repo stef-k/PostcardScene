@@ -122,7 +122,7 @@ def test_install_recovery_retires_auxiliary_work(
     )
     monkeypatch.setattr(host, "classify", lambda *a: next(classifications))
     preflight.preflight = lambda **kw: SimpleNamespace(
-        ok=True, plan=SimpleNamespace(tools=())
+        ok=True, plan=SimpleNamespace(tools=(), missing_packages=())
     )
     events = []
     for name in (

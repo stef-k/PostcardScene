@@ -490,7 +490,7 @@ def lifecycle_smoke(entrypoint, installer, runtime, web, shared, *, before_remov
         installer.command(("/usr/bin/systemctl", "mask", "getty@tty1.service"))
         validated = entrypoint.validate_inputs(bundle)
         preflight, host = validated[-2:]
-        plan = SimpleNamespace(python="/usr/bin/python3", tools=())
+        plan = SimpleNamespace(python="/usr/bin/python3", tools=(), missing_packages=())
         preflight.preflight = lambda **kw: SimpleNamespace(ok=True, plan=plan)
         host.install_packages = lambda *args: None
         original = entrypoint.validate_inputs

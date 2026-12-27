@@ -279,6 +279,11 @@ and display-manager conflicts remain explicit actions for the installer.
 The installed plan includes system Python GTK/layer-shell bindings for local
 controls. Neither clean-install nor update preflight requires mpv.
 
+Every plan also requires settled dpkg states across all architectures.
+This covers indirect dependencies that can satisfy APT even while broken.
+Preflight checks before package provisioning as well as before payload creation
+or update staging, so the installer never relies on APT to repair the host.
+
 No package/user/directory/config/venv/service/database mutation occurs in this
 gate. Existing managed-state recognition belongs to #140/#142; standalone preflight
 accepts clean installation only. #142 adds an installer-internal preserved mode
@@ -326,10 +331,14 @@ authority. It reads the entire fixed support/requirements set with bounded,
 no-follow, regular-file, one-link checks and authenticates all SHA-256 pins before
 executing any helper. Only verified bytes are loaded; no ordinary sibling imports
 or preinstalled application are needed. #143 includes these modules in the fixed
-manifest/member hashes and clean archive smoke described below. It invokes clean-host
-preflight both before fixed package installation and before application-state
-provisioning. These installer input pins are not #143's final release manifest;
-published-bundle integrity additionally requires the #143 gate above.
+manifest/member hashes and clean archive smoke described below. Clean install and
+preserved-state reinstall refresh APT only for missing distro packages.
+After refresh, preflight revalidates candidate origins and determines which
+packages still need installation. A prepared plan requires healthy native or
+architecture-independent dpkg records matching APT policy and a successful
+read-only dependency check. Both paths repeat preflight before provisioning
+application state, even when they skip APT provisioning. Published bundles
+also require the #143 manifest and integrity checks above.
 
 The initial path selects logind/PAM, stages a root-controlled versioned venv,
 provisions distinct locked runtime/web UIDs with shared primary group and setgid
