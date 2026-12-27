@@ -49,6 +49,7 @@ class PresentedStep:
     content: ContentSnapshot
     configuration: PlaybackConfiguration
     static_key: tuple | None = field(default=None, repr=False)
+    retired: bool = False
 
 
 @dataclass(frozen=True)

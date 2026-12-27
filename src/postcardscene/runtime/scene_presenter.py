@@ -219,7 +219,11 @@ class ScenePresenter:
                 error.retained = True
             raise
         self._ready = True
-        return PresentedStep(snapshot, config, key)
+        # A short clip can retire after its first frame, before show returns.
+        # Keep the ready frame for normal EOF progression, never as live evidence.
+        return PresentedStep(
+            snapshot, config, key, retired=self._surfaces.active == ContentClass.NONE
+        )
 
     @staticmethod
     def _preflight(attempt, key, *, retained):

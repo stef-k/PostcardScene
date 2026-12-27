@@ -349,7 +349,9 @@ class PlaybackState:
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
         self.current = step
-        self.sequence_instance = presented.configuration.sequence.instance
+        self.sequence_instance = (
+            None if presented.retired else presented.configuration.sequence.instance
+        )
         if not restore:
             self.remaining = dwell_seconds(presented.configuration, step.kind)
         self.updated = self.clock()

@@ -142,3 +142,15 @@ def test_pause_at_video_end_cannot_confirm_retired_content(player):
         owner.status = video.status
         observed = playback_client.read_status()
         assert observed.code == "unavailable" and observed.instance is None
+
+
+def test_clip_retired_before_show_returns_cannot_confirm_playback(player):
+    from test_playback_worker import Harness
+
+    owner, _ = player
+    video = Harness("video")
+    show = video.presenter.show
+    video.presenter.show = lambda *a, **kw: replace(show(*a, **kw), retired=True)
+    video.tick()
+    owner.status = video.status
+    assert playback_client.read_status().code == "unavailable"
