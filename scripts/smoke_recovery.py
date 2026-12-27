@@ -140,7 +140,10 @@ def clean_install(entrypoint, bundle):
         preflight.storage_check(preflight.Host())
         preflight.service_check(preflight.Host(), None)
         return SimpleNamespace(
-            ok=True, plan=SimpleNamespace(python="/usr/bin/python3", tools=())
+            ok=True,
+            plan=SimpleNamespace(
+                python="/usr/bin/python3", tools=(), missing_packages=()
+            ),
         )
 
     preflight.preflight = preflight_check

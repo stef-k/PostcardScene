@@ -326,9 +326,11 @@ authority. It reads the entire fixed support/requirements set with bounded,
 no-follow, regular-file, one-link checks and authenticates all SHA-256 pins before
 executing any helper. Only verified bytes are loaded; no ordinary sibling imports
 or preinstalled application are needed. #143 includes these modules in the fixed
-manifest/member hashes and clean archive smoke described below. It invokes clean-host
-preflight both before fixed package installation and before application-state
-provisioning. These installer input pins are not #143's final release manifest;
+manifest/member hashes and clean archive smoke described below. Clean install and
+preserved-state reinstall refresh APT and request packages only for the missing
+subset of the closed distro plan. Both repeat preflight and require all packages
+and tools before provisioning application state, even when APT provisioning was
+skipped. These installer input pins are not #143's final release manifest;
 published-bundle integrity additionally requires the #143 gate above.
 
 The initial path selects logind/PAM, stages a root-controlled versioned venv,

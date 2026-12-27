@@ -116,6 +116,8 @@ def provision_identities(run):
 
 
 def install_packages(plan, run):
+    if not plan.missing_packages:
+        return
     apt = ("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=60")
     run((*apt, "update"), timeout=600)
     run(
@@ -125,8 +127,7 @@ def install_packages(plan, run):
             "--no-install-recommends",
             "--no-remove",
             "install",
-            *plan.apt_packages,
-            *plan.seat_packages,
+            *plan.missing_packages,
         ),
         timeout=900,
     )

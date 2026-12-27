@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_install_preflight import FixtureHost, pf
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
@@ -163,7 +164,7 @@ def test_failed_preflight_has_no_mutation(bundle, monkeypatch):
 @pytest.mark.parametrize("failure", ["packages", "bootstrap", "activation", None])
 def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys):
     inputs = (*installer.validate_inputs(bundle)[:-1], host)
-    plan = SimpleNamespace(tools=())
+    plan = SimpleNamespace(tools=(), missing_packages=())
     monkeypatch.setattr(host, "classify", lambda *a: "clean")
     inputs[-2].preflight = lambda: SimpleNamespace(ok=True, plan=plan)
     monkeypatch.setattr(installer, "validate_inputs", lambda _: inputs)
@@ -273,13 +274,42 @@ def test_unavailable_service_state_uses_installer_recovery(operation):
             host.require_stopped(preflight)
 
 
-def test_closed_packages_leave_chrome_to_host_security_policy():
-    plan = SimpleNamespace(apt_packages=("labwc",), seat_packages=())
+@pytest.mark.parametrize("prepared", [False, True])
+def test_install_packages_requests_only_missing_distro_prerequisites(prepared):
+    machine = FixtureHost()
+    if prepared:
+        machine.install_prerequisites()
+    plan = pf.preflight(machine).plan
     calls = []
     host.install_packages(plan, lambda args, **kw: calls.append(args))
+    if prepared:
+        assert calls == []
+        return
+    expected = tuple(p for p in pf.BASE_PACKAGES if p not in machine.installed)
     assert calls[0][-1] == "update"
-    assert calls[1][-2:] == ("install", "labwc")
+    assert calls[1][calls[1].index("install") + 1 :] == expected
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("state", ["clean", "removed_preserved"])
+def test_missing_library_after_apt_blocks_payload(bundle, monkeypatch, state):
+    inputs = installer.validate_inputs(bundle)
+    preflight, loaded_host = inputs[-2:]
+    machine = FixtureHost()
+    machine.install_prerequisites()
+    machine.installed.remove("python3-gi")
+    monkeypatch.setattr(installer, "validate_inputs", lambda _: inputs)
+    monkeypatch.setattr(installer.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(installer.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(loaded_host, "classify", lambda *a: state)
+    monkeypatch.setattr(loaded_host, "directory", lambda *a: pytest.fail("mutation"))
+    monkeypatch.setattr(preflight, "Host", lambda: machine)
+    calls = []
+    operation = installer.Installation(bundle, lambda args, **kw: calls.append(args))
+    with pytest.raises(installer.InstallError, match="post_package_preflight_rejected"):
+        operation.install()
+    assert len(calls) == 2 and calls[0][-1] == "update"
+    assert calls[1][calls[1].index("install") + 1 :] == ("python3-gi",)
 
 
 @pytest.mark.parametrize("bootstrap_failure", [False, True])
@@ -442,10 +472,11 @@ def test_reinstall_incompatible_database_stops_before_reprovisioning(
 
     def preflight(**options):
         modes.append(options["installation"])
-        return SimpleNamespace(ok=True, plan=SimpleNamespace(tools=()))
+        return SimpleNamespace(
+            ok=True, plan=SimpleNamespace(tools=(), missing_packages=())
+        )
 
     inputs[-2].preflight = preflight
-    monkeypatch.setattr(host, "install_packages", lambda *a: None)
     monkeypatch.setattr(host, "directory", lambda *a: None)
     monkeypatch.setattr(host, "stage_payload", lambda *a: "/staged/bin/python")
 

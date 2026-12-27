@@ -56,6 +56,15 @@ class FixtureHost:
         if distro == "ubuntu":
             self.configure_chrome()
 
+    def install_prerequisites(self):
+        self.installed.update(pf.BASE_PACKAGES)
+        for package, executable in pf.TOOLS:
+            self.present.add("/usr/bin/" + executable)
+            self.overrides[("/usr/bin/dpkg-query", "-S", "/usr/bin/" + executable)] = (
+                0,
+                f"{package}: /usr/bin/{executable}\n",
+            )
+
     def configure_chrome(self):
         chrome = pf.chrome
         self.files[chrome.SOURCE] = (
@@ -342,7 +351,8 @@ def test_installed_wayland_client_version_does_not_require_a_compositor(client):
     host.present.add(path)
     host.installed.add(client)
     host.overrides[(path, "--version")] = (1, "failed to connect to display")
-    assert pf.tool_check(host, client, client).state == "installed"
+    result = pf.preflight(host)
+    assert result.ok and pf.Tool(client, path, "installed") in result.plan.tools
     assert (path, "--version") not in host.commands
 
 
@@ -366,6 +376,7 @@ def test_service_competition_is_explicit_action_and_seat_is_selected():
         "provision_seatd_socket_access",
     )
     assert plan.seat_packages == ("seatd",)
+    assert "seatd" in plan.missing_packages
     assert pf.preflight(host, seat="secret; evil").reasons == (
         "unsupported_seat_authority",
     )
@@ -403,6 +414,13 @@ def test_package_origin_and_unavailability():
         "Candidate: 1.0\n     1.0 500\n        500 https://secret.invalid/ noble/main arm64 Packages\n",
     )
     assert pf.preflight(host).reasons == ("unsupported_package_authority",)
+
+
+def test_incomplete_library_installation_is_not_a_missing_package():
+    host = FixtureHost()
+    query = ("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "python3-gi")
+    host.overrides[query] = (0, "half-configured")
+    assert pf.preflight(host) == pf.Result(False, ("package_state_invalid",))
 
 
 def test_browser_authorities_do_not_launch_browser():

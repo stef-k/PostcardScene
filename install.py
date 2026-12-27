@@ -17,10 +17,10 @@ from pathlib import Path
 INPUT_HASHES = {
     "install_inputs.py": "a6ea1dedcdc2c661c880dfd4c79ce875cf39c5cd2153624862f5eb74f42e9dc3",
     "install_services.py": "0974c2f102098dfcb5a6ab1a71d18930bd1b28bb02f4eab8e62e7065a2245ee8",
-    "install_host.py": "d0152a28f3835ab618d8800b8be4039354f840852eb12c22a4bd8ddc844e9299",
+    "install_host.py": "e1d6a178a0e413cffa2b0a92a1d97900695b682c9ce4c56d02ca155385418adf",
     "install_home.py": "97b020ab11965d82b46b8fd17195afd6f89dbbb8bd59be955bed2fcd2999187e",
     "install_chrome.py": "e1985c09ca9b5b10f56351698f45441196cf4980a0cd547aa659491dbb2bd888",
-    "install_preflight.py": "ae9b655b462f1c961260c079636fea76305256492b1ceae3e66a70594efc48b5",
+    "install_preflight.py": "ed80619bfd49b511e14cc46c5de7835f1645dcb84ed6d17e433236ee7fbd170a",
     "install_update_state.py": "5979eea7b598c27b157e5f8f91230453d8d2430c1e2c613ea2f8ef3b53ece5d9",
     "install_update.py": "9eab292d1145ff167347d893d75a2e7903336f53aa7e032af26be5ee4d37d0a2",
     "runtime-requirements.txt": "b80898c7ee79fd9c3c57051cafdaf354cd8edca1f480963003bcf713afd79fee",
@@ -176,9 +176,12 @@ class Installation:
             raise InstallError("root_interactive_terminal_required")
         self.phase = "packages"
         host.install_packages(result.plan, self.run)
-        # Repeat the read-only clean-host gate after package changes, before state.
         result = preflight.preflight()
-        if not result.ok or any(t.state != "installed" for t in result.plan.tools):
+        if (
+            not result.ok
+            or result.plan.missing_packages
+            or any(t.state != "installed" for t in result.plan.tools)
+        ):
             raise InstallError("post_package_preflight_rejected")
         self.phase = "payload"
         host.directory(Path("/opt/postcardscene"))
@@ -232,7 +235,11 @@ class Installation:
         if host.classify(version, wheel, preflight) != "removed_preserved":
             raise InstallError("partial_or_unknown_manual_reconciliation_required")
         result = preflight.preflight(installation="preserved")
-        if not result.ok or any(t.state != "installed" for t in result.plan.tools):
+        if (
+            not result.ok
+            or result.plan.missing_packages
+            or any(t.state != "installed" for t in result.plan.tools)
+        ):
             raise InstallError("post_package_preflight_rejected")
         self.phase = "payload"
         self.reinstall_parent = host.directory(host.RELEASES)

@@ -313,11 +313,15 @@ a signing key. Exact preserved-state reinstall is documented below; forward upda
 
 The mutation sequence is:
 
-1. Install the closed Ubuntu/Debian archive prerequisites (600-second update/900-second
-   install bounds). The Chrome prerequisite is already installed on Ubuntu. Recheck
-   the clean-host preflight and require every planned tool to be installed before
-   creating application roots. Package failures retain distro package-manager
-   evidence and never trigger package rollback or application-state mutation.
+1. Both clean install and preserved-state reinstall skip `apt-get update` and
+   `apt-get install` when all prerequisites pass. Read-only checks still use
+   `apt-cache policy` and, on Ubuntu, `apt-get indextargets` for the separately
+   installed Chrome package. If distro packages are missing, the installer
+   refreshes APT (600-second limit) and requests only the preflight plan's
+   `missing_packages` (900-second limit). APT resolves dependencies as usual.
+   Either way, preflight runs again and must confirm every required package
+   and tool before application provisioning. Package failures leave application
+   state untouched. Inspect the package manager's records for any host changes.
 2. Create a root-controlled `/opt/postcardscene/releases/<wheel-version>/venv`,
    using the supported distro Python. Bootstrap hash-pinned pip as described
    above, then install pinned requirements with required

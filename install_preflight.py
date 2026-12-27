@@ -96,6 +96,7 @@ class Plan:
     authority: str
     apt_packages: tuple[str, ...]
     seat_packages: tuple[str, ...]
+    missing_packages: tuple[str, ...]
     seat: str
     tools: tuple[Tool, ...]
     actions: tuple[str, ...]
@@ -500,12 +501,11 @@ def service_check(host, seat, installation="clean"):
     return tuple(actions)
 
 
-def tool_check(host, package, executable):
+def tool_check(host, package, executable, *, installed):
     path = "/usr/bin/" + executable
     for directory in ("/usr/local/bin/", "/usr/local/sbin/"):
         if host.exists(directory + executable):
             raise Rejected("unsupported_tool_authority")
-    installed = package_status(host, package)
     if not host.exists(path):
         if installed:
             raise Rejected("tool_unavailable")
@@ -565,13 +565,18 @@ def preflight(host=None, *, seat="logind", installation="clean"):
         actions = service_check(host, seat, installation)
         packages = BASE_PACKAGES
         seat_packages = ("seatd",) if seat == "seatd" else ()
-        for package in packages + seat_packages:
+        required = packages + seat_packages
+        for package in required:
             package_available(host, package, distro, release)
-        if installation == "installed_managed" and any(
-            not package_status(host, package) for package in packages + seat_packages
-        ):
-            raise Rejected("update_prerequisites_missing")
-        tools = tuple(tool_check(host, p, e) for p, e in TOOLS)
+        missing = []
+        for package in required:
+            if not package_status(host, package):
+                if installation == "installed_managed":
+                    raise Rejected("update_prerequisites_missing")
+                missing.append(package)
+        tools = tuple(
+            tool_check(host, p, e, installed=p not in missing) for p, e in TOOLS
+        )
         if distro == "ubuntu":
             tools += (chrome_check(host, distro, release),)
         if installation == "installed_managed" and any(
@@ -593,6 +598,7 @@ def preflight(host=None, *, seat="logind", installation="clean"):
                 else "debian-rpi-archive",
                 packages,
                 seat_packages,
+                tuple(missing),
                 seat,
                 tools,
                 actions,

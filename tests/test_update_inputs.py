@@ -136,13 +136,7 @@ def test_exact_version_rejected_before_staging(update, monkeypatch):
 
 def test_managed_preflight_requires_installed_packages(monkeypatch):
     host = FixtureHost()
-    host.installed.update(pf.BASE_PACKAGES)
-    for package, executable in pf.TOOLS:
-        host.present.add("/usr/bin/" + executable)
-        host.overrides[("/usr/bin/dpkg-query", "-S", "/usr/bin/" + executable)] = (
-            0,
-            f"{package}: /usr/bin/{executable}\n",
-        )
+    host.install_prerequisites()
     for unit in pf.UNITS:
         args = (
             "/usr/bin/systemctl",
@@ -184,7 +178,7 @@ def test_managed_preflight_requires_installed_packages(monkeypatch):
     )
     assert not any(
         c[0] == "/usr/sbin/useradd"
-        or c[:2] in {("/usr/bin/apt-get", "update"), ("/usr/bin/apt-get", "install")}
+        or (c[0] == "/usr/bin/apt-get" and c[1] != "indextargets")
         for c in host.commands
     )
 
