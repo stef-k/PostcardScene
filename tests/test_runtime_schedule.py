@@ -15,7 +15,7 @@ from test_runtime_playback import configured as configured
 from test_runtime_playback import endpoints as endpoints
 from test_runtime_playback import managed_configuration as managed_configuration
 
-from postcardscene import panel_client
+from postcardscene import panel_client, playback_client
 from postcardscene.graphics.chromium import BrowserContext, ChromiumError, Failure
 from postcardscene.operating_schedule import (
     WeeklyWindow,
@@ -137,6 +137,11 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     panel = host.panel_coordinator
     playback = host.playback_worker
     db = worker.database
+    monkeypatch.setattr(
+        playback_client,
+        "SOCKET_PATH",
+        host.panel_control.path.with_name("playback.sock"),
+    )
     overlay_states = []
     monkeypatch.setattr(
         host.controls.overlay, "update", lambda state, **_: overlay_states.append(state)
@@ -172,6 +177,7 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     owner.start()
     try:
         assert passes.get(timeout=3)[0] is False
+        assert playback_client.read_status().code == "sleep"
         assert (
             panel.status.physical == State.UNKNOWN and panel.status.signal == State.OFF
         )
@@ -179,10 +185,14 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         set_temporary_override(db, True, 2, now=start)
         tick(True, wake=True)
         wait_for(lambda: playback.status.state == "playing")
+        observed = playback_client.read_status()
+        assert observed.code == "playing" and observed.instance
         wait_for(lambda: host.controls.status.available)
         wait_for(lambda: host.controls._painted_scope is not None)
         endpoints.actions.put("toggle_pause")
         wait_for(lambda: playback.status.paused and overlay_states[-1].visible)
+        paused = playback_client.read_status()
+        assert paused.code == "paused" and paused.instance == observed.instance
         web = endpoints.browsers[BrowserContext.UNTRUSTED_WEB]
         signal.hook = lambda method, _: (
             pytest.fail("panel slept before presentation retirement")
@@ -195,6 +205,8 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         tick(False)
         wait_for(lambda: not overlay_states[-1].enabled)
         assert not overlay_states[-1].visible and playback.status.paused
+        sleeping = playback_client.read_status()
+        assert sleeping.code == "sleep" and sleeping.instance is None
         assert playback.submit("resume").result(2) == Outcome.UNAVAILABLE
         assert get_operating_schedule(db).override_active is None
         now[0] = start
@@ -212,6 +224,7 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         host.request_shutdown()
         owner.join(8)
     assert not owner.is_alive() and host.status.state == Lifecycle.STOPPED
+    assert playback_client.read_status().code == "missing"
 
 
 @pytest.mark.parametrize(

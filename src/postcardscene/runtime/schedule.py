@@ -1,11 +1,11 @@
 """Current-state schedule convergence over one bounded operating target."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from threading import Lock, Thread
-from time import monotonic
+from time import monotonic, monotonic_ns
 from typing import Literal, Protocol
 
 from postcardscene.operating_schedule import (
@@ -45,6 +45,7 @@ class ScheduleStatus:
     state: Literal["starting", "ready", "degraded", "stopping", "stopped", "error"] = (
         "starting"
     )
+    observed_ns: int = field(default=0, compare=False, repr=False)
     desired_active: bool | None = None
     applied_active: bool | None = None
     reason: Literal[
@@ -92,7 +93,9 @@ class ScheduleWorker:
     def _publish(self, **changes):
         with self._lock:
             if self._failure is None:
-                self._status = replace(self._status, **changes)
+                self._status = replace(
+                    self._status, observed_ns=monotonic_ns(), **changes
+                )
 
     def _fatal(self, reason):
         with self._lock:

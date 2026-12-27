@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from math import isfinite
+from time import monotonic_ns
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -74,6 +75,8 @@ class PlaybackState:
         self.publish = publish
         self.current = None
         self.content = None
+        self.sequence_instance = None
+        self.observed_ns = 0
         self.paused = False
         self.suppressed = False
         self.remaining = None
@@ -111,6 +114,8 @@ class PlaybackState:
                 kind=step.kind
                 if step and not (self.static and self.static.saver)
                 else None,
+                sequence_instance=self.sequence_instance if self.content else None,
+                observed_ns=self.observed_ns if self.content else monotonic_ns(),
                 remaining_seconds=self.remaining,
                 video=self.content if step and step.kind == "video" else None,
             )
@@ -344,6 +349,7 @@ class PlaybackState:
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
         self.current = step
+        self.sequence_instance = presented.configuration.sequence.instance
         if not restore:
             self.remaining = dwell_seconds(presented.configuration, step.kind)
         self.updated = self.clock()
@@ -370,6 +376,7 @@ class PlaybackState:
                 else None
             )
 
+        self.observed_ns = monotonic_ns()
         self.content = replace(
             content,
             active=content.active is True,
@@ -431,11 +438,13 @@ class PlaybackState:
 
     def check_static_owner(self, cancelled):
         if self.static and self.static.saver:
-            self.presenter.snapshot(cancelled=cancelled)
+            if self.presenter.snapshot(cancelled=cancelled) is not None:
+                self.report()
         elif self.content is not None and self.current.kind != "video":
             content = self.presenter.snapshot(cancelled=cancelled)
             if content is not None:
                 self.accept_content(content)
+                self.report()
 
     def _release_output(self):
         self.suppressed = False

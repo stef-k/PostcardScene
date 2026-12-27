@@ -40,6 +40,7 @@ class SequenceSnapshot:
     mode: str
     enabled: bool
     memberships: tuple[MembershipSnapshot, ...]
+    instance: str
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,9 @@ def _read_sequence(session, identity, *, limit=None):
             .limit(limit)
         )
     )
-    snapshot = SequenceSnapshot(row.id, row.mode, row.enabled, memberships)
+    snapshot = SequenceSnapshot(
+        row.id, row.mode, row.enabled, memberships, row.instance
+    )
     if row.mode not in ("ordered", "shuffle") or not memberships:
         return Eligibility.SEQUENCE_DAMAGED, snapshot
     for position, member in enumerate(memberships):
