@@ -138,6 +138,11 @@ def test_install_recovery_retires_auxiliary_work(
         monkeypatch.setattr(host, name, lambda *a, **kw: None)
     monkeypatch.setattr(host, "stage_payload", lambda *a: "/staged/python")
     monkeypatch.setattr(host, "provision_identities", lambda *a: (11, 12, 13, 14))
+    monkeypatch.setattr(
+        sys.modules["postcardscene_install_lifecycle"],
+        "finish_setup",
+        lambda *a, **kw: None,
+    )
     home = sys.modules["postcardscene_install_home"]
     monkeypatch.setattr(home, "provision", lambda *a, **kw: None)
     monkeypatch.setattr(host, "preserved_authority", lambda: (11, 12, 13, 14))

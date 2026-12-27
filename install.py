@@ -15,9 +15,10 @@ from pathlib import Path
 # Reviewed #138/#139 input pins, checked against source by release-input validation.
 # These are installer inputs, not a release manifest or published-bundle schema.
 INPUT_HASHES = {
-    "install_inputs.py": "a6ea1dedcdc2c661c880dfd4c79ce875cf39c5cd2153624862f5eb74f42e9dc3",
+    "install_lifecycle.py": "ed8dd76b54bd11ba8c17a93df7ddab4d93a1150144bc348fe4113c16d454f6a1",
+    "install_inputs.py": "b9238f3ad67e1a7b9825f07ae2aa303ac5c432432b547f0990daec0c4b293a8b",
     "install_services.py": "0974c2f102098dfcb5a6ab1a71d18930bd1b28bb02f4eab8e62e7065a2245ee8",
-    "install_host.py": "467c5a5d27a949487281bd68d77089a6f208d3a875020574cee371a4630b7651",
+    "install_host.py": "60338f72a999396a95461de0b501c0f80f9b25d9c0650d9f6d08cdf4dbea9313",
     "install_home.py": "97b020ab11965d82b46b8fd17195afd6f89dbbb8bd59be955bed2fcd2999187e",
     "install_chrome.py": "e1985c09ca9b5b10f56351698f45441196cf4980a0cd547aa659491dbb2bd888",
     "install_preflight.py": "8e15e463c30ab4a6f6daedb2ac1ff504d3772b74122aad201617b554673498d8",
@@ -73,6 +74,7 @@ def load_support(bundle):
         "install_update_transaction.py",
         "install_update_assets.py",
         "install_update_finish.py",
+        "install_lifecycle.py",
     ):
         spec = importlib.util.spec_from_loader(
             "postcardscene_" + name[:-3], loader=None
@@ -163,6 +165,12 @@ class Installation:
 
     def _install(self, version, wheel_name, wheel, requirements, preflight, host):
         state = host.classify(version, wheel, preflight)
+        if state == "partial_or_unknown" and os.path.lexists(
+            host.ROOT / "pending-admin"
+        ):
+            if os.geteuid() != 0 or not sys.stdin.isatty():
+                raise InstallError("root_interactive_terminal_required")
+            return self._administrator(version, wheel, preflight, resume=True)
         if state not in ("clean", "removed_preserved"):
             raise InstallError("partial_or_unknown_manual_reconciliation_required")
         if state == "removed_preserved":
@@ -210,6 +218,19 @@ class Installation:
         self.phase = "bootstrap"
         self.durable = True
         host.bootstrap(python, self.run)
+        self._administrator(version, wheel, preflight, resume=False)
+
+    def _administrator(self, version, wheel, preflight, *, resume):
+        self.phase = "administrator"
+        sys.modules["postcardscene_install_lifecycle"].finish_setup(
+            self.bundle, version, wheel, preflight, self.run, resume=resume
+        )
+        self.release = self.host.RELEASES / version
+        self.durable = True
+        self._activate()
+
+    def _activate(self):
+        host = self.host
         self.phase = "activation"
         host.activate_payload(self.release)
         self.activation = True
@@ -261,18 +282,7 @@ class Installation:
         host.reserve_graphics(preflight, self.run, preserved=True)
         host.install_assets(wheel, self.run)
         host.require_stopped(preflight)
-        self.phase = "activation"
-        host.activate_payload(self.release)
-        self.activation = True
-        self.run(("/usr/bin/systemctl", "daemon-reload"))
-        self.run(("/usr/bin/systemctl", "enable", *host.SERVICES))
-        for unit in host.SERVICES:
-            self.run(("/usr/bin/systemctl", "start", unit))
-        timer = host.AUXILIARY_UNITS[1]
-        self.run(("/usr/bin/systemctl", "enable", timer))
-        self.run(("/usr/bin/systemctl", "start", timer))
-        self.run(("/usr/bin/systemctl", "is-active", "--quiet", timer))
-        self.run(("/usr/bin/systemctl", "is-active", "--quiet", *host.SERVICES))
+        self._activate()
         if host.classify(version, wheel, preflight) != "installed_managed":
             raise InstallError("reinstalled_authority_incoherent")
         self.phase = "complete"
@@ -325,6 +335,13 @@ class Installation:
         self.phase = "complete"
 
     def recover(self):
+        if self.phase == "administrator":
+            print(
+                "Administrator setup incomplete. Keep the existing files and rerun "
+                "sudo python3 -B install.py install from this same bundle.",
+                file=sys.stderr,
+            )
+            return
         if self.durable:
             if self.activation:
                 try:
@@ -434,7 +451,8 @@ def main():
         )
     else:
         print(
-            "Installation complete; services active. Physical display readiness is unverified."
+            "Installation complete. Services are active. Open http://127.0.0.1:8080 "
+            "on the appliance for the default configuration, or use your configured address."
         )
     return 0
 

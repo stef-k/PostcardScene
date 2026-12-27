@@ -244,12 +244,6 @@ def bootstrap(python, run):
     run((*cli, "auth", "init-secret"), user="postcardscene-web")
     run((*cli, "db", "upgrade"), user="postcardscene-web")
     run((*cli, "db", "check"), user="postcardscene-web")
-    run(
-        (*cli, "auth", "create-admin"),
-        user="postcardscene-web",
-        interactive=True,
-        timeout=900,
-    )
 
 
 def activate_payload(release):
@@ -490,7 +484,9 @@ def validate_asset(path, content):
         raise InstallError("managed_authority_invalid")
 
 
-def installed_authority(version, wheel, *, extra_releases=(), extra_roots=()):
+def installed_authority(
+    version, wheel, *, extra_releases=(), extra_roots=(), pending=None
+):
     import postcardscene_install_home as home
 
     identities = preserved_authority()
@@ -504,9 +500,10 @@ def installed_authority(version, wheel, *, extra_releases=(), extra_roots=()):
     for path in (RELEASES, release, release / "venv"):
         metadata(path, mode=0o755, kind=stat.S_ISDIR)
     active = ROOT / "venv"
-    metadata(active, mode=0o777, kind=stat.S_ISLNK)
-    if active.readlink() != release / "venv":
-        raise InstallError("managed_authority_invalid")
+    if pending is None:
+        metadata(active, mode=0o777, kind=stat.S_ISLNK)
+        if active.readlink() != release / "venv":
+            raise InstallError("managed_authority_invalid")
     wheel_path = release / f"postcardscene-{version}-py3-none-any.whl"
     metadata(wheel_path)
     if read_regular(wheel_path, 32 * 1024 * 1024) != wheel:
@@ -523,7 +520,7 @@ def installed_authority(version, wheel, *, extra_releases=(), extra_roots=()):
         # systemd removes RuntimeDirectory when graphics is stopped.
         if os.path.lexists(path):
             metadata(path, runtime, shared, mode, stat.S_ISDIR)
-    if set(ROOT.iterdir()) != {MARKER, RELEASES, active, *extra_roots}:
+    if set(ROOT.iterdir()) != {MARKER, RELEASES, pending or active, *extra_roots}:
         raise InstallError("managed_authority_invalid")
 
 

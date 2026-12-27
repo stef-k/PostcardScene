@@ -609,6 +609,9 @@ def main():
     installer.bootstrap(
         python, lambda args, **kw: bootstrap_runner(installer, args, **kw)
     )
+    sys.modules["postcardscene_install_lifecycle"].create_admin(
+        python, lambda args, **kw: bootstrap_runner(installer, args, **kw)
+    )
     Path("/opt/postcardscene/venv").symlink_to(release / "venv")
     installer.write_new(
         Path("/opt/postcardscene-smoke.py"), Path(__file__).read_bytes()
