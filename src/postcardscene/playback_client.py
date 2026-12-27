@@ -22,7 +22,12 @@ _REPLY = re.compile(
 class Observation:
     code: str
     instance: str | None = None
-    age_seconds: int | None = None
+    age_ns: int | None = None
+
+    @property
+    def remaining_ms(self):
+        if self.age_ns is not None:
+            return (MAX_AGE_NS - self.age_ns) // 1_000_000
 
 
 def read_status():
@@ -48,5 +53,5 @@ def read_status():
     if not 0 <= age < MAX_AGE_NS:
         return Observation("stale")
     return Observation(
-        (media or other).decode(), instance.decode() if instance else None, age // 10**9
+        (media or other).decode(), instance.decode() if instance else None, age
     )

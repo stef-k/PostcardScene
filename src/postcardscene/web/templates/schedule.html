@@ -10,7 +10,9 @@
     <h2 class="h4">Current configured decision</h2>
     <p class="lead">{{ 'Active' if decision.active else 'Sleep' }} — {{ reasons[decision.reason] }}</p>
     <p>Saved weekly schedule: <strong>{{ 'Enabled' if snapshot.enabled else 'Disabled' }}</strong>. This decision uses saved settings at page load; unsaved edits do not affect it.</p>
-    <p class="mb-0">With playback and panel power enabled, the runtime picks up changes within 15 seconds. Sleep silences playback before requesting standby. Wake waits for panel readiness and leaves playback paused if you had paused it. This page shows the configured decision, not actual panel state.</p>
+    <p class="mb-0">With playback and panel power enabled, the runtime picks up changes within 15 seconds. Sleep silences playback before the selected display policy takes effect. Wake waits for panel readiness and leaves playback paused if you had paused it. This page shows the configured decision, not actual panel state.</p>
+    <p class="mt-3 mb-0"><a href="{{ url_for('control.index', _anchor='playback') }}">Check playback status</a> or review <a href="{{ url_for('display.index') }}">Display power and wake settings</a>.
+      {% if not local_setup %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#weekly-schedule-and-temporary-overrides" rel="noreferrer">Schedule help</a>{% endif %}</p>
   </div></section>
   <form method="post" class="card mb-4" aria-describedby="schedule-rules time-rules">
     {{ form.hidden_tag() }}

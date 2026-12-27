@@ -37,12 +37,12 @@
 {% if not roots %}
 <p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. {% if local_setup %}Folder requirements are available in remote administration.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a>{% endif %}</p>
 {% else %}
-<p>Combine folders or individual photos. {% if local_setup %}Playback is on hold during setup.{% else %}The frame keeps playing while you prepare.{% endif %}</p>
+<p>Combine folders or individual photos. {% if local_setup %}Playback is on hold during setup.{% else %}Preparing a draft leaves playback unchanged.{% endif %}</p>
 <form method="post" action="{{ manage }}">{{ csrf() }}{{ acknowledgement('create') }}
 <button id="create"{% if deleted == 'create' %} aria-describedby="deleted"{% endif %} class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
 {% endif %}
 <h2 class="h4 mt-3">Selected for the frame · {{ selected or 'None' }}</h2>
-<p>Actual playback is unverified.</p>
+<p>Selection alone does not confirm playback. <a href="{{ url_for('control.index', _anchor='playback') }}">Check playback status</a></p>
 {% if damaged %}<p role="alert">Current selection unavailable. Ask your administrator to repair the frame selection.</p>
 {% elif active is not none %}{{ protection() }}{% endif %}
 {% for row in rows if row.id==active %}{{ saved(row) }}{% endfor %}

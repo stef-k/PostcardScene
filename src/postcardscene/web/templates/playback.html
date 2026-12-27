@@ -1,0 +1,53 @@
+<section class="card mb-4" aria-labelledby="playback-title" id="playback">
+  <div class="card-body p-4">
+    <h2 class="h4 mb-3" id="playback-title">Playback</h2>
+    <h3 class="h6">Selected for the frame</h3>
+    {% if selection_error %}
+      <p>Selection unavailable. Check <a href="{{ url_for('settings.index') }}">Settings</a> or ask the administrator to check the database.</p>
+    {% elif selected %}
+      <p>{{ selected }}{% if disabled %} · Disabled. Enable it in <a href="{{ url_for('sequences.index') }}">Sequences</a> or choose another presentation.{% endif %}</p>
+    {% else %}
+      <p>None · Choose a presentation and confirm <strong>Show on frame</strong> to start.</p>
+    {% endif %}
+    {% if outage %}
+      <p class="alert alert-warning">The last refresh failed for
+        <a href="{{ url_for('sources.index', _anchor='source-' ~ outage.id) }}">{{ outage.name }}</a>.
+        Other items may still play. Check the folder or network mount, then refresh it in Sources.
+        {% if not local_setup %}<a href="{{ docs }}sources.md#refresh-the-catalog" rel="noreferrer">Refresh help</a>{% endif %}
+      </p>
+    {% endif %}
+    <h3 class="h6">Observed by the player</h3>
+    {% if sample %}
+    <div {% if sample.age_ns is not none %}data-sample-ms="{{ sample.remaining_ms }}"{% endif %}>
+      <p class="mb-1"><strong>{{ state }}</strong>{% if sample.instance %} · {{ observed or 'Presentation missing from this list' }}{% endif %}</p>
+      {% if sample.age_ns is not none %}
+        <p class="small text-body-secondary">Snapshot at page load · observed {% if sample.age_ns < 1000000000 %}less than a second{% else %}{{ sample.age_ns // 1000000000 }} s{% endif %} earlier. Refresh to check again.</p>
+      {% endif %}
+      {% if different %}<p>The player reported a different presentation. Changes can wait until the next item.</p>{% endif %}
+      {% if sample.code in ('missing', 'stale') %}
+        <p>Playback is unconfirmed. Refresh after startup. If this continues, ask the administrator to check the runtime service and playback settings.
+          {% if not local_setup %}<a href="{{ docs }}operations/runtime.md#playback-worker-capability-89" rel="noreferrer">Check playback setup</a>{% endif %}</p>
+      {% elif sample.code == 'sleep' %}
+        <p>Playback is on hold. Check active hours and temporary overrides in <a href="{{ url_for('schedule.index') }}">Schedule</a>.</p>
+      {% elif sample.code == 'setup' %}
+        <p>Choose Return to presentation on the appliance to leave setup.</p>
+      {% elif sample.code in ('paused', 'paused_saver') %}
+        <p>Use the controls on the appliance to resume playback.</p>
+      {% elif sample.code == 'waiting' %}
+        <p>Check active hours and display readiness below. Waking can take a moment.</p>
+      {% elif sample.code == 'loading' or (sample.code == 'idle' and selected and not disabled) %}
+        <p>Playback of the selection is unconfirmed. Refresh shortly. If this continues, check <a href="{{ url_for('sources.index') }}">Sources</a>.</p>
+      {% elif sample.code in ('saver', 'unavailable') %}
+        <p>{% if sample.code == 'saver' %}The clock can appear when a picture stays still or media is unavailable. {% endif %}Check <a href="{{ url_for('sources.index') }}">Sources</a> for missing content and Display for wake problems.</p>
+      {% endif %}
+    </div>
+    {% else %}
+      <p>Playback unconfirmed.</p>
+    {% endif %}
+    <div class="d-flex flex-wrap gap-3 align-items-center">
+      <a class="btn btn-theme" href="{{ url_for('control.index') }}">Refresh status</a>
+      <a class="py-2" href="{{ url_for('schedule.index') }}">Schedule</a>
+      <a class="py-2" href="{{ url_for('display.index', _anchor='status-title') }}">Display status</a>
+    </div>
+  </div>
+</section>

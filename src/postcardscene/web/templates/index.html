@@ -2,9 +2,9 @@
 {% block content %}
 <div class="row">
   <div class="col-lg-10 col-xl-9">
-    <p class="eyebrow mb-3">Your ambient display</p>
-    <h1 class="mb-4">Your display,<br>at a glance.</h1>
-    <p class="lead text-body-secondary mb-5">Appliance health and the essentials for getting started.</p>
+    {% set docs = 'https://github.com/stef-k/PostcardScene/blob/main/docs/' %}
+    <h1 class="mb-4">Your display</h1>
+    {% include "playback.html" %}
     <section class="mb-5" aria-labelledby="photos-title">
       <h2 class="h4" id="photos-title">Photo presentations</h2>
       <p>Choose photos from local or mounted folders, preview your photos and decide when to show them.</p>
@@ -23,7 +23,19 @@
         </dl>
       </div>
     </section>
-    <a class="btn btn-primary" href="{{ url_for('settings.index') }}">Application settings</a>
+    <a class="btn btn-theme" href="{{ url_for('settings.index') }}">Application settings</a>
+    {% if not local_setup %}
+    <details class="mt-4">
+      <summary class="py-2">Host administration guides</summary>
+      <p>Run installation, updates and recovery on the host.</p>
+      <div class="d-flex flex-wrap gap-3">
+        <a href="{{ docs }}operations/installation.md#managed-initial-installation-140" rel="noreferrer">Install</a>
+        <a href="{{ docs }}operations/installation.md#managed-forward-update-177" rel="noreferrer">Update</a>
+        <a href="{{ docs }}operations/installation.md#manual-sensitive-backups-158" rel="noreferrer">Back up</a>
+        <a href="{{ docs }}operations/installation.md#managed-same-version-restore-170" rel="noreferrer">Restore</a>
+      </div>
+    </details>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

@@ -132,7 +132,7 @@ def test_dashboard_real_database_health_and_unavailable_runtime(app, client):
         version("postcardscene"),
         SCHEMA_REVISION,
         "Healthy",
-        "Not yet connected",
+        "Player status unavailable",
     ]:
         assert text in response.text
     database = app.extensions["postcardscene.database"]
@@ -145,7 +145,7 @@ def test_dashboard_real_database_health_and_unavailable_runtime(app, client):
     response = client.get("/")
     assert response.status_code == 200
     assert "Needs attention" in response.text
-    assert "Not yet connected" in response.text
+    assert "Player status unavailable" in response.text
     assert (
         'Database <span class="badge text-body border">Healthy</span>'
         not in response.text
@@ -207,7 +207,7 @@ def test_overview_owned_storage_is_safe_and_current(client, monkeypatch, states,
             "profiles, website data, original media and durable state" in response.text
         )
         assert "free space on the affected filesystem" in response.text
-        assert "Refreshing this page only checks storage" in response.text
+        assert "Checking storage does not start cleanup" in response.text
         assert "No automatic cleanup" not in response.text
         assert "injected-secret-error" not in response.text
         values = dict.fromkeys(values, "healthy")
