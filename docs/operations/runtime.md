@@ -228,6 +228,14 @@ transport and omit credentials, paths, query and fragment. The appliance
 must reach and trust the proxy certificate at that name. There is no direct
 backend fallback. Restart both services after changing the origin.
 
+### Signing out
+
+**Log out all sessions** signs the administrator out on every device. Wait
+for the login screen. If the database is unavailable, you may still be signed
+in. Keep the device with you and use **Try again to log out all sessions**
+when storage is available. If the frame has already left setup, sign in
+again to retry. **Return to presentation** ends only the local visit.
+
 ### Login throttling
 
 Login protection allows five failures per client IP in a rolling five minutes.

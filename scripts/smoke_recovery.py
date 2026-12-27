@@ -275,10 +275,14 @@ def recovery_smoke(entrypoint, host, preflight):
             != json.loads(expected)["application_settings"]
         )
         fresh_marker = marker.read_bytes()
-        assert not (KEY.parent / "backup.lock").exists()
+        # Administrator setup creates the shared lock. Restore must reuse it.
+        lock = KEY.with_name("backup.lock")
+        _, fresh_web, fresh_shared, _ = fresh_host.preserved_identities()
+        installed_lock = fresh_host.metadata(lock, fresh_web, fresh_shared, 0o600)
         # Replacement UIDs need not match the lost host. Root restore can read the
         # untouched pair; strict API rechecks also run as root from this point.
         restore_archive(archive)
+        assert os.path.samestat(installed_lock, lock.lstat())
         verify_restored(expected)
         assert all(p.read_bytes() == value for p, value in exact.items())
         assert marker.read_bytes() == fresh_marker

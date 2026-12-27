@@ -16,7 +16,6 @@ from flask_login import (
     LoginManager,
     UserMixin,
     current_user,
-    login_required,
     login_user,
     logout_user,
 )
@@ -135,8 +134,17 @@ def login():
 
 
 @auth.post("/logout")
-@login_required
 def logout():
+    try:
+        if not current_user.is_authenticated:
+            return current_app.login_manager.unauthorized()
+    except (DatabaseError, SQLAlchemyError):
+        # Flask-Login's template context processor would repeat the failed read.
+        template = current_app.jinja_env.get_template("logout_failed.html")
+        return template.render(
+            current_user=current_app.login_manager.anonymous_user(),
+            local_setup="postcardscene.visit" in request.environ,
+        ), 503
     try:
         revoke_sessions(current_app.extensions["postcardscene.database"])
     except (DatabaseError, SQLAlchemyError):
