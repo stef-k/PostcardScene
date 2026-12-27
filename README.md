@@ -148,13 +148,14 @@ The Foundation milestone is not complete merely when source code can display med
 
 External media libraries themselves are not copied into PostcardScene backups.
 
-#140 provides the [managed initial installer](docs/operations/installation.md#managed-initial-installation-140):
-run `sudo python3 -B install.py install` from trusted wheel/requirements/support
-inputs on a clean #139-supported host. It stages a versioned venv, provisions
-separate runtime/web identities, explicitly bootstraps state and activates the
-packaged services. Repeat invocations fail closed without resetting credentials. #142 adds
-[managed remove/reinstall](docs/operations/installation.md#managed-remove-and-reinstall-142),
-preserving configuration, durable DB/admin state, private signing key and identities.
+Run `sudo python3 -B install.py install` in the
+[verified native bundle](docs/operations/installation.md#managed-initial-installation-140).
+If administrator setup stops, run the same command again in that bundle.
+[Removal](docs/operations/installation.md#managed-remove-and-reinstall-142)
+keeps your data by default. Choose `remove --purge` only for a fresh start.
+It asks before erasing your presentations, settings and administrator.
+Original media and backup archives stay in place.
+
 Use the installed [read-only doctor](docs/operations/installation.md#installed-read-only-diagnostics-141)
 for bounded host diagnostics. Published bundles require [external checksum and manifest verification](docs/operations/installation.md#verified-github-release-bundles-143); [forward update](docs/operations/installation.md#managed-forward-update-177) is available;
 the single installed-Linux lane covers a CI-only synthetic predecessor and

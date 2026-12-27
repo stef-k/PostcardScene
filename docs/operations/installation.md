@@ -78,7 +78,8 @@ sudo python3 -B install.py remove
 Substitute the chosen release version consistently. Keep the extracted directory
 private and unchanged, containing exactly the wheel, `runtime-requirements.txt`,
 `install.py`, `install_inputs.py`, `install_host.py`, `install_services.py`,
-`install_preflight.py`, `install_command.py`, the seven `install_update*.py`
+`install_preflight.py`, `install_command.py`, `install_home.py`, `install_chrome.py`,
+`install_lifecycle.py`, the seven `install_update*.py`
 helpers and `release-manifest.json`. Place downloads, checksum files and diagnostics outside
 it. The same bundle supports clean install, remove and compatible preserved-state
 reinstall through the lifecycle described below.
@@ -300,15 +301,19 @@ No PostcardScene installer or updater changes Chrome or its update policy.
 
 ## Managed initial installation (#140)
 
-From one trusted, reviewed extracted input set, run `sudo python3 -B install.py
-install` in an interactive terminal. Keep exactly one application wheel beside
-`install.py`, `install_inputs.py`, `install_host.py`, `install_services.py`,
-`install_preflight.py` and
-`runtime-requirements.txt` and `release-manifest.json`; no checkout or
-preinstalled application is needed. The installer validates wheel identity,
-Python/pure-wheel metadata, entry points, required assets and wheel RECORD hashes.
-It checks all three support modules and requirements against SHA-256 pins owned
-by `install.py` **before executing any support code or mutating the host**.
+From the [verified bundle](#verified-github-release-bundles-143), run
+`sudo python3 -B install.py install` in an interactive terminal. Stay there to
+create your PostcardScene administrator. Your Ubuntu account stays unchanged.
+Use a username of 1–64 characters without spaces at either end. Type a new
+password of 12–128 characters twice. Correct mistakes at the prompt.
+
+**If administrator setup is interrupted**, repeat the same command in the same
+bundle. It checks the existing installation and continues without reinstalling
+dependencies, initializing the database or replacing the key or administrator.
+
+The installer validates the wheel, Python metadata, entry points, assets and
+RECORD hashes. It checks every support module and the requirements against
+SHA-256 pins in `install.py` before executing helpers or changing the host.
 Support reads reject symlinks, multiple hard links, non-regular files and oversized
 inputs; the loader executes only the verified bytes, without sibling imports.
 `install.py` owns CLI/lifecycle ordering, `install_inputs.py` deterministic wheel/input
@@ -322,9 +327,9 @@ above. The manifest then verifies the extracted member set before host mutation.
 The only initial path uses #139's default logind/PAM plan. Standalone preflight's
 explicit seatd inspection remains available; this initial command does not select
 seatd. Failed preflight or a non-root/non-interactive invocation changes nothing.
-Existing accounts, roots, config or units fail closed, including repeat invocations;
-installation never adopts legacy deployments, resets an administrator or replaces
-a signing key. Exact preserved-state reinstall is documented below; forward updates use the target bundle command below.
+Unrecognized accounts, files and services block installation. Repeating install
+on a running system cannot reset credentials. See [removal and reinstall](#managed-remove-and-reinstall-142)
+for preserved data and fresh starts.
 
 The mutation sequence is:
 
@@ -382,7 +387,13 @@ The mutation sequence is:
 
 Initial config selects the local shared database, private signing-key path and
 loopback trusted Hosts. #131's direct loopback HTTP defaults remain in effect;
-remote HTTP is not enabled. No provider credentials are written. Trusted roots
+remote HTTP is not enabled. From a workstation with SSH access, run
+`ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 user@appliance` with your Ubuntu login
+and appliance address. Open `http://127.0.0.1:8080` and sign in as the PostcardScene
+administrator. For [on-frame setup](runtime.md#setup-on-the-appliance), configure
+[media roots](../sources.md), [managed playback](runtime.md#playback-worker-capability-89)
+and [panel operation](display.md#live-panel-runtime-and-local-control-113).
+No provider credentials are written. Trusted roots
 must be real directories; existing files are never overwritten and unknown trees
 are never recursively chowned/chmodded.
 
@@ -438,21 +449,12 @@ Activation failures attempt to disable and stop the new application units; a
 failed stop/disable is reported separately and requires operator attention before
 recovery or reboot. Do not delete durable authority or retry this as an update.
 
-For a bootstrap failure, keep services inactive and inspect the named release's
-venv and `/etc/postcardscene/config.py`. A host administrator can open a shell as
-`postcardscene-web`, set `umask 0007` and
-`POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py`, then use that staged venv's
-`python -m flask --app postcardscene.web:create_app` with `auth init-secret`,
-`db upgrade`, `db check` and, only if initial creation did not complete,
-`auth create-admin`. These existing commands validate/reuse key/schema authority;
-first verify the database is runtime-owned, group `postcardscene`, mode `0660`.
-If reservation itself failed, investigate the conflict before any migration;
-do not let recovery implicitly create a replacement database with SQLite defaults.
-never use password reset as an install retry. Have the host administrator verify
-all phases before creating the active symlink or enabling services. Earlier
-partial provisioning requires deliberate host reconciliation; this command has
-no automatic cleanup/adoption/resume engine. The saved conflict record identifies
-which prior boot services were changed for later safe removal.
+When setup stops at the administrator prompt, use the continuation command
+[above](#managed-initial-installation-140). This requires a bundle that recorded
+the interruption. Earlier installer versions and failures before the prompt
+require host inspection. Keep services inactive. Verify the staged release,
+configuration, key and runtime-owned database (group `postcardscene`, mode
+`0660`) before any repair. Never use password reset to retry installation.
 
 The privileged disposable Linux CI smoke stages the real wheel at the installed
 paths, creates genuinely distinct UIDs, uses normal persistence transactions in
@@ -516,9 +518,31 @@ foreign layouts and partial installations are never adopted. Dynamic Python
 configuration that cannot be inspected without execution requires manual
 reconciliation, as with doctor.
 
-The four lifecycle states are `clean`, `installed_managed`, `removed_preserved`
-and `partial_or_unknown`. Only the first accepts initial installation. Only
-`installed_managed` accepts removal. A normal successful removal leaves exactly:
+### Start over permanently
+
+From the verified new bundle on a supported managed host, run the first
+command, confirm once, then run the second.
+
+```bash
+sudo python3 -B install.py remove --purge
+sudo python3 -B install.py install
+```
+
+**Permanent removal erases presentations, settings, administrator, signing
+key, local database and managed browser profiles.** Press Enter to cancel.
+Original media, backup archives, Ubuntu packages, local CEC approval and
+unrelated account files stay in place. The installer keeps the locked service
+accounts and their ownership record for reuse. After installation, choose your
+media roots and playback settings again.
+
+This also works after ordinary removal. The installer checks the release,
+host, managed files and database before proceeding. If a backup or restore is
+busy, let it finish. Unknown files, mounts or changed ownership require inspection.
+An interrupted deletion cannot be rolled back by rerunning install.
+
+### Keep data for reinstall
+
+Ordinary removal leaves the following managed state.
 
 ```text
 /opt/postcardscene/                         root:root 0755
@@ -533,7 +557,7 @@ postcardscene + postcardscene-web           existing users and groups
 Config directory authority, DB/admin credentials, signing key and backups remain
 unchanged. The active venv, releases directory, canonical units/drop-ins/PAM/
 tmpfiles assets, cache and both runtime directories are absent. Host prerequisite
-packages remain installed; no uninstall/autoremove, purge or factory reset exists.
+packages remain installed.
 The retained root-controlled conflict record is required ownership evidence.
 Do not delete, edit or replace it with a symlink to make a partial state appear
 managed.
@@ -776,7 +800,7 @@ activation while exercising installed root/DAC, runtime/web and timer behavior.
 
 The installed-Linux drill preserves the same pair through both in-place recovery
 and a genuinely fresh installation of the same release. Its exact host-loss teardown
-is disposable test code only; there is no product purge/factory-reset command.
+is disposable test code and also removes service identities, which product purge keeps.
 This proves software/DAC recovery, not physical Pi/HDMI or NAS-server behavior.
 
 ## Scheduled backups and retention (#164)
@@ -807,7 +831,7 @@ the authenticated Backup page described below.
 Manual create and scheduled create+retention share one nonblocking local lock at
 `/var/lib/postcardscene-web/backup.lock`. `operation_busy` reports contention;
 there is no waiting queue or recursive acquisition. The private lock is operational
-state, never archived or removed while an operation may hold it. Workers retain
+state. Only complete removal retires it, holding the lock through deletion. Workers retain
 it until exit if their controller dies; kernel-stuck cleanup requires operator
 attention and cannot trigger a second writer or fallback destination.
 

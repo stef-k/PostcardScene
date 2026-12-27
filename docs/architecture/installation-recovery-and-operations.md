@@ -232,6 +232,9 @@ install.py                 # trusted CLI/lifecycle entry point #140/#153
 install_inputs.py          # deterministic input/wheel validation #153
 install_host.py            # fixed host provisioning primitives #153
 install_services.py        # exact managed systemd host support #164
+install_home.py            # managed home and profile provisioning
+install_chrome.py          # Chrome package authority
+install_lifecycle.py       # administrator continuation and confirmed purge
 install_preflight.py       # standalone read-only install support #139
 install_update.py          # internal pre-mutation update primitives #175
 install_update_state.py    # exact durable phase-file primitives #175
@@ -287,7 +290,7 @@ or update staging, so the installer never relies on APT to repair the host.
 No package/user/directory/config/venv/service/database mutation occurs in this
 gate. Existing managed-state recognition belongs to #140/#142; standalone preflight
 accepts clean installation only. #142 adds an installer-internal preserved mode
-only after exact removed-state classification; prerequisite policy is unchanged. The plan is a snapshot, not a reusable grant of
+only after verified removal or purge; prerequisite policy is unchanged. The plan is a snapshot, not a reusable grant of
 filesystem/service authority: the installer must revalidate before mutation.
 See [operations](../operations/installation.md#read-only-managed-host-preflight-139) for fixed
 packages/paths, command bounds, package evidence and diagnostic interpretation.
@@ -378,7 +381,7 @@ moving files. Existing profiles, packages and operator configuration are not
 adopted, moved or deleted. Unrecognized or unsafe Chrome paths fail closed.
 Retries recognize a fully published subtree and do not replace it.
 
-Removal preserves the managed home and accounts. A compatible reinstall retains
+Ordinary removal preserves the managed home and accounts. A compatible reinstall retains
 the existing tree and adds missing Chrome paths only after DB/key and process
 checks. Browser profiles are replaceable local state outside portable recovery
 authority.
@@ -386,15 +389,33 @@ authority.
 ### Managed removal and reinstall (#142)
 
 `install.py` owns lifecycle dispatch and staged-application compatibility checks;
-`install_host.py` owns initial mutating DB/key/migration/admin bootstrap and exact
-managed-state inspection, removal and reprovisioning.
-The four states are clean, installed managed, removed preserved and partial/unknown.
+`install_host.py` owns DB/key bootstrap, managed-state inspection, removal and
+reprovisioning. Authenticated `install_lifecycle.py` recognizes two additional
+footprints that would otherwise be partial installations.
+
+After schema validation, a root-only `pending-admin` record binds the verified
+manifest, service identities, configuration, conflict record, database and key
+to the interrupted prompt. The same installer verifies the inactive release
+and services under the backup mutation lock. The web UID checks schema and key
+and creates only a missing administrator. An existing account survives loss of
+the original success response. The record is consumed before activation.
+Other partial states still require inspection.
+
 Normal removal retains `/opt/postcardscene/service-conflicts.json` as root-controlled
 ownership evidence alongside config, durable DB, private key and stable users/groups.
 Payload, canonical service assets, cache and runtime roots are removed only after
 validated ownership and service/process quiescence. Repeated removal is idempotent.
 
-Reinstall classifies preserved state before the internal prerequisite seam, checks
+Confirmed `remove --purge` checks the verified bundle and host before downtime,
+then uses the same service retirement and conflict restoration under the shared
+mutation lock. Verify database identity on a private copy and inspect the
+closed managed file set. Remove only application data, including marked Chrome
+and earlier Snap contexts. Retain external archives, media, operator CEC approval
+and other home files. A root-only `retained-accounts` receipt binds the locked
+users and groups to the marked home so a fresh install can reuse their numeric
+ownership without adopting unrelated accounts. No UID or GID is freed.
+
+Compatible reinstall classifies preserved state before the internal prerequisite seam, checks
 incoming schema/application identity using a detached DB snapshot, and reuses admin
 and key authority without migration or initialization. Current conflict state is
 atomically recaptured before reserving graphics. Partial layouts fail closed.
@@ -830,7 +851,9 @@ shared group, mode 0600 inside the protected private root. Manual create takes t
 same lock; scheduled calls the already-locked create primitive and retains the
 lock continuously through retention. Mutation workers inherit that same open
 lock so controller death or kernel-stuck cleanup cannot permit a competing writer.
-The lock is never unlinked or archived and may survive remove/reinstall.
+The lock survives ordinary removal and is never archived. Only confirmed purge
+retires the locked inode with its private directory after services and workers
+are gone and the database and signing key have been removed.
 
 Each invocation reads one immutable #163 status snapshot with explicit UTC now.
 Disabled/before-hour/satisfied return success without destination I/O. Unavailable

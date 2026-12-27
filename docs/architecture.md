@@ -270,6 +270,9 @@ with closed distro package/seat authority. #140 implements the
 [initial installer](architecture/installation-recovery-and-operations.md#managed-initial-installation-140)
 with explicit bootstrap, versioned activation and real two-UID Linux software
 evidence. #143 retains final published-bundle manifest/member authentication.
+[Managed removal and recovery](architecture/installation-recovery-and-operations.md#managed-removal-and-reinstall-142)
+distinguishes interrupted administrator creation, ordinary data-preserving
+removal and confirmed application-data deletion with stable service identities.
 
 #161 freezes the [concrete update recovery gate](architecture/installation-recovery-and-operations.md#concrete-update-recovery-evidence-161):
 `verify(selected_archive) -> immutable VerifiedBackup`, carried with the selected
