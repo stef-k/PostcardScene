@@ -26,7 +26,67 @@ from test_photo_recovery import (
 from test_photo_recovery import (
     scheduled_host as scheduled_host,
 )
-from test_presentations import save, show
+from test_presentations import field, save, show, snapshot
+
+
+def test_delayed_editor_on_active_copy(page, journey):
+    client, post, db, _, _, folder, _ = journey
+    active = save(post, draft(folder, seconds="2"))
+    show(client, post, active)
+    identity = int(active.split("/")[-1])
+    original = snapshot(db, identity)
+    copy = post(
+        action="copy",
+        original=field(client.get("/presentations"), "original"),
+        source=identity,
+    )
+    held = []
+    page.route("**/photo-editor.js", held.append, times=1)
+    with page.expect_request("**/photo-editor.js"):
+        page.goto(copy.request.path, wait_until="commit")
+    page.wait_for_selector("#seconds")
+    assert "Draft saved" not in page.inner_text("#status")
+    for selector in ("#seconds", "#name", "[value=cover]", "#mode", "#close"):
+        assert page.is_disabled(selector)
+    assert page.is_disabled("#preview") and page.is_disabled("#save")
+    held.pop().continue_()
+    browser.expect(page.locator("#preview")).to_be_enabled()
+    assert page.input_value("#seconds") == "2"
+    assert page.inner_text("#status").startswith("Draft saved")
+
+    page.route("**/draft/*", held.append, times=1)
+    with page.expect_request("**/draft/*"):
+        page.fill("#name", "Summer")
+        page.keyboard.press("Tab")
+    browser.expect(page.locator("#seconds")).to_be_focused()
+    page.fill("#seconds", "18")
+    page.click("#close")
+    assert page.inner_text("#status") == "Saving…"
+    assert page.is_disabled("#preview") and page.is_disabled("#save")
+    held.pop().continue_()
+    page.get_by_role("link", name="Resume Summer").click()
+    assert page.input_value("#seconds") == "18"
+    page.check("[value=cover]")
+    page.select_option("#mode", "shuffle")
+    page.click("#preview")
+    page.click("#save")
+    page.get_by_text("Saved inactive.", exact=False).wait_for()
+    assert "Summer" in page.inner_text("h2")
+    assert "Fill · 18 seconds per photo · Shuffle" in page.inner_text("section")
+    assert snapshot(db, identity) == original
+
+
+def test_editor_import_failure(page, journey):
+    _, post, _, _, _, folder, _ = journey
+    url, _ = preview(post, draft(folder))
+    page.route("**/photo-selection.js", lambda route: route.abort(), times=1)
+    page.goto(url)
+    status = page.inner_text("#status")
+    assert "Draft saved" not in status and "reload" in status
+    assert page.is_disabled("#name") and page.is_disabled("#seconds")
+    assert page.is_disabled("#preview") and page.is_disabled("#close")
+    page.reload()
+    assert page.is_editable("#name") and page.is_enabled("#preview")
 
 
 def test_failed_add_then_remove(page, journey):

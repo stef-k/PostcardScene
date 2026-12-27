@@ -270,6 +270,9 @@ Remote pages retain their new-tab recovery and never offer takeover.
 
 ### Autosave feedback
 
+- Keep editor controls disabled until validation and autosave handlers are
+  ready. If startup stalls or fails, keep the draft readable, explain how
+  to retry and withhold **Draft saved**.
 - Automatically submit each selection, removal, overlap choice and setting
   change. Group typing after a short pause and flush on blur. Show **Saving…**
   immediately. Announce **Draft saved** with server time only when the latest

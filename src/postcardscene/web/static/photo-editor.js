@@ -10,7 +10,7 @@ const folderButtons = "[data-root], [data-browse], [data-open], #back";
 let folder = {};
 let retireVideo;
 let revision = workspace.dataset.revision;
-let acknowledgement = get("status").textContent;
+let acknowledgement = "Draft saved · " + get("status").dataset.modified;
 let blocked = Number(workspace.dataset.blocked);
 let proof = null;
 const saveEffect = get("save-effect").textContent;
@@ -617,4 +617,7 @@ workspace.addEventListener("click", event => {
   if (button.id === "save") run("save", {proof, intent});
   if (button.id === "list") togglePhotos();
 });
+// Keep the rendered snapshot read-only until every edit and exit has a handler.
 validate();
+get("status").textContent = acknowledgement;
+workspace.disabled = false;
