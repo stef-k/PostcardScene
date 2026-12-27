@@ -280,12 +280,18 @@ Sleep. Startup and unsettled wake remain unconfirmed. Thirty seconds allows
 two normal schedule intervals before expiry. This makes no physical display claim.
 
 The controls owner gets that snapshot, the opaque video generation and the
-private input scope together. Whichever operation establishes that a
-presentation has retired, the playback worker withdraws its observed Sequence
+private input scope together. Once the playback worker establishes that a
+presentation has retired during ordinary progression, replacement, fallback,
+setup or suppression, it withdraws that presentation's observed Sequence
 instance and media-specific capabilities before further blocking work. The
 published snapshot and video ticket must agree. A retired video has no valid
 ticket, even if the snapshot reports EOF. A held step, a retained decoded
 frame or logical Pause alone cannot establish live playback.
+
+On final shutdown, the stop request closes input admission immediately.
+The `stopping` snapshot may temporarily retain the previous identity,
+media-specific capabilities and ticket, but it cannot authorize commands
+or confirm playback. The final `stopped` snapshot clears all three.
 
 Capability-dependent commands carry the same generation through mailbox admission
 and execution. Replacing the video invalidates the ticket even when replaying
