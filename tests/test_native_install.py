@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_install_preflight import DEPENDENCY_CHECK, FixtureHost, pf
+from test_install_preflight import DEPENDENCY_CHECK, PACKAGE_STATES, FixtureHost, pf
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
@@ -304,13 +304,14 @@ def test_install_packages_requests_only_missing_distro_prerequisites(
 
 
 @pytest.mark.parametrize("state", ["clean", "removed_preserved"])
-@pytest.mark.parametrize("failure", ["origin", "missing", "dependency"])
+@pytest.mark.parametrize("failure", ["origin", "missing", "dependency", "indirect"])
 def test_package_failure_blocks_payload(bundle, monkeypatch, state, failure):
     inputs = installer.validate_inputs(bundle)
     preflight, loaded_host = inputs[-2:]
     machine = FixtureHost()
     machine.install_prerequisites()
-    machine.installed.remove("python3-gi")
+    missing = "python3-gi"
+    machine.installed.remove(missing)
     monkeypatch.setattr(installer, "validate_inputs", lambda _: inputs)
     monkeypatch.setattr(installer.os, "geteuid", lambda: 0)
     monkeypatch.setattr(installer.sys, "stdin", SimpleNamespace(isatty=lambda: True))
@@ -322,19 +323,17 @@ def test_package_failure_blocks_payload(bundle, monkeypatch, state, failure):
     def run(args, **kw):
         calls.append(args)
         if args[-1] == "update" and failure == "origin":
-            policy = (
-                "/usr/bin/apt-cache",
-                *pf.APT_READ_OPTIONS,
-                "policy",
-                "python3-gi",
-            )
+            policy = ("/usr/bin/apt-cache", *pf.APT_READ_OPTIONS, "policy", missing)
             _, cached = machine.command(policy)
             machine.overrides[policy] = (
                 0,
                 cached.replace("ports.ubuntu.com", "mirror.invalid"),
             )
+        if "install" in args and failure == "indirect":
+            machine.installed.add(missing)
+            machine.overrides[PACKAGE_STATES] = (0, "reinstreq installed\n")
         if "install" in args and failure == "dependency":
-            machine.installed.add("python3-gi")
+            machine.installed.add(missing)
             machine.overrides[DEPENDENCY_CHECK] = (
                 100,
                 "unmet dependency libgtk-3-0t64",
@@ -351,7 +350,7 @@ def test_package_failure_blocks_payload(bundle, monkeypatch, state, failure):
     with pytest.raises(installer.InstallError, match="post_package_preflight_rejected"):
         operation.install()
     assert len(calls) == 2 and calls[0][-1] == "update"
-    assert calls[1][calls[1].index("install") + 1 :] == ("python3-gi",)
+    assert calls[1][calls[1].index("install") + 1 :] == (missing,)
 
 
 @pytest.mark.parametrize("bootstrap_failure", [False, True])

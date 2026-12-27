@@ -192,9 +192,16 @@ locally supplied package versions require explicit operator resolution.
 
 A distro prerequisite needs a healthy ARM64 or architecture-independent
 dpkg record matching the installed version in APT policy. A foreign record
-alone does not satisfy it. For `package_state_invalid`, inspect `dpkg --audit`
-and check the installed version against `apt-cache policy`. Once all direct
-packages are present, preflight runs a read-only `apt-get -s check` across
+alone does not satisfy it. To catch broken indirect dependencies, preflight
+also reads dpkg error and installation states for **all host packages** with
+`dpkg-query`. Even an unrelated package awaiting reinstallation, configuration
+or trigger processing blocks install, reinstall and update. Healthy multiarch
+records and residual configuration files are allowed. The installer does no repair.
+
+For `package_state_invalid`, read the findings from `dpkg --audit` even if it
+exits successfully. Resolve incomplete package operations and check installed
+versions against `apt-cache policy`. Once all direct packages are present,
+preflight runs a read-only `apt-get -s check` across
 the host. Resolve any unmet dependencies before retrying if preflight reports
 `package_dependencies_invalid`.
 

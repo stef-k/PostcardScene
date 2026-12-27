@@ -25,11 +25,10 @@ load_support("install_chrome")
 pf = load_support("install_preflight")
 
 
-STATUS_QUERY = (
-    "/usr/bin/dpkg-query",
-    "-W",
-    "-f=${db:Status-Eflag} ${db:Status-Status} ${Version}",
-)
+DPKG_SHOW = ("/usr/bin/dpkg-query", "-W")
+STATE_FIELDS = "-f=${db:Status-Eflag} ${db:Status-Status}"
+STATUS_QUERY = (*DPKG_SHOW, STATE_FIELDS + " ${Version}")
+PACKAGE_STATES = (*DPKG_SHOW, STATE_FIELDS + "\\n")
 DEPENDENCY_CHECK = ("/usr/bin/apt-get", *pf.APT_READ_OPTIONS, "-s", "check")
 
 
@@ -137,6 +136,8 @@ class FixtureHost:
             if arch == "arm64" and name in self.installed:
                 return 0, "ok installed 1.0.0"
             return 1, ""
+        if args == PACKAGE_STATES:
+            return 0, "ok installed\nok config-files\nok installed\n"
         if args == DEPENDENCY_CHECK:
             return 0, ""
         if args[0] == "/usr/bin/python3":

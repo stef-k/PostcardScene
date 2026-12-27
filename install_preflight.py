@@ -223,6 +223,17 @@ def platform_check(host):
         raise Rejected("unsupported_architecture")
 
 
+def check_package_states(host):
+    # APT can satisfy dependencies with a broken package. Inspect dpkg's
+    # structured state across all architectures, independent of audit prose.
+    status, output = host.command(
+        ("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Eflag} ${db:Status-Status}\\n")
+    )
+    allowed = {"ok installed", "ok config-files", "ok not-installed"}
+    if status or not output or any(line not in allowed for line in output.splitlines()):
+        raise Rejected("package_state_invalid")
+
+
 def installed_version(host, package):
     # dpkg-query without a qualifier can return foreign records as well.
     names = (package,) if ":" in package else (package + ":arm64", package + ":all")
@@ -567,6 +578,7 @@ def preflight(host=None, *, seat="logind", installation="clean"):
         missing = tuple(p for p in required if not versions[p])
         if missing and installation == "installed_managed":
             raise Rejected("update_prerequisites_missing")
+        check_package_states(host)
         if not missing:
             status, _ = host.command(
                 ("/usr/bin/apt-get", *APT_READ_OPTIONS, "-s", "check")

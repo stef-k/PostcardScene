@@ -279,6 +279,11 @@ and display-manager conflicts remain explicit actions for the installer.
 The installed plan includes system Python GTK/layer-shell bindings for local
 controls. Neither clean-install nor update preflight requires mpv.
 
+Every plan also requires settled dpkg states across all architectures.
+This covers indirect dependencies that can satisfy APT even while broken.
+Preflight checks before package provisioning as well as before payload creation
+or update staging, so the installer never relies on APT to repair the host.
+
 No package/user/directory/config/venv/service/database mutation occurs in this
 gate. Existing managed-state recognition belongs to #140/#142; standalone preflight
 accepts clean installation only. #142 adds an installer-internal preserved mode

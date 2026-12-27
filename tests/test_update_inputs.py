@@ -9,7 +9,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from test_install_preflight import DEPENDENCY_CHECK, FixtureHost, pf
+from test_install_preflight import DEPENDENCY_CHECK, PACKAGE_STATES, FixtureHost, pf
 from test_native_install import bundle as bundle
 from test_native_install import installer
 
@@ -155,6 +155,11 @@ def test_managed_preflight_requires_installed_packages(monkeypatch):
     assert "mpv" not in host.installed
     assert "mpv" not in result.plan.apt_packages
     assert "/usr/bin/mpv" not in host.present
+    host.overrides[PACKAGE_STATES] = (0, "ok installed\nok half-configured\n")
+    assert pf.preflight(host, installation="installed_managed").reasons == (
+        "package_state_invalid",
+    )
+    del host.overrides[PACKAGE_STATES]
     host.installed.remove("gir1.2-gtklayershell-0.1")
     assert pf.preflight(host, installation="installed_managed").reasons == (
         "update_prerequisites_missing",
