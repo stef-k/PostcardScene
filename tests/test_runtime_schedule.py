@@ -177,6 +177,7 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
     owner.start()
     try:
         assert passes.get(timeout=3)[0] is False
+        wait_for(lambda: host.status.state == Lifecycle.RUNNING)
         assert playback_client.read_status().code == "sleep"
         assert (
             panel.status.physical == State.UNKNOWN and panel.status.signal == State.OFF
