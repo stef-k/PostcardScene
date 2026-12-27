@@ -62,8 +62,8 @@ def active_version():
     return version
 
 
-def installed_distribution(release, version, wheel):
-    """Inspect only root-controlled installed metadata; never run current code."""
+def installed_distribution(release, version, wheel, *, verify_package=False):
+    """Inspect installed metadata and optionally the package without executing it."""
     venv = release / "venv"
     sites = tuple((venv / "lib").glob("python3.*/site-packages"))
     if len(sites) != 1:
@@ -93,6 +93,19 @@ def installed_distribution(release, version, wheel):
             )
             if any(actual.get_all(f) != expected.get_all(f) for f in fields):
                 raise InstallError("managed_distribution_invalid")
+        if verify_package:
+            verify_package_files(site, archive)
+
+
+def verify_package_files(site, archive):
+    # Use the verified wheel as the inventory, independent of pip's rewritten RECORD.
+    for member in archive.infolist():
+        if member.is_dir() or not member.filename.startswith("postcardscene/"):
+            continue
+        path = site / member.filename
+        host.metadata(path)
+        if host.read_regular(path, member.file_size) != archive.read(member):
+            raise InstallError("managed_distribution_invalid")
 
 
 def stored_release(version):

@@ -129,6 +129,7 @@ SUPPORT_NAMES = (
     "install_command.py",
     "install_host.py",
     "install_home.py",
+    "install_lifecycle.py",
     "install_services.py",
     "install_chrome.py",
     "install_preflight.py",

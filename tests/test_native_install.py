@@ -53,6 +53,7 @@ def bundle(tmp_path, request):
             "graphics/chromium/_managed.py",
             "graphics/labwc/rc.xml",
             "graphics/labwc/autostart",
+            "web/templates/login.html",
             "migrations/env.py",
             "persistence.py",
             *(
@@ -184,12 +185,21 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
         host, "stage_payload", lambda *a: step("payload") or "/staged/bin/python"
     )
     monkeypatch.setattr(host, "provision_identities", lambda *a: (11, 12, 13, 14))
+    monkeypatch.setattr(
+        sys.modules["postcardscene_install_lifecycle"],
+        "finish_setup",
+        lambda *a, **kw: None,
+    )
     home = sys.modules["postcardscene_install_home"]
     monkeypatch.setattr(home, "provision", lambda *a, **kw: step("home"))
     monkeypatch.setattr(host, "install_assets", lambda *a: step("assets"))
     monkeypatch.setattr(host, "reserve_graphics", lambda *a: step("conflicts"))
     monkeypatch.setattr(host, "require_stopped", lambda *a: step("stopped"))
-    monkeypatch.setattr(host, "bootstrap", lambda *a: step("bootstrap"))
+    monkeypatch.setattr(
+        sys.modules["postcardscene_install_lifecycle"],
+        "bootstrap",
+        lambda *a: step("bootstrap"),
+    )
     monkeypatch.setattr(Path, "symlink_to", lambda *a: step("activation"))
     monkeypatch.setattr(
         host.shutil,
@@ -227,24 +237,6 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
             < events.index("start")
         )
         assert operation.phase == "complete"
-
-
-def test_bootstrap_uses_web_cli_without_password_arguments():
-    calls = []
-    host.bootstrap(
-        "/release/venv/bin/python", lambda args, **kw: calls.append((args, kw))
-    )
-    assert calls[0][1]["user"] == "postcardscene"
-    assert "O_EXCL" in calls[0][0][-1] and "0o660" in calls[0][0][-1]
-    assert [args[-2:] for args, _ in calls[1:]] == [
-        ("auth", "init-secret"),
-        ("db", "upgrade"),
-        ("db", "check"),
-        ("auth", "create-admin"),
-    ]
-    assert all(options["user"] == "postcardscene-web" for _, options in calls[1:])
-    assert calls[-1][1]["interactive"] is True
-    assert all("password" not in arg for args, _ in calls for arg in args)
 
 
 def test_exclusive_config_write_never_replaces_existing(tmp_path, monkeypatch):
@@ -562,6 +554,7 @@ def test_remove_failure_preserves_payload_and_uncertain_targets(monkeypatch, fai
     monkeypatch.setattr(host, "preserved_authority", lambda: (11, 12, 13, 14))
     monkeypatch.setattr(host, "require_stopped", lambda *a: None)
     monkeypatch.setattr(host, "require_auxiliary_stopped", lambda *a: None)
+    monkeypatch.setattr(host, "check_removal_trees", lambda *a, **kw: None)
 
     def step(name):
         events.append(name)

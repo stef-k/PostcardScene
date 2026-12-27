@@ -24,6 +24,7 @@ from postcardscene_install_services import (
     service_state,
     stop_auxiliary,
 )
+from postcardscene_install_services import require_stopped as require_stopped
 
 ASSETS = {
     f"{name}/systemd/postcardscene-{name}.service": f"/etc/systemd/system/postcardscene-{name}.service"
@@ -226,32 +227,6 @@ def reserve_graphics(preflight, run, *, preserved=False):
     run(("/usr/bin/systemctl", "mask", "getty@tty1.service"))
 
 
-def require_stopped(preflight):
-    for unit in SERVICES:
-        if service_state(preflight, unit)["ActiveState"] != "inactive":
-            raise InstallError("services_must_be_stopped")
-
-
-def bootstrap(python, run):
-    # SQLite's initial 0644 creation mode cannot gain group write from umask.
-    # Reserve only a new empty file as its runtime owner; Alembic owns all content.
-    reserve_database = (
-        "import os; fd=os.open('/var/lib/postcardscene/postcardscene.sqlite3', "
-        "os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660); os.close(fd)"
-    )
-    run((python, "-I", "-c", reserve_database), user="postcardscene")
-    cli = (python, "-I", "-m", "flask", "--app", "postcardscene.web:create_app")
-    run((*cli, "auth", "init-secret"), user="postcardscene-web")
-    run((*cli, "db", "upgrade"), user="postcardscene-web")
-    run((*cli, "db", "check"), user="postcardscene-web")
-    run(
-        (*cli, "auth", "create-admin"),
-        user="postcardscene-web",
-        interactive=True,
-        timeout=900,
-    )
-
-
 def activate_payload(release):
     # Initial install only: atomic creation refuses any existing target.
     Path("/opt/postcardscene/venv").symlink_to(release / "venv")
@@ -445,13 +420,19 @@ def require_unmounted(root):
             raise InstallError("unsafe_removal_tree")
 
 
-def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
+def validate_tree(
+    root, uid, gid, *, payload=False, allow_missing_links=False, allowed_links=()
+):
     # No mount crossing, hardlinks, devices or service-controlled symlink traversal.
     require_unmounted(root)
     device = root.lstat().st_dev
     count = 0
-    for parent, directories, files in os.walk(root, followlinks=False):
-        for path in (Path(parent), *(Path(parent) / n for n in directories + files)):
+
+    def unreadable(error):
+        raise error
+
+    for parent, directories, files in root.walk(on_error=unreadable):
+        for path in (parent, *(parent / name for name in directories + files)):
             count += 1
             info = path.lstat()
             if count > 100000 or (info.st_dev, info.st_uid, info.st_gid) != (
@@ -460,7 +441,10 @@ def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
                 gid,
             ):
                 raise InstallError("unsafe_removal_tree")
-            if stat.S_ISLNK(info.st_mode) and payload:
+            link = stat.S_ISLNK(info.st_mode)
+            if link and path in allowed_links and info.st_nlink == 1:
+                continue
+            if link and payload:
                 resolved = path.resolve(strict=not allow_missing_links)
                 if not resolved.is_relative_to(root) and not (
                     path.parent.name == "bin"
@@ -479,7 +463,7 @@ def validate_tree(root, uid, gid, *, payload=False, allow_missing_links=False):
                 and info.st_nlink == 1
             ):
                 raise InstallError("unsafe_removal_tree")
-            if payload and not stat.S_ISLNK(info.st_mode) and info.st_mode & 0o022:
+            if payload and not link and info.st_mode & 0o022:
                 raise InstallError("unsafe_removal_tree")
 
 
@@ -490,7 +474,9 @@ def validate_asset(path, content):
         raise InstallError("managed_authority_invalid")
 
 
-def installed_authority(version, wheel, *, extra_releases=(), extra_roots=()):
+def installed_authority(
+    version, wheel, *, extra_releases=(), extra_roots=(), pending=None
+):
     import postcardscene_install_home as home
 
     identities = preserved_authority()
@@ -504,9 +490,10 @@ def installed_authority(version, wheel, *, extra_releases=(), extra_roots=()):
     for path in (RELEASES, release, release / "venv"):
         metadata(path, mode=0o755, kind=stat.S_ISDIR)
     active = ROOT / "venv"
-    metadata(active, mode=0o777, kind=stat.S_ISLNK)
-    if active.readlink() != release / "venv":
-        raise InstallError("managed_authority_invalid")
+    if pending is None:
+        metadata(active, mode=0o777, kind=stat.S_ISLNK)
+        if active.readlink() != release / "venv":
+            raise InstallError("managed_authority_invalid")
     wheel_path = release / f"postcardscene-{version}-py3-none-any.whl"
     metadata(wheel_path)
     if read_regular(wheel_path, 32 * 1024 * 1024) != wheel:
@@ -523,7 +510,7 @@ def installed_authority(version, wheel, *, extra_releases=(), extra_roots=()):
         # systemd removes RuntimeDirectory when graphics is stopped.
         if os.path.lexists(path):
             metadata(path, runtime, shared, mode, stat.S_ISDIR)
-    if set(ROOT.iterdir()) != {MARKER, RELEASES, active, *extra_roots}:
+    if set(ROOT.iterdir()) != {MARKER, RELEASES, pending or active, *extra_roots}:
         raise InstallError("managed_authority_invalid")
 
 
@@ -627,18 +614,18 @@ def restore_graphics(preflight, run, record):
             raise InstallError("conflict_restore_uncertain")
 
 
-def remove_transients(identities):
+def check_removal_trees(identities, *, stopped=False):
     runtime, _, shared, _ = identities
-    for path, mode in zip(TRANSIENTS, (0o750, 0o700), strict=True):
-        if not os.path.lexists(path):
-            continue
-        metadata(path, runtime, shared, mode, stat.S_ISDIR)
-        # Owners should remove their sockets/locks on stop. Preserve any residue
-        # rather than guessing whether an arbitrary socket is safe to unlink.
-        path.rmdir()
+    for path in (ROOT, *TRANSIENTS, *DROPINS, TMPFILES, *map(Path, ASSETS.values())):
+        require_unmounted(path)
     metadata(CACHE, runtime, shared, 0o700, stat.S_ISDIR)
     validate_tree(CACHE, runtime, shared)
-    shutil.rmtree(CACHE)
+    if stopped:
+        for path, mode in zip(TRANSIENTS, (0o750, 0o700), strict=True):
+            if os.path.lexists(path):
+                metadata(path, runtime, shared, mode, stat.S_ISDIR)
+                if any(path.iterdir()):
+                    raise InstallError("runtime_files_remain")
 
 
 def remove_managed(version, wheel, preflight, run):
@@ -646,15 +633,20 @@ def remove_managed(version, wheel, preflight, run):
     service_authority(preflight)
     record = conflict_record(preflight)
     identities = preserved_authority()
+    check_removal_trees(identities)
     stop_auxiliary(run)
     require_auxiliary_stopped(preflight)
     run(("/usr/bin/systemctl", "stop", *reversed(SERVICES)))
     run(("/usr/bin/systemctl", "disable", *SERVICES))
     require_stopped(preflight)
     require_no_processes(identities)
+    check_removal_trees(identities, stopped=True)
     restore_graphics(preflight, run, record)
     # Revalidate immediately before deleting each exact authority.
     installed_authority(version, wheel)
+    for path in TRANSIENTS:
+        if os.path.lexists(path):
+            path.rmdir()
     (ROOT / "venv").unlink()
     release = RELEASES / version
     discard_staged_payload(release)
@@ -664,5 +656,6 @@ def remove_managed(version, wheel, preflight, run):
     for path in DROPINS:
         path.rmdir()
     run(("/usr/bin/systemctl", "daemon-reload"))
-    remove_transients(identities)
+    validate_tree(CACHE, identities[0], identities[2])
+    shutil.rmtree(CACHE)
     RELEASES.rmdir()

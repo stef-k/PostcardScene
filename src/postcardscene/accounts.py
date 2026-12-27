@@ -19,12 +19,22 @@ class Administrator(Base):
     session_id: Mapped[str] = mapped_column(String(64), unique=True)
 
 
-def set_password(database, username, password, *, initial=False):
-    """Host-authorized setup/reset; hashing happens outside the write transaction."""
+def validate_username(username):
+    """Check the exact name that will be used to sign in."""
     if not username or len(username) > 64 or username != username.strip():
         raise ValueError("Username must contain 1–64 characters without outer spaces.")
+
+
+def validate_password(password):
+    """Check a new administrator password before confirmation or storage."""
     if not 12 <= len(password) <= 128:
         raise ValueError("Password must contain 12–128 characters.")
+
+
+def set_password(database, username, password, *, initial=False):
+    """Host-authorized setup/reset; hashing happens outside the write transaction."""
+    validate_username(username)
+    validate_password(password)
     password_hash = generate_password_hash(password, method="scrypt")
     with database.transaction(write=True) as session:
         admin = session.get(Administrator, 1)

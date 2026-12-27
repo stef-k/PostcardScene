@@ -79,3 +79,9 @@ def require_auxiliary_installed(preflight):
         or service["UnitFileState"] != "static"
     ):
         raise InstallError("managed_service_authority_invalid")
+
+
+def require_stopped(preflight):
+    for unit in SERVICES:
+        if service_state(preflight, unit)["ActiveState"] != "inactive":
+            raise InstallError("services_must_be_stopped")

@@ -55,7 +55,7 @@ def copy_database(directory, deadline):
     return directory / host.DATABASE.name
 
 
-def classify(state, application_id):
+def verified_revision(application_id):
     deadline = time.monotonic() + 120
     try:
         with tempfile.TemporaryDirectory(
@@ -83,10 +83,17 @@ def classify(state, application_id):
                 ).fetchall()
             finally:
                 connection.close()
-        if revisions == [(state.from_schema,)]:
-            return "old"
-        if revisions == [(state.to_schema,)]:
-            return "target"
+        if len(revisions) == 1:
+            return revisions[0][0]
     except (OSError, sqlite3.Error) as error:
         raise InstallError("update_database_unrecognized") from error
+    raise InstallError("update_database_unrecognized")
+
+
+def classify(state, application_id):
+    revision = verified_revision(application_id)
+    if revision == state.from_schema:
+        return "old"
+    if revision == state.to_schema:
+        return "target"
     raise InstallError("update_database_unrecognized")
