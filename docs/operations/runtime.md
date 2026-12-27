@@ -64,7 +64,7 @@ retain host journal usage documentation/checks.
 Restart constructs a fresh RuntimeHost and discards transient playback state.
 Startup checks existing database compatibility/integrity without auto-migration
 or repair. See the [Pi service and recovery evidence](../evidence/127-pi-recovery.md)
-for the measured reboot behavior and remaining #127 blockers.
+for measured reboot behavior and the limits of that evidence.
 
 ## Installed web service (#125)
 
@@ -252,8 +252,10 @@ capacity occupied only by ongoing attempts may return a one-second retry.
 IP churn can evict histories, so this does not make Internet exposure safe.
 The client IP comes exclusively from the Waitress boundary described above.
 
-All control-origin responses, including login and errors, deny framing, disable
-MIME sniffing and referrers, and deny camera/microphone/geolocation/payment.
+Remote control pages deny framing. The isolated local setup browser allows
+same-origin framing for its own interface. Responses prevent MIME sniffing,
+limit HTTPS referrers to the same origin, omit HTTP referrers and deny
+camera, microphone, geolocation and payment access.
 Strict CSP permits local scripts/styles/assets and Bootstrap's embedded SVG
 images, without remote assets or inline script/style exceptions. Non-static
 responses remain `Cache-Control: no-store`. The application does **not** emit
@@ -553,7 +555,9 @@ host administration. An unavailable NAS must remain a `mounted_directory`; do no
 change it to a local Source to hide the outage. Mount checks do not authenticate
 which server/export was mounted at an authorized path.
 
-Configured web scenes can reach local/LAN services through Chromium. Do not put
+PostcardScene sends no external analytics or telemetry by default.
+Configured web pages can contact third parties and local or LAN services
+through Chromium. Do not put
 provider credentials in URLs, log into PostcardScene administration in the kiosk,
 share/copy browser profiles, or expose CDP/journal/process inspection through a
 proxy or status page. Loopback CDP is not an isolation boundary against malicious
@@ -582,7 +586,7 @@ host access. There is no web recovery bypass, default password or emailed reset.
    Initial administrator creation uses `auth create-admin` only during bootstrap;
    it refuses an existing administrator. If the administrator is missing but
    drafts remain, keep web stopped and investigate database recovery or use
-   the same-version restore below. Do not delete drafts to retry setup.
+   the [same-version restore procedure](installation.md#managed-same-version-restore-170). Do not delete drafts to retry setup.
 3. A successful reset verifies the existing protected signing key before any
    password mutation. Do not replace it or run `auth init-secret` to repair a lost
    key. If verification fails, leave web stopped and investigate installation

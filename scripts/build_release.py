@@ -157,21 +157,41 @@ def build(output, require_tag=True):
         write_checksums(output, (archive.name, wheel.name))
         smoke_archive(output, project, scratch, sha)
     (output / "release-notes.md").write_text(
-        f"# PostcardScene {version}\n\nSource: `{sha}`; tag: `v{version}`.\n\n"
-        "This candidate supplies the native install/remove/update bundle, external checksums "
-        "and an extracted-member integrity gate. Compatible reinstall preserves config, "
-        "database/admin state, signing key and service identities.\n\n"
-        f"Packaged schema: `{manifest['schema']['alembic_head']}`. "
-        "Clean installation explicitly initializes the schema; reinstall does not migrate. "
-        "Recovery-backed forward update and same-version restore are available. Updates use "
-        "the verified target bundle, preserve config/key/durable state, and finish only "
-        "forward after durable commit; retained old bytes are never a rollback slot.\n\n"
-        "Managed targets remain ARM64 Ubuntu Server 24.04/26.04 and Raspberry Pi OS "
-        "64-bit / Debian 13 Trixie, with CPython 3.12–3.14. Generic artifact smoke "
-        "does not prove physical Pi/HDMI support or complete V0 security/recovery gates.\n\n"
-        "Verify SHA256SUMS from this GitHub Release before executing extracted installer code. "
-        "See docs/operations/installation.md at the exact tag for install/remove/update and recovery instructions. "
-        "Different repacked bytes require new checksums and candidate evidence.\n"
+        f"""# PostcardScene {version}
+
+Tag `v{version}` · Source `{sha}` · Schema `{manifest["schema"]["alembic_head"]}`
+
+Prepare photo presentations on the frame or remotely, preview and save without
+changing the active selection, then choose **Show on frame**. V0 also supports
+portrait pairs, local video, isolated web pages, active hours and display power.
+
+## Installation
+
+Download the native archive, wheel and SHA256SUMS from this release.
+Verify both files before extraction. Follow the [installation guide at this tag](https://github.com/stef-k/PostcardScene/blob/v{version}/docs/operations/installation.md)
+and [first presentation guide](https://stef-k.github.io/PostcardScene/composition.html#prepare-a-photo-presentation).
+If administrator setup is interrupted at the prompt, repeat install from the same
+verified bundle. Ordinary removal preserves data. Confirmed purge erases application
+data, including the administrator. Media and backup archives stay in place.
+
+## Compatibility and recovery
+
+The tested display path is Raspberry Pi 5, Ubuntu Server 26.04.1 ARM64,
+Google Chrome Stable and native 1080p HDMI. Video sound requires explicit HDMI
+configuration. Native 4K is unqualified. The installer also recognizes Ubuntu
+Server 24.04 ARM64 and Raspberry Pi OS 64-bit / Debian 13 Trixie. Only Ubuntu
+has managed playback. CPython 3.12–3.14 is required.
+
+Use **update** for forward migration. It requires a verified pre-update backup.
+Compatible reinstall performs no migration. Restore requires the matching
+application version and schema. After durable commit, finish forward with the
+same verified bundle. Installing old files cannot roll back the database.
+There is no previous stable V0 release for a stable-to-stable upgrade test.
+
+See [operations](https://stef-k.github.io/PostcardScene/operations.html) and
+[third-party notices](https://github.com/stef-k/PostcardScene/tree/v{version}/src/postcardscene/web/static/vendor/bootstrap-5.3.8).
+Different archive bytes require fresh checksums and verification.
+"""
     )
     if "GITHUB_OUTPUT" in os.environ:
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output_file:

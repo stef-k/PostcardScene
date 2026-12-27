@@ -12,8 +12,8 @@ Deployment instructions remain in [Installation and diagnostics](../operations/i
 Issue #12 establishes one `postcardscene` distribution under `src/postcardscene`,
 with side-effect-free `web` and `runtime` namespaces. The #138 contract supports
 CPython 3.12–3.14 (`>=3.12,<3.15`), covering the managed targets' distro defaults. Static
-`[project].version` in `pyproject.toml` is the sole application version authority,
-currently `0.1.0.dev0`; the first stable V0 line is `0.1.x`. No runtime constant,
+`[project].version` in `pyproject.toml` is the sole application version authority.
+The first stable V0 line is `0.1.x`. No runtime constant,
 Git-derived version or environment override is added. Issue #13 adds Flask as the control-plane
 dependency; the core and runtime namespaces remain independent of Flask.
 
@@ -248,7 +248,7 @@ release-manifest.json      # release child #143
 ```
 
 Only explicitly documented release metadata/checksums may extend that shape.
-`install.py` will be a standalone stdlib-oriented entry point: no source checkout
+`install.py` is a standalone stdlib-oriented entry point. No source checkout
 or preinstalled PostcardScene import is required. #138 supplies inputs and freezes
 the initial layout, expanded by #153 with the two reviewed support modules;
 it does not create an installer, mutate a host, migrate production
