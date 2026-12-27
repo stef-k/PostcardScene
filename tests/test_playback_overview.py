@@ -16,10 +16,11 @@ from test_static_canvas import evaluate, single_image
 
 from postcardscene import domain, playback_client
 from postcardscene.catalog import MediaCatalogState
+from postcardscene.runtime.controls import control_state
 from postcardscene.runtime.panel_control import PanelControl
 from postcardscene.runtime.playback import PlaybackWorker
 from postcardscene.runtime.playback_listener import PlaybackListener
-from postcardscene.runtime.presentation import ContentSnapshot, PlaybackStatus
+from postcardscene.runtime.presentation import ContentSnapshot, Outcome, PlaybackStatus
 from postcardscene.runtime.schedule import ScheduleStatus
 from postcardscene.settings import set_active_sequence
 
@@ -151,17 +152,8 @@ def test_pause_at_video_end_cannot_confirm_retired_content(player):
         assert observed.code == "unavailable" and observed.instance is None
 
 
-def test_clip_retired_before_show_returns_cannot_confirm_playback(player):
-    owner, _ = player
-    video = Harness("video")
-    show = video.presenter.show
-    video.presenter.show = lambda *a, **kw: replace(show(*a, **kw), retired=True)
-    video.tick()
-    owner.status = video.status
-    assert playback_client.read_status().code == "unavailable"
-
-
-def test_video_eof_withdraws_playback_before_planning(listener):
+@pytest.fixture
+def video_worker(listener):
     video = Harness("video")
     worker = PlaybackWorker(
         None,
@@ -172,6 +164,59 @@ def test_video_eof_withdraws_playback_before_planning(listener):
         clock=lambda: video.now,
     )
     listener.player = worker
+    return video, worker
+
+
+def test_clip_retired_during_startup_cannot_offer_or_admit_seek(video_worker):
+    video, worker = video_worker
+    video.presenter.content = ContentSnapshot(seekable=True, audio_available=True)
+    show = video.presenter.show
+
+    def show_clip(step, **kwargs):
+        return replace(show(step, **kwargs), retired=step.membership_id == 2)
+
+    def seek(ticket):
+        return worker.submit_local(
+            "seek_relative", 10, scope=scope, video_ticket=ticket
+        )
+
+    video.presenter.show = show_clip
+    # Drive the real mailbox synchronously until the replacement is ready.
+    worker._set_admission("ordinary")
+    state = worker._machine
+    state.tick(lambda: False)
+    _, previous, scope, _ = worker.local_snapshot()
+    assert previous is not None
+    assert state.command("next", None, lambda: False) == Outcome.OK
+    for _ in range(2):
+        status, ticket = worker.control_snapshot()
+        assert status.membership_id == 2 and status.allows_setup
+        assert playback_client.read_status().code == "unavailable"
+        controls = control_state(status)
+        assert controls.enabled and not controls.seekable and not controls.audio
+        assert ticket is None
+        assert seek(ticket).result(timeout=0) == Outcome.UNAVAILABLE
+        state.tick(lambda: False)
+
+    video.presenter.snapshot = lambda **kwargs: ContentSnapshot(
+        active=False, ended=True
+    )
+    video.now = state.poll_at
+    state.tick(lambda: False)
+    status, current = worker.control_snapshot()
+    assert status.membership_id == 3 and control_state(status).seekable
+    assert current not in (None, previous)
+    assert seek(previous).result(timeout=0) == Outcome.UNAVAILABLE
+    worker.start()
+    try:
+        assert seek(current).result(timeout=2) == Outcome.OK
+        assert ("seek", 10) in video.presenter.calls
+    finally:
+        worker.join()
+
+
+def test_video_eof_withdraws_playback_before_planning(video_worker):
+    video, worker = video_worker
     state = worker._machine
     state.tick(lambda: False)
     assert playback_client.read_status().code == "playing"

@@ -101,6 +101,11 @@ class PlaybackState:
         if reason is not None:
             self.reason = reason
         step = self.current
+        video = self.content if step and step.kind == "video" else None
+        # A clip retired during startup retains its decoded frame until the
+        # first EOF poll. Only the terminal snapshot may outlive its instance.
+        if video and self.sequence_instance is None and not video.ended:
+            video = None
         self.publish(
             PlaybackStatus(
                 state=self.state,
@@ -117,7 +122,7 @@ class PlaybackState:
                 sequence_instance=self.sequence_instance if self.content else None,
                 observed_ns=self.observed_ns if self.content else monotonic_ns(),
                 remaining_seconds=self.remaining,
-                video=self.content if step and step.kind == "video" else None,
+                video=video,
             )
         )
 
