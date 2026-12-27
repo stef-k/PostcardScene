@@ -58,7 +58,9 @@ def login(client, password=PASSWORD, username="admin"):
 def test_access_login_csrf_and_logout_revocation(app):
     client = app.test_client()
     assert client.get("/").status_code == 302
-    assert client.get("/login").status_code == 200
+    assert client.post(
+        "/logout", data={"csrf_token": token(client)}
+    ).location.startswith("/login")
     assert (
         client.post(
             "/login", data={"username": "admin", "password": PASSWORD}

@@ -592,8 +592,9 @@ Issue #15 uses a single SQLAlchemy administrator (explicit `0002_administrator` 
 
 Explicit logout reserves the SQLite writer before reading the administrator.
 Clear the browser session and redirect to login only after revocation commits.
-If the bounded wait expires or persistence fails, return 503 with a warning that
-sessions may remain active and a CSRF-protected retry.
+If the initial login lookup fails, the bounded wait expires or persistence
+fails, return 503 with a warning that sessions may remain active and a
+CSRF-protected retry. A failed lookup grants no access to administration.
 
 Host CLI commands provision a protected persistent signing file and bootstrap/reset the administrator without database editing.
 Initial creation checks the singleton and its draft ownership under the same

@@ -169,6 +169,30 @@ def test_csrf_throttle(local):
     assert login(client).status_code == 429
 
 
+@pytest.mark.parametrize("prefix", ["", "/local"])
+def test_logout_when_login_lookup_is_unavailable(local, prefix):
+    app, client, remote, visit = local
+    browser = client if prefix else remote
+    csrf = field(browser.get(f"{prefix}/"), "csrf_token")
+    database = app.extensions["postcardscene.database"]
+    app.extensions["postcardscene.database"] = VisitDatabase(
+        database.path.with_suffix(".missing")
+    )
+    response = browser.post(f"{prefix}/logout", data=dict(csrf_token=csrf))
+    assert response.status_code == 503 and "may still be signed in" in response.text
+    assert (
+        f'action="{prefix}/logout"' in response.text
+        and "no-store" in response.cache_control
+    )
+    app.extensions["postcardscene.database"] = database
+    assert client.get("/local/").status_code == remote.get("/").status_code == 200
+    retry = browser.post(
+        f"{prefix}/logout", data=dict(csrf_token=field(response, "csrf_token"))
+    )
+    assert retry.location == f"{prefix}/login"
+    assert client.get("/local/").status_code == remote.get("/").status_code == 302
+
+
 def test_logout_retry_and_reset(local):
     app, client, remote, visit = local
     db = visit.database
