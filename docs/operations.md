@@ -1,10 +1,11 @@
 # Appliance operations
 
-This document records implemented operating contracts, including #140 initial
-managed installation. Publication and updates remain later #26 work; installed
-software evidence is not a claim of a physically validated release.
-
-Choose the guide for the task at hand:
+Start with [installation and first run](operations/installation.md) or
+[prepare your first presentation](composition.md#prepare-a-photo-presentation).
+For maintenance, choose [update](operations/installation.md#managed-forward-update-177),
+[backup](operations/installation.md#manual-sensitive-backups-158),
+[restore](operations/installation.md#managed-same-version-restore-170)
+or [removal and reinstall](operations/installation.md#managed-remove-and-reinstall-142).
 
 - [Installation and diagnostics](operations/installation.md): release inputs, host
   preflight, initial installation, failure recovery, manual sensitive backups and

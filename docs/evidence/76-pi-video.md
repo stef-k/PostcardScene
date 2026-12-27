@@ -1,8 +1,8 @@
 # Installed Raspberry Pi video and HDMI audio (#76)
 
 This record qualifies the integrated PostcardScene path, not a standalone
-browser or a decoder prototype. See the [operator compatibility
-boundary](../composition.md#video-compatibility) for the support claim.
+browser or a decoder prototype. See the
+[operator compatibility boundary](../composition.md#video-compatibility) for the support claim.
 
 ## Candidate and procedure
 

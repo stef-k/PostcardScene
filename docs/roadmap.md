@@ -258,7 +258,7 @@ This work owns the behavior of an already-installed runtime. Physical panel stan
 - exact release-candidate evidence tied to source/tag/version/artifact checksum
 - release and upgrade notes
 
-#138 freezes static `pyproject.toml` version authority (`0.1.0.dev0`), exact
+#138 freezes static `pyproject.toml` version authority, exact
 `v<version>` release-tag agreement, and CPython 3.12–3.14 CI coverage.
 The canonical pure-Python wheel and reproducible hash-locked runtime requirements
 are validated by a clean binary-only install. The GitHub Release native archive contains #140/#142/#153's installer lifecycle

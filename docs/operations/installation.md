@@ -1,15 +1,79 @@
 # Installation and diagnostics
 
-Use this guide for release inputs, host preflight, managed initial installation,
-failure recovery and installed read-only diagnostics.
+## First installation
 
-Return to [Appliance operations](../operations.md). For installed service operation,
-see [Runtime and services](runtime.md); for graphics and panel operation, see
-[Display, rendering and panel control](display.md).
+Use a dedicated ARM64 host. The [tested display setup](../display-hardware.md#qualification-status)
+uses a Pi 5 with Ubuntu Server 26.04.1, Google Chrome Stable and 1080p HDMI.
+Keep SSH or another independent console open. Installation takes over tty1
+and can stop the desktop login screen. Save work and end desktop sessions first.
 
-Forward update is available through the verified target bundle's installer; see
-[managed forward update](#managed-forward-update-177). Preserve uncertain interrupted state: ordinary
-install/remove do not adopt extra releases, and scratch never proves a phase.
+1. Check [host requirements](#read-only-managed-host-preflight-139).
+   Install the distribution's `python3` and `python3-venv` packages and
+   [signed Google Chrome Stable ARM64](#chrome-apt-authority-and-security-updates-93-c3c)
+   on Ubuntu. Allow network access for package downloads.
+2. [Download and verify the release](#verified-github-release-bundles-143).
+   Use the extracted bundle on the appliance. Keep it intact for maintenance.
+3. On a clean host, run `python3 -B install_preflight.py` from the bundle.
+   Resolve reported problems and review the planned changes. Then run
+   `sudo python3 -B install.py install` and create your PostcardScene
+   administrator at the prompts. [Interrupted the prompts?](#managed-initial-installation-140)
+4. [Enable the frame](#enable-the-frame) and [choose photos](../composition.md#prepare-a-photo-presentation).
+   A black screen before you select a show is normal.
+
+For existing installations use [update](#managed-forward-update-177),
+[backup](#manual-sensitive-backups-158), [restore](#managed-same-version-restore-170),
+[removal and reinstall](#managed-remove-and-reinstall-142) or
+[permanent removal](#start-over-permanently).
+
+### Enable the frame
+
+The initial configuration has no approved folders and leaves playback off.
+On the tested Ubuntu setup, use `sudoedit /etc/postcardscene/config.py`.
+Keep the existing database, key and trusted host settings. Replace the
+empty media roots setting and add the two playback settings below.
+Use your actual [approved media directory](../sources.md#before-adding-a-filesystem-source).
+The `postcardscene` user needs read and directory traversal access.
+
+```python
+MEDIA_ALLOWED_ROOTS = ["/srv/postcardscene-media"]
+PLAYBACK_LAUNCH = "managed"
+PANEL_POWER_RUNTIME_ENABLED = True
+```
+
+With a single HDMI display, start with **Automatic**. Check
+[display settings](display.md#display-settings-and-status) before enabling a
+schedule. Audio stays off unless you [configure HDMI sound](runtime.md#video-hdmi-audio-76).
+
+```bash
+sudo systemctl restart postcardscene-web.service postcardscene-runtime.service
+sudo systemctl status postcardscene-graphics.service postcardscene-runtime.service postcardscene-web.service
+sudo /opt/postcardscene/venv/bin/postcardscene-doctor
+```
+
+Check each service is active. When run as root, the [doctor](#installed-read-only-diagnostics-141)
+can report `graphics / capability_unavailable` and exit 1 because the display
+probe runs only as the runtime user. Check the screen and investigate any
+other warnings.
+
+On labwc 0.9.3, press **F12** or move the pointer to the bottom edge,
+choose **Set up frame**, then sign in and open **Presentations**. See
+[local controls](runtime.md#setup-on-the-appliance) if setup is missing.
+
+### Connect from another device
+
+The default web interface listens only on the appliance. On a computer
+with SSH access, substitute your Linux login and the appliance address.
+
+```bash
+ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 user@appliance
+```
+
+Leave that terminal open. Visit <http://127.0.0.1:8080/> on that computer
+and use your PostcardScene login. Press Ctrl-C in the terminal when done.
+For a permanent network address, use the
+[same-host HTTPS proxy configuration](runtime.md#production-control-plane-131).
+See [administrator recovery](runtime.md#local-administrator-recovery-133)
+if you forgot your password.
 
 ## Release inputs (#138)
 
@@ -32,27 +96,21 @@ See [development checks](https://github.com/stef-k/PostcardScene/blob/main/READM
 
 ## Verified GitHub Release bundles (#143)
 
-A candidate tag must be exactly `v<pyproject project.version>` (currently
-`v0.1.0rc1`). Push that already-reviewed tag, or deliberately run the Native
-release workflow **on that tag**. There is no version override or tag creation.
-The workflow validates a clean exact checkout with pinned uv 0.13.5, builds and
-smokes final archive bytes, and publishes through a draft. GitHub prerelease
-status follows the validated package/tag version: development and prerelease
-versions (such as `0.1.0.dev0` or `0.1.0rc1`) become prereleases; final stable
-versions (such as `0.1.0`) become normal releases. There is no classification override.
-Tag, source commit, wheel, installed version and manifest must agree. An existing
-release is never overwritten. Failed upload/publication is a failed candidate;
-inspect any incomplete draft before recovery. Release creation is separate from
-V0 readiness, security, recovery and physical validation closure.
+Choose a release from [GitHub Releases](https://github.com/stef-k/PostcardScene/releases).
+Use the guide at that tag for older versions. Development builds may lack
+the setup recovery and purge commands below. If the release you need is
+unpublished, wait for its assets.
 
-After publication, download the chosen release into a new private directory.
+On the appliance, using the GitHub CLI, replace `0.1.0` with the published
+version without its leading `v`. Run each step only after
+the previous one succeeds. Use a new directory for every download.
 
 ```bash
-mkdir -m 700 postcardscene-download
-cd postcardscene-download
-gh release download v0.1.0rc1 --repo stef-k/PostcardScene \
-  --pattern postcardscene-0.1.0rc1-linux-native.tar.gz \
-  --pattern postcardscene-0.1.0rc1-py3-none-any.whl --pattern SHA256SUMS
+version=0.1.0
+mkdir -m 700 postcardscene-download && cd postcardscene-download &&
+gh release download "v$version" --repo stef-k/PostcardScene \
+  --pattern "postcardscene-$version-linux-native.tar.gz" \
+  --pattern "postcardscene-$version-py3-none-any.whl" --pattern SHA256SUMS &&
 sha256sum --check --strict SHA256SUMS
 ```
 
@@ -62,27 +120,29 @@ channel alongside the archive; the internal manifest cannot authenticate its own
 containing archive. Checksums establish correspondence to that release authority,
 not an independent publisher signature.
 
-After successful verification, extract into a separate empty directory as an
-unprivileged user, then invoke the installer in an interactive terminal:
+Require **OK** for both the archive and wheel. In the same terminal,
+extract into an empty directory as your normal user.
 
 ```bash
-mkdir -m 700 bundle
-tar --extract --gzip --file postcardscene-0.1.0rc1-linux-native.tar.gz \
-  --directory bundle --no-same-owner --no-same-permissions
+mkdir -m 700 bundle &&
+tar --extract --gzip --file "postcardscene-$version-linux-native.tar.gz" \
+  --directory bundle --no-same-owner --no-same-permissions &&
 cd bundle
-sudo python3 -B install.py install
-# To remove a recognized managed installation while preserving durable authority:
-sudo python3 -B install.py remove
 ```
 
-Substitute the chosen release version consistently. Keep the extracted directory
-private and unchanged, containing exactly the wheel, `runtime-requirements.txt`,
-`install.py`, `install_inputs.py`, `install_host.py`, `install_services.py`,
-`install_preflight.py`, `install_command.py`, `install_home.py`, `install_chrome.py`,
-`install_lifecycle.py`, the seven `install_update*.py`
-helpers and `release-manifest.json`. Place downloads, checksum files and diagnostics outside
-it. The same bundle supports clean install, remove and compatible preserved-state
-reinstall through the lifecycle described below.
+Keep all extracted files together, including the wheel, requirements,
+installer helpers and manifest. Store downloads and logs outside this
+directory. Continue with [first installation](#first-installation) step 3
+or [update](#managed-forward-update-177).
+
+### Release verification details
+
+The native workflow requires the exact `v<project.version>` tag, a clean
+checkout and uv 0.13.5. Pushing that tag or running the workflow on it
+publishes automatically through a draft. Development and prerelease versions
+become GitHub prereleases. Final versions become normal releases.
+Inspect any incomplete draft before recovery. Existing releases are never
+overwritten. See the [complete bundle inventory](../architecture/installation-recovery-and-operations.md#deterministic-release-inputs-138).
 
 The fixed schema-1 manifest records version/tag/source SHA, package Python range,
 managed target classes, packaged SQLite application/Alembic identity, and exact
@@ -110,8 +170,9 @@ wheel in a fresh supported Python venv. Installed metadata, entry points and
 assets are checked outside the checkout. This is generic Linux artifact evidence;
 the existing privileged lane owns real two-UID remove/reinstall evidence. Neither
 proves ARM64 provisioning, physical Pi/HDMI behavior or final security closure.
-Manual backup and same-version managed restore are available below. Forward
-update and its installed-Linux evidence are documented below.
+The release includes the [MIT license](https://github.com/stef-k/PostcardScene/blob/main/LICENSE)
+and [Bootstrap and Popper notices](https://github.com/stef-k/PostcardScene/tree/main/src/postcardscene/web/static/vendor/bootstrap-5.3.8)
+in the application wheel. The installer fetches the locked Python packages separately.
 
 ### Certificate trust maintenance (#190)
 
@@ -154,11 +215,9 @@ does not authorize derivatives. Machine ARM64, 64-bit bootstrap userland and dpk
 `arm64` must agree. Containers, WSL and hosts without systemd PID 1 are rejected.
 This is the managed target matrix, not proof of Raspberry Pi model or HDMI support.
 
-For production, #66 must verify the installed
-[native Chrome session and private browser profiles](../architecture/graphics-and-panel.md#production-browser-session-18966).
-The installed Ubuntu/Pi 1080p Phase A evidence unblocks implementation, not
-release. Final physical 1080p graphics evidence remains mandatory. A second OS
-is tested only if it will be advertised as supported.
+[Installed Phase B](../evidence/66-pi-phase-b.md) verified the native
+Chrome session on Ubuntu Server 26.04.1 ARM64 with the Pi 5 at 1080p.
+Other host combinations in this table have no equivalent physical qualification.
 SceneCanvas needs no mpv package or launch setting. Clean install and update
 preflight ignore mpv and never uninstall it.
 Video on Ubuntu 26.04.1 ARM64 / Pi 5 has a separate #76 compatibility boundary.
@@ -199,7 +258,8 @@ also reads dpkg error and installation states for **all host packages** with
 or trigger processing blocks install, reinstall and update. Healthy multiarch
 records and residual configuration files are allowed. The installer does no repair.
 
-For `package_state_invalid`, read the findings from `dpkg --audit` even if it
+For a package preflight failure, including `package_state_invalid`,
+read the findings from `dpkg --audit` even if it
 exits successfully. Resolve incomplete package operations and check installed
 versions against `apt-cache policy`. Once all direct packages are present,
 preflight runs a read-only `apt-get -s check` across
@@ -219,16 +279,15 @@ inspected only through existing ancestors/targets. Symlinks, foreign/writable
 ancestors and unrecognized existing roots fail closed. Supported local persistent
 filesystems are ext2/3/4, btrfs, xfs, f2fs and zfs; `/run` may also use tmpfs.
 Unknown/network mounts are rejected before inspecting their installation paths.
-Existing PostcardScene accounts or units are unrecognized until #140/#142 define
-managed recognition; even empty roots are never adopted. Loaded tty1 getty or
+Standalone preflight rejects existing PostcardScene accounts, units and
+installation roots. Use the installer directly for a managed reinstall. Loaded tty1 getty or
 display-manager units produce explicit `reserve_tty1`/`resolve_display_manager`
 actions, not implicit permission to stop or disable them.
 
 This snapshot makes no package/user/config/service/database mutation, recursive
 root scan or repair. Commands use fixed argv, a clean environment, five-second
 limits and 256 KiB output caps; failures omit raw output, identities and paths.
-The later installer must recheck current authority before mutation and explicitly
-handle every action. It must not treat serialized JSON as trusted installer input.
+The installer repeats these checks before making changes.
 Fixture tests and local Ubuntu x86/WSL rejection/package-query observations are
 software evidence only. ARM64 boot, real seat/device access and physical display
 validation remain with #66/#116/#127 and the release-candidate gates.
@@ -388,17 +447,10 @@ The mutation sequence is:
 | `/run/postcardscene` | postcardscene:postcardscene 0750; panel socket 0660 |
 | `/run/postcardscene-wayland` | graphics unit-owned 0700, independent of shared IPC |
 
-Initial config selects the local shared database, private signing-key path and
-loopback trusted Hosts. #131's direct loopback HTTP defaults remain in effect;
-remote HTTP is not enabled. From a workstation with SSH access, run
-`ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 user@appliance` with your Ubuntu login
-and appliance address. Open `http://127.0.0.1:8080` and sign in as the PostcardScene
-administrator. For [on-frame setup](runtime.md#setup-on-the-appliance), configure
-[media roots](../sources.md), [managed playback](runtime.md#playback-worker-capability-89)
-and [panel operation](display.md#live-panel-runtime-and-local-control-113).
-No provider credentials are written. Trusted roots
-must be real directories; existing files are never overwritten and unknown trees
-are never recursively chowned/chmodded.
+The initial configuration uses the shared database, a private signing
+key and loopback HTTP. [Enable playback](#enable-the-frame) before local setup
+or [connect over SSH](#connect-from-another-device) to administer the frame.
+No provider credentials are written.
 
 ### Enroll managed HDMI CEC (#221)
 
@@ -523,20 +575,23 @@ reconciliation, as with doctor.
 
 ### Start over permanently
 
-From the verified new bundle on a supported managed host, run the first
-command, confirm once, then run the second.
+**Permanent removal erases presentations, settings, administrator, signing
+key, configuration, local database and managed browser profiles.** First
+[create and verify a backup](#manual-sensitive-backups-158) if you might
+need the data. From a verified bundle with purge support, run only this
+command. Enter **y** to confirm or press Enter to cancel.
 
 ```bash
 sudo python3 -B install.py remove --purge
-sudo python3 -B install.py install
 ```
 
-**Permanent removal erases presentations, settings, administrator, signing
-key, local database and managed browser profiles.** Press Enter to cancel.
+Wait for the message confirming removal. Stop here to leave the app removed.
 Original media, backup archives, Ubuntu packages, local CEC approval and
 unrelated account files stay in place. The installer keeps the locked service
-accounts and their ownership record for reuse. After installation, choose your
-media roots and playback settings again.
+accounts and their ownership record for reuse. For a fresh start after
+successful removal, run `sudo python3 -B install.py install` in the same
+bundle. Create a new administrator and [enable the frame](#enable-the-frame)
+again.
 
 This also works after ordinary removal. The installer checks the release,
 host, managed files and database before proceeding. If a backup or restore is
@@ -598,7 +653,7 @@ legacy state creates the home only after the DB and key checks. It changes only
 the runtime account's passwd home, not its UID, groups, login restrictions or
 the location or contents of `/var/lib/postcardscene`.
 
-On any failure, preserve config, DB, key, marker and remaining assets. Inspect
+On reinstall failure, preserve config, DB, key, marker and remaining assets. Inspect
 protected service/package diagnostics and reconcile the reported phase manually;
 a partial state cannot be repaired by simply rerunning installation. Staged
 payload cleanup is limited to an exact validated inactive release. Before durable
@@ -621,7 +676,7 @@ shared DB, managed configuration and private signing key:
 ```bash
 sudo -u postcardscene-web /opt/postcardscene/venv/bin/postcardscene-backup create --destination /absolute/backup-directory
 sudo -u postcardscene-web /opt/postcardscene/venv/bin/postcardscene-backup list --destination /absolute/backup-directory
-sudo -u postcardscene-web /opt/postcardscene/venv/bin/postcardscene-backup verify /absolute/backup-directory/postcardscene-backup-20260910T120000000000Z-v0.1.0.dev0.tar.gz
+sudo -u postcardscene-web /opt/postcardscene/venv/bin/postcardscene-backup verify /absolute/backup-directory/postcardscene-backup-20260910T120000000000Z-v0.1.0.tar.gz
 ```
 
 Use the actual filename returned by `create`/`list` for verification. Commands emit
@@ -714,10 +769,10 @@ On an existing managed host, or after a clean installation of the **exact matchi
 release** on a replacement host, run:
 
 ```bash
-sudo /opt/postcardscene/venv/bin/postcardscene-backup restore /mounted/backups/postcardscene-backup-20260910T120000000000Z-v0.1.0.dev0.tar.gz
+sudo /opt/postcardscene/venv/bin/postcardscene-backup restore /mounted/backups/postcardscene-backup-20260910T120000000000Z-v0.1.0.tar.gz
 ```
 
-Use the actual archive filename and keep its sibling `.sha256` beside it. Root is
+Substitute the actual archive filename and keep its sibling `.sha256` beside it. Root is
 required. Preparation fully verifies the archive into root-private local `/tmp`
 scratch before inspecting or changing the installation. After preparation, restore
 performs no backup-destination I/O; a vanished destination does not prevent recovery.
@@ -914,10 +969,11 @@ application writes after capture. The updater never invokes restore itself.
 ## Managed forward update (#177)
 
 Verify the external checksum and extract the **target** release as described above.
-From that directory run:
+From that directory, substitute an existing absolute directory writable by
+`postcardscene-web` and run:
 
 ```bash
-sudo python3 -B install.py update [--backup-destination PATH | --recovery-archive PATH]
+sudo python3 -B install.py update --backup-destination /absolute/backup-directory
 ```
 
 No bundle URL or archive argument selects executable code. Without an explicit
@@ -970,13 +1026,9 @@ new isolated Chrome profiles without copying or removing previous profiles.
 The installer and updater never opt the host into managed playback. See the
 [runtime configuration](runtime.md#playback-worker-capability-89) for explicit activation.
 
-Use an existing absolute backup destination accessible to `postcardscene-web`:
-
-```bash
-sudo python3 -B install.py update --backup-destination /absolute/backup-directory
-# Alternatively, explicitly accept the age of one old-version recovery point:
-sudo python3 -B install.py update --recovery-archive /absolute/path/to/backup.tar.gz
-```
+To explicitly accept the age of an existing verified recovery point,
+use `--recovery-archive /absolute/path/to/backup.tar.gz` instead of
+`--backup-destination`. Choose one update command.
 
 The default command without either option uses the configured backup destination
 and creates a fresh backup. Retain the selected archive and sidecar outside the
