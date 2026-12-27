@@ -10,15 +10,14 @@
 {% endif %}
 <p>Selected when opened · <strong>{{ selected or 'None' }}</strong>{% if selected.summary %} · {{ selected.summary }} · {{ selected.state }}{% endif %} · Playback unverified</p>
 {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
-<noscript>Enable JavaScript for browsing and autosave.</noscript>
-<div id="workspace" data-draft="{{ draft.summary.id }}" data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">
+<fieldset id="workspace" disabled aria-label="Photo editor" data-draft="{{ draft.summary.id }}" data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">
   <nav class="sticky-top bg-body py-2 border-bottom mb-3 d-flex gap-2 flex-wrap align-items-center" aria-label="Photo workspace">
     <button class="btn btn-theme" id="toggle" aria-controls="selection" aria-expanded="true">Selection · <span id="counts" aria-live="polite">{{ content.groups|length }} groups</span></button>
-    <a class="btn btn-theme px-2" href="#browse">Browse</a>
-    <a class="btn btn-theme px-2" href="#playback">Playback</a>
+    <a class="btn btn-theme px-2 pe-auto" href="#browse">Browse</a>
+    <a class="btn btn-theme px-2 pe-auto" href="#playback">Playback</a>
     <button id="close" class="btn btn-theme px-2">Close draft</button>
     <div>
-      <span role="status" id="status">Draft saved · {{ draft.summary.modified_ns|modified }}</span>
+      <span role="status" id="status" data-modified="{{ draft.summary.modified_ns|modified }}">Waiting for editor… If it doesn’t start, reload with JavaScript enabled.</span>
       <span class="d-block" id="busy" role="status"></span>
     </div>
   </nav>
@@ -106,7 +105,7 @@
     </p>
     <button class="btn btn-primary" id="save" aria-describedby="save-scope save-effect" disabled>Save inactive</button>
   </section>
-</div>
+</fieldset>
 {% if local_setup %}
 <dialog id="departure" class="rounded border p-3" aria-labelledby="departure-warning">
   <p id="departure-warning">Some changes are still pending. Leaving may lose them.</p>
