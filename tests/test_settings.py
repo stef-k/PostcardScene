@@ -124,7 +124,12 @@ def test_invalid_timezone_leaves_previous_value(app, client, timezone):
     assert get_timezone(database) == "Europe/Athens"
 
 
-def test_dashboard_real_database_health_and_unavailable_runtime(app, client):
+def test_dashboard_real_database_health_and_unavailable_runtime(
+    app, client, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        "postcardscene.playback_client.SOCKET_PATH", tmp_path / "absent.sock"
+    )
     response = client.get("/")
     assert response.status_code == 200
     for text in [
