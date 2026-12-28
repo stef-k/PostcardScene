@@ -428,7 +428,8 @@ Duration is `None` (no fixed Scene dwell) or an integer 1–86400; booleans are
 rejected. Runtime/content completion, timers, Sequence overrides (#20), and
 operating hours (#9) remain separate concerns.
 
-The persisted layout vocabulary and canonical region positions are:
+For explicitly authored V1.2 content apply the [rich placement contract](rich-scenes.md#composition).
+The V0 layout vocabulary and canonical region positions are:
 
 | Layout | Regions in position order (starting at 0) |
 | --- | --- |
@@ -457,7 +458,7 @@ Deleting a Scene cascades only to its owned placements; replacement never delete
 Widgets or Sources. Disabling either object preserves the other's state and all
 references. Sequence memberships restrict Scene deletion as defined below.
 
-No generic Scene JSON, coordinates, nested layouts, rendering, selected MediaItem
+V0 persists no generic Scene JSON, coordinates, nested layouts, rendering, selected MediaItem
 IDs, or speculative panel-safety fields are persisted. #8/#10 must establish an
 exact semantic need before adding safety state; never infer it from name/layout.
 

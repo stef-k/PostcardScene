@@ -413,7 +413,7 @@ Preview it before it reaches the frame. If a service goes offline, keep
 useful content visible and show the administrator what needs attention.
 
 The [V1 tracker](https://github.com/stef-k/PostcardScene/issues/309) owns
-progress and dependencies. These eight units share [one milestone](https://github.com/stef-k/PostcardScene/milestone/2).
+progress and dependencies. The eight core units and [isolated web regions](https://github.com/stef-k/PostcardScene/issues/318) share [one milestone](https://github.com/stef-k/PostcardScene/milestone/2).
 Their numbers describe the preferred implementation order within V1.
 
 ### Implementation order
@@ -421,7 +421,7 @@ Their numbers describe the preferred implementation order within V1.
 | Unit | User outcome |
 | --- | --- |
 | [V1.1 · UI foundation](https://github.com/stef-k/PostcardScene/issues/299) | Find the right editor, start a draft, resolve overlapping picks and reach videos on small screens or by keyboard. Fix shared contrast, focus and navigation. Reduce routine CI duplication while retaining supported Python versions and full release coverage. |
-| [V1.2 · Rich composition](https://github.com/stef-k/PostcardScene/issues/310) | Create, edit, preview and play multiple Widgets in responsive regions. Arrange layers, opacity, photo or video backgrounds, text, photo strips and transitions. |
+| [V1.2 · Rich composition](https://github.com/stef-k/PostcardScene/issues/310) | Create, edit, preview and play trusted Widgets in [customizable responsive regions](architecture/rich-scenes.md). Arrange layers, opacity, photo or video backgrounds, text, photo strips and transitions. |
 | [V1.3 · External data](https://github.com/stef-k/PostcardScene/issues/311) | Test and manage secure connections, control refresh and understand stale data and outages. |
 | [V1.4 · Weather](https://github.com/stef-k/PostcardScene/issues/312) | Preview conditions, temperature and daily forecast for a chosen location and units. Reuse Weather on the utility screensaver. |
 | [V1.5 · Immich](https://github.com/stef-k/PostcardScene/issues/313) | Browse albums, preview and select assets, then play photos, strips and videos in ordinary Scenes. |
@@ -444,8 +444,10 @@ clock and date. Calendar remains unassigned.
 
 Upgrade from V0 without losing existing shows or drafts. Create, preview,
 save and activate mixed Scenes such as photo + Weather, news + Weather and
-photo strip + main content. Resolve map/web + information panel composition
-while preserving [web isolation](architecture/rendering.md#web-content-isolation).
+photo strip + main content. Deliver independently movable and resizable isolated web/map regions alongside
+trusted Widgets in split and layered Scenes under [#318](https://github.com/stef-k/PostcardScene/issues/318).
+Until its separate compositor review passes and the capability ships,
+#310 keeps fullscreen web separate and rejects mixed web, preserving [web isolation](architecture/rendering.md#web-content-isolation).
 Keep local content, scheduling, silent Sleep and recovery working when remote
 data is slow, missing or stale. Complete the application-wide design changes
 and verify the resulting journeys on the appliance and remotely.

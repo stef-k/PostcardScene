@@ -460,7 +460,8 @@ For V0 image presentation, a single image sizes against its current region and a
 
 Fixed logical-pixel values remain valid for intentional local details such as bounded spacing, minimums, typography, or an edge reveal target; they must not encode an assumed output resolution or become whole-Scene/media bounds. Where a practical renderer test seam exists, exercise 1920×1080, 3840×2160 and a non-reference viewport to catch fixed geometry. This is layout evidence only, not physical HDMI compatibility or performance.
 
-Rich scenes extend the same Chromium SceneCanvas using HTML/CSS/JavaScript.
+[Rich scenes](rich-scenes.md) extend the same Chromium SceneCanvas using HTML/CSS/JavaScript.
+Configured maps and other web pages remain [isolated](rich-scenes.md#web-boundary).
 
 This provides a flexible composition surface for:
 
@@ -468,7 +469,7 @@ This provides a flexible composition surface for:
 - overlays
 - cards/panels
 - typography
-- maps/web content
+- trusted information panels
 - smooth transitions
 - viewport-driven responsive scaling across supported display modes and aspect ratios
 - lightweight animations

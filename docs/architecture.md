@@ -184,7 +184,7 @@ worker. [C2](architecture/runtime-and-scheduling.md#pinned-video-presenter-93-c2
 adds pinned video on the trusted Canvas. [C3](architecture/runtime-and-scheduling.md#managed-playback-delivery-93-c3)
 wires both contexts and local controls into the managed runtime.
 V0 executes only `single` Scenes through this worker. A portrait pair is one
-Widget, not two Scene regions. Persisted split layouts are non-executable. Rich
+Widget, not two Scene regions. Legacy split layouts remain non-executable. Rich
 multi-Widget composition belongs to V1.
 See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md).
 The [utility screensaver (#115)](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
@@ -241,7 +241,7 @@ panel startup.
 
 ## Architecture map
 
-This entry point and the six linked subsystem documents collectively form the
+This entry point and the linked subsystem documents collectively form the
 architecture authority. Read this overview first, then the relevant contracts
 for the issue. Cross-cutting changes require every affected subsystem document;
 no subsystem document is standalone authority detached from this overview.
@@ -249,6 +249,7 @@ no subsystem document is standalone authority detached from this overview.
 | Subsystem contract | Detailed responsibilities |
 | --- | --- |
 | [Composition and catalog](architecture/composition-and-catalog.md) | Composition persistence, filesystem authority, catalog reconciliation and later provider context/cache boundaries. |
+| [Rich Scenes](architecture/rich-scenes.md) | V1.2 placement, migration, playback, isolation and acceptance changes to the V0 contracts. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |
 | [Runtime and scheduling](architecture/runtime-and-scheduling.md) | Runtime lifecycle, display-step planning, playback execution and operating schedules. |
 | [Graphics and panel](architecture/graphics-and-panel.md) | Wayland/labwc, output policy, Chromium/shared surfaces, overlay/input and physical panel power. |
@@ -288,8 +289,8 @@ using an unpublished synthetic predecessor without physical support claims.
 [V1](roadmap.md#rich-scenes--v1) extends Scene placements and the existing
 playback worker together. The Scene remains the unit of transport, timing
 and retirement. A layer refresh cannot restart unrelated media or renew
-static exposure. V1.2 owns mixed-media completion, audio arbitration and
-the isolated web + panel design. Existing saved splits need an explicit
+static exposure. [V1.2](architecture/rich-scenes.md) owns trusted composition and audio arbitration.
+[Separate V1 work](https://github.com/stef-k/PostcardScene/issues/318) owns isolated web regions. Existing saved splits need an explicit
 path into playback so an upgrade cannot unexpectedly show skipped content.
 
 [Built-in connections](architecture/composition-and-catalog.md#data-collection-and-caching)
