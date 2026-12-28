@@ -3,7 +3,7 @@
 import logging
 import re
 
-from postcardscene.playback_client import REQUEST, SOCKET_PATH, TIMEOUT
+from postcardscene.playback_client import REQUEST, SOCKET_PATH, TIMEOUT, encode_layers
 from postcardscene.runtime.private_listener import PrivateListener
 
 
@@ -24,7 +24,7 @@ def _sample(status, schedule):
             # A Pause or Resume can observe EOF before the next video poll.
             code = "unavailable"
         elif re.fullmatch("[0-9a-f]{64}", status.sequence_instance or ""):
-            code = f"{status.state} {status.sequence_instance}"
+            code = f"{status.state} {status.sequence_instance}" + encode_layers(status)
         else:
             code = "unavailable"
     elif status.reason == "setup":
@@ -63,7 +63,7 @@ class PlaybackListener(PrivateListener):
             observed, code = _sample(self.player.status, self.schedule.status)
             if observed and not self.stop_event.is_set():
                 client.sendall(REQUEST + f" {observed} {code}".encode("ascii"))
-        except OSError:
+        except (OSError, ValueError):
             pass
 
     def join(self):

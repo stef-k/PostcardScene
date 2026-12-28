@@ -1,5 +1,6 @@
 """Expiry and recovery decisions on the existing serialized playback owner."""
 
+from dataclasses import replace
 from functools import partial
 from time import monotonic
 
@@ -121,6 +122,11 @@ class StaticPlayback:
         exposure_end = exposure.deadline
         reveal_end = None
 
+        def cutoff(key):
+            nonlocal exposure_end
+            exposure_end = exposure.cutoff(key)
+            return exposure_end
+
         def unexpired(end):
             return (
                 end is not None
@@ -155,6 +161,7 @@ class StaticPlayback:
             lambda: self.handover(owner),
             match,
             authorize_resume=self.resume,
+            cutoff=None if renew else cutoff,
             recover_web=(
                 match == "held"
                 and step.kind == "web_view"
@@ -203,17 +210,16 @@ class StaticPlayback:
                 if attempt.recover_web:
                     if not attempt.permits(shown.static_key):
                         raise PresentationError(Outcome.UNAVAILABLE)
-                elif (
-                    attempt.key is not None
-                    and shown.static_key == attempt.key
-                    and not unexpired(reveal_end)
+                elif attempt.limit(shown.static_key) is not None and not unexpired(
+                    reveal_end
                 ):
                     raise PresentationError(Outcome.UNAVAILABLE)
                 restore = step is self.setup_step and result is None
-                owner.ready(step, shown, renew=renew, restore=restore)
+                actual = shown.survivors or step
+                owner.ready(actual, shown, renew=renew, restore=restore)
                 self.setup_step = None
                 if result is not None:
-                    owner.planner.commit(result, epoch)
+                    owner.planner.commit(replace(result, step=actual), epoch)
                 self.forward = None
                 self.admission("ordinary")
 

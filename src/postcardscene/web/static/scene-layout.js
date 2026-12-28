@@ -131,7 +131,7 @@ const SceneLayout = (() => {
         opacity: panel ? "1" : String(layer.opacity / 100),
       });
       let state = "ready";
-      if (panel)
+      if (panel && layer.enabled !== false)
         state = text(node, layer.body, box[2], box[3], Math.min(width, height));
       else if (layer.cells.length) media(node, layer, box[2], box[3]);
       else state = "unavailable";

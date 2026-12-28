@@ -26,6 +26,7 @@ from postcardscene.runtime.presentation import (
     PresentationError,
     PresentedStep,
 )
+from postcardscene.runtime.rich_canvas import RichCanvas, read_target
 from postcardscene.video_delivery import VideoError
 from postcardscene.video_file import VideoFileError, VideoSource, capture_video_source
 from postcardscene.video_selection import SelectedVideo, read_selected_video
@@ -121,7 +122,9 @@ class ScenePresenter:
         self._surfaces = surfaces
         self._image = ImageRenderer(surfaces)
         self._web = WebRenderer(surfaces)
+        self._rich = RichCanvas(surfaces, hdmi_card=hdmi_card)
         self._video = CanvasVideo(surfaces, hdmi_card=hdmi_card)
+        self._rich_active = False
         self._video_active = False
         self._ready = False
         self._cleanup_failed = False
@@ -137,9 +140,36 @@ class ScenePresenter:
             else ContentClass.TRUSTED_IMAGE
         )
         with self._surfaces.launch_priority(content):
+            if step.layers:
+                return self._show_rich(
+                    step, start_paused, cancelled, observe_configuration, attempt
+                )
             return self._show(
                 step, content, start_paused, cancelled, observe_configuration, attempt
             )
+
+    def _show_rich(self, step, paused, cancelled, observe, attempt):
+        if attempt:
+            attempt.before_handover()
+        self._stop()
+        try:
+            self._rich_active = True
+            shown = self._rich.show_scene(
+                step,
+                lambda: read_target(self._database, step, observe),
+                self._policy,
+                paused,
+                cancelled,
+                attempt,
+            )
+            _check_cancelled(cancelled)
+            self._ready = True
+            return shown
+        except VideoError as error:
+            self._presentation_failed(error)
+        except PresentationError as error:
+            self._stop(primary_reason=error.outcome)
+            raise
 
     def _show(
         self, step, content, start_paused, cancelled, observe_configuration, attempt
@@ -148,6 +178,7 @@ class ScenePresenter:
         try:
             retiring = (
                 step.kind == "video"
+                or self._rich_active
                 or self._video_active
                 or self._surfaces.active not in (ContentClass.NONE, content)
             )
@@ -234,7 +265,8 @@ class ScenePresenter:
     def _publication(attempt, key, prepared, read_final_target):
         if attempt is None:
             return None
-        held = key is not None and key == attempt.key
+        limit = attempt.limit(key)
+        held = limit is not None
         if not held and not attempt.authorize_resume:
             return None
 
@@ -246,7 +278,7 @@ class ScenePresenter:
 
         # A new identity has only the controller's one-second reveal deadline.
         return CanvasPublication(
-            attempt.deadline if held else float("inf"),
+            limit if held else float("inf"),
             attempt.clock,
             authorize,
             authorize_resume=attempt.authorize_resume,
@@ -321,7 +353,7 @@ class ScenePresenter:
         if not self._ready:
             return
         self._ready = False
-        if self._video_active:
+        if self._video_active or self._rich_active:
             self._stop()
             return
         renderer = (
@@ -347,6 +379,7 @@ class ScenePresenter:
             self._surfaces.stop()
         except CapabilityError:
             self._fatal_cleanup(primary_reason)
+        self._rich_active = False
         self._video_active = False
 
     def _fatal_cleanup(self, primary_reason):
@@ -361,9 +394,9 @@ class ScenePresenter:
 
     def snapshot(self, *, cancelled, timeout_seconds=None):
         self._require_usable()
-        if self._video_active:
+        if self._video_active or self._rich_active:
             try:
-                return self._video.transport(
+                return (self._rich if self._rich_active else self._video).transport(
                     VideoCommand.STATUS,
                     cancelled=cancelled,
                     timeout_seconds=timeout_seconds,
@@ -398,9 +431,11 @@ class ScenePresenter:
             raise PresentationError(Outcome.CANCELLED)
         _check_cancelled(cancelled)
         flow = command in (VideoCommand.PAUSE, VideoCommand.PLAY)
-        if self._video_active:
+        if self._video_active or self._rich_active:
             try:
-                content = self._video.transport(command, value, cancelled=cancelled)
+                content = (self._rich if self._rich_active else self._video).transport(
+                    command, value, cancelled=cancelled
+                )
             except VideoError as error:
                 self._presentation_failed(error)
             # Even an unavailable seek or audio command can discover EOF.

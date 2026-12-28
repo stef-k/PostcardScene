@@ -342,7 +342,19 @@ def test_v0_semantic_configuration_has_no_provider_credential_fields(tmp_path, f
     assert field.upper() not in create_app().config
     assert field.upper() not in load_runtime_config()
     secret = {field: "test-only provider value"}
+    from postcardscene.rich_scenes import validate_content
+
     validators = (
+        lambda: validate_content(
+            dict(
+                kind="text_panel",
+                configuration={"body": "Hello", **secret},
+                source=None,
+                picks=None,
+            ),
+            True,
+        ),
+        lambda: validate_image_configuration("photo_strip", secret),
         lambda: validate_source(
             "local_directory",
             {"path": str(tmp_path), "recursive": True, **secret},
@@ -360,7 +372,14 @@ def test_v0_semantic_configuration_has_no_provider_credential_fields(tmp_path, f
         with pytest.raises(ValueError):
             validate()
     assert SOURCE_KINDS == {"local_directory", "mounted_directory", "web_url"}
-    assert WIDGET_KINDS == {"image", "portrait_image_pair", "video", "web_view"}
+    assert WIDGET_KINDS == {
+        "image",
+        "portrait_image_pair",
+        "video",
+        "web_view",
+        "text_panel",
+        "photo_strip",
+    }
     assert set(Administrator.__table__.columns.keys()) == {
         "id",
         "username",

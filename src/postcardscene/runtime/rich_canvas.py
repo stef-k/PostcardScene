@@ -1,0 +1,343 @@
+"""Prepare and publish one ordered graph on the trusted Chromium surface."""
+
+from dataclasses import dataclass, replace
+from time import monotonic, sleep
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from postcardscene import domain as d
+from postcardscene import rich_scenes as rich
+from postcardscene.graphics._capability import CapabilityError, Deadline
+from postcardscene.graphics.chromium import ChromiumError, VideoCommand
+from postcardscene.graphics.hdmi_audio import hdmi_audio_ready
+from postcardscene.image_frame_context import ImageDeliveryError, capture_image_source
+from postcardscene.image_selection import (
+    ImageFrame,
+    build_image_frame,
+    get_selected_image,
+)
+from postcardscene.persistence import DatabaseError
+from postcardscene.playback_configuration import Eligibility, read_active_sequence
+from postcardscene.rich_delivery import RichDelivery
+from postcardscene.rich_review import reserve
+from postcardscene.runtime.canvas_video import (
+    _CANVAS,
+    CanvasVideo,
+    _mapped,
+    _remaining,
+    _snapshot,
+)
+from postcardscene.runtime.presentation import (
+    CanvasPublication,
+    ContentSnapshot,
+    Outcome,
+    PresentationError,
+    PresentedStep,
+)
+from postcardscene.video_delivery import VideoError, VideoFailure
+from postcardscene.video_file import VideoFileError, capture_video_source
+from postcardscene.video_selection import read_selected_video
+
+
+@dataclass(repr=False)
+class Target:
+    layers: list
+    assets: dict
+    fade: bool
+    video: tuple | None = None
+    volume: int | None = None
+    remaining: int = 24000000
+
+    def stills(self, session, choice, layer):
+        selected = [
+            get_selected_image(session, choice.widget_id, *identity)
+            for identity in choice.media
+        ]
+        if choice.kind == "photo_strip":
+            groups = [[image] for image in selected if image]
+        else:
+            if not all(selected):
+                return
+            frame, count = build_image_frame(choice.kind, layer["fit"], *selected)
+            if count != len(selected):
+                return
+            groups = [frame.images]
+        for group in groups:
+            budget = reserve(group, self.remaining)
+            if budget is None:
+                continue
+            self.remaining = budget
+            source = capture_image_source(
+                session, ImageFrame(tuple(group), layer["fit"])
+            )
+            for image in group:
+                path = f"asset/{len(self.assets)}"
+                self.assets[path] = (image, source)
+                layer["assets"].append(
+                    dict(
+                        path=path,
+                        width=image.display_width,
+                        height=image.display_height,
+                    )
+                )
+
+    def add(self, session, widget, spec, choice):
+        layer = dict(
+            box=spec["box"],
+            opacity=spec["opacity"],
+            fit=spec["fit"],
+            kind=widget.kind,
+            assets=[],
+            enabled=False,
+        )
+        self.layers.append(layer)
+        if not choice or not widget.enabled or choice.kind != widget.kind:
+            return
+        try:
+            if widget.kind == "text_panel":
+                layer["body"] = rich.literal(widget.configuration["body"])
+            elif widget.kind == "video":
+                context, selected = read_selected_video(
+                    session, widget.id, *choice.media[0]
+                )
+                if selected is None:
+                    return
+                self.video = selected, capture_video_source(session, selected)
+                self.volume = context.volume if context.audio_enabled else None
+            else:
+                self.stills(session, choice, layer)
+            layer["enabled"] = True
+        except (ValueError, VideoFileError, ImageDeliveryError):
+            return
+
+
+def read_target(database, step, observe):
+    try:
+        with database.transaction() as session:
+            config = read_active_sequence(session, membership_id=step.membership_id)
+            if (
+                (observe and observe(config))
+                or config.eligibility != Eligibility.READY
+                or config.sequence.id != step.sequence_id
+                or config.scene.id != step.scene_id
+                or config.scene.fingerprint != step.fingerprint
+            ):
+                raise PresentationError(Outcome.UNAVAILABLE)
+            scene, ids = rich.read_scene(session, d.get_scene(session, step.scene_id))
+            target = Target([], {}, scene["transition"] == "fade")
+            choices = {c.widget_id: c for c in step.layers}
+            for key, layer in zip(ids, scene["layers"], strict=True):
+                target.add(session, d.get_widget(session, key), layer, choices.get(key))
+            return config, target
+    except (ValueError, SQLAlchemyError, DatabaseError):
+        raise PresentationError(Outcome.UNAVAILABLE) from None
+
+
+def survivors(config, target, step, status, paused):
+    choices = {layer.widget_id: layer for layer in step.layers}
+    accepted = []
+    keys = set()
+    observations = []
+    for i, key in enumerate(config.scene.widgets):
+        layer = target.layers[i]
+        state = status["states"][i]
+        paths = status["ids"][i]
+        kind = layer["kind"]
+        ready = layer["enabled"] and state != "unavailable"
+        if kind == "video":
+            ready = ready and not status["detached"] and state != "covered"
+        degraded = (
+            state in ("covered", "truncated")
+            or kind == "photo_strip"
+            and len(paths) < 3
+        )
+        observations.append(
+            (
+                kind,
+                "unavailable"
+                if not ready
+                else state
+                if state in ("covered", "truncated")
+                else "partial"
+                if degraded
+                else "ready",
+            )
+        )
+        if not ready:
+            continue
+        choice = choices[key]
+        if kind == "text_panel":
+            keys.add(("text", layer["body"]))
+        elif kind == "video":
+            if paused:
+                keys.add(("video", choice.media))
+        else:
+            media = tuple(target.assets[path][0].identity for path in paths)
+            keys.update(("photo", identity) for identity in media)
+            choice = replace(choice, media=media)
+        accepted.append(choice)
+    if not accepted:
+        raise PresentationError(Outcome.UNAVAILABLE)
+    return step.surviving(accepted), frozenset(keys) or None, tuple(observations)
+
+
+class RichCanvas(CanvasVideo):
+    def show_scene(self, step, read, policy, paused, cancelled, attempt):
+        deadline = Deadline(10, cancelled)
+        config, target = read()
+        self._end = None
+        self._paused = paused
+        self._audio_armed = self._audio_verified = False
+        try:
+            with self._surfaces.operation(
+                _CANVAS, retire_delivery=self._close
+            ) as browser:
+                self._delivery = RichDelivery()
+                fade = (
+                    target.fade
+                    and not paused
+                    and (not attempt or attempt.match == "either")
+                )
+                self._delivery.launch(
+                    policy, target.layers, target.assets, target.video, fade, deadline
+                )
+                self.url = self._delivery.url
+                browser.navigate_frame(
+                    self.url, cancelled=cancelled, timeout_seconds=_remaining(deadline)
+                )
+                status = self._settle(browser, deadline)
+                actual, key, self.layers = survivors(
+                    config, target, step, status, paused
+                )
+                if attempt and attempt.match == "held" and actual != step:
+                    raise PresentationError(Outcome.UNAVAILABLE)
+                if actual.kind != "video":
+                    if not status["detached"]:
+                        raise VideoError(VideoFailure.BROWSER)
+                    self._close()
+                self._publish(
+                    browser,
+                    deadline,
+                    attempt,
+                    key,
+                    read,
+                    (config, target),
+                    actual,
+                    status,
+                )
+                content = ContentSnapshot(layers=self.layers)
+                if actual.kind == "video":
+                    content = self._start_video(browser, target, deadline, attempt)
+                return PresentedStep(content, config, key, survivors=actual)
+        except VideoError:
+            raise
+        except (ChromiumError, CapabilityError) as error:
+            raise _mapped(error) from None
+
+    def _settle(self, browser, deadline):
+        while True:
+            action = "settle" if monotonic() >= deadline.end - 2 else "status"
+            status = browser.scene_state(
+                self.url,
+                action,
+                cancelled=deadline.cancelled,
+                timeout_seconds=min(1, _remaining(deadline)),
+            )
+            if status["settled"]:
+                return status
+            sleep(deadline.check())
+
+    def _publish(self, browser, deadline, attempt, key, read, expected, actual, status):
+        if attempt and not attempt.permits(key):
+            raise PresentationError(Outcome.UNAVAILABLE)
+        limit = attempt.limit(key) if attempt else None
+        clock = attempt.clock if attempt else monotonic
+        end = clock() + _remaining(deadline)
+
+        def authorize(reveal):
+            if (
+                read() != expected
+                or browser.scene_state(self.url, "status", cancelled=deadline.cancelled)
+                != status
+            ):
+                raise PresentationError(Outcome.UNAVAILABLE)
+            deadline.check()
+            if limit is not None:
+                attempt.authorize(reveal)
+
+        publication = CanvasPublication(
+            min(limit, end) if limit is not None else end,
+            clock,
+            authorize,
+            attempt.authorize_resume if attempt else None,
+        )
+        browser.publish_frame(self.url, publication, cancelled=deadline.cancelled)
+
+    def _start_video(self, browser, target, deadline, attempt):
+        state = self._request(browser, deadline)
+        if target.volume is not None and hdmi_audio_ready(self._hdmi_card):
+            state = self._request(
+                browser, deadline, VideoCommand.ARM_AUDIO, target.volume
+            )
+            self._audio_armed = state["accepted"]
+        if not self._paused:
+            state = self._play(
+                browser,
+                deadline,
+                authorize=attempt.authorize_resume if attempt else None,
+            )
+            state = self._check_audio_route(browser, deadline, state)
+        self._reset_progress(state)
+        return replace(_snapshot(state, self._audio_verified), layers=self.layers)
+
+    def transport(self, command, value=None, *, cancelled, timeout_seconds=None):
+        try:
+            with self._surfaces.operation(_CANVAS) as browser:
+                action = "pause" if command == VideoCommand.PAUSE else "status"
+                state = browser.scene_state(self.url, action, cancelled=cancelled)
+                if self._delivery is None:
+                    return ContentSnapshot(layers=self.layers)
+                if state["detached"]:
+                    return self._retire(browser, cancelled)
+            result = super().transport(
+                command, value, cancelled=cancelled, timeout_seconds=timeout_seconds
+            )
+            if self._delivery is None and not self._end:
+                return ContentSnapshot(layers=self.layers, video_removed=True)
+            return replace(result, layers=self.layers) if result else None
+        except VideoError:
+            raise
+        except (ChromiumError, CapabilityError) as error:
+            raise _mapped(error) from None
+
+    def _read_transport(self, browser, deadline, command, timed_poll):
+        try:
+            state = super()._read_transport(browser, deadline, command, timed_poll)
+            if state and command == VideoCommand.STATUS and not state["ended"]:
+                self._check_progress(state)
+            return state
+        except VideoError as error:
+            if error.reason not in (
+                VideoFailure.SOURCE,
+                VideoFailure.UNSUPPORTED,
+                VideoFailure.DECODE,
+                VideoFailure.DELIVERY,
+                VideoFailure.TIMEOUT,
+            ):
+                raise
+            self._retire(browser, deadline.cancelled)
+            return None
+
+    def _retire(self, browser, cancelled):
+        status = browser.scene_state(self.url, "detach", cancelled=cancelled)
+        if not status["detached"] or not any(
+            kind != "video" and state in ("ready", "partial", "truncated", "covered")
+            for kind, state in self.layers
+        ):
+            raise VideoError(VideoFailure.DECODE)
+        self._close()
+        self.layers = tuple(
+            (kind, "unavailable" if kind == "video" else state)
+            for kind, state in self.layers
+        )
+        return ContentSnapshot(layers=self.layers, video_removed=True)

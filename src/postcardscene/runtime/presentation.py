@@ -39,6 +39,8 @@ class ContentSnapshot:
     audio_available: bool = False
     muted: bool | None = None
     volume: int | None = None
+    video_removed: bool = False
+    layers: tuple = ()
     frame_seconds: float | None = field(default=None, repr=False)
 
 
@@ -50,6 +52,7 @@ class PresentedStep:
     configuration: PlaybackConfiguration
     static_key: tuple | None = field(default=None, repr=False)
     retired: bool = False
+    survivors: DisplayStep | None = None
 
 
 @dataclass(frozen=True)
@@ -75,13 +78,29 @@ class StaticAttempt:
     recover_web: bool = False
     authorize_resume: Callable[[], None] | None = None
 
+    cutoff: Callable | None = None
+
+    def limit(self, key):
+        if self.cutoff:
+            return self.cutoff(key)
+        return self.deadline if key is not None and key == self.key else None
+
     def permits(self, key):
-        same = key is not None and key == self.key
+        from postcardscene.runtime.static_protection import keys
+
+        cutoff = self.limit(key)
+        if cutoff is not None and self.clock() >= cutoff:
+            return False
+        same = key is not None and keys(key) == keys(self.key)
         if not same:
             return self.match != "held"
         return (
             self.match != "different"
-            and (key[0] != "web_view" or (self.match == "held" and self.recover_web))
+            and (
+                not isinstance(key, tuple)
+                or key[0] != "web_view"
+                or (self.match == "held" and self.recover_web)
+            )
             and self.deadline is not None
             and self.clock() < self.deadline
         )
@@ -89,6 +108,7 @@ class StaticAttempt:
 
 @dataclass(frozen=True)
 class PlaybackStatus:
+    layers: tuple = ()
     state: str = "idle"
     reason: str = "idle"
     paused: bool = False

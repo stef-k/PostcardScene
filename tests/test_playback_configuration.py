@@ -249,18 +249,9 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
         before["source"] = [(*row, token) for row in before["source"]]
         token = connection.exec_driver_sql("SELECT instance FROM sequence").scalar_one()
         before["sequence"] = [(*row, token) for row in before["sequence"]]
-        for table in ("scene", "widget"):
-            token = connection.exec_driver_sql(
-                f"SELECT instance FROM {table}"
-            ).scalar_one()
-            assert len(bytes.fromhex(token)) == 32
-            before[table] = [
-                (*row, *(("legacy", None) if table == "scene" else ()), token)
-                for row in before[table]
-            ]
-        before["scene_placement"] = [
-            (*row, *([None] * 6)) for row in before["scene_placement"]
-        ]
+        from migration_rows import rich_defaults
+
+        rich_defaults(connection, before)
         for table in tables:
             assert (
                 connection.exec_driver_sql(f'SELECT * FROM "{table}"').all()

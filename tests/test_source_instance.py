@@ -55,7 +55,8 @@ def test_trigger_replacement_rollback_and_retry(previous):
     upgrade_database(previous.path)
     after = snapshot(previous)
     assert after["source"] == before["source"]
-    assert after["widget"] == before["widget"]
+    assert [row[:-1] for row in after["widget"]] == before["widget"]
+    assert len(bytes.fromhex(after["widget"][0][-1])) == 32
     with previous.engine.begin() as connection:
         connection.exec_driver_sql(INSERT, ("b" * 64,))
         for invalid in (

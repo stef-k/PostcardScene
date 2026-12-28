@@ -195,6 +195,9 @@ def test_migration_preserves_application_and_catalog(tmp_path):
         before["source"] = [(*row, token) for row in before["source"]]
         token = connection.exec_driver_sql("SELECT instance FROM sequence").scalar_one()
         before["sequence"] = [(*row, token) for row in before["sequence"]]
+        from migration_rows import rich_defaults
+
+        rich_defaults(connection, before)
         for table in tables:
             assert (
                 connection.exec_driver_sql(

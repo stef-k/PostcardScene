@@ -65,6 +65,9 @@ def test_upgrade_preserves_existing_state(tmp_path):
         token = d.get_source(session, 1).instance
         assert len(bytes.fromhex(token)) == 32
         before["source"] = [(*row, token) for row in before["source"]]
+        from migration_rows import rich_defaults
+
+        rich_defaults(session.connection(), before)
         for table in tables:
             assert (
                 session.connection()

@@ -181,7 +181,7 @@ def test_scene_id_ceiling(shared, catalog):
             "INSERT INTO scene_placement(scene_id,widget_id,position,region) VALUES(3,1,0,'main')"
         )
         conn.execute(
-            "INSERT INTO scene (id, name, layout, enabled) VALUES (?, 'Last', 'single', 1)",
+            "INSERT INTO scene (id, name, layout, enabled,instance) VALUES (?, 'Last', 'single', 1,lower(hex(randomblob(32))))",
             (2**63 - 1,),
         )
     with db.transaction(write=True) as session:

@@ -2,7 +2,7 @@
 
 import random
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -33,6 +33,18 @@ class DisplayStep:
     widget_id: int
     kind: str
     media: tuple[tuple[int, str], ...] = field(default=(), repr=False)
+    layers: tuple["DisplayStep", ...] = field(default=(), repr=False)
+    fingerprint: str = field(default="", repr=False)
+
+    def surviving(self, layers):
+        video = next((layer for layer in layers if layer.kind == "video"), None)
+        return replace(
+            self,
+            layers=tuple(layers),
+            kind="video" if video else "rich",
+            media=video.media if video else (),
+            widget_id=video.widget_id if video else self.widget_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -95,6 +107,7 @@ class DisplayPlanner:
         return (
             sequence.id,
             sequence.mode,
+            sequence.instance,
             tuple((m.id, m.scene_id) for m in sequence.memberships),
         )
 
@@ -224,6 +237,31 @@ class DisplayPlanner:
         ):
             return None
         with self.database.transaction() as session:
+            if config.scene.execution == "rich":
+                layers = []
+                for key in config.scene.widgets:
+                    widget = session.get(Widget, key)
+                    if widget is None:
+                        return None
+                    layers.append(
+                        DisplayStep(
+                            config.sequence.id,
+                            member,
+                            config.scene.id,
+                            key,
+                            widget.kind,
+                        )
+                    )
+                if layers[0].kind != "web_view":
+                    return DisplayStep(
+                        config.sequence.id,
+                        member,
+                        config.scene.id,
+                        layers[0].widget_id,
+                        "rich",
+                        layers=tuple(layers),
+                        fingerprint=config.scene.fingerprint,
+                    )
             widget = session.get(Widget, config.scene.widget_id)
             if widget is None or not widget.enabled:
                 return None
@@ -244,6 +282,21 @@ class DisplayPlanner:
         if step.kind == "web_view":
             resolve_web_target(self.database, step.widget_id)
             return step
+        if step.layers:
+            selected = []
+            for layer in step.layers:
+                try:
+                    choice = (
+                        layer if layer.kind == "text_panel" else self._plan_media(layer)
+                    )
+                except ValueError:
+                    continue
+                if choice:
+                    selected.append(choice)
+            return step.surviving(selected) if selected else None
+        return self._plan_media(step)
+
+    def _plan_media(self, step):
         stream = self._streams.get(step.widget_id)
         if stream is None or stream.kind != step.kind:
             stream = _Stream(step.kind)
@@ -269,6 +322,19 @@ class DisplayPlanner:
             selected = frame.images
             if consumed == 1 and lookahead is not None:
                 stream.pending = lookahead.identity
+        if step.kind == "photo_strip":
+            for _ in range(2):
+                stream.consume(selected[-1])
+                candidate = self._candidate(step, stream, selected[-1])
+                if candidate is None or candidate.identity in {
+                    item.identity for item in selected
+                }:
+                    return replace(
+                        step, media=tuple(item.identity for item in selected)
+                    )
+                selected = (*selected, candidate)
+            stream.consume(selected[-1])
+            return replace(step, media=tuple(item.identity for item in selected))
         for candidate in selected:
             stream.consume(candidate)
         return DisplayStep(
@@ -300,6 +366,19 @@ class DisplayPlanner:
 
     def _valid_history(self, step):
         current = self._composition(step.membership_id)
+        if step.layers:
+            return (
+                current is not None
+                and current.scene_id == step.scene_id
+                and current.fingerprint == step.fingerprint
+                and all(
+                    any(
+                        layer.widget_id == old.widget_id and layer.kind == old.kind
+                        for layer in current.layers
+                    )
+                    for old in step.layers
+                )
+            )
         if current is None or (
             current.sequence_id,
             current.scene_id,
