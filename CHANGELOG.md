@@ -26,6 +26,10 @@ for published builds.
 
 ### Fixed
 
+- Keep typed bounds when changing Widget or Source with the keyboard.
+  Rich drafts now explain when photo paths exceed the 192 KiB Widget
+  or 512 KiB presentation limit and keep the last saved draft.
+
 - Keep Playback settings visible when the editor cannot start, wrap long
   deletion targets on phones and make form errors easier to find. Improve
   keyboard focus and contrast in both themes.

@@ -1,5 +1,5 @@
 import { preview } from "./rich-preview.js";
-import { geometry } from "./rich-geometry.js";
+import { geometry, protectBounds } from "./rich-geometry.js";
 import { ask, autosave } from "./rich-save.js";
 const $ = (id) => document.getElementById(id);
 const editor = $("editor"),
@@ -37,26 +37,13 @@ const geometryTools = geometry({
     draw();
   },
 });
+const blockChange = protectBounds(editor, geometryTools.busy, notify);
 const save = autosave(
   state,
   editor,
   notify,
   refresh,
   () => geometryTools.busy() || !!trial || !!editor.querySelector(":invalid"),
-);
-editor.addEventListener(
-  "click",
-  (e) => {
-    if (
-      !geometryTools.busy() ||
-      e.target.closest("#numbers input,#apply,#cancel,#cancelDrag")
-    )
-      return;
-    e.preventDefault();
-    e.stopPropagation();
-    notify("Apply or cancel the current bounds first.");
-  },
-  true,
 );
 function button(text, active, action) {
   const b = document.createElement("button");
@@ -138,6 +125,7 @@ function select(i) {
   pos = i;
   render();
 }
+let selectedKind;
 function render() {
   list();
   const s = scene(),
@@ -167,7 +155,8 @@ function render() {
   $("background").disabled = !w || text || web;
   $("add").disabled =
     web || (layers().length === 4 && layers().every((l) => l.widget));
-  $("kind").value = w?.kind || "";
+  selectedKind = w?.kind || "";
+  $("kind").value = selectedKind;
   $("content").hidden = !w;
   $("geometry").disabled = !!web;
   $("picks").replaceChildren();
@@ -396,6 +385,8 @@ async function replace() {
 }
 $("replace").onclick = replace;
 $("kind").onchange = () => {
+  if (blockChange($("kind"), selectedKind)) return;
+  selectedKind = $("kind").value;
   if (!widget()) replace();
 };
 $("mode").value = show.mode;
@@ -438,6 +429,7 @@ for (const id of [
   };
 }
 $("source").onchange = async () => {
+  if (blockChange($("source"), widget().source || "")) return;
   if (
     widget().picks &&
     !(await ask(

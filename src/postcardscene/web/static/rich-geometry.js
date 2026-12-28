@@ -270,3 +270,28 @@ export function geometry({ get, commit, select, draw, notify, released }) {
   }
   return { render, reset, cancel, busy: () => dirty || !!drag };
 }
+
+export function protectBounds(editor, busy, warn) {
+  const remind = () => warn("Apply or cancel the current bounds first.");
+  editor.addEventListener(
+    "click",
+    (e) => {
+      if (
+        !busy() ||
+        e.target.closest("#numbers input,#apply,#cancel,#cancelDrag")
+      )
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      remind();
+    },
+    true,
+  );
+  // Native keyboard selection can fire change without a preceding click.
+  return function blockChange(selector, previous) {
+    if (!busy()) return false;
+    selector.value = previous;
+    remind();
+    return true;
+  };
+}

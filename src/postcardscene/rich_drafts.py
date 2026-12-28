@@ -13,6 +13,7 @@ from postcardscene.catalog_requests import queue_catalog_refresh
 from postcardscene.draft_store import PhotoDraft, new_token
 from postcardscene.guided_photos import _matches, _sign
 from postcardscene.photo_groups import MAX_TOTAL_PICKS, approved_folder, ready
+from postcardscene.photo_picks import pick_bytes
 from postcardscene.saved_configuration import (
     _record_dependencies,
     saved_baseline,
@@ -170,6 +171,7 @@ def validate(show, complete=False):
     keys = set()
     sources = set()
     count = 0
+    path_bytes = 0
     for item in items:
         rich.fields(item, "key scene")
         key = item["key"]
@@ -184,7 +186,14 @@ def validate(show, complete=False):
             widget = layer["widget"]
             if widget and widget["source"]:
                 sources.add(widget["source"])
-                count += len(widget["picks"] or [])
+            if widget and widget["picks"]:
+                count += len(widget["picks"])
+                path_bytes += pick_bytes(widget["picks"])
+    if path_bytes > 512 * 1024:
+        raise ValueError(
+            "Choose fewer photos or shorter paths. Each presentation allows 512 KiB "
+            "of photo paths, including repeated Scenes."
+        )
     if len(sources) > 16 or count > MAX_TOTAL_PICKS:
         raise ValueError(
             f"{len(sources)} Sources and {count} picks. Limits are 16 and {MAX_TOTAL_PICKS}."

@@ -10,6 +10,11 @@ MAX_MEMBERS = 768
 CHECK_BATCH = 8
 
 
+def pick_bytes(paths):
+    """Count complete source-relative paths, including directory separators."""
+    return sum(len(path.encode("utf-8")) for path in paths)
+
+
 def validate_picks(paths, *, limit=MAX_MEMBERS, recursive=False):
     """Validate the complete membership independently of preview sampling."""
     if type(paths) not in (tuple, list) or len(paths) > limit:
@@ -26,4 +31,8 @@ def validate_picks(paths, *, limit=MAX_MEMBERS, recursive=False):
             raise ValueError("Choose photo names from this folder only.")
     if len(set(paths)) != len(paths):
         raise ValueError("Choose each photo only once.")
+    if pick_bytes(paths) > 192 * 1024:
+        raise ValueError(
+            "Choose fewer photos or shorter paths. Each Widget allows 192 KiB of photo paths."
+        )
     return tuple(sorted(paths))

@@ -3,6 +3,7 @@
 import html
 import json
 import re
+from copy import deepcopy
 from threading import Thread
 
 import pytest
@@ -88,6 +89,65 @@ def test_nested_picks(draft, catalog, listener):
     post("save", proof=post("review")["proof"])
     with db.transaction() as session:
         assert d.photo_picks(session, d.list_widgets(session)[0]) == ("album/a.jpg",)
+
+
+def test_pick_storage(draft, catalog):
+    client, url, token = draft
+
+    def read():
+        return json.loads(
+            html.unescape(re.search('data-state="([^"]+)"', client.get(url).text)[1])
+        )
+
+    state = read()
+    show = state["show"]
+    source = state["sources"][0]["key"]
+    picks = []
+    layer = show["scenes"][0]["scene"]["layers"][0]
+    layer.update(
+        fit="cover",
+        widget=dict(
+            name="Photos", kind="image", configuration={}, source=source, picks=picks
+        ),
+    )
+
+    def post(action, **fields):
+        return client.post(
+            url,
+            headers={"X-CSRFToken": token},
+            json=dict(action=action, revision=state["revision"], **fields),
+        )
+
+    for i in range(6):
+        folder = "/".join(["a" * 200] * 3 + ["b" * 100 + str(i)])
+        picks.extend(f"{folder}/{n:03}.jpg" for n in range(128))
+    assert len(picks) == 768 and sum(len(p.encode()) for p in picks) == 546_816
+
+    def rejected(limit):
+        before = read()
+        response = post("update", show=show, decisions={})
+        assert response.status_code == 409
+        assert limit in response.json["error"]
+        after = read()
+        assert after["revision"] == before["revision"]
+        assert after["show"] == before["show"]
+
+    rejected("192 KiB")
+    # 512 bytes each, including both separators and the multibyte folder.
+    picks[:] = ["é" * 125 + "/" + "a" * 253 + f"/{n:03}.jpg" for n in range(384)]
+    picks[0] = "x" + picks[0]
+    rejected("192 KiB")
+    picks[0] = picks[0][1:]
+    scenes = show["scenes"]
+    scenes.extend(dict(key=k, scene=deepcopy(scenes[0]["scene"])) for k in ("1", "2"))
+    last = scenes[-1]["scene"]["layers"][0]["widget"]["picks"]
+    del last[256:]
+    response = post("update", show=show, decisions={})
+    assert response.status_code == 200, response.text
+    state.update(response.json)
+    assert read()["show"] == show
+    last[0] = "x" + last[0]
+    rejected("512 KiB")
 
 
 def test_delete_rich_dependencies(draft, catalog):
@@ -233,8 +293,11 @@ def test_kiosk_nested_selection(kiosk, catalog, listener):
     assert kiosk("chosen.textContent") == "1 selected"
 
 
-def test_pending_geometry(kiosk, draft):
+@pytest.mark.parametrize("target", ["box", "kind", "source"])
+def test_pending_geometry(kiosk, draft, browser, target):
     client, url, _ = draft
+    if target == "source":
+        kiosk("kind.value='image';kind.dispatchEvent(new Event('change'))")
     kiosk("""var x=document.querySelector('[aria-label="X percent"]'),
         w=document.querySelector('[aria-label="Width percent"]');
         w.value='30';x.value='7.91';apply.click()""")
@@ -244,10 +307,40 @@ def test_pending_geometry(kiosk, draft):
         )
     )
     revision = client.get(url + "?status=1").json
-    kiosk("""x.value='70.01';x.dispatchEvent(new Event('input'));apply.click();
-        var box=document.querySelector('.box.selected');box.focus();
-        box.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))""")
-    assert kiosk("x.value") == "70.01"
+    typed = "12.34" if target == "source" else "70.01"
+    kiosk(f"x.focus();x.value='{typed}';x.dispatchEvent(new Event('input'))")
+    if target != "source":
+        kiosk("apply.click()")
+
+    def press(key, code, modifiers=0):
+        for event in ("rawKeyDown", "keyUp"):
+            cdp(
+                browser[0],
+                "Input.dispatchKeyEvent",
+                dict(
+                    type=event, key=key, windowsVirtualKeyCode=code, modifiers=modifiers
+                ),
+            )
+
+    if target == "box":
+        kiosk("document.querySelector('.box.selected').focus()")
+        press("ArrowRight", 39)
+    else:
+        for _ in range(20):
+            if kiosk(f"document.activeElement==={target}"):
+                break
+            press("Tab", 9, 8)
+        assert kiosk(f"document.activeElement==={target}")
+        press("ArrowDown", 40)
+        assert kiosk(f"{target}.value") == ""
+        assert kiosk(
+            "document.querySelector('#status').textContent.startsWith('Apply or cancel')"
+        )
+    assert kiosk("x.value") == typed
     kiosk("document.querySelector('#cancel').click()")
     assert kiosk("x.value") == "7.91"
     assert client.get(url + "?status=1").json == revision
+    if target != "box":
+        kiosk(f"{target}.focus()")
+        press("ArrowDown", 40)
+        assert kiosk(f"{target}.selectedIndex") == 1
