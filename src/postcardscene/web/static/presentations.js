@@ -50,6 +50,8 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
     document.getElementById("deleted")?.remove();
     document.querySelector('[aria-describedby="deleted"]')?.removeAttribute("aria-describedby");
     const recovery = document.getElementById("recovery");
+    const progress = button.parentElement.querySelector("[role=status]");
+    progress.textContent = "Deleting draft…";
     const body = new FormData(form, button);
     const destination = form.getAttribute("action");
     const draft = form.querySelector("a[id^=draft-]");
@@ -68,6 +70,7 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
       form.ariaBusy = "false";
     } catch {
       if (controller.signal.aborted) return;
+      progress.textContent = "Checking draft deletion…";
       body.set("action", "status");
       let detail = "Couldn’t check the draft.";
       try {
@@ -92,6 +95,7 @@ for (const button of document.querySelectorAll("button[value=delete]")) {
       button.disabled = true;
       form.ariaBusy = "false";
     }
+    progress.textContent = "";
     recovery.hidden = false;
     reveal(recovery);
   });

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "saved_delete.html" import confirmation, delete_toggle, protection %}
+{% from "composition_fields.html" import heading %}
 {% block title %}Presentations{% endblock %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
 {% macro saved(row) %}
@@ -29,17 +30,20 @@
 {% endif %}
 {% endmacro %}
 {% block content %}
-<h1>Presentations</h1>
+{% call heading("Presentations") %}
+{% if roots %}<form method="post" action="{{ manage }}">{{ csrf() }}{{ acknowledgement('create') }}
+<button id="create"{% if deleted == 'create' %} aria-describedby="deleted" autofocus{% endif %} class="btn btn-primary" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
+{% endif %}
+{% endcall %}
+
 {% for message in get_flashed_messages() %}
-<p role="status" tabindex="-1">{{ message }}</p>
+<p class="alert alert-info" role="status"{% if loop.first and not deleted %} tabindex="-1" autofocus{% endif %}>{{ message }}</p>
 {% endfor %}
 <p id="recovery" role="alert" class="alert alert-warning" tabindex="-1" {% if not error %}hidden{% endif %}>{{ error or '' }}</p>
 {% if not roots %}
 <p class="alert alert-warning" role="alert">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them. {% if local_setup %}Folder requirements are available in remote administration.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/sources.md#before-adding-a-filesystem-source">Folder requirements</a>{% endif %}</p>
 {% else %}
 <p>Combine folders or individual photos. {% if local_setup %}Playback is on hold during setup.{% else %}Preparing a draft leaves playback unchanged.{% endif %}</p>
-<form method="post" action="{{ manage }}">{{ csrf() }}{{ acknowledgement('create') }}
-<button id="create"{% if deleted == 'create' %} aria-describedby="deleted"{% endif %} class="btn btn-primary mb-3" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
 {% endif %}
 <h2 class="h4 mt-3">Selected for the frame · {{ selected or 'None' }}</h2>
 <p>Selection alone does not confirm playback. <a href="{{ url_for('control.index', _anchor='playback') }}">Check playback status</a></p>
@@ -47,7 +51,7 @@
 {% elif active is not none %}{{ protection() }}{% endif %}
 {% for row in rows if row.id==active %}{{ saved(row) }}{% endfor %}
 {{ acknowledgement('drafts') }}
-<h2 class="h4 mt-4" id="drafts"{% if deleted == 'drafts' %} aria-describedby="deleted"{% endif %} tabindex="-1">Drafts</h2>
+<h2 class="h4 mt-4" id="drafts"{% if deleted == 'drafts' %} aria-describedby="deleted" autofocus{% endif %} tabindex="-1">Drafts</h2>
 {% for item in drafts %}
 {% set name = item.name if item.name is string else '' %}
 {% set title = (name.strip() or 'Untitled draft') ~ ' · Draft ' ~ draft_refs[item.id] %}
@@ -63,7 +67,7 @@
     <input type="hidden" name="id" value="{{ item.id }}">
     <input type="hidden" name="revision" value="{{ item.revision }}">
     {{ acknowledgement(item.id) }}
-    <a class="btn btn-theme" id="draft-{{ item.id }}"{% if deleted == item.id %} aria-describedby="deleted"{% endif %} href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
+    <a class="btn btn-theme" id="draft-{{ item.id }}"{% if deleted == item.id %} aria-describedby="deleted" autofocus{% endif %} href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
     <details>
       <summary class="btn btn-theme rename-toggle">
         <span><span>Rename</span><span class="visually-hidden"> {{ title }}</span></span>
@@ -76,15 +80,17 @@
     <details>{{ delete_toggle(title) }}
       <p class="my-2">Delete “{{ title }}”? Saved presentations and original photos will stay.</p>
       <button type="button" hidden class="btn btn-theme">Cancel</button>
+      <span role="status"></span>
       <button class="btn btn-danger" name="action" value="delete" aria-label="Delete draft {{ title }}">Delete draft</button>
     </details>
   </form>
 </div>
-{% else %}<p>No drafts on this page. <a href="{{ url_for('.index') }}">Newest drafts</a></p>{% endfor %}
+{% else %}<p>No drafts on this page. {% if roots %}Create a presentation or check{% else %}Check{% endif %} <a href="{{ url_for('.index') }}">Newest drafts</a></p>{% endfor %}
 {% if previous and drafts %}<a class="btn btn-theme" href="{{ url_for('.index',at=drafts[0].modified_ns,key=drafts[0].id,previous=1,_anchor='drafts') }}">Previous</a>{% endif %}
 {% if following and drafts %}<a class="btn btn-theme" href="{{ url_for('.index',at=drafts[-1].modified_ns,key=drafts[-1].id,_anchor='drafts') }}">Next</a>{% endif %}
 <h2 class="h4 mt-4">Saved · inactive</h2>
+<p>Guided editing covers supported photo shows. Find disabled Sequences and other arrangements in <a href="{{ url_for('sequences.index') }}">Advanced → Sequences</a>.</p>
 {% for row in rows if row.id!=active %}{{ saved(row) }}{% else %}<p>No inactive photo presentations.</p>{% endfor %}
-<p>Other arrangements remain under Advanced.</p>
+
 <script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% endblock %}

@@ -4,7 +4,7 @@ Choose another presentation or None / Idle in <a href="{{ url_for('settings.inde
 {% endmacro %}
 
 {% macro delete_toggle(target) %}
-<summary class="btn btn-theme delete-toggle">
+<summary class="btn btn-outline-danger delete-toggle">
   <span>Delete<span class="visually-hidden"> {{ target }} (review first)</span></span>
   <span>Cancel<span class="visually-hidden"> deletion of {{ target }}</span></span>
 </summary>

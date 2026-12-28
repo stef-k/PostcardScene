@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "composition_fields.html" import field, checkbox %}
+{% from "composition_fields.html" import field, checkbox with context %}
 {% block title %}{{ 'Edit' if widget_id else 'Add' }} Widget{% endblock %}
 {% block content %}
 <div class="row"><div class="col-lg-9 col-xl-8">
 <h1 class="mb-4">{{ 'Edit' if widget_id else 'Add' }} Widget</h1>
-<section class="card mb-4"><div class="card-body p-4">
+<section class="card mb-4"><div class="card-body">
   <p>Kind: <strong>{{ kind_label }} ({{ kind }})</strong>. To change kind, create a new Widget and reassign the Scene.</p>
   {% if not form.source_id.choices %}<p class="alert alert-warning" role="status">No compatible Source exists. <a href="{{ url_for('sources.index') }}">Add a {{ 'web' if kind == 'web_view' else 'filesystem' }} Source</a> before saving.</p>{% endif %}
   <form method="post">
@@ -32,7 +32,7 @@
   </form>
 </div></section>
 {% if widget_id %}
-<section class="card border-danger"><div class="card-body p-4">
+<section class="card border-danger"><div class="card-body">
   <h2 class="h4">Delete Widget</h2>
   <p id="delete-warning">A Widget referenced by any Scene cannot be deleted. Deletion preserves Sources and media. Disable above to preserve configuration and references.</p>
   <form method="post" action="{{ url_for('widgets.delete', widget_id=widget_id) }}">

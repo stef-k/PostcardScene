@@ -1,19 +1,19 @@
 {% extends "base.html" %}
+{% from "composition_fields.html" import heading %}
 {% block title %}Sources{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-  <h1 class="mb-0">Sources</h1>
-  <a class="btn btn-outline-primary" href="{{ url_for('sources.new_web') }}">Add web Source</a>
-  <a class="btn btn-primary" href="{{ url_for('sources.edit') }}">Add Source</a>
-</div>
-{% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status">{{ message }}</p>{% endfor %}
+{% call heading("Sources") %}
+<a class="btn btn-primary" href="{{ url_for('sources.edit') }}">Add Source</a>
+<a class="btn btn-primary" href="{{ url_for('sources.new_web') }}">Add web Source</a>
+{% endcall %}
+{% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status"{% if loop.first %} tabindex="-1" autofocus{% endif %}>{{ message }}</p>{% endfor %}
 <p>Manage web URLs, local directories and already-mounted Linux NFS/SMB directories. PostcardScene V0 does not mount shares, collect NAS credentials here, or run mount/unmount commands.</p>
 <p class="text-body-secondary">Health and counts are persisted catalog knowledge, not confirmation that retained files are currently online. A storage outage does not mean confirmed deletion. Refresh requests remain queued while the runtime is stopped.</p>
 <div class="row g-4">
 {% for source in sources %}
   <div class="col-12 col-xl-6">
     <section class="card h-100" aria-labelledby="source-{{ source.id }}">
-      <div class="card-body p-4">
+      <div class="card-body">
         <h2 id="source-{{ source.id }}" class="h4 text-break">{{ source.name }}</h2>
         {% if source.web %}
         <p>{{ source.kind }} · {{ 'Enabled' if source.enabled else 'Disabled' }}</p>
@@ -38,7 +38,7 @@
           {% if not source.web %}
           <form method="post" action="{{ url_for('sources.refresh', source_id=source.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="btn btn-primary" type="submit" aria-label="Refresh {{ source.name }}"{% if not source.enabled %} disabled{% endif %}>Refresh</button>
+            <button class="btn btn-outline-secondary" type="submit" aria-label="Refresh {{ source.name }}"{% if not source.enabled %} disabled{% endif %}>Refresh</button>
           </form>
           {% endif %}
         </div>
