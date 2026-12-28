@@ -116,6 +116,10 @@ def probe(scene, planned, deadline, *, client=None):
                 samples.append(reply)
             else:
                 reason = "sample failed or file changed"
+                if activation and kind == "photo_strip" and "error" in reply:
+                    # The listener ends this connection on terminal errors.
+                    # Reconnect lazily for the next cell under the same deadline.
+                    client.close()
         if kind == "portrait_image_pair" and len(samples) != len(cells):
             samples = []
         if activation and not samples:

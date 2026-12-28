@@ -125,6 +125,7 @@ def test_mixed_canvas(catalog, browser):
             seconds=12,
             override=7,
             layers=[
+                panel("Behind"),
                 media("video", rich.FULL),
                 media("image", [0, 0, 2000, 2000]),
                 overlay,
@@ -140,8 +141,9 @@ def test_mixed_canvas(catalog, browser):
     now = [0.0]
     state = machine_at(db, policy, surfaces, now)
     assert action(state, "next") == Outcome.OK
-    assert len(state.current.layers) == 3
+    assert len(state.current.layers) == 4
     assert state.content.layers == (
+        ("text_panel", "covered"),
         ("video", "ready"),
         ("image", "ready"),
         ("text_panel", "ready"),
@@ -149,7 +151,7 @@ def test_mixed_canvas(catalog, browser):
     assert state.remaining == 7
     assert (
         evaluate(controller, 'document.querySelector("main").textContent')
-        == "</script><b>hello</b>"
+        == "</script><b>hello</b>Behind"
     )
     assert evaluate(controller, "document.images.length") == 1
     now[0] = 2
@@ -159,7 +161,8 @@ def test_mixed_canvas(catalog, browser):
     state.account_time()
     assert state.remaining == 5
     assert action(state, "resume") == Outcome.OK
-    assert len(state.static.exposure.starts) == 2
+    assert len(state.static.exposure.starts) == 3
+    ages = dict(state.static.exposure.starts)
     from test_canvas_video_browser import wait_for
 
     evaluate(controller, """document.querySelector("video").src="missing";true""")
@@ -167,8 +170,12 @@ def test_mixed_canvas(catalog, browser):
     now[0] = 8
     state.tick(lambda: False)
     assert state.current.kind == "rich" and state.remaining == 4
-    assert state.content.layers[0] == ("video", "unavailable")
-    assert len(state.planner.history[-1].layers) == 2
+    assert state.content.layers[:2] == (
+        ("text_panel", "ready"),
+        ("video", "unavailable"),
+    )
+    assert state.static.exposure.starts == ages
+    assert len(state.planner.history[-1].layers) == 3
     assert evaluate(controller, 'document.querySelector("video")===null')
 
 
@@ -298,7 +305,7 @@ def test_rounded_video_removal_never_rejoins(catalog, browser):
             transition="cut",
             seconds=None,
             override=None,
-            layers=[movie, left, right],
+            layers=[panel("Under"), movie, left, right],
         )
         with pytest.raises(ValueError, match="Uncover"):
             rich.validate_scene(scene)
@@ -335,16 +342,27 @@ def test_rounded_video_removal_never_rejoins(catalog, browser):
     now[0] = 12
     state.tick(lambda: False)
     assert state.current.kind == "rich" and state.remaining == 18
+    assert state.content.layers[0] == ("text_panel", "covered")
     resize(3840)
+    wait_for(
+        lambda: evaluate(
+            controller, "window.postcardScene('status').states[0]==='ready'"
+        )
+    )
+    state.check_static_owner(lambda: False)
+    assert state.content.layers[0] == ("text_panel", "ready")
     assert evaluate(controller, 'document.querySelector("video")===null')
     assert surfaces.active == ContentClass.TRUSTED_IMAGE
 
 
-def test_strip_redistributes_only_decoded_oriented_cells(catalog, browser):
+def test_strip_redistributes_only_decoded_oriented_cells(
+    catalog, browser, book, listener
+):
     from PIL import Image
     from test_catalog import scan
     from test_static_canvas import action, evaluate, machine_at
 
+    from postcardscene import rich_review
     from postcardscene.runtime.presentation import Outcome
 
     db, source, root, policy = catalog
@@ -386,12 +404,20 @@ def test_strip_redistributes_only_decoded_oriented_cells(catalog, browser):
             mode="ordered",
             memberships=[(first, None), (second, None)],
         )
-        select_sequence(session, seq.id, reviewed_rich=True)
-    (root / "b.jpg").rename(root / "missing")
+        proof, _ = rich_review.activation(book, session, seq.id)
+        key = seq.id
+    (root / "a.jpg").rename(root / "missing")
+    for name in ("b.jpg", "c.jpg"):
+        (root / name).rename(root / (name + ".missing"))
+    with pytest.raises(ValueError, match="Layer 1"):
+        rich_review.activate(book, key, proof)
+    for name in ("b.jpg", "c.jpg"):
+        (root / (name + ".missing")).rename(root / name)
+    rich_review.activate(book, key, proof)
     state = machine_at(db, policy, surfaces, [0.0])
     assert action(state, "next") == Outcome.OK
     assert state.content.layers == (("photo_strip", "partial"),)
-    assert state.current.layers[0].media == ((source, "a.jpg"), (source, "c.jpg"))
+    assert state.current.layers[0].media == ((source, "b.jpg"), (source, "c.jpg"))
     assert (
         evaluate(
             controller,
@@ -399,7 +425,7 @@ def test_strip_redistributes_only_decoded_oriented_cells(catalog, browser):
         )
         == [[40, 60]] * 2
     )
-    (root / "missing").rename(root / "b.jpg")
+    (root / "missing").rename(root / "a.jpg")
     assert action(state, "next") == Outcome.OK
     assert state.content.layers == (("text_panel", "ready"),)
     assert action(state, "previous") == Outcome.OK

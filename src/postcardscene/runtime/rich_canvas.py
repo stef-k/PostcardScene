@@ -140,38 +140,29 @@ def read_target(database, step, observe):
         raise PresentationError(Outcome.UNAVAILABLE) from None
 
 
-def survivors(config, target, step, status, paused):
+def observations(layers, status):
+    """Report Canvas visibility without reselecting media or resetting exposure."""
+    for i, (kind, enabled) in enumerate(layers):
+        state = status["states"][i]
+        if not enabled or (
+            kind == "video" and (status["detached"] or state == "covered")
+        ):
+            state = "unavailable"
+        elif kind == "photo_strip" and state == "ready" and len(status["ids"][i]) < 3:
+            state = "partial"
+        yield kind, state
+
+
+def survivors(config, target, step, status, paused, observed):
     choices = {layer.widget_id: layer for layer in step.layers}
     accepted = []
     keys = set()
-    observations = []
     for i, key in enumerate(config.scene.widgets):
-        layer = target.layers[i]
-        state = status["states"][i]
-        paths = status["ids"][i]
-        kind = layer["kind"]
-        ready = layer["enabled"] and state != "unavailable"
-        if kind == "video":
-            ready = ready and not status["detached"] and state != "covered"
-        degraded = (
-            state in ("covered", "truncated")
-            or kind == "photo_strip"
-            and len(paths) < 3
-        )
-        observations.append(
-            (
-                kind,
-                "unavailable"
-                if not ready
-                else state
-                if state in ("covered", "truncated")
-                else "partial"
-                if degraded
-                else "ready",
-            )
-        )
-        if not ready:
+        kind, state = observed[i]
+        if state == "unavailable":
             continue
+        paths = status["ids"][i]
+        layer = target.layers[i]
         choice = choices[key]
         if kind == "text_panel":
             keys.add(("text", layer["body"]))
@@ -185,7 +176,7 @@ def survivors(config, target, step, status, paused):
         accepted.append(choice)
     if not accepted:
         raise PresentationError(Outcome.UNAVAILABLE)
-    return step.surviving(accepted), frozenset(keys) or None, tuple(observations)
+    return step.surviving(accepted), frozenset(keys) or None
 
 
 class RichCanvas(CanvasVideo):
@@ -214,8 +205,12 @@ class RichCanvas(CanvasVideo):
                 )
                 status = self._settle(browser, deadline)
                 self._delivery.finish_stills()
-                actual, key, self.layers = survivors(
-                    config, target, step, status, paused
+                self._layers = tuple(
+                    (layer["kind"], layer["enabled"]) for layer in target.layers
+                )
+                self.layers = tuple(observations(self._layers, status))
+                actual, key = survivors(
+                    config, target, step, status, paused, self.layers
                 )
                 if attempt and attempt.match == "held" and actual != step:
                     raise PresentationError(Outcome.UNAVAILABLE)
@@ -325,6 +320,7 @@ class RichCanvas(CanvasVideo):
             with self._surfaces.operation(_CANVAS) as browser:
                 action = "pause" if command == VideoCommand.PAUSE else "status"
                 state = browser.scene_state(self.url, action, cancelled=cancelled)
+                self.layers = tuple(observations(self._layers, state))
                 if self._delivery is None:
                     return ContentSnapshot(layers=self.layers)
                 if state["retired"]:
@@ -365,14 +361,11 @@ class RichCanvas(CanvasVideo):
             if status["detached"]:
                 break
             sleep(deadline.check())
+        self.layers = tuple(observations(self._layers, status))
         if not any(
             kind != "video" and state in ("ready", "partial", "truncated", "covered")
             for kind, state in self.layers
         ):
             raise VideoError(VideoFailure.DECODE)
         self._close()
-        self.layers = tuple(
-            (kind, "unavailable" if kind == "video" else state)
-            for kind, state in self.layers
-        )
         return ContentSnapshot(layers=self.layers, video_removed=True)
