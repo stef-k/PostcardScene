@@ -20,9 +20,8 @@ dependency; the core and runtime namespaces remain independent of Flask.
 uv CLI >=0.13.4 and the committed `uv.lock` own project environments and dependency
 resolution; release/CI use 0.13.5. The separate `uv_build==0.12.10` backend owns
 builds and does not fetch dependencies or supply a TLS trust store. Ruff is the sole project-local formatter/linter and pytest
-the test runner. V1.1 moves repeated full-suite coverage from routine PRs to
-the exact release commit. Keep locked application tests on every supported
-series and one PR build/package smoke on 3.12. The
+the test runner. Quality runs the full suite on 3.12 and locked behavioral
+checks on 3.13 and 3.14, with one build/package smoke on 3.12. The
 [CI contract](../development.md#v11-ci-contract) defines the split. Generic Linux CI proves
 Python portability only, not Raspberry Pi ARM64, graphics, codecs or devices. No mandatory static type checker is introduced;
 revisit typing when substantive contracts warrant it.
@@ -300,7 +299,7 @@ packages/paths, command bounds, package evidence and diagnostic interpretation.
 ### Immutable release bundles (#143)
 
 The release workflow accepts only the exact package-version tag at its recorded
-commit, with clean locked validation and pinned uv. From V1.1 both tag push
+commit, with clean locked validation and pinned uv. Both tag push
 and manual release require successful full tests on CPython 3.12, 3.13 and
 3.14 at that commit before any publication. It builds the final archive,
 external `SHA256SUMS` and minimum candidate notes; publication uses native `gh`

@@ -150,10 +150,8 @@ Quality. This is generic Linux Python evidence only.
 
 ## V1.1 CI contract
 
-Until [#299](https://github.com/stef-k/PostcardScene/issues/299) lands, Quality
-repeats Ruff and pytest across all three versions and Native release tests 3.12
-alone. Keep the local commands above. The target split uses locked sync and
-reports the actual Python version in each lane.
+Quality and Native release use locked sync and report the interpreter
+running the tests. The local development commands above still apply.
 
 | Run | CPython | Required work |
 | --- | --- | --- |

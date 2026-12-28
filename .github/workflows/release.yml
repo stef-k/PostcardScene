@@ -23,6 +23,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ github.sha }}
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.13.5'
@@ -36,6 +37,7 @@ jobs:
           assert os.environ['GITHUB_REF'] == 'refs/tags/v' + version
           PYTHON
       - run: uv sync --locked
+      - run: uv run python --version
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pytest
@@ -49,8 +51,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  python313:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: '3.13'
+    steps: &full-tests
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+          python-version: ${{ env.UV_PYTHON }}
+      - run: uv sync --locked
+      - run: uv run python --version
+      - run: uv run pytest
+
+  python314:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: '3.14'
+    steps: *full-tests
+
   publish:
-    needs: build
+    needs: [build, python313, python314]
+    if: >-
+      success() && needs.build.result == 'success' &&
+      needs.python313.result == 'success' && needs.python314.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

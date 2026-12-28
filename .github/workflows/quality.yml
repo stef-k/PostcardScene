@@ -25,9 +25,31 @@ jobs:
           version: "0.13.5"
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
+      - run: uv run python --version
       - run: uv run ruff format --check .
+        if: matrix.python == '3.12'
       - run: uv run ruff check .
+        if: matrix.python == '3.12'
       - run: uv run pytest
+        if: matrix.python == '3.12'
+      - name: Check application compatibility
+        if: matrix.python != '3.12'
+        run: |
+          uv run pytest --junitxml="$RUNNER_TEMP/compat.xml" \
+            tests/test_auth.py tests/test_persistence.py \
+            tests/test_operating_schedule.py tests/test_runtime.py \
+            tests/test_presentations.py::test_preview_reports_only_observed_unavailable_picks
+          uv run python - "$RUNNER_TEMP/compat.xml" <<'PYTHON'
+          import sys
+          import xml.etree.ElementTree as ET
+          report = ET.parse(sys.argv[1])
+          required = {"test_auth", "test_persistence", "test_operating_schedule",
+                      "test_runtime", "test_presentations"}
+          ran = {case.attrib["classname"].split(".")[-1]
+                 for case in report.iter("testcase") if case.find("skipped") is None}
+          if required - ran or report.find(".//skipped") is not None:
+              sys.exit(f"Incomplete compatibility coverage. Missing {required - ran}")
+          PYTHON
       - name: Root-only restore and update contracts
         if: matrix.python == '3.12'
         run: sudo .venv/bin/python -B -m pytest tests/test_backup_restore.py tests/test_restore_execution.py tests/test_draft_restore.py tests/test_install_home.py tests/test_update_host.py tests/test_update_transaction.py tests/test_update_recovery.py tests/test_update_finish.py
@@ -45,6 +67,7 @@ jobs:
         with:
           version: "0.13.5"
           python-version: "3.12"
+      - run: python3 --version
       - run: git fetch --no-tags origin fde2cd540220e53c19d726147aa8956f45ce0d91
       - name: Build frozen CI predecessor and current native candidate
         run: python3 -B scripts/build_update_evidence.py /tmp/postcardscene-update-artifacts
