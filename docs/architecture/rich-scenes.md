@@ -5,7 +5,7 @@
 This is the implementation contract against V1.1 at `680df6bbfe67891abd632ea46d490d8e7cf867c3`.
 It extends V0 for explicitly authored rich content. Shared dependency
 protection and photo exposure accounting also apply across legacy boundaries.
-It describes planned behavior. It grants no new hardware support.
+Mixed-Scene hardware qualification remains open.
 
 ## Composition
 

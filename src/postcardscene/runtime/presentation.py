@@ -53,6 +53,7 @@ class PresentedStep:
     static_key: tuple | None = field(default=None, repr=False)
     retired: bool = False
     survivors: DisplayStep | None = None
+    revealed_at: float | None = None
 
 
 @dataclass(frozen=True)

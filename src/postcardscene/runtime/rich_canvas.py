@@ -38,6 +38,13 @@ from postcardscene.video_delivery import VideoError, VideoFailure
 from postcardscene.video_file import VideoFileError, capture_video_source
 from postcardscene.video_selection import read_selected_video
 
+MEDIA_FAILURES = (
+    VideoFailure.SOURCE,
+    VideoFailure.UNSUPPORTED,
+    VideoFailure.DECODE,
+    VideoFailure.DELIVERY,
+)
+
 
 @dataclass(repr=False)
 class Target:
@@ -206,6 +213,7 @@ class RichCanvas(CanvasVideo):
                     self.url, cancelled=cancelled, timeout_seconds=_remaining(deadline)
                 )
                 status = self._settle(browser, deadline)
+                self._delivery.finish_stills()
                 actual, key, self.layers = survivors(
                     config, target, step, status, paused
                 )
@@ -225,10 +233,23 @@ class RichCanvas(CanvasVideo):
                     actual,
                     status,
                 )
+                revealed_at = attempt.clock() if attempt else None
                 content = ContentSnapshot(layers=self.layers)
                 if actual.kind == "video":
-                    content = self._start_video(browser, target, deadline, attempt)
-                return PresentedStep(content, config, key, survivors=actual)
+                    try:
+                        content = self._start_video(browser, target, deadline, attempt)
+                    except VideoError as error:
+                        if error.reason not in MEDIA_FAILURES:
+                            raise
+                        self._retire(browser, cancelled)
+                        actual = actual.surviving(
+                            [layer for layer in actual.layers if layer.kind != "video"]
+                        )
+                        key = frozenset(k for k in key or () if k[0] != "video")
+                        content = ContentSnapshot(layers=self.layers)
+                return PresentedStep(
+                    content, config, key, survivors=actual, revealed_at=revealed_at
+                )
         except VideoError:
             raise
         except (ChromiumError, CapabilityError) as error:
@@ -317,13 +338,7 @@ class RichCanvas(CanvasVideo):
                 self._check_progress(state)
             return state
         except VideoError as error:
-            if error.reason not in (
-                VideoFailure.SOURCE,
-                VideoFailure.UNSUPPORTED,
-                VideoFailure.DECODE,
-                VideoFailure.DELIVERY,
-                VideoFailure.TIMEOUT,
-            ):
+            if error.reason not in (*MEDIA_FAILURES, VideoFailure.TIMEOUT):
                 raise
             self._retire(browser, deadline.cancelled)
             return None

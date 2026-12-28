@@ -369,13 +369,18 @@ class PlaybackState:
                 dwell_seconds(presented.configuration, "rich") if step.layers else None
             )
         self.updated = self.clock()
+        if presented.revealed_at is not None:
+            self.updated = presented.revealed_at
+            self.account_time()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0
         self.retry_at = 0.0
         self.retry_previous = False
         if self.static:
             self.static.interrupted_web = None
-            self.static.exposure.ready(presented.static_key, renew=renew)
+            self.static.exposure.ready(
+                presented.static_key, renew=renew, revealed_at=presented.revealed_at
+            )
         self.report("paused" if self.paused else "playing", "ready")
 
     def accept_content(self, content):

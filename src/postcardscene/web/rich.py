@@ -142,6 +142,13 @@ def change(key):
         if action != "update":
             raise ValueError("Unknown draft operation.")
         drafts.update(row, data, body["show"], body["decisions"])
+        chosen = [
+            layer
+            for item in data["show"]["scenes"]
+            for layer in item["scene"]["layers"]
+            if layer["widget"] and layer["widget"]["source"]
+        ]
+        rich.resolve_sources(session, [dict(layers=chosen)])
         return dict(
             revision=row.revision, modified=modified(row.modified_ns), warning=warning
         )
@@ -191,7 +198,16 @@ def sample(book, key, body):
                 ),
                 None,
             )
-            if not source:
+            if (
+                not source
+                or not source.enabled
+                or not any(
+                    layer["widget"]
+                    and layer["widget"]["source"] == rich.binding(source)
+                    and layer["widget"]["kind"] in rich.STILLS
+                    for layer in scene["layers"]
+                )
+            ):
                 raise ValueError("Choose a folder.")
             folder = approved_folder(session, source.id, book.policy)
     if body["action"] == "video":

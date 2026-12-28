@@ -5,17 +5,18 @@ import mimetypes
 import multiprocessing
 import os
 import secrets
+from contextlib import ExitStack
 from http.server import HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 
 from PIL import Image
 
-from postcardscene.filesystem_source import open_image_item
+from postcardscene.filesystem_source import SourceUnavailable, open_image_item
 from postcardscene.graphics.chromium._publication import GATE
-from postcardscene.mounted_source import _check_open_mount
+from postcardscene.mounted_source import _check_open_mount, _cleanup_worker
 from postcardscene.video_delivery import _MIME, VideoDelivery, VideoError, VideoFailure
 from postcardscene.video_file import _open_selected
 from postcardscene.video_frame_page import VIDEO_CONTROLLER, _hash
@@ -91,37 +92,69 @@ class Request(VideoRequest):
             )
         self._media()
 
-    def _still(self, image, source):
-        end = min(self.server.end, monotonic() + 3)
-        with open_image_item(
-            source.kind,
-            source.configuration,
-            self.server.policy,
-            image.relative_path,
-            image.size_bytes,
-            image.mtime_ns,
-        ) as stream:
-            if source.kind == "mounted_directory":
-                _check_open_mount(stream)
-            with Image.open(stream) as header:
-                w, h = header.size
-                if Image.Image.getexif(header).get(274) in (5, 6, 7, 8):
-                    w, h = h, w
-            if (w, h) != (image.display_width, image.display_height):
-                self._headers(404)
-                return
-            stream.seek(0)
+    def _still(self, image, channel):
+        with channel:
+            channel.send_bytes(b"read")
             mime = mimetypes.types_map.get(
                 Path(image.relative_path).suffix.lower(), "application/octet-stream"
             )
-            self._headers(200, image.size_bytes, mime)
             remaining = image.size_bytes
-            while remaining and monotonic() < end:
-                data = stream.read(min(remaining, 65536))
+            while remaining and monotonic() < self.server.end:
+                data = channel.recv_bytes(min(remaining, 65536))
                 if not data:
                     return
+                if remaining == image.size_bytes:
+                    self._headers(200, image.size_bytes, mime)
                 self.wfile.write(data)
                 remaining -= len(data)
+
+
+def _read_still(channel, image, source, policy, end):
+    # The HTTP owner admits two requests. Each cell has a one-shot pipe so a
+    # failed transfer cannot leave bytes for another request.
+    with channel:
+        try:
+            if channel.recv_bytes(4) != b"read":
+                return
+            end = min(end, monotonic() + 3)
+            with open_image_item(
+                source.kind,
+                source.configuration,
+                policy,
+                image.relative_path,
+                image.size_bytes,
+                image.mtime_ns,
+            ) as stream:
+                if source.kind == "mounted_directory":
+                    _check_open_mount(stream)
+                with Image.open(stream) as header:
+                    w, h = header.size
+                    if Image.Image.getexif(header).get(274) in (5, 6, 7, 8):
+                        w, h = h, w
+                if (w, h) != (image.display_width, image.display_height):
+                    return
+                stream.seek(0)
+                remaining = image.size_bytes
+                while remaining and monotonic() < end:
+                    data = stream.read(min(remaining, 65536))
+                    if not data:
+                        return
+                    channel.send_bytes(data)
+                    remaining -= len(data)
+        except Exception:
+            # Decoders may raise format-specific exceptions. Closing this pipe
+            # fails just this cell without logging any part of a media path.
+            return
+
+
+def read_stills(readers, policy, end):
+    threads = [
+        Thread(target=_read_still, args=(*entry, policy, end)) for entry in readers
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
 
 
 class Server(ThreadingMixIn, HTTPServer):
@@ -153,12 +186,45 @@ def serve(channel, token, policy, layers, assets, video, fade, end):
 
 
 class RichDelivery(VideoDelivery):
+    def __init__(self):
+        super().__init__()
+        self._reader = None
+
+    def _stills(self, stack, ctx, policy, assets, end):
+        routes = {}
+        readers = []
+        for path, (image, source) in assets.items():
+            channel, peer = ctx.Pipe()
+            routes[path] = (image, stack.enter_context(channel))
+            readers.append((stack.enter_context(peer), image, source))
+        if readers:
+            self._reader = ctx.Process(target=read_stills, args=(readers, policy, end))
+            self._reader.start()
+        return routes
+
+    def finish_stills(self):
+        """Reap even a blocked mount read before publishing a surviving video."""
+        if self._reader is None:
+            return
+        try:
+            _cleanup_worker(self._reader)
+            self._reader = None
+        except (SourceUnavailable, OSError, ValueError):
+            raise VideoError(VideoFailure.CLEANUP_FAILED) from None
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self.finish_stills()
+
     def launch(self, policy, layers, assets, video, fade, deadline):
         self._token = secrets.token_urlsafe(32)
         ctx = multiprocessing.get_context("spawn")
         self._channel, sender = ctx.Pipe(duplex=False)
         try:
-            with sender:
+            with sender, ExitStack() as stack:
+                routes = self._stills(stack, ctx, policy, assets, deadline.end - 2)
                 self._process = ctx.Process(
                     target=serve,
                     args=(
@@ -166,7 +232,7 @@ class RichDelivery(VideoDelivery):
                         self._token,
                         policy,
                         layers,
-                        assets,
+                        routes,
                         video,
                         fade,
                         deadline.end - 2,

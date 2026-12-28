@@ -107,7 +107,8 @@ class StaticPlayback:
     ):
         exposure = self.exposure
         if step is None or (
-            exposure.policy is None and (step.kind != "video" or owner.paused)
+            exposure.policy is None
+            and (step.kind != "video" or owner.paused or step.layers)
         ):
             return Outcome.UNAVAILABLE
         validated = owner.planner.revalidate(step)

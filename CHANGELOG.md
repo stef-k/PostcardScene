@@ -6,6 +6,16 @@ for published builds.
 
 ## [Unreleased]
 
+### Added
+
+- Arrange photos, portrait pairs, strips, video and captions in a rich
+  Scene. Preview different screen shapes, save an inactive copy and
+  review it before showing it on the frame. Older splits stay skipped
+  until you include them in a rich copy.
+- Check individual layers in Overview when a file fails. Surviving
+  layers can continue playing, and repeated photos or text retain
+  their static protection across Scene changes.
+
 ### Changed
 
 - Start a photo draft with **Browse folders**, compare overlapping choices

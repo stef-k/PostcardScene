@@ -97,10 +97,10 @@ class StaticExposure:
             )
         return self.expired
 
-    def ready(self, key, *, renew=False):
+    def ready(self, key, *, renew=False, revealed_at=None):
         if renew:
             self.reset()
-        now = self.clock()
+        now = self.clock() if revealed_at is None else revealed_at
         self.key = key
         self.starts = {k: self.starts.get(k, now) for k in keys(key)}
         self.latched.intersection_update(self.starts)

@@ -745,6 +745,12 @@ text containing exactly 64 lowercase hexadecimal characters without NULs.
 Malformed rows stop the upgrade without repair or identity rotation. Restore
 older archives with their matching package before upgrading the database.
 
+Revision `0019_rich_scenes` adds [rich composition](rich-scenes.md#persistence-and-adoption),
+immutable Scene and Widget identities and separate draft kinds. Existing
+Scenes retain legacy execution. Apply the migration explicitly after the
+normal recovery checkpoint. Use the matching prior package to restore
+an older archive before upgrading it.
+
 Whole-DB backup preserves instance tokens, drafts and their bindings.
 For both in-place and replacement-host restore, keep the exact version,
 schema and key checks below. After validation and before activation, extend

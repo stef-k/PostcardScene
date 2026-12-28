@@ -119,7 +119,13 @@ def validate_content(widget, complete):
         fields(config, "body")
         if source is not None:
             raise ValueError("Text cannot have a Source.")
-        if complete or config["body"] != "":
+        if (
+            not complete
+            and isinstance(config["body"], str)
+            and not config["body"].strip()
+        ):
+            config["body"] = ""
+        else:
             config["body"] = literal(config["body"])
     else:
         if (source is not None or complete) and (
@@ -169,7 +175,7 @@ def validate_scene(scene, *, complete=True):
         raise ValueError(
             "Allow one video and four photos total. Pairs use two and strips use three."
         )
-    if "video" in kinds:
+    if complete and "video" in kinds:
         index = kinds.index("video")
         above = [
             layer["box"]
