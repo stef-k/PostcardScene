@@ -28,6 +28,19 @@ def github_prerelease(version):
     return "true" if re.search(r"(?:a|b|rc|\.dev)[0-9]+", version) else "false"
 
 
+def release_changes(changelog, version):
+    """Select one nonempty entry, with or without a release date."""
+    heading = rf"\[{re.escape(version)}\](?: - \d{{4}}-\d{{2}}-\d{{2}})?"
+    entries = []
+    for section in re.split(r"^## ", changelog, flags=re.MULTILINE)[1:]:
+        title, _, body = section.partition("\n")
+        if re.fullmatch(heading, title):
+            entries.append(body.strip())
+    if len(entries) != 1 or not entries[0]:
+        raise ValueError(f"Expected one nonempty changelog entry for {version}")
+    return entries[0]
+
+
 def source_identity(project, require_tag):
     sha = run("git", "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
     timestamp = int(
@@ -142,8 +155,9 @@ def build(output, require_tag=True):
     )
     if exported.stdout != (ROOT / "runtime-requirements.txt").read_bytes():
         raise ValueError("Stale runtime requirements")
-    output.mkdir(parents=True, exist_ok=False)
     version = project["version"]
+    changes = release_changes((ROOT / "CHANGELOG.md").read_text(), version)
+    output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="postcardscene-artifact-") as temporary:
         scratch = Path(temporary)
         env = dict(os.environ, SOURCE_DATE_EPOCH=str(timestamp))
@@ -161,26 +175,18 @@ def build(output, require_tag=True):
 
 Tag `v{version}` · Source `{sha}` · Schema `{manifest["schema"]["alembic_head"]}`
 
-Prepare photo presentations on the frame or remotely, preview and save without
-changing the active selection, then choose **Show on frame**. V0 also supports
-portrait pairs, local video, isolated web pages, active hours and display power.
+{changes}
 
 ## Installation
 
 Download the native archive, wheel and SHA256SUMS from this release.
 Verify both files before extraction. Follow the [installation guide at this tag](https://github.com/stef-k/PostcardScene/blob/v{version}/docs/operations/installation.md)
-and [first presentation guide](https://stef-k.github.io/PostcardScene/composition.html#prepare-a-photo-presentation).
-If administrator setup is interrupted at the prompt, repeat install from the same
-verified bundle. Ordinary removal preserves data. Confirmed purge erases application
-data, including the administrator. Media and backup archives stay in place.
+and [first presentation guide](https://github.com/stef-k/PostcardScene/blob/v{version}/docs/composition.md#prepare-a-photo-presentation).
 
 ## Compatibility and recovery
 
-The tested display path is Raspberry Pi 5, Ubuntu Server 26.04.1 ARM64,
-Google Chrome Stable and native 1080p HDMI. Video sound requires explicit HDMI
-configuration. Native 4K is unqualified. The installer also recognizes Ubuntu
-Server 24.04 ARM64 and Raspberry Pi OS 64-bit / Debian 13 Trixie. Only Ubuntu
-has managed playback. CPython 3.12–3.14 is required.
+The installer recognizes Ubuntu Server 24.04 and 26.04 ARM64 and
+Raspberry Pi OS 64-bit / Debian 13 Trixie. CPython 3.12–3.14 is required.
 
 Use **update** for forward migration. It requires a verified pre-update backup.
 Compatible reinstall performs no migration. Restore requires the matching
@@ -188,7 +194,7 @@ application version and schema. After durable commit, finish forward with the
 same verified bundle. Installing old files cannot roll back the database.
 There is no previous stable V0 release for a stable-to-stable upgrade test.
 
-See [operations](https://stef-k.github.io/PostcardScene/operations.html) and
+See [operations](https://github.com/stef-k/PostcardScene/blob/v{version}/docs/operations.md) and
 [third-party notices](https://github.com/stef-k/PostcardScene/tree/v{version}/src/postcardscene/web/static/vendor/bootstrap-5.3.8).
 Different archive bytes require fresh checksums and verification.
 """

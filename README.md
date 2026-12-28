@@ -4,9 +4,9 @@ Turn a Raspberry Pi and an HDMI screen into a photo frame you manage from
 your browser or the TV. PostcardScene reads photos and videos where you keep
 them, on the Pi or a network share. Your originals stay in place.
 
-[User guide](https://stef-k.github.io/PostcardScene/) · [Releases](https://github.com/stef-k/PostcardScene/releases) · [Troubleshooting](docs/operations.md#troubleshooting)
+[User guide](https://stef-k.github.io/PostcardScene/) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/stef-k/PostcardScene/releases) · [Troubleshooting](docs/operations.md#troubleshooting)
 
-**V0 is in development.** This guide describes the current source. Published
+This guide describes PostcardScene 0.1.0. Earlier
 prereleases may lack features such as on-screen setup. Use the installation
 guide at your release tag. [Future plans](docs/roadmap.md) include multi-widget
 layouts, Immich and weather.
