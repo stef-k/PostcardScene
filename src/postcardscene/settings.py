@@ -145,12 +145,16 @@ def set_active_sequence(database: Database, value: int | None) -> None:
         select_sequence(session, value)
 
 
-def select_sequence(session, value):
+def select_sequence(session, value, *, reviewed_rich=False):
     """Apply a selection in the same writer as the caller's eligibility check."""
     read_playback_settings(session)
     if value is not None and session.get(Sequence, value) is None:
         raise ValueError("Sequence does not exist.")
     settings = session.get(ApplicationSettings, 1)
+    from postcardscene.domain import rich_sequence
+
+    if value and not reviewed_rich and rich_sequence(session, value):
+        raise ValueError("Review Show on frame in Presentations.")
     settings.active_sequence_id = value
     # Autoflush is off. Make selection visible to subsequent domain guards.
     session.flush([settings])

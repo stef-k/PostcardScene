@@ -236,7 +236,7 @@ class Drafts:
             PhotoDraft.modified_ns,
             literal_column("rowid"),
             func.typeof(PhotoDraft.payload),
-        ).where(PhotoDraft.owner == self.owner(session))
+        ).where(PhotoDraft.owner == self.owner(session), PhotoDraft.kind == "photo")
         key = tuple_(PhotoDraft.modified_ns, PhotoDraft.id)
         if after:
             cursor = (after.modified_ns, after.id)
@@ -278,6 +278,7 @@ class Drafts:
         row = session.scalar(
             select(PhotoDraft).where(
                 PhotoDraft.id == identity,
+                PhotoDraft.kind == "photo",
                 PhotoDraft.owner == self.owner(session),
                 func.length(PhotoDraft.payload) <= MAX_BYTES,
             )
@@ -371,6 +372,7 @@ class Drafts:
     def match(owner, expected):
         return (
             PhotoDraft.id == expected.id,
+            PhotoDraft.kind == "photo",
             PhotoDraft.owner == owner,
             PhotoDraft.revision == expected.revision,
         )

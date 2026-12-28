@@ -12,7 +12,7 @@ from postcardscene.catalog import ORIENTATIONS, MediaItem, validate_limit
 from postcardscene.domain import Source, Widget, WidgetPhoto
 from postcardscene.filesystem_source import validate_relative_path
 
-IMAGE_WIDGET_KINDS = frozenset({"image", "portrait_image_pair"})
+IMAGE_WIDGET_KINDS = frozenset({"image", "portrait_image_pair", "photo_strip"})
 
 
 class ImageSelectionError(ValueError):

@@ -18,6 +18,7 @@ class PhotoDraft(Base):
     revision: Mapped[str] = mapped_column(String(64))
     modified_ns: Mapped[int] = mapped_column(BigInteger)
     name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(16), server_default="photo")
     payload: Mapped[bytes]
 
 

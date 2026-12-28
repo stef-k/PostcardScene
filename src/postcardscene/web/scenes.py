@@ -23,7 +23,7 @@ def existing_scene(session, scene_id, *, single=False):
     scene = session.get(d.Scene, scene_id)
     if scene is None:
         abort(404)
-    if single and scene.layout != "single":
+    if single and (scene.layout != "single" or scene.execution != "legacy"):
         abort(409)
     return scene
 
@@ -37,6 +37,7 @@ def index():
                 id=scene.id,
                 name=scene_label(scene),
                 layout=scene.layout,
+                rich=scene.execution != "legacy",
                 enabled=scene.enabled,
             )
             for scene in d.list_scenes(session)

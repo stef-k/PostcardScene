@@ -82,7 +82,7 @@ def _read_group(session, sequence, member):
     status, scene = _read_scene(session, member.scene_id)
     if status == Eligibility.SCENE_MISSING:
         return MissingDependency.SCENE
-    if status != Eligibility.READY:
+    if status != Eligibility.READY or scene.execution != "legacy":
         return None
     widget = session.get(d.Widget, scene.widget_id)
     if widget is None:
