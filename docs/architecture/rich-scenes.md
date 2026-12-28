@@ -3,7 +3,8 @@
 [Architecture](../architecture.md#architecture-map) · [Editor](../ui-design.md#viewport-editor) · [#310](https://github.com/stef-k/PostcardScene/issues/310)
 
 This is the implementation contract against V1.1 at `680df6bbfe67891abd632ea46d490d8e7cf867c3`.
-It extends the V0 contracts only for explicitly authored rich content.
+It extends V0 for explicitly authored rich content. Shared dependency
+protection and photo exposure accounting also apply across legacy boundaries.
 It describes planned behavior. It grants no new hardware support.
 
 ## Composition
@@ -48,7 +49,7 @@ Uncovered canvas and Contain bars are black.
   and layer-list access. No collision pushing or automatic reordering.
 - Recompute from stored units on viewport, scale or orientation change.
   Never write back rounded pixels, swap axes, reflow regions or restart
-  content. Suspend publication at zero size. Recheck output authority
+  surviving content. Suspend publication and silence at zero size. Recheck output authority
   before restoring. Reuse the same local layout and style code for the
   trusted Canvas and inert preview with separate data and capabilities.
   Render preview at the target size then scale uniformly to fit.
@@ -57,6 +58,24 @@ Uncovered canvas and Contain bars are black.
   rich placement. Media opacity is integer 10–100 percent, default 100,
   applied to the entire clipped layer including black bars. Text uses panel opacity instead.
   Reject fit on text and unsupported effects on web.
+
+### Rectangular visibility
+
+Subtract the union of higher rectangles at 100% placement or panel
+opacity, including bars and transparent image pixels. Treat lower
+opacity as nonblocking. This conservative test ignores file alpha,
+glyphs and entrance effects. It measures placements, not picture detail.
+Use all configured rectangles in stored units for save and activation.
+Reject zero remaining video area. Warn for covered nonvideo layers.
+
+Preview warns separately for the mapped target. At reveal and every
+resize use only ready layers and the actual rounded rectangles. Require
+at least one uncovered logical pixel for video. Before changing geometry
+gate sound and play, then resume eligible video at its existing position
+subject to Pause and output authority. If coverage removes the last pixel,
+[retire video](#video-retirement) and apply nonvideo timing. Never add it
+back on expansion in this occurrence. A zero-sized viewport suspends
+output under existing output-loss rules, without deciding coverage.
 
 ## Supported content and bounds
 
@@ -187,12 +206,38 @@ file authority, without promising decoding. Check combined reservations
 on the representative selection. Take first eligible candidates in
 canonical order, including pair lookahead and up to three strip cells.
 Require one surviving cell for each strip and the complete selected
-frame for each pair. Reject fully hidden video. Explain that later
+frame for each pair. Reject full video coverage in stored units. Explain that later
 selections can still degrade. Validate web configuration without
 fetching. Recheck review, login, graph and active choice in the final
 selection transaction. Refusal leaves playback untouched. Show the
 specific repair and allow fresh review. Activation changes selection
 only. Existing step boundaries, setup hold and scheduled Sleep win.
+
+### Selected graph protection
+
+Use the existing selected-presentation guard under the writer on every
+route, including Advanced and indirect edits through another show.
+Check the graph before and after the proposed write. While a rich
+Sequence is selected, even disabled, paused or asleep, refuse changes
+to playback configuration anywhere it references. Include membership,
+order, timing, Scene layout, Widget settings, picks, dependency enablement
+and Source authority (including whole-folder path, recursion and URL).
+Allow cosmetic names and deliberate Sequence disable. Never delete or
+redirect a selected dependency. Keep existing stricter protections.
+
+Offer the independent copy workflow, using a separate Source for a
+different target, or switch away before editing. A selected legacy
+show can become rich only by activating a reviewed inactive copy.
+Preserve unrelated legacy edits. Allow deliberate Idle or switch.
+Keep an existing disabled selection, but refuse direct re-enable
+of a selected disabled rich show. Select Idle or another show, enable
+while inactive and use the same reviewed Show on frame to return.
+Require an enabled rich show and that check for any new rich selection.
+
+Invalidate stale reviews on configuration changes. Folder membership,
+catalog reconciliation, provider updates, news rotation, financial data
+refresh and availability recovery within unchanged authority need no
+new confirmation. Keep normal readiness checks at activation.
 
 ## One display step
 
@@ -222,10 +267,8 @@ generation per presentation. No player loop per layer.
    Widget or Source makes only that placement unavailable.
 3. Publish survivors together after all settle. Count only ready layers
    with visible area. A fully obscured lower layer cannot drive audio or
-   progression. For visibility subtract the union of
-   higher fully opaque media and solid panel rectangles at publication.
-   Reject full video coverage by that union during validation (panels
-   at 100% count). Keep covered stills ready under the covering layer.
+   progression. Apply [rectangular visibility](#rectangular-visibility).
+   Keep covered stills ready under the covering layer.
    Record them for replay and age them conservatively from reveal.
    Absent layers reveal lower content. Do not move surviving placements.
    One new forward reveal commits one history entry with ordered
@@ -247,8 +290,8 @@ membership override wins over Scene seconds (both 1–86400, blank inherits).
 With a ready video advance the entire Scene on real EOF or that explicit
 deadline, whichever comes first. Without explicit seconds wait for EOF.
 No looping or frozen final frame. Without video use explicit seconds or
-application dwell (initially 30 s). If video fails during play, silence
-and remove it, keep survivors and apply the nonvideo rule measured from
+application dwell (initially 30 s). After safe video removal,
+keep survivors and apply the nonvideo rule measured from
 original reveal. Advance immediately if already due. EOF is success.
 Coalesce coincident EOF and dwell. Suppression and cancellation supersede
 stale completion. Static expiry wins over normal automatic progression.
@@ -275,6 +318,25 @@ stale completion. Static expiry wins over normal automatic progression.
   No success claim or new owner until resolved. Preserve current wake,
   local setup return and #127 held-step recovery semantics.
 
+### Video retirement
+
+Only a rich Scene may keep the same document for surviving layers after an
+isolated element failure (load, decode, delivery or confirmed media
+stall) or loss of visibility. Withdraw video commands, disarm sound
+and ignore further video events including EOF. If attachment has not
+started, verify no live element. Otherwise require the responsive
+trusted controller to acknowledge for this generation that the element
+is muted, paused, source cleared, unloaded and detached. Revoke the Range
+route, terminate transfers and verify reader and pinned file release.
+Keep still routes and the Scene clock, history and Pause intact. Apply
+the same checks during hidden preparation within its original deadline.
+
+On browser or controller failure, lost authority, missing acknowledgment,
+timeout during removal or uncertain silence or cleanup, retire the entire
+Scene through the existing bounded owner. Do likewise without survivors.
+Use normal failure recovery only after confirmed retirement. Preserve
+cleanup_failed otherwise. Ordinary EOF still ends the entire Scene.
+
 ### Degradation and exposure
 
 Isolate ordinary selection, resource, timeout and decode failures. A strip
@@ -289,20 +351,41 @@ through authenticated #240 status. Respect bounded transport and old
 reader rejection of unknown versions. Never expose text, URL, paths,
 credentials or tokens. Use sanitized reasons in logs.
 
+### Static exposure and recovery
+
 Extend [#115](runtime-and-scheduling.md#static-age-and-bounded-progression)
-to a bounded set of visible static identities. Track each photo separately
-across pair/strip changes, literal text by normalized content privately,
-paused video by existing identity and seek rule. Conservatively include
-all published stills and panels even behind opaque layers. Compare across layouts
-and legacy boundaries. A running video contributes no static key.
-Keep original ages for retained keys, including while another layer
-updates, disappears or resumes. Reconfiguration, reordering, resize,
-animation and data refresh cannot renew them. Count retry and temporary
-loss time. Drop absent keys on a genuinely different successful step.
-Use the earliest deadline for the whole Scene. Reject a candidate
-retaining any expired key before reveal. Apply existing guarded publication,
-bounded search, paused saver, deliberate reveal and suppression rules.
-Never mask a persistent overlay with a changing video clock.
+in the same worker. Keep one monotonic start and expiry latch per
+distinct published photo (existing Source-relative identity), normalized
+literal text privately and paused video frame. Count covered stills and
+panels. Split legacy pairs into individual keys too, preserving ordered
+pair selection, atomic decode and replay. Confirmed changed paused seek
+replaces only the frame key. Confirmed resume removes only that key.
+
+At guarded publication compare actual survivors. Transfer starts for
+the intersection, start new keys at reveal and forget absent keys only
+on successful replacement. Refresh, resize, reorder, animation, retry,
+temporary loss and black cannot renew retained ages. Recheck at reveal.
+The earliest deadline triggers one whole-Scene transition. Latch each
+expired key even through threshold increases. Reject any candidate
+sharing one until a successful replacement omits it or #115 ends or
+deliberately resets that exposure. Keep paused expiry, saver, suppression,
+restart and web rules.
+
+For [#127](runtime-and-scheduling.md#running-recovery-after-unavailability)
+compare unordered sets for static steps. Equal sets are held matches.
+A different set, including partial overlap, may win forward search
+subject to exclusion. Running video remains a forward candidate subject
+to its overlays. Restore a held step only with its exact recorded content
+and all keys unexpired, never a partial fallback. Preserve the existing
+last slot, history and backoff. Paused automatic recovery tries only
+that exact step. A degraded forward choice still uses ordinary admission.
+
+- At a 300 s limit, reveal T + P1 at 0 and T + P2 at 290. At 300
+  reject T + P4. P2 + P3 may publish, retaining P2 until 590 and
+  ending T's exclusion only on success.
+- With T since 0 and video paused at 290, loss at 295 permits exact
+  paused recovery before 300. T alone cannot restore it. Resume at
+  299 still leaves T due at 300. If still paused then, enter the saver.
 
 ## Web boundary
 
@@ -346,29 +429,56 @@ revision. No new browser matrix or repeated V0 qualification.
   unfinished draft. Compare ordered rows, IDs, schedule, selected
   output and draft resume before and after upgrade and restart. Inject
   failed upgrade and stale conversion. Exercise matching restore,
-  revision revocation and explicit copy activation.
+  revision revocation and explicit copy activation. Try shared folder
+  retarget, selected-disabled re-enable and stale activation after edit.
+  Verify refusal and ordinary catalog recovery without confirmation.
 - Compare preview and browser output with marked EXIF photos, split,
   customized strip, layered video, white and black text backgrounds at
-  1920×1080, 3840×2160 and 900×1200. Require matching edges and crop
-  markers within one target CSS pixel, correct overlap and no bleed.
+  1920×1080, 3840×2160 and 900×1200. Require identical mapped edges,
+  original-aspect fit and centered crop geometry, correct overlap and
+  no bleed. Check crop intent visually. Sample landmarks need no pixel match.
+  With opaque upper spans 0–5000 and 5002–10000, resize fullscreen
+  video from 3840 wide (one visible pixel) to 1920 (none) and back.
+  Verify silent removal, nonvideo timing and no late restart.
   At 1001×701 a vertical split shares x=501. Resize back without drift.
   Exercise the [editor checks](../ui-design.md#viewport-editor).
 - Use controlled time and publication barriers. With Scene 12 s and
   override 7 s, EOF at 4 advances once at 4, EOF at 10 advances at 7.
   Pause at 2 for 5 s leaves 5 active seconds. Fail untimed video at
-  31 s with default dwell and advance immediately. Interrupt Fade,
-  delay obsolete readiness, expire retained text over changing photos,
+  31 s with default dwell and advance immediately after safe removal.
+  Check isolated failure before reveal and with armed sound at 12 s
+  (survivors until 30 s), then lost detach acknowledgment forcing
+  whole retirement. Exercise the [exposure examples](#static-exposure-and-recovery).
+  Interrupt Fade, delay obsolete readiness, expire retained text,
   exhaust failures, recover and verify history, sound and observed state.
-- On installed Pi 5 Ubuntu ARM64, labwc and official Chrome at native
-  1080p, reuse one [#76](../evidence/76-pi-video.md) VP9/Opus fixture
-  with text and a 2 MP image for its full run. Apply the same sustained
-  limits including decoded start ≤5 s, drops ≤1%, CPU <350%, memory
-  <1.5 GiB and temperature <80 °C. Exercise 20 switches through a
-  24 MP aggregate strip plus main, web single and video. Require the
-  same resource ceilings, no swap, throttling, leaked owners, stale
-  frames after retirement or audible overlap. Observe physical Pause,
-  F12 setup return and silent Sleep. Record peak samples, versions and
-  failures. Sample the whole runtime cgroup at least once per second
-  and check return to baseline owner counts after teardown. Revisit limits on measured failure before acceptance.
-  [#94](../evidence/94-pi-mixed-sequence.md) covers sequential playback.
-  It cannot qualify simultaneous layers or physical 4K.
+
+### Mixed Scene qualification
+
+On installed Pi 5 Ubuntu ARM64, labwc and official Chrome at native
+1080p run the [#76](../evidence/76-pi-video.md) VP9/Opus fixture with
+text and a 2 MP image to natural EOF with routed sound. Include the
+following still Scene in the planned 20 switches through video, a
+24 MP aggregate strip plus main and isolated web. Use monotonic time.
+
+| Binding measurement | Limit |
+| --- | --- |
+| Verified prior retirement (or initial preparation start) to acknowledged decoded paused video frame | ≤5 s |
+| Same origin to synchronized visible reveal of all expected rich layers (start of entrance) | ≤10 s, preparation settled by 8 s |
+| Actual play start to element EOF, excluding Pause | Within 2 s of encoded duration, Chrome drops ≤1%, no repeated frame gaps over 1 s or visible corruption |
+| Element EOF to visible replacement still Scene, including retirement | ≤12 s total and ≤10 s after verified retirement |
+
+The 12 s qualification ceiling allows 2 s for handover beyond the
+shared reveal budget. Keep tighter operational timeouts. Record the
+old 2 s EOF-to-guard target for comparison only. #76 routed H.264
+and VP9 took 2.34 and 2.30 s despite on-time EOF. Rich replacement
+includes serial teardown and preparation without preload.
+
+During sustained playback and across switches require mean runtime
+cgroup CPU <350% (100% per core), peak sampled cgroup memory <1.5 GiB,
+temperature <80 °C, no swap, throttling, leaked owners, stale frames
+after retirement or audible overlap. Sample at least once per second.
+Check baseline owner counts after teardown, physical Pause, F12 return
+and silent Sleep. Record versions, peaks and failures. These limits
+remain unproven. Misses block acceptance pending correction or explicit
+owner revision. [#94](../evidence/94-pi-mixed-sequence.md) establishes
+sequential playback only. No physical 4K claim.

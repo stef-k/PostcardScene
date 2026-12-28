@@ -629,7 +629,19 @@ Start with a labeled 1920×1080 target, offer 4:3 (1440×1080), portrait
 target from observed output. Provide **Play transition** on demand
 and honor reduced motion. Do not scale layout to the phone's aspect.
 Use the same [geometry and paint](architecture/rich-scenes.md#geometry-and-paint)
-for all targets.
+for all targets. Warn when rounding hides video at that target and
+explain that playback omits it until another visit.
+
+For rich photo preview return an uncropped, unpadded, oriented JPEG
+thumbnail with the original presentation width and height after EXIF
+orientation, verified from the same authorized file before reduction.
+Use those dimensions for aspect, Contain bars and centered Cover crop.
+Map the complete sample into that calculated image box before clipping.
+Never infer the ratio from rounded thumbnail dimensions. For example,
+6000×4000 at 2160 high spans 3240 pixels even with a 320×213 sample.
+Keep placement edges and stacking exact at target size. Label detail,
+alpha flattened into JPEG and crop landmarks approximate. If dimensions
+cannot be verified, show the unavailable state within existing limits.
 
 Preview one selected Scene at a time. Show representative ordered
 samples (first eligible candidates even for shuffle), real text, visible

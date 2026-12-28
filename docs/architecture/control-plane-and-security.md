@@ -128,7 +128,8 @@ from the same snapshot as the stored fields. Bind it to the login and edit
 action. Carry the original proof through ordering and error redisplays.
 Recheck the owner, instance, configuration and selection under the SQLite
 writer before replacing occurrences. A current review permits deliberate
-edits even when selected. Refuse stale edits without renewing authority.
+legacy edits even when selected, subject to [V1.2 selected graph
+protection](rich-scenes.md#selected-graph-protection). Refuse stale edits without renewing authority.
 Use that same verified snapshot to warn about changes to a selected show.
 For creation and editing, sign each offered single Scene and its stored
 placements, Widgets, photo selections and Sources for this login. Recheck
@@ -145,7 +146,8 @@ bind the stored name and canonical baseline from one snapshot to a dedicated
 login-bound proof. Authenticated CSRF POST rechecks owner, target, resolved
 selection and proof under the SQLite writer. Reject selected or changed
 targets and pre-restore authority. Report success only after commit.
-These operations require no live media checks or runtime IPC beyond local
+Except for [rich activation checks](rich-scenes.md#draft-and-activation-limits),
+these operations require no live media checks or runtime IPC beyond local
 visit authorization and ordering (#239).
 
 Issue #103 adds authenticated **Schedule** with weekly enablement/windows,
@@ -213,7 +215,9 @@ candidates, returning up to 32 child folders
 or two JPEG samples at most 320 pixels per side. Use #23 suffix classification,
 pinned regular file size/mtime checks and EXIF orientation. Restrict decoding
 to JPEG, PNG, WebP, AVIF, GIF and BMP up to 64 MiB and 48 megapixels. Deliver only re-encoded samples inline in the
-no-store admin response, with Fit/Fill in a representative 16:9 viewport.
+no-store admin response. Use Fit/Fill in a representative 16:9 viewport
+for guided setup. [Rich preview](../ui-design.md#preview-and-delivery)
+uses the uncropped sample and verified dimensions within the same bounds.
 Distinguish invalid scope, unavailable storage, empty, unsupported, exceeded
 bounds and runtime failure. Whole folders and exact picks share image-open
 error handling. An I/O failure means unavailable storage and a timeout stays

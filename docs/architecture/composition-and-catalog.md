@@ -288,7 +288,10 @@ Review the encoding version before changing these configuration tables.
 Both Show on frame and Advanced Settings bind the reviewed configuration
 and selection to the login and action. Recheck under the writer. Advanced
 retains disabled and non-guided options and binds deliberate Idle to the
-current selection identity. Only guided Show requires live media checks.
+current selection identity. Only guided Show requires live media checks
+in V0. For V1.2 enforce [selected graph protection](rich-scenes.md#selected-graph-protection)
+on every dependency write and use the same live checks for rich activation
+through Advanced as through Show.
 
 Compare again under the writer for targeted Save
 and both saved Delete paths using their respective reviewed baselines.

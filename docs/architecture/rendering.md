@@ -439,7 +439,9 @@ the otherwise available route. This does not advertise an open PCM.
 Closing or replacing a video retires the Chromium owner and the reader
 including the token and pinned descriptor. The same rule applies at EOF,
 failure, cancellation, suppression and shutdown. Cleanup uncertainty is fatal
-to the presenter, not confirmation of silence.
+to the presenter, not confirmation of silence. Only [verified rich
+video removal](rich-scenes.md#video-retirement) permits the same
+document to retain other layers after a local failure or loss of coverage.
 
 #76's [compatibility boundary](../composition.md#video-compatibility) covers
 H.264 High Profile in MP4 and VP9 Profile 0 in WebM at 1080p30 on the installed
@@ -553,6 +555,10 @@ path on the #31 native 1080p reference only. The mixed-Sequence and final
 security gates remain separate.
 
 ## Guarded static re-presentation (#115)
+
+For [multiple static identities](rich-scenes.md#static-exposure-and-recovery)
+apply this gate to any retained key, using the earliest retained cutoff
+and revealing the complete prepared composition together.
 
 Trusted same-key media retaining its original
 interval requires guarded publication. A foreground web candidate matching
