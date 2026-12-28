@@ -44,7 +44,7 @@ Uncovered canvas and Contain bars are black.
   in logical CSS pixels. Subtract mapped edges for sizes. Divide child
   cells with the same shared-edge rounding. Clip descendants and paint
   within each rectangle in order using normal alpha composition.
-  Overlap is intentional. Allow full coverage with an editor warning
+  Overlap is intentional. Except for video, allow full coverage with a warning
   and layer-list access. No collision pushing or automatic reordering.
 - Recompute from stored units on viewport, scale or orientation change.
   Never write back rounded pixels, swap axes, reflow regions or restart
@@ -55,7 +55,7 @@ Uncovered canvas and Contain bars are black.
 - Images and video use centered Contain or Cover after orientation.
   Default to Widget image fit or Contain. Store the resolved choice per
   rich placement. Media opacity is integer 10–100 percent, default 100,
-  applied to the entire clipped layer. Text uses panel opacity instead.
+  applied to the entire clipped layer including black bars. Text uses panel opacity instead.
   Reject fit on text and unsupported effects on web.
 
 ## Supported content and bounds
@@ -74,7 +74,7 @@ orientation rules. Never expand missing picks to a folder.
   Traverse at most three candidates. Keep successful cells in order,
   evenly redistributed horizontally if width ≥ height, vertically
   otherwise. One survivor fills the region. Zero fails the layer.
-  No independent timer, scrolling or extra reads to fill holes.
+  Default fit is Cover for a new strip. No independent timer, scrolling or extra reads to fill holes.
 - Video uses one folder stream, pinned file and #93 Range delivery.
   No individual saved video picks until #209. No autoplay in setup.
 - `text_panel` has no Source. Store one literal body, normalize CRLF/CR
@@ -96,7 +96,11 @@ then cell order, from verified dimensions and file size before decode.
 A pair reserves together. Skip excess cells without consuming pixel
 budget. Do not reassign reservations after decode failure. Check pinned
 identity and dimensions against the plan. Bound delivery to the selected
-files for this generation, at most two simultaneous still transfers,
+files for this generation. Extend #58 and #93 with one trusted document,
+an allowlist of generation-scoped still routes and one Range route.
+Retain existing token, Host, origin, no-store, script and pinned-file
+checks. Revoke each failed route and all routes on retirement. Allow
+at most two simultaneous still transfers,
 one video and no preload of the next Scene. Release old media before
 allocating replacements. Never change legacy single limits.
 
@@ -132,8 +136,10 @@ read, startup or restore.
    Above editor limits explain the exact excess and link to Advanced.
 3. Save inactive creates a new named Sequence with new Scenes and Widgets,
    reusing unchanged Sources by instance and reviewed configuration.
-   Preserve each reviewed selection. Bind submitted changes to the draft
-   revision and original graph, including ordered membership, dependencies,
+   Preserve each reviewed selection. Bind web by Source instance and
+   reviewed configuration digest. Never copy URLs or access data into
+   rich drafts. Reject missing or changed bindings on resume until repaired.
+   Bind submitted changes to the draft revision and original graph, including ordered membership, dependencies,
    picks and active selection. Detect deletion/recreation as well as edits.
    Use non-reused identities for mutable references where integer reuse
    could authorize stale edits. No in-place overwrite, shared mutation
@@ -145,7 +151,10 @@ read, startup or restore.
    writer. No filesystem, browser or IPC work inside. On conflict, busy,
    disk full or validation failure retain prior state and acknowledged
    draft. Keep unrelated Advanced records editable. All activation paths
-   for rich shows must use the same reviewed checks.
+   for rich shows must use the same reviewed checks. Treat a Sequence
+   as rich when it contains any rich Scene. Advanced must not bypass
+   adoption by enabling a legacy split. Keep legacy nonexecution
+   independent of the enabled flag.
 5. Include new state in whole-DB backup and schema checks. Apply existing
    update recovery gates, FK and uniqueness verification. Roll back failed
    migrations. Restore matching archives with the matching package before
@@ -165,15 +174,21 @@ readback, proof invalidation and no-store requirements. Keep raw invalid
 geometry page-local. Preview and conversion require acknowledged valid
 values. Autosave never creates playable objects.
 
+Bind all Source choices to saved enabled instances. Creating a missing
+Source is a separate explicit operation. A new catalog can be pending.
 Require a fresh structural review before inactive save. Permit catalog
 pending, missing or offline media with explicit warnings. Activation
 requires a new signed review bound to the exact saved graph and current
 active choice. Require every included filesystem Widget enabled with a
-ready catalog and at least one currently matching pinned, eligible
+ready catalog and at least one currently matching safely opened, eligible
 candidate within the rich bounds. Use #245 bounded checks outside the
 writer (batches ≤8, five seconds total, fail closed) including video
 file authority, without promising decoding. Check combined reservations
-on the representative selection. Validate web configuration without
+on the representative selection. Take first eligible candidates in
+canonical order, including pair lookahead and up to three strip cells.
+Require one surviving cell for each strip and the complete selected
+frame for each pair. Reject fully hidden video. Explain that later
+selections can still degrade. Validate web configuration without
 fetching. Recheck review, login, graph and active choice in the final
 selection transaction. Refusal leaves playback untouched. Show the
 specific repair and allow fresh review. Activation changes selection
@@ -203,14 +218,20 @@ generation per presentation. No player loop per layer.
    transfer at most three seconds and schedule video independently.
    No transaction spans I/O. Use actual image decode and paused video
    frame acknowledgment. No late additions after publication.
+   Disabled Scene or malformed graph skips the occurrence. A disabled
+   Widget or Source makes only that placement unavailable.
 3. Publish survivors together after all settle. Count only ready layers
    with visible area. A fully obscured lower layer cannot drive audio or
-   progression. Reject full geometric coverage of video by opaque media
-   rectangles at validation. For other layers subtract the union of
+   progression. For visibility subtract the union of
    higher fully opaque media and solid panel rectangles at publication.
+   Reject full video coverage by that union during validation (panels
+   at 100% count). Keep covered stills ready under the covering layer.
+   Record them for replay and age them conservatively from reveal.
    Absent layers reveal lower content. Do not move surviving placements.
-   One acknowledged reveal commits one history entry with ordered
+   One new forward reveal commits one history entry with ordered
    surviving identities, never capabilities, URLs or content bytes.
+   Keep the existing planner history bound. A failed or cancelled
+   attempt does not become a replay target.
 4. Previous and forward replay revalidate that exact occurrence and
    its recorded choices. Omit unavailable layers. Never draw substitutes
    or resurrect failed cells on replay. Skip invalid history in the
@@ -271,7 +292,8 @@ credentials or tokens. Use sanitized reasons in logs.
 Extend [#115](runtime-and-scheduling.md#static-age-and-bounded-progression)
 to a bounded set of visible static identities. Track each photo separately
 across pair/strip changes, literal text by normalized content privately,
-paused video by existing identity and seek rule. Compare across layouts
+paused video by existing identity and seek rule. Conservatively include
+all published stills and panels even behind opaque layers. Compare across layouts
 and legacy boundaries. A running video contributes no static key.
 Keep original ages for retained keys, including while another layer
 updates, disappears or resumes. Reconfiguration, reordering, resize,
@@ -346,6 +368,7 @@ revision. No new browser matrix or repeated V0 qualification.
   same resource ceilings, no swap, throttling, leaked owners, stale
   frames after retirement or audible overlap. Observe physical Pause,
   F12 setup return and silent Sleep. Record peak samples, versions and
-  failures. Revisit limits on measured failure before acceptance.
+  failures. Sample the whole runtime cgroup at least once per second
+  and check return to baseline owner counts after teardown. Revisit limits on measured failure before acceptance.
   [#94](../evidence/94-pi-mixed-sequence.md) covers sequential playback.
   It cannot qualify simultaneous layers or physical 4K.
