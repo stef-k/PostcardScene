@@ -1,6 +1,6 @@
 import { inspectPhoto } from "./photo-inspection.js";
 import { videoPreview } from "./video-preview.js";
-import { checks, groupAt, render, reveal, togglePhotos, updateStart } from "./photo-selection.js";
+import { checks, groupAt, render, reveal, togglePhotos, updateListingControls } from "./photo-selection.js";
 
 const get = id => document.getElementById(id);
 const workspace = get("workspace");
@@ -52,19 +52,11 @@ function validate() {
   get("preview").disabled = pending || Boolean(hint);
   get("save").disabled = pending || Boolean(hint) || !proof;
   if (get("suggest-copy")) get("suggest-copy").disabled = pending;
-  updateStart(Boolean(folder.path), stopped || busy === "browse" || busy === "save");
   get("check").disabled = pending || !get("choices").querySelector("article");
   get("choices").ariaBusy = String(Boolean(busy));
   get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
   navigationControls();
-  // Inserting the listing below a running request can push Stop off screen.
-  for (const play of workspace.querySelectorAll("[data-video], [data-video-preview] form button")) {
-    play.disabled = stopped || busy === "list_photos";
-  }
-  // A concurrent write or preview can advance our own revision before its reply.
-  for (const button of workspace.querySelectorAll("[data-inspect]")) {
-    button.disabled = stopped || Boolean(busy);
-  }
+  updateListingControls(busy, stopped);
   for (const field of settings.elements) {
     if (field.type === "text") field.readOnly = stopped || busy === "save";
     else field.disabled = stopped || busy === "save";

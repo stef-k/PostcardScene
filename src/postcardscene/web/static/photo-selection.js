@@ -10,16 +10,25 @@ let alignedStart;
 
 const startBrowse = document.querySelector("#start-browse button");
 startBrowse?.addEventListener("click", () => {
-  const roots = document.querySelector("#open").querySelector("details");
+  const roots = browse.querySelector("#open details");
   roots.open = true;
   roots.querySelector("[data-root]").focus();
   document.querySelector("#open").scrollIntoView({block: "start"});
 });
 
-export function updateStart(opened, locked) {
-  if (!startBrowse) return;
-  startBrowse.parentElement.hidden = opened || Boolean(choices.querySelector("article"));
-  startBrowse.disabled = locked;
+export function updateListingControls(busy, stopped) {
+  if (startBrowse) {
+    startBrowse.parentElement.hidden = Boolean(browse.querySelector("#location") || choices.querySelector("article"));
+    startBrowse.disabled = stopped || busy === "browse" || busy === "save";
+  }
+  // Expanding a pending listing above a new video can push Stop off screen.
+  for (const play of browse.querySelectorAll("[data-video], [data-video-preview] form button")) {
+    play.disabled = stopped || busy === "list_photos";
+  }
+  // A concurrent write or preview can advance our own revision before its reply.
+  for (const button of browse.querySelectorAll("[data-inspect]")) {
+    button.disabled = stopped || Boolean(busy);
+  }
 }
 
 function align(target) {

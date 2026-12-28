@@ -56,15 +56,17 @@
     </section>
     <section class="card card-body" id="browse" tabindex="-1">
       <h2 class="h4">Browse</h2>
+      {% if roots %}
       <p>Opening a folder never adds it. To exclude photos, remove the whole folder and pick individual names.</p>
-      <form method="post" id="open">
+      {% else %}<p>Browsing is unavailable until the host has approved media folders.</p>{% endif %}
+      <form method="post" id="open"{% if not roots %} hidden{% endif %}>
         <label for="kind">Storage for next path</label>
         <select id="kind" class="form-select mb-2">
           <option value="local_directory">Local</option><option value="mounted_directory">Network (NAS)</option>
         </select>
         <details open><summary class="py-2">Approved folders</summary>
           {% for root in roots %}<button type="button" class="btn btn-theme mb-1" data-root="{{ root }}">{{ root }}</button>
-          {% else %}No approved folders. Ask the installer to configure both services.{% endfor %}
+          {% endfor %}
         </details>
         <label for="path">Full path</label>
         <input id="path" class="form-control my-2" required>

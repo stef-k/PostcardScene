@@ -6,6 +6,18 @@ for published builds.
 
 ## [Unreleased]
 
+### Changed
+
+- Start a photo draft with **Browse folders**, compare overlapping choices
+  by scope and skip long photo lists to reach video previews. Find other
+  arrangements from **Saved** with a direct link to **Advanced → Sequences**.
+
+### Fixed
+
+- Keep Playback settings visible when the editor cannot start, wrap long
+  deletion targets on phones and make form errors easier to find. Improve
+  keyboard focus and contrast in both themes.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

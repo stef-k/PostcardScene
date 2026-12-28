@@ -14,7 +14,7 @@ If there are no approved folders, ask the installer to
 and [enable playback](operations/installation.md#enable-the-frame).
 
 For example, to show a holiday album, choose **Create your first presentation**,
-open **Local** and browse to your holiday folder. Choose **Add folder**,
+choose **Browse folders** and open your holiday folder under **Local**. Choose **Add folder**,
 name it **Summer**, set 10 seconds per photo and choose **Fit**.
 Choose **Preview photos**, then **Save inactive**. Open **Review**, check
 the name and confirm **Show on frame**. [Check playback](operations/runtime.md#check-playback)
@@ -30,7 +30,8 @@ it plays, open the editor remotely and choose **Edit a copy**.
    draft. Edit starts with the saved name and choices and is available only
    while the presentation is inactive. For the selected one, edit a copy.
    Preparing a draft leaves saved presentations unchanged.
-2. Choose **Local** or **Network (NAS)** for an already mounted SMB or NFS
+2. In an empty draft, **Browse folders** takes you to the approved choices
+   without opening or selecting a folder. Choose **Local** or **Network (NAS)** for an already mounted SMB or NFS
    folder. Open an approved root or enter an absolute path without links.
    Opening, Up, Back and the path links only move the browser.
    While changes save, the first folder request waits for the draft and
@@ -68,7 +69,8 @@ it plays, open the editor remotely and choose **Edit a copy**.
 
 ### Preview a video without changing the show
 
-Open a folder in the photo editor. Under **Videos**, choose **Play** or
+Open a folder in the photo editor. If the photo list is open, choose
+**Skip to Videos** to move past it without losing your checks. Under **Videos**, choose **Play** or
 enter the exact filename if the list is incomplete. Playback starts muted
 in your browser. You can unmute, seek or replay. Choose **Stop** when done.
 Browser support varies. Previewing a video does not add it to the photo show.
@@ -122,6 +124,10 @@ If the result is unknown or a draft is unavailable, check **Drafts** and
 **Saved** before trying again. A missing draft cannot tell you which happened.
 
 ## Mix photos, video and web pages
+
+From **Saved** in Presentations, follow **Advanced → Sequences** to find
+disabled Sequences and arrangements outside the guided photo editor.
+Opening the list leaves the frame selection unchanged.
 
 Use **Advanced** to build a repeating show. A **Source** tells the player
 where to look, a **Widget** tells it how to display the content, a **Scene**

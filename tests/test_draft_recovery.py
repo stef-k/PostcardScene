@@ -91,6 +91,11 @@ def test_editor_import_failure(page, journey):
     assert toolbar["y"] + toolbar["height"] <= page.locator("#name").bounding_box()["y"]
     page.reload()
     assert page.is_editable("#name") and page.is_enabled("#preview")
+    page.click('[href="#playback"]')
+    for width in (1280, 320):
+        page.set_viewport_size({"width": width, "height": 720})
+        browser.expect(page.locator("#playback h2")).to_be_in_viewport(ratio=1)
+        browser.expect(page.locator("#seconds")).to_be_in_viewport(ratio=1)
 
 
 def test_failed_add_then_remove(page, journey):
@@ -182,6 +187,9 @@ def test_delete_without_scripts(page, journey):
     browser.expect(target).to_have_attribute("aria-describedby", "deleted")
     browser.expect(target).to_be_in_viewport(ratio=1)
     browser.expect(plain.locator("#deleted")).to_be_in_viewport(ratio=1)
+    browser.expect(plain.locator("#deleted")).to_be_focused()
+    plain.keyboard.press("Tab")
+    browser.expect(target).to_be_focused()
 
 
 def cancel_delete(tab, panel, scripted):

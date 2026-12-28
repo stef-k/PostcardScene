@@ -26,7 +26,7 @@
 {% endmacro %}
 {% macro acknowledgement(target) %}
 {% if deleted == target %}
-<p class="w-100 mb-1" role="status" id="deleted">Draft deleted. Saved presentations and original photos are unchanged.</p>
+<p class="w-100 mb-1" role="status" tabindex="-1" id="deleted">Draft deleted. Saved presentations and original photos are unchanged.</p>
 {% endif %}
 {% endmacro %}
 {% block content %}

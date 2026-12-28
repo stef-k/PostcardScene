@@ -62,17 +62,23 @@
   {% if pair.status=='uncertain' %}
     <p class="mb-0">We can’t confirm coverage across these paths or sources. Both stay in order and photos may repeat. Remove either group independently.</p>
   {% else %}
-    <p>Choose <strong>Keep narrower choices</strong> to remove group {{ pair.broad+1 }}. Other groups keep their relative order.</p>
     {% if pair.covered %}
-    <details><summary>{{ pair.covered|length }} covered photos</summary>
+    <details><summary>{{ pair.covered|length }} covered {{ 'photo' if pair.covered|length == 1 else 'photos' }}</summary>
       <ul>{% for name in pair.covered %}<li>{{ name }}</li>{% endfor %}</ul>
     </details>
     {% endif %}
     {% if pair.status=='partial' %}
-    <p>These picks aren’t covered and can’t play separately yet.</p><ul>
-    {% for name in groups[pair.narrow].picks if name not in pair.covered %}<li>{{ name }}</li>{% endfor %}
-    </ul><p>Combining would leave an empty group. Keep both in order to retry missing picks after refresh, or keep only the narrower choices.</p>
-    {% else %}<p>Choose <strong>Use broader folder</strong> to include {{ 'the covered picks' if pair.covered else 'the narrower folder' }} without a separate turn. Other photos may appear after refresh.{% if narrow.picks and pair.covered|length < narrow.picks|length %} Uncovered picks stay separate.{% endif %} Play groups {{ proposal|join(' → ') }}.</p>{% endif %}
+    <p>Combining would leave only unavailable picks in group {{ pair.narrow+1 }}.</p>
+    <ul>{% for name in narrow.picks if name not in pair.covered %}<li>{{ name }}</li>{% endfor %}</ul>
+    <p><strong>Keep both</strong> preserves both turns. Photos may repeat. Missing names can play after refresh.</p>
+    {% else %}
+    <p><strong>Use broader folder</strong> gives {{ 'the covered picks' if pair.covered else 'the narrower folder' }}
+      no separate turn. Other photos can appear after refresh.
+      {% if narrow.picks and pair.covered|length < narrow.picks|length %}Uncovered picks stay separate.{% endif %}
+      Playback order · {{ proposal|join(' → ') }}</p>
+    {% endif %}
+    <p><strong>Keep narrower choices</strong> removes group {{ pair.broad+1 }}.
+      Remaining groups keep their relative order.</p>
     {% if pair.choice=='both' %}<p>Keeping both · photos may repeat.</p>{% elif pair.choice=='broader' %}<p>Using broader folder.</p>{% endif %}
     <form method="post" class="d-flex gap-2 flex-wrap" data-decision>
       {% for key,value in fields.items() %}<input type="hidden" name="{{ key }}" value="{{ value if value is not none else '' }}">{% endfor %}
