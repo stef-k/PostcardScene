@@ -2,7 +2,12 @@ for (const cancel of document.querySelectorAll("details button[type=button]")) {
   const panel = cancel.closest("details");
   cancel.addEventListener("click", () => {
     const name = panel.querySelector("input[name=name]");
-    if (name) name.value = name.defaultValue;
+    if (name) {
+      name.value = name.dataset.original ?? name.defaultValue;
+      name.removeAttribute("aria-invalid");
+      name.removeAttribute("aria-describedby");
+      panel.querySelector("#rename-error")?.remove();
+    }
     panel.open = false;
     panel.querySelector("summary").focus();
   });

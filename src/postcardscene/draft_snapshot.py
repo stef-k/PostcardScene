@@ -115,13 +115,17 @@ def _scope(folder):
         _identity(folder.source_id, folder.instance)
 
 
-def _validate_text(value):
+class DraftLimitError(d.DomainError):
+    """The proposed draft exceeds a text or storage limit."""
+
+
+def _validate_text(value, error=d.DomainError):
     if type(value) is not str or len(value) > 128:
-        raise d.DomainError("Enter up to 128 characters.")
+        raise error("Enter up to 128 characters.")
 
 
 def _validate(content):
-    _validate_text(content.name)
+    _validate_text(content.name, DraftLimitError)
     _validate_text(content.seconds)
     if content.fit not in ("contain", "cover") or content.mode not in d.SEQUENCE_MODES:
         raise d.DomainError("Invalid settings.")
@@ -184,7 +188,7 @@ def encode(content):
         ]
     )
     if len(payload) + len(compact(content.name)) > MAX_BYTES:
-        raise d.DomainError("Draft too large.")
+        raise DraftLimitError("Draft too large.")
     return payload
 
 

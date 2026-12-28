@@ -37,7 +37,7 @@
 {% endcall %}
 
 {% for message in get_flashed_messages() %}
-<p class="alert alert-info" role="status"{% if loop.first and not deleted %} tabindex="-1" autofocus{% endif %}>{{ message }}</p>
+<p class="alert alert-info" role="status"{% if loop.first and not deleted and not rename %} tabindex="-1" autofocus{% endif %}>{{ message }}</p>
 {% endfor %}
 <p id="recovery" role="alert" class="alert alert-warning" tabindex="-1" {% if not error %}hidden{% endif %}>{{ error or '' }}</p>
 {% if not roots %}
@@ -68,12 +68,17 @@
     <input type="hidden" name="revision" value="{{ item.revision }}">
     {{ acknowledgement(item.id) }}
     <a class="btn btn-theme" id="draft-{{ item.id }}"{% if deleted == item.id %} aria-describedby="deleted" autofocus{% endif %} href="{{ url_for('.edit',identity=item.id) }}" aria-label="Resume {{ title }}">Resume</a>
-    <details>
+    {% set invalid = rename and rename.id == item.id %}
+    <details{% if invalid %} open{% endif %}>
       <summary class="btn btn-theme rename-toggle">
         <span><span>Rename</span><span class="visually-hidden"> {{ title }}</span></span>
         <span>Cancel<span class="visually-hidden"> renaming {{ title }}</span></span>
       </summary>
-      <label class="d-block my-2">Presentation name<input class="form-control" name="name" value="{{ name }}"></label>
+      <label class="d-block my-2">Presentation name
+        <input class="form-control" name="name" value="{{ rename.name if invalid else name }}"
+          {% if invalid %}autofocus aria-invalid="true" aria-describedby="rename-error" data-original="{{ name }}"{% endif %}>
+      </label>
+      {% if invalid %}<p id="rename-error" class="invalid-feedback d-block">{{ rename.error }}</p>{% endif %}
       <button class="btn btn-primary" name="action" value="rename" aria-label="Apply rename to {{ title }}">Apply</button>
       <button type="button" hidden class="btn btn-theme">Cancel</button>
     </details>

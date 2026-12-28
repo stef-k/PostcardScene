@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import domain
 from postcardscene import guided_photos as guided
-from postcardscene.draft_snapshot import TOKEN
+from postcardscene.draft_snapshot import TOKEN, DraftLimitError
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_drafts import (
@@ -97,7 +97,15 @@ def index():
     return manager(drafts())
 
 
-def manager(book, error=None):
+def rename_feedback(page, rejected, error):
+    # Never attach a rejected edit to a newer revision during the manager reread.
+    for item in page:
+        if item.id == rejected.id and item.revision == rejected.revision:
+            return None, dict(id=item.id, name=request.form["name"], error=error)
+    return "Draft changed or missing. Check Drafts and saved presentations.", None
+
+
+def manager(book, error=None, *, rejected=None):
     anchor = cursor()
     backward = "previous" in request.args
     rows = []
@@ -132,10 +140,13 @@ def manager(book, error=None):
             key: original_context(target, sequences, labels, baselines, active)
             for key, target in targets.items()
         }
+    rename = None
     manage = url_for(".manage", **page_params(anchor))
     deleted = feedback(book, manage) if not error else None
     if deleted and not any(item.id == deleted for item in page):
         deleted = "create" if book.policy.allowed_roots else "drafts"
+    if rejected:
+        error, rename = rename_feedback(page, rejected, error)
     return render_template(
         "presentations.html",
         deleted=deleted,
@@ -148,6 +159,7 @@ def manager(book, error=None):
         roots=book.policy.allowed_roots,
         drafts=page,
         manage=manage,
+        rename=rename,
         error=error,
         previous=bool(anchor and not backward or backward and len(page) == PAGE_SIZE),
         following=bool(backward or len(page) == PAGE_SIZE),
@@ -199,6 +211,8 @@ def manage():
     except ValueError as exc:
         if action == "delete" and request.accept_mimetypes.best == "application/json":
             return dict(error=str(exc)), 409
+        if action == "rename" and isinstance(exc, DraftLimitError):
+            return manager(book, str(exc), rejected=summary), 409
         return manager(book, str(exc)), 409
     return redirect(url_for(".index", _anchor="draft-" + summary.id))
 

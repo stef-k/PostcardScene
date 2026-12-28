@@ -3,7 +3,6 @@
 import re
 
 import pytest
-
 from test_photo_recovery import (
     browser,
     draft,
@@ -285,6 +284,49 @@ def cancel_rename(tab, scripted):
         browser.expect(delete.locator("summary")).to_be_focused()
         tab.keyboard.press("Shift+Tab")
         browser.expect(summary).to_be_focused()
+
+
+@pytest.mark.parametrize("scripted", [False, True])
+def test_rejected_rename(page, journey, scripted):
+    client, post, db, _, _, folder, _ = journey
+    active = save(post, draft(folder))
+    show(client, post, active)
+    identity = int(active.split("/")[-1])
+    original = snapshot(db, identity)
+    url, revision = start(post)
+    key = url.split("/")[-1]
+    post(action="rename", id=key, revision=revision, name="Original")
+    start(post)
+    tab = page.context.browser.new_context(
+        java_script_enabled=scripted, storage_state=page.context.storage_state()
+    ).new_page()
+    tab.goto(page.url + "presentations")
+    panel = tab.locator(f"form:has(#draft-{key}) details:has([value=rename])")
+    name = panel.locator("input")
+    panel.locator("summary").click()
+    submitted = "X" * 129
+    name.fill(submitted)
+    with tab.expect_response(lambda r: r.request.method == "POST") as response:
+        panel.locator("[value=rename]").click()
+    assert response.value.status == 409
+    browser.expect(name).to_be_focused(timeout=1500)
+    browser.expect(name).to_have_value(submitted)
+    browser.expect(name).to_have_accessible_description("Enter up to 128 characters.")
+    browser.expect(panel.get_by_text("Enter up to 128 characters.")).to_be_visible()
+    assert tab.locator("details[open]").count() == 1
+    assert 'value="Original"' in client.get(url).text
+    cancel = panel.locator("button[type=button]" if scripted else "summary")
+    cancel.click()
+    browser.expect(name).to_be_hidden()
+    panel.locator("summary").click()
+    browser.expect(name).to_have_value("Original" if scripted else submitted)
+    name.fill(submitted[:128])
+    panel.locator("[value=rename]").click()
+    browser.expect(tab.locator(f"#draft-{key}")).to_have_accessible_name(
+        re.compile("Resume " + submitted[:128])
+    )
+    assert snapshot(db, identity) == original
+    tab.context.close()
 
 
 def test_cancel_rename_and_deletion(page, journey):
