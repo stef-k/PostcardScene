@@ -50,7 +50,7 @@ for a managed appliance.
 In another terminal with the same configuration, run
 `uv run postcardscene-runtime`. Stop either process with Ctrl-C.
 The default runtime handles catalog refresh requests. Managed playback
-and panel operation require [additional host setup](reference/installation.md#enable-the-frame).
+and panel operation require [additional host setup](operations/installation.md#enable-the-frame).
 
 ## Persistence development
 

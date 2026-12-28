@@ -34,7 +34,7 @@ three together. Allow time for the player to apply changes, then use
 | Automatic | Tries available HDMI-CEC, DDC/CI, then HDMI signal control in that order. |
 | HDMI-CEC | The TV accepts power commands over HDMI. Enable CEC on the TV and [approve the connector](installation.md#enable-hdmi-cec). |
 | DDC/CI | A compatible monitor supports power commands and the player has I²C access. |
-| Signal only | Stop sending a picture during Sleep. The TV may show **No Signal** and stay lit. |
+| HDMI signal only | Stop sending a picture during Sleep. The TV may show **No Signal** and stay lit. |
 | HDMI signal + CEC wake | The TV sleeps by itself after signal loss and needs a separate wake command. Choose this explicitly. |
 
 Test before relying on overnight operation. With a show playing, open
@@ -46,18 +46,17 @@ A paused show stays paused. A TV can report On while visibly in standby.
 
 ### Compatibility wake
 
-Choose **HDMI signal + CEC wake** only if your TV ignores direct standby, sleeps
-after losing signal and needs directed wake. First [enroll managed CEC](installation.md#enable-hdmi-cec)
-on the selected HDMI connector. Sleep retires playback, sound and controls,
-then turns off HDMI. Expect No Signal. The TV may stay lit indefinitely.
-PostcardScene sends no Standby and sets no timer.
+Choose **HDMI signal + CEC wake** only if the TV ignores standby
+commands, sleeps after losing signal and needs a wake command. First
+[enable CEC](installation.md#enable-hdmi-cec) for the connected port.
 
-Active restores HDMI before one directed Image View On. Playback release
-requires verified transmission, fresh CEC On, current HDMI On and the wake
-delay. Pause remains in effect. The signal and CEC readings are separate.
-Neither confirms what you see. Changing the saved mode during Sleep leaves
-the applied mode responsible through wake, even after a runtime restart or
-host reboot. The saved mode can differ from the applied mode during recovery.
+Sleep turns off the HDMI signal. Your TV decides when to enter standby
+and may stay lit indefinitely. On wake, the frame restores HDMI and
+sends a CEC wake command. Playback waits for a successful command, an On
+reply from the TV, an active signal and your wake delay.
+
+If you change modes while the TV sleeps, the previous mode still handles
+that wake, even across a reboot.
 
 ### Troubleshoot panel status
 

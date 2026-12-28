@@ -9,6 +9,10 @@ Return to [Appliance operations](../operations.md). Provisioning is in
 [Installation and diagnostics](installation.md); application services, playback
 and schedules are in [Runtime and services](runtime.md).
 
+Jump to [HDMI](#hdmi-output-reconciliation-63), [browser isolation](#isolated-chromium-control-64),
+[overlays](#shared-surface-and-overlay-capability-65), [panel control](#live-panel-runtime-and-local-control-113)
+or [screensaver](#utility-screensaver-115).
+
 ## Linux graphical session (#62)
 
 Raspberry Pi 4/5-class ARM64 is the primary V0 hardware class. **Ubuntu Server LTS
@@ -102,7 +106,7 @@ Use these commands as the graphical user on a provisioned host:
 
 ```bash
 /opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli status
-/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli wait --pid <labwc-main-pid>
+/opt/postcardscene/venv/bin/python -m postcardscene.graphics.cli wait --pid "$(systemctl show --property=MainPID --value postcardscene-graphics.service)"
 ```
 
 `status` returns JSON and exits nonzero if unavailable. `wait` polls the same

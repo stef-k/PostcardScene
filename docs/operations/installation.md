@@ -22,7 +22,8 @@ and can stop the desktop login screen. Save work and end desktop sessions first.
    on Ubuntu. Allow network access for package downloads.
 2. [Download and verify the release](#download-and-verify).
    Use the extracted bundle on the appliance. Keep it intact for maintenance.
-3. On a clean host, run `python3 -B install_preflight.py` from the bundle.
+3. [Check the host and install](#install-and-create-an-administrator). On a clean host,
+   run `python3 -B install_preflight.py` from the bundle.
    Resolve reported problems and review the planned changes. Then run
    `sudo python3 -B install.py install` and create your PostcardScene
    administrator at the prompts. [Interrupted the prompts?](#install-and-create-an-administrator)
@@ -115,7 +116,7 @@ sudo apt-get install python3 python3-venv
 
 ### Install and update Chrome
 
-On Ubuntu the host owner installs and updates only `google-chrome-stable:arm64`
+On Ubuntu install `google-chrome-stable:arm64`
 from Google's signed Stable APT repository. It is a separately obtained vendor
 package and is not included in the PostcardScene archive. Do not fetch a browser
 from a PPA, choose another Chrome channel, or uninstall a previously installed
@@ -147,14 +148,14 @@ apt-cache policy google-chrome-stable:arm64
 sudo apt-get install --no-install-recommends --no-remove google-chrome-stable:arm64
 ```
 
-Preflight validates the effective APT source, single Google signing authority,
-cached signed Release index, current cached candidate and the package-owned
-native launcher and executable. It runs no APT refresh or package mutation.
-`chrome_package_required` means the operator must install it first.
-`chrome_apt_authority_invalid` means to repair the verified source, key or
-authenticated cache. `chrome_security_update_required` means the installed
-version differs from the verified candidate. A cached index does not prove that
-every new upstream security release has been fetched.
+The installer checks the cached package list without refreshing it.
+If the check fails, use the message to decide what to fix.
+
+| Message | Action |
+| --- | --- |
+| `chrome_package_required` | Install the ARM64 package above. |
+| `chrome_apt_authority_invalid` | Check the repository address, signing key and APT update result. |
+| `chrome_security_update_required` | Update Chrome to the verified version offered by APT. |
 
 Check Google Stable security releases and refresh APT at least daily. Apply
 available Chrome security updates within 24 hours, as soon as possible for a
@@ -164,10 +165,9 @@ APT, verify the official candidate, then use
 `sudo apt-get install --only-upgrade --no-remove google-chrome-stable:arm64`.
 Verify package integrity with `sudo dpkg --verify google-chrome-stable:arm64`
 and the installed version before restarting playback, then check runtime status.
-Ubuntu's default
-unattended-upgrades rules do not cover Google. The operator owns this policy
-even when local automation performs it. Do not hold an old build, bypass
-signatures or use another browser if the verified update is unavailable.
+Ubuntu's default automatic updates do not cover Google. Check your own
+update settings. If the verified update is unavailable, do not bypass
+signature checks or substitute another browser.
 Keep playback disabled until a current, verified browser is available.
 No PostcardScene installer or updater changes Chrome or its update policy.
 
@@ -192,9 +192,8 @@ sha256sum --check --strict SHA256SUMS
 
 **Stop if checksum verification fails. Verify before executing any extracted
 installer or support code.** Obtain `SHA256SUMS` through the trusted GitHub Release
-channel alongside the archive; the internal manifest cannot authenticate its own
-containing archive. Checksums establish correspondence to that release authority,
-not an independent publisher signature.
+page alongside the archive. Checksums detect damaged or mismatched files.
+They do not independently verify the publisher.
 
 Require **OK** for both the archive and wheel. In the same terminal,
 extract into an empty directory as your normal user.
@@ -237,7 +236,7 @@ password of 12–128 characters twice. Correct mistakes at the prompt.
 **If administrator setup is interrupted**, repeat the same command in the same
 bundle. It checks the existing installation and continues without reinstalling
 dependencies, initializing the database or replacing the key or administrator.
-If a staged application file is missing or differs from the verified wheel,
+If an application file is missing or differs from the verified wheel,
 setup stops with `staged_application_invalid`. Keep services stopped and
 preserve the staged files and `pending-admin` record for inspection.
 
@@ -434,10 +433,10 @@ not a symlink. Missing, invalid or mismatched approval leaves CEC unavailable
 when managed provisioning is requested. An archived `CEC_DEVICE` does not
 automatically authorize another connection.
 
-Omit `CEC_DEVICE` to let the runtime follow kernel connector identity across
-CEC device renumbering. If set, it is an additional assertion of the exact node.
+Leave `CEC_DEVICE` unset so the player can find the connector even if Linux
+renumbers devices. Setting it requires that exact device.
 The existing `postcardscene` service user needs read/write access to the CEC
-character devices used for discovery. The installer admits the `video` group
+character devices used for discovery. The installer uses the `video` group
 for root-owned CEC nodes with group read/write access. If that group was not
 present at initial install, verify the host device permissions and add only
 `postcardscene` to `video` (`sudo usermod -aG video postcardscene` on such hosts).

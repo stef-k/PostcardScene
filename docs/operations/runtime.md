@@ -57,6 +57,7 @@ specific photo or a visible picture on the TV.
   then [refresh the source](../sources.md#refresh-the-catalog). Retained files
   in the catalog do not prove the folder is online.
 
+**Refresh status** gets a new reading. Readings expire after 30 seconds.
 Check the [services](#services-and-logs) and [enable playback and panel control](installation.md#enable-the-frame)
 if status remains unavailable after startup.
 
@@ -96,7 +97,7 @@ unchanged. Expiry is stored as an absolute UTC instant and displayed in the
 application timezone, including its UTC offset. Expired overrides no longer affect
 the decision. **Resume schedule now** clears the override and returns to the saved
 baseline. These actions do not save an unsaved weekly draft. There is no indefinite
-override. Keep active changes the operating decision, not presentation policy.
+override. Keep active leaves the selected show unchanged.
 
 Allow up to 15 seconds for the player to check changes. Sleep stops playback
 and audio before requesting standby. The display can take longer to wake.
@@ -116,7 +117,7 @@ sleeps the rest of the week. For guests on Saturday evening, choose
 Video starts silent. For sound on the tested Pi, set
 `VIDEO_HDMI_OUTPUT = "HDMI-A-2"` in `/etc/postcardscene/config.py`,
 substituting the connected HDMI port (`HDMI-A-1` or `HDMI-A-2`).
-Restart `postcardscene-runtime.service`. Enable **Enable audio** on the
+Restart `postcardscene-runtime.service`. Check **Enable audio** on the
 Video Widget, check its volume and unmute the TV.
 
 If the picture plays silently, check that the clip has an audio track, the
@@ -213,15 +214,9 @@ console or SSH. There is no default password or email reset.
    ```
 
    Enter and confirm the new password at the hidden prompt, never in arguments.
-   Initial administrator creation uses `auth create-admin` only during bootstrap;
-   it refuses an existing administrator. If the administrator is missing but
-   drafts remain, keep web stopped and investigate database recovery or use
-   the [same-version restore procedure](installation.md#restore-a-backup). Do not delete drafts to retry setup.
-3. A successful reset verifies the existing protected signing key before any
-   password mutation. Do not replace it or run `auth init-secret` to repair a lost
-   key. If verification fails, leave web stopped and investigate the installation or use the [restore procedure](installation.md#restore-a-backup).
-4. Run `sudo systemctl restart postcardscene-web.service`.
-5. Authenticate with the new password. All previous browser sessions are revoked.
+3. If the reset succeeds, run `sudo systemctl restart postcardscene-web.service`
+   and sign in with the new password. All previous sessions are revoked.
 
 If the signing key is missing or damaged, keep the web service stopped
 and [restore a matching backup](installation.md#restore-a-backup).
+Do not generate a replacement key or delete drafts to retry setup.

@@ -2,80 +2,14 @@
 
 [User guide](../operations/installation.md) · [Architecture](../architecture.md) · [Contributor guide](../development.md)
 
-## First installation
+For the installation procedure, see [first installation](../operations/installation.md#first-installation),
+[enable the frame](../operations/installation.md#enable-the-frame) and
+[remote access](../operations/installation.md#connect-from-another-device).
 
-Use a dedicated ARM64 host. The [tested display setup](../display-hardware.md#qualification-status)
-uses a Pi 5 with Ubuntu Server 26.04.1, Google Chrome Stable and 1080p HDMI.
-Keep SSH or another independent console open. Installation takes over tty1
-and can stop the desktop login screen. Save work and end desktop sessions first.
-
-1. Check [host requirements](#read-only-managed-host-preflight-139).
-   Install the distribution's `python3` and `python3-venv` packages and
-   [signed Google Chrome Stable ARM64](#chrome-apt-authority-and-security-updates-93-c3c)
-   on Ubuntu. Allow network access for package downloads.
-2. [Download and verify the release](#verified-github-release-bundles-143).
-   Use the extracted bundle on the appliance. Keep it intact for maintenance.
-3. On a clean host, run `python3 -B install_preflight.py` from the bundle.
-   Resolve reported problems and review the planned changes. Then run
-   `sudo python3 -B install.py install` and create your PostcardScene
-   administrator at the prompts. [Interrupted the prompts?](#managed-initial-installation-140)
-4. [Enable the frame](#enable-the-frame) and [choose photos](../composition.md#prepare-a-photo-presentation).
-   A black screen before you select a show is normal.
-
-For existing installations use [update](#managed-forward-update-177),
-[backup](#manual-sensitive-backups-158), [restore](#managed-same-version-restore-170),
-[removal and reinstall](#managed-remove-and-reinstall-142) or
-[permanent removal](#start-over-permanently).
-
-### Enable the frame
-
-The initial configuration has no approved folders and leaves playback off.
-On the tested Ubuntu setup, use `sudoedit /etc/postcardscene/config.py`.
-Keep the existing database, key and trusted host settings. Replace the
-empty media roots setting and add the two playback settings below.
-Use your actual [approved media directory](../sources.md#before-adding-a-filesystem-source).
-The `postcardscene` user needs read and directory traversal access.
-
-```python
-MEDIA_ALLOWED_ROOTS = ["/srv/postcardscene-media"]
-PLAYBACK_LAUNCH = "managed"
-PANEL_POWER_RUNTIME_ENABLED = True
-```
-
-With a single HDMI display, start with **Automatic**. Check
-[display settings](display.md#display-settings-and-status) before enabling a
-schedule. Audio stays off unless you [configure HDMI sound](runtime.md#video-hdmi-audio-76).
-
-```bash
-sudo systemctl restart postcardscene-web.service postcardscene-runtime.service
-sudo systemctl status postcardscene-graphics.service postcardscene-runtime.service postcardscene-web.service
-sudo /opt/postcardscene/venv/bin/postcardscene-doctor
-```
-
-Check each service is active. When run as root, the [doctor](#installed-read-only-diagnostics-141)
-can report `graphics / capability_unavailable` and exit 1 because the display
-probe runs only as the runtime user. Check the screen and investigate any
-other warnings.
-
-On labwc 0.9.3, press **F12** or move the pointer to the bottom edge,
-choose **Set up frame**, then sign in and open **Presentations**. See
-[local controls](runtime.md#setup-on-the-appliance) if setup is missing.
-
-### Connect from another device
-
-The default web interface listens only on the appliance. On a computer
-with SSH access, substitute your Linux login and the appliance address.
-
-```bash
-ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 user@appliance
-```
-
-Leave that terminal open. Visit <http://127.0.0.1:8080/> on that computer
-and use your PostcardScene login. Press Ctrl-C in the terminal when done.
-For a permanent network address, use the
-[same-host HTTPS proxy configuration](runtime.md#production-control-plane-131).
-See [administrator recovery](runtime.md#local-administrator-recovery-133)
-if you forgot your password.
+Jump to [preflight](#read-only-managed-host-preflight-139),
+[installation](#managed-initial-installation-140), [diagnostics](#installed-read-only-diagnostics-141),
+[removal](#managed-remove-and-reinstall-142), [backup](#manual-sensitive-backups-158),
+[restore](#managed-same-version-restore-170) or [update](#managed-forward-update-177).
 
 ## Release inputs (#138)
 
@@ -98,44 +32,8 @@ See [development checks](../development.md#release-input-development) and the
 
 ## Verified GitHub Release bundles (#143)
 
-Choose a release from [GitHub Releases](https://github.com/stef-k/PostcardScene/releases).
-Use the guide at that tag for older versions. Development builds may lack
-the setup recovery and purge commands below. If the release you need is
-unpublished, wait for its assets.
-
-On the appliance, using the GitHub CLI, replace `0.1.0` with the published
-version without its leading `v`. Run each step only after
-the previous one succeeds. Use a new directory for every download.
-
-```bash
-version=0.1.0
-mkdir -m 700 postcardscene-download && cd postcardscene-download &&
-gh release download "v$version" --repo stef-k/PostcardScene \
-  --pattern "postcardscene-$version-linux-native.tar.gz" \
-  --pattern "postcardscene-$version-py3-none-any.whl" --pattern SHA256SUMS &&
-sha256sum --check --strict SHA256SUMS
-```
-
-**Stop if checksum verification fails. Verify before executing any extracted
-installer or support code.** Obtain `SHA256SUMS` through the trusted GitHub Release
-channel alongside the archive; the internal manifest cannot authenticate its own
-containing archive. Checksums establish correspondence to that release authority,
-not an independent publisher signature.
-
-Require **OK** for both the archive and wheel. In the same terminal,
-extract into an empty directory as your normal user.
-
-```bash
-mkdir -m 700 bundle &&
-tar --extract --gzip --file "postcardscene-$version-linux-native.tar.gz" \
-  --directory bundle --no-same-owner --no-same-permissions &&
-cd bundle
-```
-
-Keep all extracted files together, including the wheel, requirements,
-installer helpers and manifest. Store downloads and logs outside this
-directory. Continue with [first installation](#first-installation) step 3
-or [update](#managed-forward-update-177).
+Follow [download and verification](../operations/installation.md#download-and-verify)
+before running any bundled command.
 
 ### Release verification details
 
@@ -450,8 +348,8 @@ The mutation sequence is:
 | `/run/postcardscene-wayland` | graphics unit-owned 0700, independent of shared IPC |
 
 The initial configuration uses the shared database, a private signing
-key and loopback HTTP. [Enable playback](#enable-the-frame) before local setup
-or [connect over SSH](#connect-from-another-device) to administer the frame.
+key and loopback HTTP. [Enable playback](../operations/installation.md#enable-the-frame) before local setup
+or [connect over SSH](../operations/installation.md#connect-from-another-device) to administer the frame.
 No provider credentials are written.
 
 ### Enroll managed HDMI CEC (#221)
@@ -592,7 +490,7 @@ Original media, backup archives, Ubuntu packages, local CEC approval and
 unrelated account files stay in place. The installer keeps the locked service
 accounts and their ownership record for reuse. For a fresh start after
 successful removal, run `sudo python3 -B install.py install` in the same
-bundle. Create a new administrator and [enable the frame](#enable-the-frame)
+bundle. Create a new administrator and [enable the frame](../operations/installation.md#enable-the-frame)
 again.
 
 This also works after ordinary removal. The installer checks the release,
