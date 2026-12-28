@@ -1,32 +1,32 @@
-# Sources
+# Add folders and web pages
 
-Use **Advanced → Sources** in the authenticated control interface to manage directories of
-photos and videos. The catalog records media information; your original files
-stay in their directories. Use **Add web Source** for HTTP/HTTPS display URLs.
+[User guide](index.md) · [Administration and troubleshooting](operations.md)
+
+A Source is a folder or a web address the frame can use. For a photo
+show, [Presentations](composition.md#prepare-a-photo-presentation) sets up
+the Sources for you. Open **Advanced → Sources** to manage them, add videos
+or websites and check folder scans. Your files stay where they are.
 
 ## Before adding a filesystem Source
 
-The host administrator must configure `MEDIA_ALLOWED_ROOTS` in the trusted Python
-configuration file selected by `POSTCARDSCENE_CONFIG`. Web and runtime processes
-must use the same configuration. For example, if `/srv/postcardscene-media` is
-the intended media location:
+On the appliance, use `sudoedit /etc/postcardscene/config.py` to approve
+the smallest directories that contain the media you want to share.
+For example, for local albums in `/srv/photos` and an SMB share already
+mounted at `/mnt/family`, set the following.
 
 ```python
-MEDIA_ALLOWED_ROOTS = ["/srv/postcardscene-media"]
+MEDIA_ALLOWED_ROOTS = ["/srv/photos", "/mnt/family"]
 ```
 
-This is an example, not a default. Choose absolute paths appropriate to your host;
-the filesystem root `/` is not permitted. After changing host configuration,
-restart the web and runtime processes to load it. See the README's
-[configuration setup](https://github.com/stef-k/PostcardScene/blob/main/README.md#control-shell-development) and
-[runtime setup](https://github.com/stef-k/PostcardScene/blob/main/README.md#runtime-development) for development entrypoints.
+Use absolute paths without symlinks. You cannot approve `/` or use `..`
+to go outside an approved folder. Give the `postcardscene` account read
+access to files and permission to enter the directories. The web account
+does not need direct access. The browser cannot grant these permissions.
+After editing, reload the configuration. This interrupts playback.
 
-Allowed roots are trusted host policy. The Source form shows them as read-only
-guidance and cannot change them. With empty or invalid allowed roots, the Sources
-list still works, but saving a filesystem Source fails closed. Ask the host administrator to
-configure the intended roots; entering a path in the form does not grant access.
-Paths must remain within an allowed root, including through existing symlinks.
-Relative paths, parent traversal and symlink escapes are rejected.
+```bash
+sudo systemctl restart postcardscene-web.service postcardscene-runtime.service
+```
 
 ## Add or edit a Source
 
@@ -51,108 +51,65 @@ and refresh history and does not queue another refresh. Changing kind, path or
 recursive behavior clears the old derived catalog and queues a fresh build if the
 Source is enabled. A Source with individual photo picks keeps its kind, path
 and recursion setting locked, even while disabled. Create another Source or
-presentation to use a different folder. Original media files are not changed.
+presentation to use a different folder. Your files stay intact.
 
-Clearing **Enabled** preserves catalog knowledge while making the Source inactive
-and superseding outstanding refresh work. Disabled Sources cannot be refreshed.
-Re-enabling preserves retained knowledge and queues a fresh refresh, since storage
-may have changed while the Source was disabled. Creating a disabled Source queues
-nothing.
+Turn off **Enabled** to keep a Source and its catalog but stop using it.
+Enable it again to request a new scan.
 
 ## Refresh the catalog
 
-Choose **Refresh** on an enabled Source. The message **Catalog refresh queued**
-means the request was saved, not that scanning finished. Refresh is asynchronous:
-the separate runtime process does the storage work, outside the web request.
-Enabled creation, relevant edits and re-enabling also queue refreshes after saving.
-There is no periodic refresh schedule in V0.
-
-If the runtime is stopped, the request remains queued until it runs again.
-Repeated clicks coalesce into pending refresh work rather than requiring a
-separate complete scan for every click. Reload **Sources** to see updated persisted
-health. If saving succeeds but refresh cannot be queued, the Source remains saved;
-retry with **Refresh** after checking database health.
+After adding, replacing or removing files, choose **Refresh** on the
+enabled Source. V0 has no periodic scan. **Catalog refresh queued** means
+the player will scan in the background. Reload **Sources** to check progress.
+If it stays queued, check the [runtime service](operations/runtime.md#services-and-logs).
+If a Source saved but the refresh request failed, retry **Refresh**.
 
 ## Understand health and counts
 
-The page reads saved catalog information only. It does not probe storage or ask
-the runtime for live status, so an offline NAS does not delay the health page.
+The page shows the last scan even if the drive has since gone offline.
+Check the time of the last successful scan before relying on counts.
 
-| Status | Meaning |
+| Status | What to do |
 | --- | --- |
-| **Never scanned** | No authoritative catalog build has been recorded yet. |
-| **Refresh queued** | A saved refresh request is waiting for the runtime to consume it. |
-| **Refreshing / interrupted** | An attempt has not completed. It may still be running or may have been interrupted; this is not live progress. |
-| **Ready** | The last presence reconciliation completed authoritatively. Image metadata may still be pending or have errors. |
-| **Source unavailable** | The latest attempt could not authoritatively traverse storage. Retained entries are previous knowledge. |
-| **Needs attention** | The attempt failed with an error and did not establish authoritative storage contents. |
-| **Cancelled** | The attempt was cancelled and did not establish authoritative storage contents. |
-| **Disabled** | The Source is intentionally inactive; retained catalog knowledge is preserved. |
+| **Never scanned** | Check that the Source is enabled and choose **Refresh**. |
+| **Refresh queued** | Wait for the player to start the scan. |
+| **Refreshing / interrupted** | Reload later. If unchanged, check the service and storage. |
+| **Ready** | The scan finished. Check for pending or failed photo details if items are missing. |
+| **Source unavailable** | Check the drive, network mount and permissions, then refresh. |
+| **Needs attention** | Check service logs and storage before retrying. |
+| **Cancelled** | Request another scan when ready. |
+| **Disabled** | Enable the Source to scan or play it again. |
 
-Disabled status takes priority, followed by an unfinished attempt, a queued
-request, and the last recorded result. Older results remain visible alongside the
-last attempt and last successful catalog time, shown in the application timezone
-selected in **Settings**, with an explicit UTC offset.
-
-Counts show total cataloged items, images, videos, and image metadata
-ready/pending/error totals. They are retained catalog counts, **not confirmation
-that every file is currently online or playable**. A NAS outage, failed attempt
-or cancellation does not prove that unseen media was deleted. Missing entries are
-removed only after a complete authoritative storage traversal confirms absence.
-When storage recovers, request another refresh to update the catalog.
+An interrupted scan or NAS outage leaves previously indexed files listed.
+A complete scan removes entries for files that are gone. File counts do
+not guarantee [format compatibility](composition.md#image-compatibility).
+Restore a missing share at the same path and refresh it. Never change its
+kind to local to bypass a mount problem.
 
 ## Delete a Source
 
-Open **Edit**, read the warning, and choose **Delete Source**. Deletion removes the
-Source and its derived catalog, not original files. It never deletes Widgets,
-Scenes or Sequences. A Source referenced by a Widget cannot be deleted; the
-reference must be reassigned or removed through the owning composition tools
-first. This page does not provide a composition editor.
+Open **Edit** and choose **Delete Source**. If a Widget uses it, reassign
+or remove that Widget first. Deleting a Source removes its catalog but
+leaves original files intact.
 
 ## Web URL Sources
 
-Choose **Add web Source**, enter a **Name** and **Display URL**, set **Enabled**,
-and save. Use **Edit** to change the URL/name or enable/disable; deletion uses the
-same Widget-reference restriction above. The kind stays Web URL. No Widget is
-automatically created, and this page is not a Widget/Scene/Sequence editor.
-Web Sources require no `MEDIA_ALLOWED_ROOTS`, have no media catalog, health counts
-or Refresh action, and saving does no DNS lookup, HTTP request or browser launch.
-The configured URL is visible only after administrator login; mutations use CSRF.
+Choose **Add web Source**, enter a **Name** and **Display URL**, leave
+**Enabled** checked and save. Use an absolute HTTP or HTTPS address such
+as `https://example.org/`. The frame must be able to reach it, including
+any local network address. HTTPS needs a certificate the browser trusts.
 
-Use an absolute HTTP/HTTPS URL with a hostname, for example
-`http://wayfarer.local:8080/display?share=example#map`. Public/share URLs and
-loopback/private/link-local/LAN services are deliberately supported. Outer
-whitespace is trimmed; paths, case, percent-encoding, query strings and fragments
-are preserved. URLs are limited to 8192 characters. Embedded whitespace,
-controls/DEL, backslashes, userinfo, invalid/zero ports and non-HTTP(S) schemes
-such as file, javascript, data, blob and browser-internal URLs are rejected.
-Invalid saves preserve the previous configuration and show form feedback.
+Do not put passwords or secrets in the URL. Embedded login details, local
+files and scripts are rejected. Treat share links as private. Choose a page
+that works unattended. Cookies can persist between visits but are separate
+from administration and excluded from backups. There is no automatic login.
 
-HTTPS requires normal browser-trusted certificates: no TLS bypass or custom
-application trust store. An intentionally configured LAN service can use HTTP.
-V0 has no generic login/password/API-key/token fields or credential injection,
-cookie import/export, browser-profile copying, DOM login scripts or OAuth automation.
-Share identifiers remain valid URL content; avoid exposing full URLs in logs or
-public diagnostics.
+[Add a Web view Widget, Scene and Sequence](composition.md#mix-photos-video-and-web-pages)
+to show the page. Saving does not load it. Each new visit loads the address
+again. While paused, scripts on the page can still update it. There is no
+periodic reload option.
 
-One isolated untrusted-web Chromium profile may retain ordinary cookies, local
-storage and site preferences across restarts/reboots. It is separate from
-administration and trusted images, replaceable, excluded from backup/restore,
-and may start clean on a replacement host. This is not supported third-party
-login provisioning or session portability; see [Chromium operations](operations/display.md#isolated-chromium-control-64).
-Scene/Sequence owns dwell. New presentations navigate freshly; no periodic reload
-setting is provided. Pages may run their own timers and scripts while Scene
-progression is paused.
-
-To display a page, save a Web URL Source, select it in a Web view Widget, put
-the Widget in a single Scene, then add that Scene to an active Sequence. The
-[installed 1080p Pi 5 run](evidence/66-pi-phase-b.md#installed-web-scenes-84)
-qualified this route on Ubuntu Server 26.04.1 ARM64 with native Google Chrome
-Stable. It tested both a public HTTPS page and a private-IP HTTP page. Other
-distros and native 4K HDMI are not qualified by this run.
-
-A browser-level load failure gets at most one fresh-browser retry per
-presentation. If both attempts fail and cleanup succeeds, the display falls
-back to black before the runtime advances. A page the browser successfully
-loads can still be an HTTP error page. PostcardScene does not interpret the
-site's response or guarantee that interactive pages work unattended.
+If a page fails to load, the player retries once before moving on. An HTTP
+error page can still count as loaded. Check the URL, network and certificate
+if the wrong page appears. For URL limits and browser isolation see the
+[technical reference](architecture/rendering.md#web-content-isolation).

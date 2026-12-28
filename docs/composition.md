@@ -1,34 +1,35 @@
-# Composition configuration
+# Create and play presentations
 
-PostcardScene uses **Source → Widget → Scene → Sequence**. A Source describes
-where content comes from; a Widget defines how that content is presented; a Scene
-places a Widget on the display; a Sequence orders Scenes and controls progression.
+[User guide](index.md) · [Administration and troubleshooting](operations.md)
 
-The **Advanced** menu manages Sources, all four V0 Widget
-kinds, single Scenes and Sequences. Settings includes playback selection. Saving these forms
-configures durable state. The browser does not preview or test the content when
-you save it. The separate runtime plays the active Sequence when managed playback
-is enabled. See [playback selection](#select-active-playback-and-fallback-dwell).
+Use **Presentations** for a photo show. Use [Advanced](#mix-photos-video-and-web-pages)
+for portrait pairs, videos or websites. Already playing? Jump to
+[on-screen controls](#local-playback-controls) or [change the active show](#select-active-playback-and-fallback-dwell).
 
 ## Prepare a photo presentation
 
-Open **Presentations** from Overview. The installer must
-[approve media roots](sources.md#before-adding-a-filesystem-source) for both
-services and give the runtime read and traversal access. Use
-[managed playback](operations/runtime.md#playback-worker-capability-89)
-to display the selection. The web account needs no access to the photos.
+Open **Presentations** from Overview in a browser with JavaScript enabled.
+If there are no approved folders, ask the installer to
+[allow your media folder](sources.md#before-adding-a-filesystem-source)
+and [enable playback](operations/installation.md#enable-the-frame).
 
-Names can repeat. Match the reference beside the name across Presentations,
-Settings and Advanced, even for identical choices. It follows the saved
-presentation through edits, renaming, selection and restore. Matching short
-references lengthen in groups of four and can shorten again when a match
-goes away. Changing the Settings choice only proposes a switch until Save.
+For example, to show a holiday album, choose **Create your first presentation**,
+open **Local** and browse to your holiday folder. Choose **Add folder**,
+name it **Summer**, set 10 seconds per photo and choose **Fit**.
+Choose **Preview photos**, then **Save inactive**. Open **Review**, check
+the name and confirm **Show on frame**. [Check playback](operations/runtime.md#check-playback)
+if you don't see the album.
 
-1. Choose **Create**, **Edit** or **Edit a copy**. Each starts an independent
+### Change the selection
+
+Names can repeat. Match the reference beside the name when comparing
+Presentations, Settings and Advanced. To change the current show while
+it plays, open the editor remotely and choose **Edit a copy**.
+
+1. Choose **Create**, **Edit** or **Edit a copy**. Each starts a separate
    draft. Edit starts with the saved name and choices and is available only
    while the presentation is inactive. For the selected one, edit a copy.
-   Use a browser with JavaScript enabled. The original and the selected
-   presentation stay unchanged while you prepare.
+   Preparing a draft leaves saved presentations unchanged.
 2. Choose **Local** or **Network (NAS)** for an already mounted SMB or NFS
    folder. Open an approved root or enter an absolute path without links.
    Opening, Up, Back and the path links only move the browser.
@@ -60,12 +61,17 @@ goes away. Changing the Settings choice only proposes a switch until Save.
    Open **Review** later or use **Check again** after indexing. Restore
    missing files at their original names and [refresh the catalog](sources.md#refresh-the-catalog).
    Missing names stay selected and playback skips them until eligible again.
-8. Only **Show on frame** switches the selection. Allow time for the normal
-   playback boundary or idle retry and a possible brief black frame.
-   Selection does not verify playback, resume Pause or override Sleep.
-   Other arrangements remain available under **Advanced**. If the presentation
-   or selection changed, review the latest choices before selecting again,
-   including in Settings.
+8. Confirm **Show on frame** to switch. The current item may finish first
+   and the frame may briefly go black. Check Pause and Sleep if nothing
+   appears. If someone changed the selection, review the latest choices
+   and confirm again.
+
+### Preview a video without changing the show
+
+Open a folder in the photo editor. Under **Videos**, choose **Play** or
+enter the exact filename if the list is incomplete. Playback starts muted
+in your browser. You can unmute, seek or replay. Choose **Stop** when done.
+Browser support varies. Previewing a video does not add it to the photo show.
 
 ### Overlap and recovery
 
@@ -73,7 +79,7 @@ Review affected names and playback order before choosing **Use broader
 folder** or **Keep narrower choices**. Removing a broader rule restores
 the choices it covered. If combining would leave only unavailable picks,
 **Keep both** preserves separate turns. Photos may repeat, including when
-overlap is uncertain. After a change, check again and review new evidence.
+overlap is uncertain. After a change, check again and review the new preview.
 
 Wait for **Draft saved** and its timestamp. **Close draft** waits for
 pending changes. Closing the browser early can lose unacknowledged edits.
@@ -101,7 +107,7 @@ and saved data unchanged.
 After a failed selection, **Stay and retry** keeps all pending photo choices.
 Retry or **Discard all unsaved selection changes** before removing another
 group. Discard restores the last saved selection and keeps pending settings.
-**Close draft** stays open on failure. **Leave** abandons pending changes.
+**Close draft** stays open on failure. **Leave and abandon pending changes** discards pending changes.
 Reloading can lose them too.
 
 Wait for the draft check after an interruption. If saving stops, keep the
@@ -115,26 +121,42 @@ A confirmed draft deletion leaves saved presentations and originals alone.
 If the result is unknown or a draft is unavailable, check **Drafts** and
 **Saved** before trying again. A missing draft cannot tell you which happened.
 
-See [workspace and playback evidence](evidence/235-remote-photos.md#unified-workspace-252).
+## Mix photos, video and web pages
+
+Use **Advanced** to build a repeating show. A **Source** tells the player
+where to look, a **Widget** tells it how to display the content, a **Scene**
+puts one Widget on screen and a **Sequence** orders the Scenes.
+
+For example, alternate a portrait pair, a home movie and a weather page.
+
+1. In [Sources](sources.md#add-or-edit-a-source), add your album and video
+   folders. Add a Web URL Source for a page that works without signing in.
+   Wait for the folder scans to finish.
+2. In [Widgets](#configure-a-widget), create a **Portrait pair** for the
+   album, a **Video** for the clips and a **Web view** for the page.
+3. In [Scenes](#configure-a-single-scene), add one single Scene per Widget.
+   Set portraits to 15 seconds and the page to 30. Leave the video duration
+   blank so each clip can finish.
+4. In [Sequences](#configure-a-sequence), choose **Ordered**, add those
+   Scenes in order and save. In **Settings**, choose this **Active Sequence**
+   and **Save active selection**. Each turn shows one item or pair from
+   the folder, so the first album does not have to finish before the movie.
 
 ## Configure a Widget
 
-First add a Source in **Sources**, then open **Widgets** and choose the explicit
-**Add Image**, **Add Portrait pair**, **Add Video** or **Add Web view Widget** link.
-Enter a name, select a compatible Source and set the options below. Sources marked
-**Disabled** remain selectable: disabling preserves configuration, but disabled
-content is not eligible for playback. These selectors show names and kinds;
-filesystem paths and web URLs remain in Sources.
+Add a [Source](sources.md) first. In **Advanced → Widgets**, choose
+**Add Image Widget**, **Add Portrait pair Widget**, **Add Video Widget**
+or **Add Web view Widget**. Enter a name, select a compatible Source and
+set the options below. A disabled Source can be selected but cannot play.
 
 | Widget kind | Source kinds | Options |
 | --- | --- | --- |
-| Image (`image`) | Local or mounted directory | Fit: contain (default) or cover |
-| Portrait pair (`portrait_image_pair`) | Local or mounted directory | Fit: contain (default) or cover |
-| Video (`video`) | Local or mounted directory | Enable audio: off by default; volume: integer 0–100, default 50 |
-| Web view (`web_view`) | Web URL | No Widget-specific options; edit the URL in Sources |
+| Image | Local or mounted directory | Fit: contain (default) or cover |
+| Portrait pair | Local or mounted directory | Fit: contain (default) or cover |
+| Video | Local or mounted directory | Enable audio: off by default; volume: integer 0–100, default 50 |
+| Web view | Web URL | No Widget-specific options; edit the URL in Sources |
 
-Video output-device policy belongs to the host/runtime, not the Widget. Widget
-forms do not configure selection order, shuffle, duration or raw JSON.
+For video sound, also [set up HDMI audio](operations/runtime.md#hdmi-audio).
 
 Use **Edit** to change the name, Source, options or enabled state. The kind is fixed:
 to replace image behavior with video or web behavior, create a new Widget and
@@ -153,35 +175,33 @@ appears alone before the list starts again.
 
 The catalog discovers filenames by extension, but a catalog entry (even one with
 ready metadata) does not guarantee playback. These are representative results
-from the installed Google Chrome Stable ARM64 SceneCanvas on Ubuntu Server
+from the tested Chrome browser on Ubuntu Server
 26.04.1 and Raspberry Pi 5 at native 1080p HDMI.
 
-| Discovered candidate | Reference playback result |
+| Format | Result on the tested Pi |
 | --- | --- |
 | JPEG (`.jpg`, `.jpeg`) | Plays. Camera EXIF rotation tested. |
 | PNG (`.png`) | Plays. Transparent areas composite over black. |
 | WebP (`.webp`), AVIF (`.avif`) | Representative still files play. |
-| GIF (`.gif`), BMP (`.bmp`) | Representative still files play. Animated playback is not qualified. |
+| GIF (`.gif`), BMP (`.bmp`) | Representative still files play. Animation remains unverified. |
 | TIFF (`.tif`, `.tiff`) | Catalog recognized the sample, but Chrome did not decode it. |
-| HEIC/HEIF (`.heic`, `.heif`) | The HEVC-based sample did not pass catalog metadata and was not sent to Chrome. |
+| HEIC/HEIF (`.heic`, `.heif`) | The frame could not read the sample. |
 
-Use JPEG, PNG or WebP for normal photo playback on the reference path. These
-results are not an allowlist or a guarantee for every file variant. HDR, other
-color pipelines and native 4K HDMI have not been qualified for photos.
+Start with JPEG, PNG or WebP. Individual files can vary. HDR and native
+4K HDMI remain unverified.
 
 PostcardScene sends original files, including embedded ICC profiles, to Chrome
 without converting or rewriting them. Chrome handles orientation, color and
-scaling. The tested SDR profile conversion is not TV calibration. A very large
+scaling. You may still need to adjust the TV’s color settings. A very large
 image may be excluded by catalog safety checks. Missing files, unavailable
-mounts and decode failures are skipped, with black output if nothing can play.
+mounts and decode failures are skipped, with a clock or blank screen if nothing can play.
 If you replace files in a Source, [refresh the catalog](sources.md#refresh-the-catalog).
-See the [Pi evidence](evidence/59-pi-images.md) for measurements and limits.
 
 ### Video compatibility
 
 Saving a Video Widget does not test its files. Catalog entries and filename
-extensions are not playback guarantees. The installed native Chrome SceneCanvas
-on Ubuntu 26.04.1 ARM64 and Raspberry Pi 5 qualifies the following representative
+extensions are not playback guarantees. The tested Chrome browser
+on Ubuntu 26.04.1 ARM64 and Raspberry Pi 5 played these example
 1920×1080 at 30 fps files. Both use 8-bit 4:2:0 and software decode.
 
 | Container | Video | Audio |
@@ -189,15 +209,12 @@ on Ubuntu 26.04.1 ARM64 and Raspberry Pi 5 qualifies the following representativ
 | MP4 | H.264 High Profile, Level 4.1 | Stereo AAC-LC or no track |
 | WebM | VP9 Profile 0 | Stereo Opus |
 
-These are tested combinations, not a decoder allowlist or a maximum-bitrate
-guarantee. See the [Pi evidence](evidence/76-pi-video.md) for tested limits,
-local and SMB media, and the difference between HDMI routing and audible
-observations. NFS performance, other codec/profile/distro combinations, HEVC,
-and native 4K video are not qualified. Native 4K HDMI remains a separate,
-non-blocking display qualification in #194.
+For best results, start with these combinations. Other bitrates, codecs
+(including HEVC), NFS performance and native 4K video remain unverified.
+See the [hardware guide](display-hardware.md) for HDMI limits.
 
-The integrated player will skip an unsupported or failed video and continue
-with eligible content, or blank the display if none remains. PostcardScene
+The player will skip an unsupported or failed video and continue
+with eligible content, or show the clock or a blank screen if none remains. PostcardScene
 leaves originals intact. It does not convert them or require prepared copies.
 The host must mount network storage before playback. A missing mount does not
 fall back to local files at the mount point.
@@ -213,14 +230,12 @@ The layout is fixed to **single**. Editing replaces the one main placement and
 Scene fields together; it does not change the selected Widget or its Source.
 
 Leave duration blank for no fixed Scene dwell, or enter an integer **1–86400**
-seconds. The timing contract gives a Sequence membership's duration override
-precedence over Scene duration. Without either, images/portrait pairs/web use the
-application default dwell (initially 30 seconds), while video uses natural
-completion. Explicitly timed video finishes at end of file or the duration limit,
-whichever comes first. This is progression timing, not panel/burn-in protection;
-these forms do not activate a runtime. Configure fallback dwell in Settings.
+seconds. A duration set in the Sequence takes priority over the Scene.
+With neither set, images, pairs and pages use the default in Settings
+(initially 30 seconds). A video ends when the clip finishes or its time
+limit is reached, whichever comes first.
 
-Existing `split_vertical` and `split_horizontal` Scenes remain intact and are
+Existing split Scenes remain intact and are
 listed as **Not executable in V0 — reserved for future composition**. There is no
 split editor or automatic conversion. Create a single Scene for V0 instead.
 
@@ -229,8 +244,7 @@ split editor or automatic conversion. Create a single Scene for V0 instead.
 Open **Sequences → Add Sequence**. Enter a name, choose **Ordered** or **Shuffle**,
 and add at least one single Scene occurrence. Ordered follows the configured
 occurrence order; Shuffle varies the occurrence order during playback without
-rewriting configuration. Neither mode saves a playback cursor, shuffle seed or
-history. Disabled single Scenes remain selectable and are marked **Disabled**.
+rewriting configuration. Restarting the player clears the playback position and history. Disabled single Scenes remain selectable and are marked **Disabled**.
 
 Match the Scene number at the start of each choice to **Advanced → Scenes**.
 Numbers identify current entries and can be reused after deletion.
@@ -242,8 +256,7 @@ own position and optional duration override; adding a duplicate never merges row
 Use **Add occurrence**, **Remove occurrence**, **Move Up** and **Move Down** to
 prepare the draft, then **Save Sequence** to save all fields and the complete
 ordered list together. The ordering buttons do not save; **Cancel** discards the
-draft. No dragging or JavaScript is required. Each save may replace occurrence
-identities; identities remain stable between saved configuration changes.
+draft. No dragging or JavaScript is required.
 
 Advanced lets you edit the selected Sequence directly. Saving can change
 what plays. If the Sequence, its dependencies or the frame selection changed
@@ -253,16 +266,15 @@ reapplying changes. Reopen **Edit** for a fresh deletion review after using
 the ordering controls or after a failed Save. Keep the editor open in a
 separate tab to preserve unsaved changes.
 
-Ordinary media steps use relative-path order in an ordered Sequence. Occurrences
+In an ordered Sequence the player sorts files by relative path. Occurrences
 that use the same Widget share its media stream. For example, two occurrences of
 the same image Scene can show different images. Portrait-pair Widgets use two
-consecutive portraits when possible and keep an unpaired lookahead for the next
-step. In ordered playback a pair does not straddle the end of the list.
+consecutive portraits when possible and save the next landscape photo for its own turn. In ordered playback a pair does not straddle the end of the list.
 
 Shuffle visits every configured occurrence once per cycle, including duplicate
-Scenes. Media shuffle is separate. It remembers up to 32 consumed identities per
-Widget and relaxes the oldest exclusions as needed, avoiding an immediate repeat
-when another candidate exists. Large libraries are not played as a full permutation.
+Scenes. For each Widget the player also avoids recently shown items
+(up to 32) when possible. A large album may repeat a photo before all
+photos have appeared.
 
 Leave an occurrence's duration override blank to defer to Scene timing, or enter
 **1–86400** seconds. Timing precedence is **membership override → Scene duration →
@@ -287,15 +299,11 @@ Set **Fallback Scene dwell in seconds** with **Save fallback dwell**. Its defaul
 is **30 seconds**, and accepted values are integers **1–86400**. It applies only
 to otherwise untimed image, portrait-pair and web Scenes, not untimed video. This
 normal progression setting is separate from the
-[maximum static duration](operations/display.md#utility-screensaver-115).
+[maximum static duration](operations/display.md#clock-screensaver).
 Each Settings button saves only its own setting.
 
-The playback worker consumes active/composition changes at its next display-step
-or bounded idle reevaluation. Configuration saves do not send commands to the
-runtime or launch/stop Chromium or media; they do not promise an instant
-on-screen change. Managed playback is off by default. See the
-[runtime guide](operations/runtime.md#playback-worker-capability-89) for Ubuntu
-ARM64 activation and local controls.
+Allow time for the current item to finish or for the player to retry.
+If nothing appears, [check playback](operations/runtime.md#check-playback).
 
 ## Disable and delete
 
@@ -305,10 +313,9 @@ Widgets or Sequence memberships.
 
 A Widget referenced by any Scene cannot be deleted. A Scene referenced by any
 Sequence cannot be deleted, even when the referring object is disabled. Remove or
-reassign the reference first using the owning Scene or Sequence edit form.
+reassign the reference first using the Scene or Sequence edit form.
 
-Unreferenced single Scenes can be deleted from their edit page. Future split
-Scenes have a delete action on the list, subject to the same restriction. Deleting
+Unreferenced single Scenes can be deleted from their edit page. Deleting
 a Scene removes only its placements; deleting a Widget preserves its Source and
 media catalog. Neither action deletes original media.
 
@@ -326,46 +333,23 @@ drops, check the list before retrying.
 
 ## Local playback controls
 
-The common on-display panel provides **Previous**, **Play/Pause** and **Next**
-above images, video and web content. Previous retraces up to 32 transient display
-steps. Next first returns through existing history before selecting new content.
-An unavailable historical image, pair or video is skipped, and a web Scene uses
-its currently configured URL. Pause holds automatic
-progression and remaining dwell: images remain static, web pages keep their own
-scripts/timers running, and video pauses. Previous/Next while paused select and
-hold the target; a new video starts paused. Restart begins a fresh unpaused epoch.
+Move the pointer to the **bottom edge** or click or touch there to reveal
+the controls. They hide after five seconds of inactivity.
 
-Controls are hidden initially and hide after **5 seconds** without local activity,
-even while paused. On-screen button activity resets the timer; playback
-status updates do not. Move the pointer to, click, or touch the **bottom 8 logical
-pixels** to reveal the panel. Pointer movement elsewhere on content does not reveal
-it. The edge hotspot is disabled while the panel is visible or output is suppressed.
+- **Previous** goes back through the last 32 steps, skipping missing media.
+  A website opens at its current address.
+- **Next** moves forward through that history, then picks a new item.
+- **Play/Pause** holds or resumes the show. You can step through items
+  while paused. A website can still update itself. Restarting the player
+  clears history and resumes automatic playback.
+- **Seek** is available for videos that support it. Mute and volume
+  controls depend on [HDMI audio](operations/runtime.md#hdmi-audio).
+  If an audio-enabled clip starts at volume zero, try **Volume +10**.
 
-Seek buttons appear only for seekable active video; mute and volume buttons appear
-only when video audio control is available. Unsupported actions do not interrupt
-image/web playback. Unknown mute/volume state is unavailable rather than guessed.
-Video is silent by default. Saving **Enable audio** only opts that Widget in.
-The host must [configure its HDMI output](operations/runtime.md#video-hdmi-audio-76),
-and the active Chrome player must open that output. Playback stays silent
-when the clip has no audio track or the designated output cannot be used.
-If an opted-in clip starts at volume zero, **Volume +10** can try the configured
-route. The other audio controls appear once the route is confirmed.
-The appliance uses the on-screen controls instead of the former compositor
-playback shortcuts. Those reserved keys are inert because delayed invocations
-cannot prove when the original key action happened. There is no remote web
-playback API. The [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md)
-records the earlier native input baseline and its physical-peripheral limits.
+Use these controls on the frame itself. In a web browser you can change
+the selection and check status.
 
-The #115 clock/date screensaver uses the bottom-edge hotspot and on-screen controls.
-Click or touch the saver hotspot to try to reveal the retained presentation
-without changing Pause. Moving the pointer within the hotspot can show only
-the controls. Pointer entry alone, a parked pointer or controls auto-hide
-does not reveal held content or reset its age. Previous/Next navigate once
-and preserve Pause, without choosing the expired content. Play/Pause toggles
-once and tries to reveal the held presentation in the resulting state.
-A successful deliberate reveal can restart the static interval. An outage
-does not reset it. While paused, only the unexpired held presentation can
-return automatically, and it must be ready and safe to show before its original
-deadline. Otherwise the saver remains available. Actions for a retired saver
-do not carry over to recovered or woken media. Seek/audio controls are
-unavailable on the saver. Scheduled Sleep still disables all local controls.
+On the [clock screen](operations/display.md#clock-screensaver), click or
+touch the bottom edge to try to bring back the picture. Hovering only
+shows controls. **Previous** and **Next** preserve Pause. During Sleep,
+local controls are unavailable.

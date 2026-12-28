@@ -5,7 +5,7 @@ Package bootstrap, shared persistence/migrations, reliability, release/install/u
 Read the [architecture entry point and map](../architecture.md) first. Together,
 the overview and linked subsystem documents form the architecture authority.
 
-Deployment instructions remain in [Installation and diagnostics](../operations/installation.md); product usage and setup begin at the [documentation home](../index.md).
+Deployment instructions remain in [Installation and diagnostics](../reference/installation.md); product usage and setup begin at the [documentation home](../index.md).
 
 ## Bootstrap package and tooling
 
@@ -89,7 +89,7 @@ SQL parameter values are hidden in SQLAlchemy exception formatting; raw exceptio
 still belong only in protected diagnostics. This is a primitive for later
 operator/backup checks, not a status UI or recovery implementation. Migrations
 require all database users stopped; production backup/update orchestration stays
-with #26/#27. See README for initialization and development commands.
+with #26/#27. See [Development](../development.md) for initialization and development commands.
 
 ## Reliability, logging, and resource bounds
 
@@ -113,11 +113,11 @@ The runtime must tolerate:
 The control plane should remain reachable whenever the host itself is healthy.
 
 #122 freezes `postcardscene-runtime.service` supervision and the installed
-[path/logging contract](../operations/runtime.md#installed-runtime-service-122).
+[path/logging contract](../reference/runtime.md#installed-runtime-service-122).
 `/etc/postcardscene/config.py` is the shared trusted operator configuration for
 installed runtime and web services. #131 supplies foreground `postcardscene-web`
 using Waitress; #125 packages its independently supervised
-[web unit](../operations/runtime.md#installed-web-service-125), with persistent writes
+[web unit](../reference/runtime.md#installed-web-service-125), with persistent writes
 limited to shared state and read-only private signing authority. Web runs as `postcardscene-web` with primary
 GID `postcardscene`, without runtime device/Wayland authority. Shared SQLite
 under `/var/lib/postcardscene` uses group `postcardscene`; #26 owns exact modes,
@@ -292,7 +292,7 @@ gate. Existing managed-state recognition belongs to #140/#142; standalone prefli
 accepts clean installation only. #142 adds an installer-internal preserved mode
 only after verified removal or purge; prerequisite policy is unchanged. The plan is a snapshot, not a reusable grant of
 filesystem/service authority: the installer must revalidate before mutation.
-See [operations](../operations/installation.md#read-only-managed-host-preflight-139) for fixed
+See [operations](../reference/installation.md#read-only-managed-host-preflight-139) for fixed
 packages/paths, command bounds, package evidence and diagnostic interpretation.
 
 ### Immutable release bundles (#143)
@@ -318,7 +318,7 @@ Archive metadata/order/timestamps are normalized and final bytes are smoked in a
 isolated extraction/venv. No optional inventory format is adopted. Repacking
 changes candidate authority and requires fresh sums/evidence; reproducibility is
 scoped to identical source/tool/compression inputs. See
-[release operations](../operations/installation.md#verified-github-release-bundles-143)
+[release operations](../reference/installation.md#verified-github-release-bundles-143)
 for the exact trust and operator sequence. Install/remove/reinstall retain their
 existing lifecycle and support split; update and backup/restore remain separate.
 
@@ -356,7 +356,7 @@ enablement/start. No legacy adoption, credential reset, update or DB rollback is
 introduced. Repeat installs reject installed authority unchanged; #142 recognizes
 only the exact removed-preserved footprint for compatible reinstall.
 
-See [managed operations](../operations/installation.md#managed-initial-installation-140) for
+See [managed operations](../reference/installation.md#managed-initial-installation-140) for
 exact modes, phase/failure recovery and conflict records. Privileged disposable
 Linux CI proves real distinct-UID SQLite/WAL/SHM and panel socket cooperation,
 private-key/Wayland/device separation and canonical runtime/web service identity.
@@ -370,7 +370,7 @@ installer publishes each context marker, its `profile` directory and the
 `BrowserMetrics` mount point as one subtree. systemd mounts only the two
 metrics directories read-only. App installation and update never install the
 Google package or rewrite its APT source. The host owner follows the
-[Chrome security-update policy](../operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
+[Chrome security-update policy](../reference/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
 The web account and durable SQLite paths do not change. Playback stays
 disabled while qualification is incomplete.
 
@@ -419,7 +419,7 @@ Compatible reinstall classifies preserved state before the internal prerequisite
 incoming schema/application identity using a detached DB snapshot, and reuses admin
 and key authority without migration or initialization. Current conflict state is
 atomically recaptured before reserving graphics. Partial layouts fail closed.
-See [remove/reinstall operations](../operations/installation.md#managed-remove-and-reinstall-142).
+See [remove/reinstall operations](../reference/installation.md#managed-remove-and-reinstall-142).
 The full fixed support set remains authenticated before any helper execution;
 #143 publication and #144 recovery-backed updates remain separate.
 
@@ -591,7 +591,7 @@ private main/WAL copy, rejecting concurrent changes, so SQLite cannot create or
 modify installed sidecars. Only disposable scratch is writable and parent-owned
 cleanup survives check timeout. This sample is not a backup or recovery claim.
 Graphics ownership is not bypassed, and executable tool prerequisites do not
-establish device/physical capability. See [doctor operations](../operations/installation.md#installed-read-only-diagnostics-141)
+establish device/physical capability. See [doctor operations](../reference/installation.md#installed-read-only-diagnostics-141)
 for limits, result/exit categories and repair/evidence ownership.
 
 ## Backup and restore boundary
@@ -663,7 +663,7 @@ restore authority. #165 exposes DB-only authenticated policy/status and private-
 snapshot doctor diagnostics; both remain advisory and perform no destination I/O.
 Managed destructive restore is implemented by #170 below. #161 composes the
 installed recovery evidence; installed update evidence is described in #178 above.
-See [manual operations](../operations/installation.md#manual-sensitive-backups-158)
+See [manual operations](../reference/installation.md#manual-sensitive-backups-158)
 for command usage, size limits and confidentiality responsibilities.
 
 

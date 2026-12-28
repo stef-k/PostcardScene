@@ -75,7 +75,7 @@ cannot satisfy the installed 1080p prerequisite.
 See the [installed Phase A evidence](../evidence/66-pi-phase-a.md) for the
 qualified reference and its limits.
 
-[Operations](../operations/display.md#linux-graphical-session-62) owns the service/PAM/seat
+[Operations](../reference/display.md#linux-graphical-session-62) owns the service/PAM/seat
 provisioning contract, readiness semantics and evidence limits. #63 implements
 connector/EDID/mode/hotplug policy below; #64 owns Chromium isolation/control, #65 shared
 surfaces/overlay/input capability, and #66 representative physical validation.
@@ -322,7 +322,7 @@ context directory above `Default` and `--disk-cache-size` to 33,554,432 bytes
 for `trusted_image` or 536,870,912 bytes for `untrusted_web`. These are advisory
 targets. Original images and pinned video (including ranges) remain
 `Cache-Control: no-store`. Keep XDG paths, profiles, existing in-profile caches
-and persistent website state unchanged. See the [storage limits and exclusions](../operations/runtime.md#chrome-disk-cache).
+and persistent website state unchanged. See the [storage limits and exclusions](../reference/runtime.md#chrome-disk-cache).
 
 RuntimeHost checks [#123 health](installation-recovery-and-operations.md#owned-storage-health-123)
 at startup, on verified retirement and every minute outside playback. Only
@@ -464,7 +464,7 @@ its own worker. Uncertain retirement preserves the primary reason, blocks
 replacement and sets shared cancellation. Join remains bounded to five seconds;
 #93 propagates uncertainty to systemd.
 
-[Operations](../operations/display.md#shared-surface-and-overlay-capability-65) records the
+[Operations](../reference/display.md#shared-surface-and-overlay-capability-65) records the
 protocol, software smoke and limits. #8 owns runtime/control UI integration, #6
 video behavior, #7 web policy, #10 panel protection, #26 system provisioning,
 and #66 representative physical/package evidence for claimed platforms.
@@ -586,14 +586,14 @@ Matching readback proves signal state only; physical state always remains unknow
 The RuntimeHost output monitor coordinates intentional signal sleep with #63
 through the shared mutation guard below.
 
-[Operations](../operations/display.md#panel-power-capabilities-111) records host-tool
+[Operations](../reference/display.md#panel-power-capabilities-111) records host-tool
 prerequisites and evidence limits. #26 owns provisioning; #112/#113 own convergence
 and live ownership; #116 owns real panel validation. Software tests make no
 Pi/display compatibility, actual standby or non-root permission claims.
 
 ### Managed CEC Playback role (#221)
 
-The [managed installation](../operations/installation.md#enroll-managed-hdmi-cec-221)
+The [managed installation](../reference/installation.md#enroll-managed-hdmi-cec-221)
 may enroll one HDMI connector. Before RuntimeHost starts, the portable request
 must match a separate, root-controlled approval on this host. Without approval,
 CEC is unavailable for that request rather than using `CEC_DEVICE` as a legacy
@@ -803,7 +803,7 @@ It is an ownership gate, not physical standby evidence. The local panel-only
 socket exposes this gate as a strict JSON boolean, never an internal phase, with
 the fixed #112 status in strict status-only v3. #115 Unit A keeps the
 same socket and Signal ownership with no protection field. See
-[operations](../operations/display.md#live-panel-runtime-and-local-control-113).
+[operations](../reference/display.md#live-panel-runtime-and-local-control-113).
 [The #104 target](runtime-and-scheduling.md#live-operating-target-104) waits for
 playback retirement before requesting operating sleep and uses this owner's
 Active readiness at the actual playback suppression change on wake.

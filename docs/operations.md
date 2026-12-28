@@ -1,87 +1,60 @@
-# Appliance operations
+# Administration and troubleshooting
 
-Start with [installation and first run](operations/installation.md) or
-[prepare your first presentation](composition.md#prepare-a-photo-presentation).
-For maintenance, choose [update](operations/installation.md#managed-forward-update-177),
-[backup](operations/installation.md#manual-sensitive-backups-158),
-[restore](operations/installation.md#managed-same-version-restore-170)
-or [removal and reinstall](operations/installation.md#managed-remove-and-reinstall-142).
+[User guide](index.md) · [First installation](operations/installation.md) · [Create a presentation](composition.md)
 
-- [Installation and diagnostics](operations/installation.md): release inputs, host
-  preflight, initial installation, failure recovery, manual sensitive backups and
-  read-only doctor checks.
-- [Runtime and services](operations/runtime.md): runtime/web services, production
-  serving, storage status, playback and weekly schedules or temporary overrides.
-- [Display, rendering and panel control](operations/display.md): graphical session,
-  HDMI, Chromium, surfaces and local input, video/audio and panel operation.
+<a id="release-inputs-138"></a>
+<a id="read-only-managed-host-preflight-139"></a>
+<a id="managed-initial-installation-140"></a>
+<a id="production-control-plane-131"></a>
+<a id="linux-graphical-session-62"></a>
+<a id="hdmi-output-reconciliation-63"></a>
+<a id="isolated-chromium-control-64"></a>
+<a id="shared-surface-and-overlay-capability-65"></a>
+<a id="weekly-schedule-and-temporary-overrides"></a>
+<a id="panel-power-capabilities-111"></a>
+<a id="live-panel-runtime-and-local-control-113"></a>
+<a id="display-settings-and-status"></a>
 
-The links below preserve published section anchors. The linked domain guides are
-the canonical operating contracts.
+## Administration
 
-## Release inputs (#138)
+Use the web interface for everyday settings. Use a Linux console or SSH
+for installation, service changes, password recovery and archive commands.
 
-See [Release inputs (#138)](operations/installation.md#release-inputs-138).
+| Task | Instructions |
+| --- | --- |
+| Prepare the host | [Requirements](operations/installation.md#host-requirements) · [Verify the download](operations/installation.md#download-and-verify) · [Install](operations/installation.md#install-and-create-an-administrator) |
+| Set up playback | [Enable the frame](operations/installation.md#enable-the-frame) · [Allow media folders](sources.md#before-adding-a-filesystem-source) · [HDMI audio](operations/runtime.md#hdmi-audio) |
+| Manage access | [SSH tunnel](operations/installation.md#connect-from-another-device) · [HTTPS](operations/runtime.md#network-access) · [Sign out](operations/runtime.md#signing-out) |
+| Control operating hours | [Schedule](operations/runtime.md#weekly-schedule-and-temporary-overrides) · [Display power](operations/display.md#display-settings-and-status) · [Enable CEC](operations/installation.md#enable-hdmi-cec) |
+| Protect data | [Back up and verify](operations/installation.md#back-up-the-frame) · [Daily backups](operations/installation.md#schedule-daily-backups) · [Restore or replace a machine](operations/installation.md#restore-a-backup) |
+| Maintain the appliance | [Update Chrome](operations/installation.md#install-and-update-chrome) · [Update PostcardScene](operations/installation.md#update-the-frame) · [Remove and reinstall](operations/installation.md#remove-and-reinstall) · [Erase application data](operations/installation.md#start-over-permanently) |
 
-## Read-only managed-host preflight (#139)
+<a id="installed-runtime-service-122"></a>
+<a id="installed-web-service-125"></a>
+<a id="owned-storage-snapshot-123"></a>
+<a id="playback-worker-capability-89"></a>
+<a id="installed-read-only-diagnostics-141"></a>
 
-See [Read-only managed-host preflight (#139)](operations/installation.md#read-only-managed-host-preflight-139).
+## Troubleshooting
 
-## Managed initial installation (#140)
+| Symptom | First steps |
+| --- | --- |
+| Setup stopped at the administrator prompt | [Resume setup](operations/installation.md#install-and-create-an-administrator) with the same bundle. |
+| Cannot open the sign-in page | Check the [SSH tunnel](operations/installation.md#connect-from-another-device) is still open, then check the [web service](operations/runtime.md#services-and-logs). |
+| Forgotten password or too many attempts | [Recover access](operations/runtime.md#recover-administrator-access) from the host. |
+| **Set up frame** is missing | Check the [local setup requirements](operations/runtime.md#setup-on-the-appliance) or connect remotely. |
+| Black screen or wrong show | Compare the selection with [player status](operations/runtime.md#check-playback), then check Pause and Schedule. |
+| A moving clock replaces photos | Check [static display time](operations/display.md#clock-screensaver) and folder availability. |
+| The TV stays on or fails to wake | Check [signal and power status](operations/display.md#troubleshoot-panel-status) and the TV's own timer. |
+| New files missing or NAS offline | Reconnect storage, [refresh the catalog](sources.md#refresh-the-catalog) and check the last successful scan. |
+| A video skips or plays silently | Check [file compatibility](composition.md#video-compatibility), [HDMI routing and Widget volume](operations/runtime.md#hdmi-audio). |
+| A draft stopped saving | [Recover pending edits](composition.md#overlap-and-recovery) before closing the tab. |
+| Storage warning or failed backup | Check [free space](operations/runtime.md#low-disk-space), the destination mount and [backup timer](operations/installation.md#schedule-daily-backups). |
+| Update stopped | Preserve both releases and follow [interrupted update recovery](operations/installation.md#interrupted-update). |
 
-See [Managed initial installation (#140)](operations/installation.md#managed-initial-installation-140).
+For persistent problems, run the [installation check](operations/installation.md#check-the-installation)
+and inspect [service logs](operations/runtime.md#services-and-logs).
 
-## Installed runtime service (#122)
+## Technical references
 
-See [Installed runtime service (#122)](operations/runtime.md#installed-runtime-service-122).
-
-## Installed web service (#125)
-
-See [Installed web service (#125)](operations/runtime.md#installed-web-service-125).
-
-## Production control plane (#131)
-
-See [Production control plane (#131)](operations/runtime.md#production-control-plane-131).
-
-## Owned storage snapshot (#123)
-
-See [Owned storage snapshot (#123)](operations/runtime.md#owned-storage-snapshot-123).
-
-## Linux graphical session (#62)
-
-See [Linux graphical session (#62)](operations/display.md#linux-graphical-session-62).
-
-## HDMI output reconciliation (#63)
-
-See [HDMI output reconciliation (#63)](operations/display.md#hdmi-output-reconciliation-63).
-
-## Isolated Chromium control (#64)
-
-See [Isolated Chromium control (#64)](operations/display.md#isolated-chromium-control-64).
-
-## Shared surface and overlay capability (#65)
-
-See [Shared surface and overlay capability (#65)](operations/display.md#shared-surface-and-overlay-capability-65).
-
-## Playback worker capability (#89)
-
-See [Playback worker capability (#89)](operations/runtime.md#playback-worker-capability-89).
-
-## Weekly schedule and temporary overrides
-
-See [Weekly schedule and temporary overrides](operations/runtime.md#weekly-schedule-and-temporary-overrides).
-
-## Panel power capabilities (#111)
-
-See [Panel power capabilities (#111)](operations/display.md#panel-power-capabilities-111).
-
-## Live panel runtime and local control (#113)
-
-See [Live panel runtime and local control (#113)](operations/display.md#live-panel-runtime-and-local-control-113).
-
-## Display settings and status
-
-See [Display settings and status](operations/display.md#display-settings-and-status).
-
-## Installed read-only diagnostics (#141)
-
-See [Installed read-only diagnostics (#141)](operations/installation.md#installed-read-only-diagnostics-141).
+[Architecture](architecture.md) · [Installer and recovery](reference/installation.md) · [Runtime and web services](reference/runtime.md) · [Graphics and panel control](reference/display.md)

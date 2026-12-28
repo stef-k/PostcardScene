@@ -143,7 +143,7 @@ installed. This is not a managed forward update or activation.
 
 Ubuntu periodically refreshes APT, but its effective unattended-upgrade
 origins on this host exclude Google. The operator must follow the
-[Chrome security update policy](../operations/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
+[Chrome security update policy](../reference/installation.md#chrome-apt-authority-and-security-updates-93-c3c).
 Check daily, apply security updates within 24 hours (sooner if actively
 exploited), verify the package, and restart the runtime in the same separately
 approved maintenance window when it is using Chrome. No automation or service

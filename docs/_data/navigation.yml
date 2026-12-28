@@ -1,0 +1,46 @@
+sections:
+  - title: Get started
+    items:
+      - title: Tested hardware
+        url: /display-hardware.html
+      - title: Install and connect
+        url: /operations/installation.html
+      - title: First photo show
+        url: /composition.html#prepare-a-photo-presentation
+
+  - title: Everyday use
+    items:
+      - title: Presentations
+        url: /composition.html
+      - title: Folders and websites
+        url: /sources.html
+      - title: Playback controls
+        url: /composition.html#local-playback-controls
+      - title: Schedule and overrides
+        url: /operations/runtime.html#weekly-schedule-and-temporary-overrides
+      - title: TV and screensaver
+        url: /operations/display.html
+
+  - title: Administration
+    items:
+      - title: Troubleshooting
+        url: /operations.html#troubleshooting
+      - title: Access and services
+        url: /operations/runtime.html
+      - title: Backup and restore
+        url: /operations/installation.html#back-up-the-frame
+      - title: Updates
+        url: /operations/installation.html#update-the-frame
+      - title: Removal and reinstall
+        url: /operations/installation.html#remove-and-reinstall
+
+  - title: Project
+    items:
+      - title: Roadmap
+        url: /roadmap.html
+      - title: Development
+        url: /development.html
+      - title: Architecture
+        url: /architecture.html
+      - title: Technical references
+        url: /operations.html#technical-references
