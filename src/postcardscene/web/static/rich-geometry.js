@@ -26,7 +26,7 @@ function axis(a, length, delta, edge, refs, snap) {
   }
   return [a + (edge === 1 ? 0 : shift), length + edge * shift];
 }
-export function geometry({ get, commit, select, draw, notify }) {
+export function geometry({ get, commit, select, draw, notify, released }) {
   let drag,
     arranging = false,
     dirty = false;
@@ -90,6 +90,7 @@ export function geometry({ get, commit, select, draw, notify }) {
     );
   }
   function reset() {
+    if (dirty) queueMicrotask(released);
     dirty = false;
     fields.forEach((f, i) => {
       f.value = get().layer.box[i] / 100;
@@ -127,9 +128,10 @@ export function geometry({ get, commit, select, draw, notify }) {
     saved.layer.box = saved.box;
     view.classList.remove("dragging");
     draw();
+    released();
   }
   function start(e, index, corner = "") {
-    if (!e.isPrimary || e.button !== 0 || drag) return;
+    if (dirty || !e.isPrimary || e.button !== 0 || drag) return;
     if (index !== get().index) {
       select(index);
       return;
@@ -184,9 +186,11 @@ export function geometry({ get, commit, select, draw, notify }) {
     if (!drag || drag.id !== e.pointerId) return;
     const next = drag.layer.box,
       original = drag.box;
+    drag.layer.box = original;
     drag = null;
     view.classList.remove("dragging");
     if (String(next) !== String(original)) commit(next);
+    else released();
   };
   view.onlostpointercapture =
     view.onpointercancel =
@@ -251,6 +255,9 @@ export function geometry({ get, commit, select, draw, notify }) {
         boxes.append(b);
       }
     }
+    byId("guide").textContent = drag
+      ? layer.box.map((v) => v / 100 + "%").join(" / ")
+      : "";
     if (!drag)
       notify(
         (layer.widget?.name || "Empty") +

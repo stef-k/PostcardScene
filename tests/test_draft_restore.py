@@ -12,7 +12,7 @@ from test_restore_execution import before, initialize_replacement
 from test_restore_execution import managed as managed
 from test_sequences_ui import draft_fields
 
-from postcardscene import domain
+from postcardscene import domain, rich_drafts
 from postcardscene import guided_photos as guided
 from postcardscene.accounts import Administrator
 from postcardscene.backup import capture
@@ -203,6 +203,12 @@ def test_restore_draft_authority(
     browser_state = capture_browser(
         database, root, draft.summary, sequence_id, monkeypatch, installation_secret
     )
+    rich_key = rich_drafts.create(
+        original, "sequence", sequence_id, instance=archived_instance
+    )
+    with database.transaction() as session:
+        rich_row, rich_content = rich_drafts.read(original, session, rich_key)
+        revisions = {rich_row.revision}
     archive = publish_snapshot(scratch, restorable)
     later = original.change(draft.summary, seconds="9")
     original.delete(later.summary)
@@ -231,6 +237,10 @@ def test_restore_draft_authority(
                 domain.get_sequence(session, sequence_id).instance == archived_instance
             )
         fresh = account(restored, policy)
+        with restored.transaction() as session:
+            row, content = rich_drafts.read(fresh, session, rich_key)
+            assert content == rich_content and row.revision not in revisions
+            revisions.add(row.revision)
         assert fresh.login not in logins
         logins.add(fresh.login)
         with pytest.raises(Conflict):

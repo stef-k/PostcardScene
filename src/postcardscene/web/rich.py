@@ -13,6 +13,7 @@ from postcardscene import rich_scenes as rich
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_client import photos
 from postcardscene.photo_groups import approved_folder
+from postcardscene.web.presentation_labels import descriptions
 from postcardscene.web.presentations import drafts as book_for_request
 from postcardscene.web.presentations import modified
 from postcardscene.web.video_preview import _request, authorize
@@ -237,9 +238,11 @@ def show(identity):
         from postcardscene.settings import read_playback_settings
 
         current = read_playback_settings(session).active_sequence_id
+        labels = descriptions(session, d.list_sequences(session), current)
         return render_template(
             "rich_show.html",
-            selected=session.get(d.Sequence, current) if current else None,
+            proposed=labels[identity],
+            selected=labels.get(current, "Unavailable") if current else "None / Idle",
             proof=proof,
             plans=plans,
             show=d.get_sequence(session, identity),

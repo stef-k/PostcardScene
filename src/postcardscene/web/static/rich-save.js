@@ -16,6 +16,8 @@ export function autosave(state, editor, notify, refresh, blocked) {
       },
       body: JSON.stringify({ action, revision: state.revision, ...fields }),
     });
+    if (response.redirected) throw new Error("Sign in and reopen the draft.");
+    if (response.status === 413) throw new Error("Reduce the draft to 4 MiB.");
     const data = await response.json();
     if (!response.ok || data.error)
       throw new Error(data.error || "Sign in again or reload.");
@@ -183,7 +185,7 @@ export function autosave(state, editor, notify, refresh, blocked) {
     changed,
     flush,
     go,
-    version: () => version,
+
     pending: () => dirty,
   };
 }

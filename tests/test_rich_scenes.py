@@ -160,6 +160,16 @@ def test_mixed_canvas(catalog, browser):
     assert state.remaining == 5
     assert action(state, "resume") == Outcome.OK
     assert len(state.static.exposure.starts) == 2
+    from test_canvas_video_browser import wait_for
+
+    evaluate(controller, """document.querySelector("video").src="missing";true""")
+    wait_for(lambda: evaluate(controller, '!!document.querySelector("video").error'))
+    now[0] = 8
+    state.tick(lambda: False)
+    assert state.current.kind == "rich" and state.remaining == 4
+    assert state.content.layers[0] == ("video", "unavailable")
+    assert len(state.planner.history[-1].layers) == 2
+    assert evaluate(controller, 'document.querySelector("video")===null')
 
 
 def test_exposure_intersection_and_video_resume():

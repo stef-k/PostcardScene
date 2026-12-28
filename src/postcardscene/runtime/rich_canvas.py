@@ -241,7 +241,7 @@ class RichCanvas(CanvasVideo):
                     except VideoError as error:
                         if error.reason not in MEDIA_FAILURES:
                             raise
-                        self._retire(browser, cancelled)
+                        self._retire(browser, cancelled, deadline)
                         actual = actual.surviving(
                             [layer for layer in actual.layers if layer.kind != "video"]
                         )
@@ -269,6 +269,15 @@ class RichCanvas(CanvasVideo):
             sleep(deadline.check())
 
     def _publish(self, browser, deadline, attempt, key, read, expected, actual, status):
+        if (
+            attempt
+            and actual.kind == "video"
+            and not self._paused
+            and attempt.match == "different"
+        ):
+            # A playing video is a new forward choice even with identical overlays.
+            # The original cutoff still rejects expired shared text and photos.
+            attempt = replace(attempt, match="either")
         if attempt and not attempt.permits(key):
             raise PresentationError(Outcome.UNAVAILABLE)
         limit = attempt.limit(key) if attempt else None
@@ -318,7 +327,7 @@ class RichCanvas(CanvasVideo):
                 state = browser.scene_state(self.url, action, cancelled=cancelled)
                 if self._delivery is None:
                     return ContentSnapshot(layers=self.layers)
-                if state["detached"]:
+                if state["retired"]:
                     return self._retire(browser, cancelled)
             result = super().transport(
                 command, value, cancelled=cancelled, timeout_seconds=timeout_seconds
@@ -343,9 +352,20 @@ class RichCanvas(CanvasVideo):
             self._retire(browser, deadline.cancelled)
             return None
 
-    def _retire(self, browser, cancelled):
-        status = browser.scene_state(self.url, "detach", cancelled=cancelled)
-        if not status["detached"] or not any(
+    def _retire(self, browser, cancelled, deadline=None):
+        # Resource selection can finish asynchronously after load() clears src.
+        deadline = deadline or Deadline(1, cancelled)
+        while True:
+            status = browser.scene_state(
+                self.url,
+                "detach",
+                cancelled=cancelled,
+                timeout_seconds=min(1, _remaining(deadline)),
+            )
+            if status["detached"]:
+                break
+            sleep(deadline.check())
+        if not any(
             kind != "video" and state in ("ready", "partial", "truncated", "covered")
             for kind, state in self.layers
         ):

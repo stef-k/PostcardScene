@@ -1,3 +1,4 @@
+import { preview } from "./rich-preview.js";
 import { geometry } from "./rich-geometry.js";
 import { autosave } from "./rich-save.js";
 const $ = (id) => document.getElementById(id);
@@ -24,14 +25,15 @@ const geometryTools = geometry({
   get: () => ({ layer: layer(), index: pos, layers: layers() }),
   select,
   draw,
+  released: () => save.flush(),
   notify: (m) => ($("bounds").textContent = m),
   commit: (box) => {
-    if (String(layer().box) !== String(box) || scene().layout !== "custom") {
+    if (String(layer().box) !== String(box)) {
       layer().box = box;
       scene().layout = "custom";
+      save.changed();
     }
     geometryTools.reset();
-    save.changed();
     draw();
   },
 });
@@ -41,6 +43,20 @@ const save = autosave(
   notify,
   refresh,
   () => geometryTools.busy() || !!trial || !!editor.querySelector(":invalid"),
+);
+editor.addEventListener(
+  "click",
+  (e) => {
+    if (
+      !geometryTools.busy() ||
+      e.target.closest("#numbers input,#apply,#cancel,#cancelDrag")
+    )
+      return;
+    e.preventDefault();
+    e.stopPropagation();
+    notify("Apply or cancel the current bounds first.");
+  },
+  true,
 );
 function button(text, active, action) {
   const b = document.createElement("button");
@@ -62,73 +78,12 @@ function stop() {
 }
 window.addEventListener("pagehide", stop);
 function draw() {
-  const [width, height] = $("target").value.split("×").map(Number);
-  const root = $("canvas");
-  $("view").style.aspectRatio = width + "/" + height;
-  Object.assign(root.style, {
-    width: width + "px",
-    height: height + "px",
-    transform: "scale(" + $("view").getBoundingClientRect().width / width + ")",
-  });
-  root.replaceChildren();
-  const paint = (trial?.layers || layers()).map((l) => {
-    const i = layers().findIndex((other) => other.widget === l.widget);
-    const cells = (samples[i]?.samples || []).map((sample) => {
-      const element = new Image();
-      element.src = "data:image/jpeg;base64," + sample.photo;
-      return { ...sample, element };
-    });
-    if (l.widget?.kind === "video" && video?.videoWidth && i === pos)
-      cells.push({
-        element: video,
-        width: video.videoWidth,
-        height: video.videoHeight,
-      });
-    return {
-      ...l,
-      kind: l.widget?.kind,
-      body: l.widget?.configuration.body,
-      node: document.createElement("div"),
-      cells,
-    };
-  });
-  const states = SceneLayout.paint(root, paint, width, height);
-  $("samples").replaceChildren(
-    ...paint.map((l, i) => {
-      const row = document.createElement("div");
-      const reason =
-        l.kind === "web_view"
-          ? "Isolated web placeholder"
-          : !l.kind
-            ? "Empty slot"
-            : samples[i]?.reason;
-      const covered = SceneLayout.covered(
-        SceneLayout.map(l.box, width, height),
-        paint
-          .slice(i + 1)
-          .filter((u) => u.widget && u.opacity === 100)
-          .map((u) => SceneLayout.map(u.box, width, height)),
-      );
-      row.textContent =
-        i +
-        1 +
-        " · " +
-        (l.widget?.name || "Empty") +
-        " · " +
-        (reason || states[i]) +
-        (covered
-          ? l.kind === "video"
-            ? " · Video hidden at target, omitted until next visit"
-            : " · Obscured"
-          : "");
-      return row;
-    }),
-  );
-  $("boxes").hidden = !!trial;
-  if (!trial) geometryTools.render(width, height);
+  const target = preview(layers(), trial, samples, video, pos);
+  if (!trial) geometryTools.render(...target);
 }
 async function refresh() {
-  if (save.pending() || trial) return;
+  if (save.pending() || trial || geometryTools.busy()) return;
+  stop();
   const current = ++ticket;
   try {
     const reply = await save.request("sample", { index });
@@ -467,7 +422,7 @@ for (const id of [
     if (id === "name" || id === "mode") show[id] = value;
     else if (id === "sceneName") scene().name = value;
     else if (id === "widgetName") widget().name = value;
-    else if (id === "body") widget().configuration.body = value;
+    else if (id === "body") widget().configuration.body = value.trim();
     else if (id === "sound")
       widget().configuration.audio_enabled = input.checked;
     else if (id === "volume") widget().configuration.volume = Number(value);
@@ -475,12 +430,22 @@ for (const id of [
       layer()[id] = id === "fit" ? value : Number(value);
     else
       scene()[id] = id === "transition" ? value : value ? Number(value) : null;
+    stop();
     list();
     save.changed();
     draw();
   };
 }
 $("source").onchange = () => {
+  if (
+    widget().picks &&
+    !confirm(
+      "Change Source and replace the selected photos with the whole new folder?",
+    )
+  ) {
+    $("source").value = widget().source;
+    return;
+  }
   widget().source = $("source").value || null;
   widget().picks = null;
   change();
@@ -555,7 +520,14 @@ $("video").onclick = async () => {
   if (!(await save.flush())) return;
   stop();
   const current = ticket;
-  const reply = await save.request("video", { index, position: pos });
+  let reply;
+  try {
+    reply = await save.request("video", { index, position: pos });
+  } catch {
+    if (current === ticket)
+      notify("No video sample. Check Source health and refresh the catalog.");
+    return;
+  }
   if (ticket !== current) return;
   $("stopVideo").hidden = false;
   video = document.createElement("video");
@@ -569,7 +541,15 @@ $("video").onclick = async () => {
       notify("Video sample unavailable. Check the Source.");
   };
   video.src = reply.url;
-  await video.play();
+  try {
+    await video.play();
+  } catch {
+    if (ticket === current) {
+      stop();
+      draw();
+      notify("Unable to play this sample. Check the file or retry.");
+    }
+  }
 };
 window.addEventListener("unhandledrejection", (e) =>
   notify(e.reason.message || "Unable to continue. Reload or retry."),

@@ -129,8 +129,9 @@ window.postcardScene = (action) => {
   if (retired) verifyRemoval();
   if (action === "pause") animation?.finish();
   return {
-    settled,
+    settled: settled && (!retired || detached),
     detached,
+    retired,
     states,
     visible,
     ids: layers.map((l) => l.cells.map((c) => c.path || "video")),
