@@ -248,6 +248,9 @@ def test_skipped_occurrences_activation_and_source_guard(catalog, book, listener
     )
     with db.transaction() as session:
         proof, _ = rich_review.activation(book, session, key)
+    # Ordinary catalog churn under the reviewed Source needs no new consent.
+    Image.new("RGB", (30, 40), "yellow").save(root / "early.jpg")
+    scan(catalog)
     rich_review.activate(book, key, proof)
     with db.transaction(write=True) as session:
         assert read_playback_settings(session).active_sequence_id == key
@@ -401,3 +404,48 @@ def test_strip_redistributes_only_decoded_oriented_cells(catalog, browser):
     assert state.content.layers == (("text_panel", "ready"),)
     assert action(state, "previous") == Outcome.OK
     assert evaluate(controller, "document.images.length") == 2
+
+
+def test_web_copy_is_fullscreen_and_bound_without_url(catalog, book):
+    from postcardscene import rich_drafts as drafts
+    from postcardscene import rich_review
+
+    db = catalog[0]
+    with db.transaction(write=True) as session:
+        source = d.create_source(
+            session,
+            name="Page",
+            kind="web_url",
+            configuration={"url": "https://example.org/private-page"},
+        )
+        widget = d.create_widget(
+            session, name="Page", source_id=source.id, kind="web_view", configuration={}
+        )
+        original = d.create_scene(
+            session, name="Site", layout="single", placements=[("main", widget.id)]
+        )
+        key, instance, source_id = original.id, original.instance, source.id
+    draft = drafts.create(book, "scene", key, instance=instance)
+    with db.transaction(write=True) as session:
+        row, data = drafts.read(book, session, draft)
+        assert b"private-page" not in row.payload
+        scene = data["show"]["scenes"][0]["scene"]
+        mixed = dict(scene, layout="custom", layers=[*scene["layers"], panel("Text")])
+        with pytest.raises(ValueError, match="full-screen"):
+            rich.validate_scene(mixed)
+        proof, *_ = drafts.review(book, session, row, data)
+        saved = drafts.save(book, session, row, data, proof)
+    with db.transaction(write=True) as session:
+        proof, _ = rich_review.activation(book, session, saved)
+        d.update_source(
+            session,
+            source_id,
+            name="Page",
+            kind="web_url",
+            configuration={"url": "https://example.org/new"},
+            enabled=True,
+        )
+    with pytest.raises(ValueError, match="changed"):
+        rich_review.activate(book, saved, proof)
+    with db.transaction() as session:
+        assert read_playback_settings(session).active_sequence_id is None

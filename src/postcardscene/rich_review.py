@@ -148,9 +148,9 @@ def activation(book, session, key):
         if not all(d.get_widget(session, key).enabled for key in ids):
             raise ValueError("Replace disabled Widgets first.")
         plans.append((scene, plan(book, session, scene)))
-    return _sign(
-        book, "rich-show", saved_baseline(session, key, full=True), plans
-    ), plans
+    # Consent binds configuration. Only the short activation operation pins
+    # representative files, so catalog recovery can happen after review.
+    return _sign(book, "rich-show", saved_baseline(session, key, full=True)), plans
 
 
 def activate(book, key, supplied):
@@ -163,6 +163,6 @@ def activate(book, key, supplied):
         for scene, planned in plans:
             probe(scene, planned, end, client=client)
     with book.database.transaction(write=True, nowait=True) as session:
-        if activation(book, session, key)[0] != proof or monotonic() >= end:
+        if activation(book, session, key) != (proof, plans) or monotonic() >= end:
             raise ValueError("Review changed or timed out. Check Sources and retry.")
         select_sequence(session, key, reviewed_rich=True)
