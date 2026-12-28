@@ -7,6 +7,30 @@ const bar = toggle.parentElement;
 let lastControl;
 let origin;
 let alignedStart;
+let scrolledAway;
+
+function atStart(target) {
+  const margin = parseFloat(getComputedStyle(target).scrollMarginTop);
+  return Math.abs(target.getBoundingClientRect().top - margin) < 1;
+}
+
+// A fragment jump can predate module loading. Focus survives scrolling away.
+const initial = document.activeElement;
+if (initial.matches("#browse:target, #playback:target")) {
+  if (atStart(initial)) alignedStart = initial;
+  else {
+    // Chrome can replay the fragment between DOMContentLoaded and load.
+    scrolledAway = true;
+    document.addEventListener("DOMContentLoaded", () => {
+      const position = scrollY;
+      window.addEventListener("load", () => {
+        if (scrolledAway && document.activeElement === initial && atStart(initial)) {
+          window.scrollTo(0, position);
+        }
+      }, {once: true});
+    }, {once: true});
+  }
+}
 
 const startBrowse = document.querySelector("#start-browse button");
 startBrowse?.addEventListener("click", () => {
@@ -41,7 +65,10 @@ document.addEventListener("focusin", event => {
   alignedStart = event.target.matches("#selection, #browse, #playback, #videos") ? event.target : null;
 });
 for (const event of ["wheel", "touchmove", "keydown", "pointerdown"]) {
-  window.addEventListener(event, () => { alignedStart = null; }, {passive: true});
+  window.addEventListener(event, () => {
+    alignedStart = null;
+    scrolledAway = false;
+  }, {passive: true});
 }
 
 function updateBar() {

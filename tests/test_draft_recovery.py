@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 from test_photo_recovery import (
     browser,
     draft,
@@ -27,6 +29,37 @@ from test_photo_recovery import (
     scheduled_host as scheduled_host,
 )
 from test_presentations import field, save, show, snapshot
+
+
+@pytest.mark.parametrize("anchor", ["playback", "browse", "scroll-away"])
+def test_delayed_editor_jump(page, journey, anchor):
+    url, _ = start(journey[1])
+    page.set_viewport_size({"width": 320, "height": 720})
+    held = []
+    page.route("**/photo-editor.js", held.append, times=1)
+    with page.expect_request("**/photo-editor.js"):
+        page.goto(url, wait_until="commit")
+    target = "#playback" if anchor == "scroll-away" else "#" + anchor
+    page.click(f'[href="{target}"]')
+    browser.expect(page.locator(target)).to_be_focused()
+    if anchor == "scroll-away":
+        page.mouse.wheel(0, -3000)
+        browser.expect(page.locator("h1")).to_be_in_viewport()
+    held.pop().continue_()
+    page.wait_for_selector("#workspace:enabled")
+    page.evaluate(
+        "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    )
+    if anchor == "scroll-away":
+        assert page.evaluate("scrollY") == 0
+        return
+    bar = page.locator(".sticky-top").bounding_box()
+    controls = [target + " h2"]
+    if anchor == "playback":
+        controls.extend(["#name", "#seconds"])
+    for selector in controls:
+        box = page.locator(selector).bounding_box()
+        assert bar["y"] + bar["height"] <= box["y"] < box["y"] + box["height"] <= 720
 
 
 def test_delayed_editor_on_active_copy(page, journey):
