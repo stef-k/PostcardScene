@@ -6,24 +6,39 @@ const browse = document.querySelector("#browse");
 const bar = toggle.parentElement;
 let lastControl;
 let origin;
-let selectionStart;
+let alignedStart;
 
-function alignSelection() {
-  selection.scrollIntoView({block: "start", behavior: "instant"});
-  selectionStart = window.scrollY;
+const startBrowse = document.querySelector("#start-browse button");
+startBrowse?.addEventListener("click", () => {
+  const roots = document.querySelector("#open").querySelector("details");
+  roots.open = true;
+  roots.querySelector("[data-root]").focus();
+  document.querySelector("#open").scrollIntoView({block: "start"});
+});
+
+export function updateStart(opened, locked) {
+  if (!startBrowse) return;
+  startBrowse.parentElement.hidden = opened || Boolean(choices.querySelector("article"));
+  startBrowse.disabled = locked;
+}
+
+function align(target) {
+  target.scrollIntoView({block: "start", behavior: "instant"});
+}
+
+// Keep a jump aligned through reflow until the user moves away. Browser
+// scroll anchoring can itself change scrollY when the columns switch.
+document.addEventListener("focusin", event => {
+  alignedStart = event.target.matches("#selection, #browse, #playback, #videos") ? event.target : null;
+});
+for (const event of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+  window.addEventListener(event, () => { alignedStart = null; }, {passive: true});
 }
 
 function updateBar() {
   document.querySelector("#workspace").style.setProperty("--workspace-bar", bar.offsetHeight + "px");
-  if (document.activeElement !== selection) return;
-  const margin = parseFloat(getComputedStyle(selection).scrollMarginTop);
-  if (Math.abs(selection.getBoundingClientRect().top - margin) <= 1) {
-    // Reflow can change scrollY while keeping the start aligned.
-    selectionStart = window.scrollY;
-  } else if (window.scrollY === selectionStart) {
-    // Wheel and touch scrolling can leave focus on Selection after moving away.
-    alignSelection();
-  }
+  const target = document.activeElement;
+  if (target === alignedStart) align(target);
 }
 new ResizeObserver(updateBar).observe(bar);
 // Viewport reflow can shift the aligned start without resizing the bar.
@@ -39,7 +54,7 @@ function expand(open) {
 export function reveal(target) {
   expand(true);
   target.focus({preventScroll: target === selection});
-  if (target === selection) alignSelection();
+  if (target === selection) align(target);
 }
 
 function inView(control) {
@@ -88,7 +103,7 @@ function back(event) {
     window.scrollBy({top: target.getBoundingClientRect().top - top, behavior: "instant"});
     if (inView(target)) return;
   }
-  target.scrollIntoView({block: "start", behavior: "instant"});
+  align(target);
 }
 
 document.querySelector("#return").onclick = back;
@@ -108,6 +123,7 @@ toggle.onclick = event => {
 narrow.onchange = () => {
   const reviewing = selection.contains(document.activeElement) || Boolean(origin);
   expand(!narrow.matches || reviewing);
+  updateBar();
 };
 expand(!narrow.matches);
 
@@ -181,5 +197,14 @@ export function render(data, folder) {
     (next ?? choices.querySelector("[data-remove]") ?? selection).focus();
   } else if (group || active.closest("[data-decision]")) {
     selection.focus();
+  }
+}
+
+export function togglePhotos(load) {
+  const panel = document.querySelector("#candidates");
+  if (!panel.children.length) load();
+  else {
+    panel.hidden = !panel.hidden;
+    document.querySelector("#list").setAttribute("aria-expanded", String(!panel.hidden));
   }
 }

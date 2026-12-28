@@ -3,15 +3,15 @@
 {% block content %}
 {% set content=draft.content %}
 {% if content.baseline %}
-<h1>Edit saved presentation</h1>
+<h1 class="mb-3">Edit saved presentation</h1>
 <p>Original · <strong>{{ original or 'No longer available' }}</strong>{% if original %} · {{ original.state }} · {{ original.summary }}{% endif %}. Changes stay in this draft until you save. Renaming changes only the proposed name.</p>
 {% else %}
-<h1>Prepare photos</h1>
+<h1 class="mb-3">Prepare photos</h1>
 {% endif %}
 <p>Selected when opened · <strong>{{ selected or 'None' }}</strong>{% if selected.summary %} · {{ selected.summary }} · {{ selected.state }}{% endif %} · Playback unverified</p>
 {% for message in get_flashed_messages() %}<p role="status">{{ message }}</p>{% endfor %}
 <fieldset id="workspace" disabled aria-label="Photo editor" data-draft="{{ draft.summary.id }}" data-revision="{{ draft.summary.revision }}" data-blocked="{{ draft.conflicts|length }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('.index') }}">
-  <nav class="sticky-top bg-body py-2 border-bottom mb-3 d-flex gap-2 flex-wrap align-items-center" aria-label="Photo workspace">
+  <nav class="sticky-top py-2 border-bottom mb-3 d-flex gap-2 flex-wrap align-items-center" aria-label="Photo workspace">
     <button class="btn btn-theme" id="toggle" aria-controls="selection" aria-expanded="true">Selection · <span id="counts" aria-live="polite">{{ content.groups|length }} groups</span></button>
     <a class="btn btn-theme px-2 pe-auto" href="#browse">Browse</a>
     <a class="btn btn-theme px-2 pe-auto" href="#playback">Playback</a>
@@ -21,6 +21,7 @@
       <span class="d-block" id="busy" role="status"></span>
     </div>
   </nav>
+  <span class="visually-hidden" id="completed" role="status"></span>
   <p id="low" class="alert alert-warning" hidden>Database space is low. Free space soon.</p>
   <div id="error" class="alert alert-warning" tabindex="-1" role="alert" hidden>
     <p id="reason"></p>
@@ -35,6 +36,14 @@
     <a id="manager" href="{{ url_for('.index') }}"{% if not local_setup %} target="_blank" rel="noopener"{% endif %}>Check Presentations{% if not local_setup %} in a new tab{% endif %}</a>
     <button class="btn btn-theme" id="leave">Leave and abandon pending changes</button>
   </div>
+  {% if roots %}
+  <div class="mb-3" id="start-browse" {% if content.groups %}hidden{% endif %}>
+    <button class="btn btn-primary" type="button" aria-controls="open">Browse folders</button>
+    <span class="d-block mt-2">Add a whole folder or choose individual photos.</span>
+  </div>
+  {% else %}
+  <p class="alert alert-warning">No approved folders. Ask the installer to set MEDIA_ALLOWED_ROOTS for both services and restart them.</p>
+  {% endif %}
   <div class="photo-grid">
     <section class="card card-body" id="selection" tabindex="-1">
       <h2 class="h4">Selection</h2>
@@ -89,9 +98,9 @@
       <button class="btn btn-primary" id="preview" disabled>Preview photos</button>
     </section>
   </div>
-  <section class="mt-4">
+  <section class="card card-body mt-4 align-items-start">
     <p id="repeat" role="status" hidden>Photos may repeat across groups. Check Selection to review or remove them.</p>
-    <div id="result"></div>
+    <div id="result" class="w-100"></div>
     <p id="save-scope">One sample per group can leave other photos unchecked. Missing photos stay selected and playback skips them until they return.</p>
     <p id="save-effect">
       {% if not content.baseline %}

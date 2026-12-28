@@ -1,6 +1,6 @@
 import { inspectPhoto } from "./photo-inspection.js";
 import { videoPreview } from "./video-preview.js";
-import { checks, groupAt, render, reveal } from "./photo-selection.js";
+import { checks, groupAt, render, reveal, togglePhotos, updateStart } from "./photo-selection.js";
 
 const get = id => document.getElementById(id);
 const workspace = get("workspace");
@@ -30,6 +30,7 @@ let comparisonDue = false;
 const pendingPicks = new Map();
 
 function invalidate() {
+  get("completed").textContent = "";
   proof = null;
   get("save-effect").textContent = intent === "copy" ? "Preview again to review the copy name." : saveEffect;
   get("result").replaceChildren();
@@ -51,10 +52,15 @@ function validate() {
   get("preview").disabled = pending || Boolean(hint);
   get("save").disabled = pending || Boolean(hint) || !proof;
   if (get("suggest-copy")) get("suggest-copy").disabled = pending;
+  updateStart(Boolean(folder.path), stopped || busy === "browse" || busy === "save");
   get("check").disabled = pending || !get("choices").querySelector("article");
   get("choices").ariaBusy = String(Boolean(busy));
   get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
   navigationControls();
+  // Inserting the listing below a running request can push Stop off screen.
+  for (const play of workspace.querySelectorAll("[data-video], [data-video-preview] form button")) {
+    play.disabled = stopped || busy === "list_photos";
+  }
   // A concurrent write or preview can advance our own revision before its reply.
   for (const button of workspace.querySelectorAll("[data-inspect]")) {
     button.disabled = stopped || Boolean(busy);
@@ -264,7 +270,11 @@ function saved(data, action, fields) {
       ? `Save as copy creates a separate inactive presentation named “${data.reviewed_name}” and removes this draft. The frame selection stays unchanged.`
       : saveEffect;
     get("result").innerHTML = data.preview;
-    if (proof) get("samples").focus();
+    if (proof) {
+      get("completed").textContent = "Preview ready. Review the samples before saving.";
+      get("samples").focus({preventScroll: true});
+      get("samples").scrollIntoView();
+    }
   }
 }
 
@@ -281,6 +291,7 @@ function listing(data, action, fields) {
     get("folder").innerHTML = data.html;
     retireVideo = videoPreview(get("folder").querySelector("[data-video-preview]"), {...folder, draft: workspace.dataset.draft}, workspace.dataset.csrf);
     get("location").prepend(folder.kind === "local_directory" ? "Local · " : "Network · ");
+    get("completed").textContent = "Folder opened.";
     get("location").focus();
   } else {
     const candidates = get("candidates");
@@ -296,6 +307,7 @@ function listing(data, action, fields) {
         });
       }
     };
+    get("completed").textContent = "Photo listing ready.";
     candidates.hidden = false;
     get("list").setAttribute("aria-expanded", "true");
     checks(folder);
@@ -337,6 +349,9 @@ async function run(action, fields = {}, fromListing = false) {
   } else if (data.revision) {
     get("repeat").hidden = true;
     saved(data, action, fields);
+    if (action === "compare" && !data.unresolved && !folderRefusal && !dirty && !pendingPicks.size) {
+      get("completed").textContent = "Overlap check complete.";
+    }
     comparisonDue = write && data.groups > 1 && !blocked;
   } else listing(data, action, fields);
   validate();
@@ -591,15 +606,6 @@ workspace.addEventListener("change", event => {
   if (!busy) flushPick();
 });
 
-function togglePhotos() {
-  const panel = get("candidates");
-  if (!panel.children.length) run("list_photos", folder);
-  else {
-    panel.hidden = !panel.hidden;
-    get("list").setAttribute("aria-expanded", String(!panel.hidden));
-  }
-}
-
 workspace.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button || stopped || (busy && busy !== "settings")) return;
@@ -615,7 +621,7 @@ workspace.addEventListener("click", event => {
   if (button.id === "check") run("compare");
   if (button.id === "preview") run("preview");
   if (button.id === "save") run("save", {proof, intent});
-  if (button.id === "list") togglePhotos();
+  if (button.id === "list") togglePhotos(() => run("list_photos", folder));
 });
 // Keep the rendered snapshot read-only until every edit and exit has a handler.
 validate();
