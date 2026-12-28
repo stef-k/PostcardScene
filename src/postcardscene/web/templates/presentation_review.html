@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "presentation_summary.html" import summary %}
+{% from "composition_fields.html" import heading %}
 {% block title %}Review presentation{% endblock %}
 {% block content %}
-{% from "composition_fields.html" import heading %}
 {% call heading("Review presentation") %}
+  <a class="btn btn-theme" href="{{ url_for('.review',identity=review.id) }}">Check again</a>
   <a class="btn btn-theme" href="{{ url_for('.index') }}">Back to Presentations</a>
 {% endcall %}
 {% if outcome %}
@@ -33,6 +34,5 @@
 </form>
 {% endif %}
 <p>If nothing appears, check <a href="{{ url_for('schedule.index') }}">Schedule</a> and <a href="{{ url_for('display.index', _anchor='status-title') }}">Display status</a>.</p>
-<a class="btn btn-theme" href="{{ url_for('.review',identity=review.id) }}">Check again</a>
 <script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% endblock %}
