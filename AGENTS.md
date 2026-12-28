@@ -296,6 +296,12 @@ Do not create a metrics/telemetry platform in V0 merely because diagnostics are 
 
 When a change alters user-visible behavior, configuration, installation, security, recovery, hardware support, or a consequential architectural boundary, update the smallest relevant authority document.
 
+Record meaningful user-facing changes under `## [Unreleased]` in the root
+`CHANGELOG.md`. Group them by type and explain their impact. During release
+preparation move them to `## [<project.version>]`, keep Unreleased, and add
+` - YYYY-MM-DD` once the release date is agreed. The native builder reuses
+that entry for GitHub release notes. Keep links in entries absolute.
+
 Keep documentation lean. Use the [operations index](docs/operations.md) and its
 installation, runtime and display guides for operator contracts; extend the owning
 guide rather than creating one-topic files.

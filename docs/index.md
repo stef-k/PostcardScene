@@ -10,7 +10,7 @@ self-hosted photo frame. Show family albums, play home videos or rotate
 through web pages. Set active hours and change the show from another
 device. Your files stay on your own disks or network shares.
 
-**V0 is in development.** These pages describe the current source.
+These pages describe PostcardScene 0.1.0.
 Check [Releases](https://github.com/stef-k/PostcardScene/releases) for
 available builds and use the guide at your version tag. Earlier prereleases
 can have different installation steps and fewer controls.

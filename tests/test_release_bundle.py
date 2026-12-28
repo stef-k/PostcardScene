@@ -216,3 +216,28 @@ def test_github_prerelease_follows_package_version(monkeypatch, version, expecte
     monkeypatch.syspath_prepend(str(release.ROOT / "scripts"))
     builder = importlib.import_module("build_release")
     assert builder.github_prerelease(version) == expected
+
+
+def test_release_notes_use_only_the_exact_changelog_entry(monkeypatch):
+    import importlib
+
+    monkeypatch.syspath_prepend(str(release.ROOT / "scripts"))
+    builder = importlib.import_module("build_release")
+    changes = """## [Unreleased]
+Future
+
+## [1.0.10]
+Later
+
+## [1.0.1] - 2026-12-28
+### Added
+
+- New feature.
+
+## [1.0.0]
+Earlier
+"""
+    assert builder.release_changes(changes, "1.0.1") == "### Added\n\n- New feature."
+    for invalid in ("", "## [1.0.1]\n", changes + changes):
+        with pytest.raises(ValueError):
+            builder.release_changes(invalid, "1.0.1")

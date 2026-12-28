@@ -2,12 +2,11 @@
 
 [User guide](../index.md) · [Administration and troubleshooting](../operations.md)
 
-**Check your version first.** This page follows V0 development. For a published
+**Check your version first.** This guide covers 0.1.0. For a published
 build, open [Releases](https://github.com/stef-k/PostcardScene/releases), select
 its tag and read `docs/operations/installation.md` there. For example, the
 [dev4 guide](https://github.com/stef-k/PostcardScene/blob/v0.1.0.dev4/docs/operations/installation.md)
 predates local setup, resumable administrator creation and permanent removal.
-Wait for a release with the features you need.
 
 ## First installation
 

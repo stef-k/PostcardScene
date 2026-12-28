@@ -2,8 +2,7 @@
 
 [User guide](index.md) · [Tested hardware](display-hardware.md) · [Contributor reference](architecture.md)
 
-V0 is in development. The [current guide](index.md) describes the source
-tree. Check the [release notes](https://github.com/stef-k/PostcardScene/releases)
+The [current guide](index.md) describes the source tree. Check the [release notes](https://github.com/stef-k/PostcardScene/releases)
 for what you can download. The detailed lists below are engineering goals
 and release criteria. An entry here does not establish that it has shipped.
 
