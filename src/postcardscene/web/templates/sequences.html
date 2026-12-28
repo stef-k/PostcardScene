@@ -1,15 +1,16 @@
 {% extends "base.html" %}
+{% from "composition_fields.html" import heading %}
 {% block title %}Sequences{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-  <h1 class="mb-0">Sequences</h1><a class="btn btn-primary" href="{{ url_for('sequences.edit') }}">Add Sequence</a>
-</div>
-{% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status">{{ message }}</p>{% endfor %}
+{% call heading("Sequences") %}
+<a class="btn btn-primary" href="{{ url_for('sequences.edit') }}">Add Sequence</a>
+{% endcall %}
+{% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status"{% if loop.first %} tabindex="-1" autofocus{% endif %}>{{ message }}</p>{% endfor %}
 <p>Manage ordered or shuffled Scene occurrences. Choose the active Sequence or None / Idle in <a href="{{ url_for('settings.index') }}">Settings</a>. Saving changes to the selected Sequence may change what plays.</p>
 {% if active is none %}<p>Active selection: None / Idle.</p>{% endif %}
 <div class="row g-4">
 {% for sequence in sequences %}
-<div class="col-12 col-xl-6"><section class="card h-100" aria-labelledby="sequence-{{ sequence.id }}"><div class="card-body p-4">
+<div class="col-12 col-xl-6"><section class="card h-100" aria-labelledby="sequence-{{ sequence.id }}"><div class="card-body">
   <h2 id="sequence-{{ sequence.id }}" class="h4 text-break">{{ labels[sequence.id] }}</h2>
   <p>{{ sequence.mode }} · {{ 'Enabled' if sequence.enabled else 'Disabled' }}{% if active == sequence.id %} · Active selection{% endif %}</p>
   <ol>

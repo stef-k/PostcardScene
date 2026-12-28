@@ -15,17 +15,19 @@
       <div class="container py-3">
         <nav class="navbar p-0 gap-3" aria-label="Main navigation">
           <a class="navbar-brand m-0" href="{{ url_for('control.index') }}">PostcardScene<span class="brand-dot" aria-hidden="true">.</span></a>
-          <div class="d-flex align-items-center flex-wrap gap-3">
+          <div class="control-links">
             {% if current_user.is_authenticated %}
             <a class="nav-link py-2" href="{{ url_for('control.index') }}"{% if request.endpoint == 'control.index' %} aria-current="page"{% endif %}>Overview</a>
             <a class="nav-link py-2" href="{{ url_for('settings.index') }}"{% if request.endpoint == 'settings.index' %} aria-current="page"{% endif %}>Settings</a>
             <a class="nav-link py-2" href="{{ url_for('presentations.index') }}"{% if request.blueprint == 'presentations' %} aria-current="page"{% endif %}>Presentations</a>
-            <details>
+            <details{% if request.blueprint in ('sources', 'widgets', 'scenes', 'sequences') %} open{% endif %}>
               <summary class="py-2">Advanced</summary>
-              <a class="nav-link py-2" href="{{ url_for('sources.index') }}"{% if request.blueprint == 'sources' %} aria-current="page"{% endif %}>Sources</a>
-              <a class="nav-link py-2" href="{{ url_for('widgets.index') }}"{% if request.blueprint == 'widgets' %} aria-current="page"{% endif %}>Widgets</a>
-              <a class="nav-link py-2" href="{{ url_for('scenes.index') }}"{% if request.blueprint == 'scenes' %} aria-current="page"{% endif %}>Scenes</a>
-              <a class="nav-link py-2" href="{{ url_for('sequences.index') }}"{% if request.blueprint == 'sequences' %} aria-current="page"{% endif %}>Sequences</a>
+              <div class="advanced-links">
+                <a class="nav-link py-2" href="{{ url_for('sources.index') }}"{% if request.blueprint == 'sources' %} aria-current="page"{% endif %}>Sources</a>
+                <a class="nav-link py-2" href="{{ url_for('widgets.index') }}"{% if request.blueprint == 'widgets' %} aria-current="page"{% endif %}>Widgets</a>
+                <a class="nav-link py-2" href="{{ url_for('scenes.index') }}"{% if request.blueprint == 'scenes' %} aria-current="page"{% endif %}>Scenes</a>
+                <a class="nav-link py-2" href="{{ url_for('sequences.index') }}"{% if request.blueprint == 'sequences' %} aria-current="page"{% endif %}>Sequences</a>
+              </div>
             </details>
             <a class="nav-link py-2" href="{{ url_for('schedule.index') }}"{% if request.blueprint == 'schedule' %} aria-current="page"{% endif %}>Schedule</a>
             <a class="nav-link py-2" href="{{ url_for('display.index') }}"{% if request.blueprint == 'display' %} aria-current="page"{% endif %}>Display</a>
@@ -44,6 +46,6 @@
         {% endif %}
       </div>
     </header>
-    <main id="main" class="container py-5" tabindex="-1">{% block content %}{% endblock %}</main>
+    <main id="main" class="container py-4 py-lg-5" tabindex="-1">{% block content %}{% endblock %}</main>
   </body>
 </html>

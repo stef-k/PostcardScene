@@ -146,8 +146,37 @@ uses that pip with `--require-hashes
 --only-binary=:all:` for runtime requirements and `--no-deps` for the application
 wheel. It verifies installed imports, entry points, assets and Overview identity.
 It requires network access to the locked dependency wheels and runs once in
-Quality; all three supported Python series run locked sync, Ruff and the full
-application tests. This is generic Linux Python evidence, not ARM64/HDMI support.
+Quality. This is generic Linux Python evidence only.
+
+## V1.1 CI contract
+
+Quality and Native release use locked sync and report the interpreter
+running the tests. The local development commands above still apply.
+
+| Run | CPython | Required work |
+| --- | --- | --- |
+| Quality | 3.12 | Both Ruff checks, full pytest, existing root restore/update set, build and release input check, each once |
+| Quality | 3.13 and 3.14 | Run the compatibility selection below on each |
+| Native release | 3.12, 3.13 and 3.14 | Full pytest once per version at the same release commit, both Ruff checks once overall |
+
+Run this selection from the repository root on each additional PR interpreter.
+
+```bash
+uv run pytest tests/test_auth.py tests/test_persistence.py \
+  tests/test_operating_schedule.py tests/test_runtime.py \
+  tests/test_presentations.py::test_preview_reports_only_observed_unavailable_picks
+```
+
+This exercises Flask sessions and CSRF, Alembic and SQLite contention, real
+presentation preview and saved membership, clock transitions and runtime
+startup and shutdown. Keep equivalent coverage if modules move. A collection
+error, empty run or skipped area cannot establish compatibility. Optional
+Chrome tests require separate browser evidence for UI changes.
+
+Keep PR path filters, Package metadata and the separate installed-Linux
+install, removal and interrupted update checks. Keep release validation
+independent of PR filters and results. Require every release test lane before
+publishing even a draft. Build and smoke the native bundle once on 3.12.
 
 See [verified release bundles](reference/installation.md#verified-github-release-bundles-143)
 for publication, download verification and lifecycle ownership.

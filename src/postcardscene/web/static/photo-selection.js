@@ -6,24 +6,75 @@ const browse = document.querySelector("#browse");
 const bar = toggle.parentElement;
 let lastControl;
 let origin;
-let selectionStart;
+let alignedStart;
+let scrolledAway;
 
-function alignSelection() {
-  selection.scrollIntoView({block: "start", behavior: "instant"});
-  selectionStart = window.scrollY;
+function atStart(target) {
+  const margin = parseFloat(getComputedStyle(target).scrollMarginTop);
+  return Math.abs(target.getBoundingClientRect().top - margin) < 1;
+}
+
+// A fragment jump can predate module loading. Focus survives scrolling away.
+const initial = document.activeElement;
+if (initial.matches("#browse:target, #playback:target")) {
+  if (atStart(initial)) alignedStart = initial;
+  else {
+    // Chrome can replay the fragment between DOMContentLoaded and load.
+    scrolledAway = true;
+    document.addEventListener("DOMContentLoaded", () => {
+      const position = scrollY;
+      window.addEventListener("load", () => {
+        if (scrolledAway && document.activeElement === initial && atStart(initial)) {
+          window.scrollTo(0, position);
+        }
+      }, {once: true});
+    }, {once: true});
+  }
+}
+
+const startBrowse = document.querySelector("#start-browse button");
+startBrowse?.addEventListener("click", () => {
+  const roots = browse.querySelector("#open details");
+  roots.open = true;
+  roots.querySelector("[data-root]").focus();
+  document.querySelector("#open").scrollIntoView({block: "start"});
+});
+
+export function updateListingControls(busy, stopped) {
+  if (startBrowse) {
+    startBrowse.parentElement.hidden = Boolean(browse.querySelector("#location") || choices.querySelector("article"));
+    startBrowse.disabled = stopped || busy === "browse" || busy === "save";
+  }
+  // Expanding a pending listing above a new video can push Stop off screen.
+  for (const play of browse.querySelectorAll("[data-video], [data-video-preview] form button")) {
+    play.disabled = stopped || busy === "list_photos";
+  }
+  // A concurrent write or preview can advance our own revision before its reply.
+  for (const button of browse.querySelectorAll("[data-inspect]")) {
+    button.disabled = stopped || Boolean(busy);
+  }
+}
+
+function align(target) {
+  target.scrollIntoView({block: "start", behavior: "instant"});
+}
+
+// Keep a jump aligned through reflow until the user moves away. Browser
+// scroll anchoring can itself change scrollY when the columns switch.
+document.addEventListener("focusin", event => {
+  alignedStart = event.target.matches("#selection, #browse, #playback, #videos") ? event.target : null;
+});
+for (const event of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+  window.addEventListener(event, () => {
+    alignedStart = null;
+    scrolledAway = false;
+  }, {passive: true});
 }
 
 function updateBar() {
   document.querySelector("#workspace").style.setProperty("--workspace-bar", bar.offsetHeight + "px");
-  if (document.activeElement !== selection) return;
-  const margin = parseFloat(getComputedStyle(selection).scrollMarginTop);
-  if (Math.abs(selection.getBoundingClientRect().top - margin) <= 1) {
-    // Reflow can change scrollY while keeping the start aligned.
-    selectionStart = window.scrollY;
-  } else if (window.scrollY === selectionStart) {
-    // Wheel and touch scrolling can leave focus on Selection after moving away.
-    alignSelection();
-  }
+  const target = document.activeElement;
+  if (target === alignedStart) align(target);
 }
 new ResizeObserver(updateBar).observe(bar);
 // Viewport reflow can shift the aligned start without resizing the bar.
@@ -39,7 +90,7 @@ function expand(open) {
 export function reveal(target) {
   expand(true);
   target.focus({preventScroll: target === selection});
-  if (target === selection) alignSelection();
+  if (target === selection) align(target);
 }
 
 function inView(control) {
@@ -88,7 +139,7 @@ function back(event) {
     window.scrollBy({top: target.getBoundingClientRect().top - top, behavior: "instant"});
     if (inView(target)) return;
   }
-  target.scrollIntoView({block: "start", behavior: "instant"});
+  align(target);
 }
 
 document.querySelector("#return").onclick = back;
@@ -108,6 +159,7 @@ toggle.onclick = event => {
 narrow.onchange = () => {
   const reviewing = selection.contains(document.activeElement) || Boolean(origin);
   expand(!narrow.matches || reviewing);
+  updateBar();
 };
 expand(!narrow.matches);
 
@@ -181,5 +233,14 @@ export function render(data, folder) {
     (next ?? choices.querySelector("[data-remove]") ?? selection).focus();
   } else if (group || active.closest("[data-decision]")) {
     selection.focus();
+  }
+}
+
+export function togglePhotos(load) {
+  const panel = document.querySelector("#candidates");
+  if (!panel.children.length) load();
+  else {
+    panel.hidden = !panel.hidden;
+    document.querySelector("#list").setAttribute("aria-expanded", String(!panel.hidden));
   }
 }

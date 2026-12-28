@@ -204,6 +204,24 @@ def grouped_inactive(db, a, b, progress, client, post):
     progress()
 
 
+def test_rename_checks_revision_before_name_limit(journey):
+    _, post, *_ = journey
+    url, revision = start(post)
+    key = url.split("/")[-1]
+    rename = dict(action="rename", id=key, revision=revision, name="X" * 129)
+    rejected = post(**rename)
+    assert rejected.status_code == 409 and rename["name"] in rejected.text
+    changed = post(action="rename", id=key, revision=revision, name="New")
+    assert changed.status_code == 200
+    stale = post(**rename)
+    assert stale.status_code == 409 and "Draft changed" in stale.text
+    assert rename["name"] not in stale.text
+    post(action="delete", id=key, revision=field(changed, "revision"))
+    missing = post(**rename)
+    assert missing.status_code == 409 and "no longer available" in missing.text
+    assert rename["name"] not in missing.text
+
+
 def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
     from test_mounted_photos import verify_stalled_reader
     from test_video_preview import verify_video_stall

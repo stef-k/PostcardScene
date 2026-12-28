@@ -1,6 +1,6 @@
 import { inspectPhoto } from "./photo-inspection.js";
 import { videoPreview } from "./video-preview.js";
-import { checks, groupAt, render, reveal } from "./photo-selection.js";
+import { checks, groupAt, render, reveal, togglePhotos, updateListingControls } from "./photo-selection.js";
 
 const get = id => document.getElementById(id);
 const workspace = get("workspace");
@@ -30,6 +30,7 @@ let comparisonDue = false;
 const pendingPicks = new Map();
 
 function invalidate() {
+  get("completed").textContent = "";
   proof = null;
   get("save-effect").textContent = intent === "copy" ? "Preview again to review the copy name." : saveEffect;
   get("result").replaceChildren();
@@ -55,10 +56,7 @@ function validate() {
   get("choices").ariaBusy = String(Boolean(busy));
   get("folder").ariaBusy = String(busy === "browse" || busy === "list_photos");
   navigationControls();
-  // A concurrent write or preview can advance our own revision before its reply.
-  for (const button of workspace.querySelectorAll("[data-inspect]")) {
-    button.disabled = stopped || Boolean(busy);
-  }
+  updateListingControls(busy, stopped);
   for (const field of settings.elements) {
     if (field.type === "text") field.readOnly = stopped || busy === "save";
     else field.disabled = stopped || busy === "save";
@@ -264,7 +262,11 @@ function saved(data, action, fields) {
       ? `Save as copy creates a separate inactive presentation named “${data.reviewed_name}” and removes this draft. The frame selection stays unchanged.`
       : saveEffect;
     get("result").innerHTML = data.preview;
-    if (proof) get("samples").focus();
+    if (proof) {
+      get("completed").textContent = "Preview ready. Review the samples before saving.";
+      get("samples").focus({preventScroll: true});
+      get("samples").scrollIntoView();
+    }
   }
 }
 
@@ -281,6 +283,7 @@ function listing(data, action, fields) {
     get("folder").innerHTML = data.html;
     retireVideo = videoPreview(get("folder").querySelector("[data-video-preview]"), {...folder, draft: workspace.dataset.draft}, workspace.dataset.csrf);
     get("location").prepend(folder.kind === "local_directory" ? "Local · " : "Network · ");
+    get("completed").textContent = "Folder opened.";
     get("location").focus();
   } else {
     const candidates = get("candidates");
@@ -296,6 +299,7 @@ function listing(data, action, fields) {
         });
       }
     };
+    get("completed").textContent = "Photo listing ready.";
     candidates.hidden = false;
     get("list").setAttribute("aria-expanded", "true");
     checks(folder);
@@ -337,6 +341,9 @@ async function run(action, fields = {}, fromListing = false) {
   } else if (data.revision) {
     get("repeat").hidden = true;
     saved(data, action, fields);
+    if (action === "compare" && !data.unresolved && !folderRefusal && !dirty && !pendingPicks.size) {
+      get("completed").textContent = "Overlap check complete.";
+    }
     comparisonDue = write && data.groups > 1 && !blocked;
   } else listing(data, action, fields);
   validate();
@@ -591,15 +598,6 @@ workspace.addEventListener("change", event => {
   if (!busy) flushPick();
 });
 
-function togglePhotos() {
-  const panel = get("candidates");
-  if (!panel.children.length) run("list_photos", folder);
-  else {
-    panel.hidden = !panel.hidden;
-    get("list").setAttribute("aria-expanded", String(!panel.hidden));
-  }
-}
-
 workspace.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button || stopped || (busy && busy !== "settings")) return;
@@ -615,7 +613,7 @@ workspace.addEventListener("click", event => {
   if (button.id === "check") run("compare");
   if (button.id === "preview") run("preview");
   if (button.id === "save") run("save", {proof, intent});
-  if (button.id === "list") togglePhotos();
+  if (button.id === "list") togglePhotos(() => run("list_photos", folder));
 });
 // Keep the rendered snapshot read-only until every edit and exit has a handler.
 validate();

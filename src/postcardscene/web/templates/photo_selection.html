@@ -42,23 +42,43 @@
   </div>
 </article>
 {% else %}<p>Nothing selected yet. Open a folder, then add it or check individual photos.</p>{% endfor %}
+{% macro scope(group) -%}
+  {% if group.picks %}{{ group.picks|length }} individual {{ 'pick' if group.picks|length == 1 else 'picks' }}
+  {% elif group.folder.recursive %}Folder including subfolders
+  {% else %}This folder only{% endif %}
+{%- endmacro %}
 {% for pair,fields,proposal in comparisons %}
+{% set broad, narrow = groups[pair.broad], groups[pair.narrow] %}
+{% set same = broad.folder.path == narrow.folder.path and broad.folder.kind == narrow.folder.kind %}
 <section class="alert {{ 'alert-warning' if not pair.resolved else 'alert-secondary' }}" id="pair-{{ loop.index }}" tabindex="-1" {% if not pair.resolved %}data-unresolved{% endif %}>
-  <h3 class="h6">Groups <a href="#group-{{ pair.broad }}">{{ pair.broad+1 }}</a> and <a href="#group-{{ pair.narrow }}">{{ pair.narrow+1 }}</a></h3>
+  <h3 class="h6">{{ 'May repeat' if pair.status=='uncertain' else 'Overlapping choices' }}</h3>
+  {% if same %}<p class="mb-1">{{ broad.folder.path }}</p>{% endif %}
+  {% for index in (pair.broad, pair.narrow) %}
+  {% set group = groups[index] %}
+  <p class="mb-2"><a href="#group-{{ index }}">Group {{ index+1 }}</a> · {{ scope(group) }}
+    {% if not same %}<br>{{ 'Local' if group.folder.kind=='local_directory' else 'Network (NAS)' }} · {{ group.folder.path }}{% endif %}
+  </p>
+  {% endfor %}
   {% if pair.status=='uncertain' %}
-    {{ groups[pair.broad].folder.path }} and {{ groups[pair.narrow].folder.path }} may repeat. We can’t confirm coverage across these paths or sources. Both stay unless you remove one.
+    <p class="mb-0">We can’t confirm coverage across these paths or sources. Both stay in order and photos may repeat. Remove either group independently.</p>
   {% else %}
-    <p>{{ groups[pair.broad].folder.path }} covers {{ groups[pair.narrow].folder.path }}{{ ' in part' if pair.status=='partial' }}. Other photos could also appear.</p>
     {% if pair.covered %}
-    <details><summary>{{ pair.covered|length }} covered photos</summary>
+    <details><summary>{{ pair.covered|length }} covered {{ 'photo' if pair.covered|length == 1 else 'photos' }}</summary>
       <ul>{% for name in pair.covered %}<li>{{ name }}</li>{% endfor %}</ul>
     </details>
     {% endif %}
     {% if pair.status=='partial' %}
-    <p>Only the covered photos can play here. Combining would leave a group with no playable photo. Keep
-    {% for name in groups[pair.narrow].picks if name not in pair.covered %}{{ name }}{{ ', ' if not loop.last }}{% endfor %}
-    selected to play again after refresh.</p>
-    {% else %}<p>With the broader folder, play groups {{ proposal|join(' → ') }}.</p>{% endif %}
+    <p>Combining would leave only unavailable picks in group {{ pair.narrow+1 }}.</p>
+    <ul>{% for name in narrow.picks if name not in pair.covered %}<li>{{ name }}</li>{% endfor %}</ul>
+    <p><strong>Keep both</strong> preserves both turns. Photos may repeat. Missing names can play after refresh.</p>
+    {% else %}
+    <p><strong>Use broader folder</strong> gives {{ 'the covered picks' if pair.covered else 'the narrower folder' }}
+      no separate turn. Other photos can appear after refresh.
+      {% if narrow.picks and pair.covered|length < narrow.picks|length %}Uncovered picks stay separate.{% endif %}
+      Playback order · {{ proposal|join(' → ') }}</p>
+    {% endif %}
+    <p><strong>Keep narrower choices</strong> removes group {{ pair.broad+1 }}.
+      Remaining groups keep their relative order.</p>
     {% if pair.choice=='both' %}<p>Keeping both · photos may repeat.</p>{% elif pair.choice=='broader' %}<p>Using broader folder.</p>{% endif %}
     <form method="post" class="d-flex gap-2 flex-wrap" data-decision>
       {% for key,value in fields.items() %}<input type="hidden" name="{{ key }}" value="{{ value if value is not none else '' }}">{% endfor %}

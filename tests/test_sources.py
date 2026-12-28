@@ -104,6 +104,8 @@ def test_invalid_path_does_not_mutate(sources_ui, source_post, bad_path):
         response = source_post(path, path=bad_path)
         assert response.status_code == 200
         assert 'aria-invalid="true"' in response.text
+        assert re.search(r'<input [^>]*autofocus[^>]*id="path"', response.text)
+        assert 'aria-describedby="path-help path-error"' in response.text
         assert "within an allowed root" in response.text
     with db.transaction() as session:
         assert len(domain.list_sources(session)) == 1

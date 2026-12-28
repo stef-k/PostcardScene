@@ -35,6 +35,31 @@ before introducing more tokens. Exact color values may evolve with real UI needs
 Bootstrap's spacing utilities are sufficient for the current shell; avoid a
 parallel spacing system or speculative component classes.
 
+### Shared control patterns for V1.1
+
+Keep **Presentations** in the main navigation and **Sources**, **Widgets**,
+**Scenes** and **Sequences** under **Advanced**. Open the disclosure on
+entry to its pages, including forms. Show the current section by more than
+color and expose it to assistive technology. Keep the disclosure operable.
+Beside the saved list, even when empty, explain that guided editing covers
+supported photo shows and link directly to **Advanced → Sequences** for
+disabled or other unsupported arrangements. Preserve specific repair guidance.
+
+Use one page heading and a consistent heading/action row on lists. Wrap
+actions in reading order. Give the next step primary emphasis, group equivalent
+creation choices together and keep secondary and destructive actions distinct.
+On forms keep visible labels, associated inline errors and submitted values.
+After invalid submission focus the first invalid field or a linked summary.
+Keep operation errors actionable and separate from polite progress and success
+messages. Preserve the [editor recovery rules](#autosave-feedback).
+
+In both themes require 4.5:1 for enabled normal-size outlined button text
+against its rendered background at rest, hover, keyboard focus and press,
+including destructive actions. Keep unchecked photo borders at least 3:1
+against both interior and surroundings at rest and on focus. Preserve a visible
+keyboard outline and distinct checked mark. Keep full confirmation targets
+and actions in flow, including long unbroken names at 320 CSS px.
+
 ## V0 user journeys and help
 
 Make the first presentation and everyday content changes discoverable from the
@@ -319,6 +344,18 @@ and fresh selection, even when the path looks unchanged.
 
 ### Browse and choose
 
+For V1.1 lead an empty selection with **Browse folders** before limits.
+Use a single prominent jump to the existing browser, including on Resume.
+Focus the approved choices or path entry without picking a root or changing
+storage. Keep direct entry and host guidance available. With a folder open,
+lead with the available folder and photo actions instead of another jump.
+
+Place **Skip to Videos** before expanded photo candidates. Focus the current
+folder’s Videos heading and let Tab continue into its controls. Keep the
+listing open and preserve selections. Videos remain preview-only in V1.1.
+Keep Browse and Playback anchors clear even before script initialization
+or when scripts fail. Editing still requires JavaScript.
+
 - Show approved roots, storage choice and an absolute path alternative in
   the same browser. Breadcrumbs, Up within the root, picker Back to the last
   successful location, and Open from the summary change only position.
@@ -363,6 +400,12 @@ the [coverage rules](architecture/composition-and-catalog.md#picker-scope-and-ov
 For example, “Coast including subfolders would replace Coast/May. New photos
 in other subfolders could also appear.” List affected paths and counts,
 expandable down to names. Show the resulting order before accepting.
+
+For the same location, name the path once per comparison and distinguish
+the scopes, for example “The Coast folder includes your 5 picks”.
+Keep both full paths and storage identities available via the group links.
+Disambiguate different locations with the same last component. Never infer
+proof from matching labels.
 
 Offer **Use broader folder** or **Keep narrower choices** for proven overlap.
 The latter removes or declines the broader choice even when it came first.

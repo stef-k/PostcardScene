@@ -1,8 +1,12 @@
 {% extends "base.html" %}
 {% from "presentation_summary.html" import summary %}
+{% from "composition_fields.html" import heading %}
 {% block title %}Review presentation{% endblock %}
 {% block content %}
-<h1>Review presentation</h1>
+{% call heading("Review presentation") %}
+  <a class="btn btn-theme" href="{{ url_for('.review',identity=review.id) }}">Check again</a>
+  <a class="btn btn-theme" href="{{ url_for('.index') }}">Back to Presentations</a>
+{% endcall %}
 {% if outcome %}
 <p class="alert alert-success" role="status" tabindex="-1" data-outcome>Saved inactive. The draft was removed. The frame selection is unchanged.
 {% if outcome == "saved-low" %}Database space is low. Free space soon.{% endif %}</p>
@@ -30,7 +34,5 @@
 </form>
 {% endif %}
 <p>If nothing appears, check <a href="{{ url_for('schedule.index') }}">Schedule</a> and <a href="{{ url_for('display.index', _anchor='status-title') }}">Display status</a>.</p>
-<a class="btn btn-theme" href="{{ url_for('.review',identity=review.id) }}">Check again</a>
-<a class="btn btn-theme" href="{{ url_for('.index') }}">Back to Presentations</a>
 <script type="module" src="{{ url_for('static',filename='presentations.js') }}"></script>
 {% endblock %}

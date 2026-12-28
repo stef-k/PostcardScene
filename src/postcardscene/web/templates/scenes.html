@@ -1,14 +1,15 @@
 {% extends "base.html" %}
+{% from "composition_fields.html" import heading %}
 {% block title %}Scenes{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-  <h1 class="mb-0">Scenes</h1><a class="btn btn-primary" href="{{ url_for('scenes.edit') }}">Add single Scene</a>
-</div>
-{% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status">{{ message }}</p>{% endfor %}
+{% call heading("Scenes") %}
+<a class="btn btn-primary" href="{{ url_for('scenes.edit') }}">Add single Scene</a>
+{% endcall %}
+{% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status"{% if loop.first %} tabindex="-1" autofocus{% endif %}>{{ message }}</p>{% endfor %}
 <p>V0 uses one Widget in a single Scene. Saving configuration does not start playback or preview content. Disabled Widgets remain valid configuration choices.</p>
 <div class="row g-4">
 {% for scene in scenes %}
-<div class="col-12 col-xl-6"><section class="card h-100" aria-labelledby="scene-{{ scene.id }}"><div class="card-body p-4">
+<div class="col-12 col-xl-6"><section class="card h-100" aria-labelledby="scene-{{ scene.id }}"><div class="card-body">
   <h2 id="scene-{{ scene.id }}" class="h4 text-break">{{ scene.name }}</h2>
   <p>{{ scene.layout }} · {{ 'Enabled' if scene.enabled else 'Disabled' }}</p>
   {% if scene.layout == 'single' %}

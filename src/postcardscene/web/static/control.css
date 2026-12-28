@@ -8,6 +8,7 @@
   --psc-muted: #adb9c5;
   --psc-accent: #8ecbdf;
   --psc-focus: #a5e2f5;
+  --psc-danger: #ffabb2;
   --psc-border: #3b4855;
   --psc-radius: 0.75rem;
 }
@@ -20,6 +21,7 @@
   --psc-muted: #536371;
   --psc-accent: #23667e;
   --psc-focus: #165e79;
+  --psc-danger: #992233;
   --psc-border: #b8c6d0;
 }
 
@@ -73,6 +75,45 @@ a:hover {
   color: var(--psc-accent);
 }
 
+.control-links,
+.advanced-links,
+.page-heading,
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+
+.control-links :is(summary, .nav-link) {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 991.98px) {
+  .control-links details[open] {
+    flex-basis: 100%;
+  }
+}
+
+/* Reserve a second navigation row without moving the disclosure on toggle. */
+@media (min-width: 992px) {
+  .control-header .navbar:has(details[open]) {
+    margin-bottom: 3.25rem;
+  }
+
+  .advanced-links {
+    position: absolute;
+    inset: calc(100% + .5rem) 0 auto;
+    justify-content: center;
+  }
+}
+
+.advanced-links {
+  background: var(--psc-elevated);
+  border-radius: var(--psc-radius);
+  padding-inline: 1rem;
+}
+
 .nav-link {
   color: var(--psc-muted);
   transition: none;
@@ -85,6 +126,51 @@ a:hover {
   text-underline-offset: 0.5em;
 }
 
+.page-heading {
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.page-heading h1 {
+  margin: 0;
+}
+
+.page-actions {
+  gap: .5rem;
+}
+
+.btn, .form-control, .form-select {
+  min-height: 2.75rem;
+}
+
+.btn {
+  overflow-wrap: anywhere;
+}
+
+.btn-outline-primary {
+  --outline-ink: var(--psc-accent);
+}
+
+.btn-outline-secondary {
+  --outline-ink: var(--psc-muted);
+}
+
+.btn-outline-danger {
+  --outline-ink: var(--psc-danger);
+}
+
+:is(.btn-outline-primary, .btn-outline-secondary, .btn-outline-danger) {
+  --bs-btn-color: var(--outline-ink);
+  --bs-btn-border-color: var(--outline-ink);
+  --bs-btn-hover-color: var(--psc-body);
+  --bs-btn-hover-bg: var(--outline-ink);
+  --bs-btn-hover-border-color: var(--outline-ink);
+  --bs-btn-active-color: var(--psc-body);
+  --bs-btn-active-bg: var(--outline-ink);
+  --bs-btn-active-border-color: var(--outline-ink);
+  transition: none;
+}
+
 .btn-theme {
   --bs-btn-color: var(--psc-accent);
   --bs-btn-border-color: var(--psc-border);
@@ -94,7 +180,6 @@ a:hover {
   --bs-btn-active-color: var(--psc-text);
   --bs-btn-active-bg: var(--psc-elevated);
   --bs-btn-active-border-color: var(--psc-accent);
-  min-height: 2.75rem;
   transition: none;
 }
 
@@ -108,7 +193,7 @@ main {
 }
 
 h1 {
-  font-size: clamp(2.5rem, 5vw, 4rem);
+  font-size: clamp(2rem, 4vw, 3rem);
   font-weight: 550;
   letter-spacing: -0.045em;
   line-height: 1.1;
@@ -122,6 +207,8 @@ h1 {
 }
 
 .card {
+  --bs-card-spacer-x: clamp(1rem, 2vw, 1.5rem);
+  --bs-card-spacer-y: var(--bs-card-spacer-x);
   --bs-card-bg: var(--psc-surface);
   --bs-card-border-color: var(--psc-border);
   --bs-card-border-radius: var(--psc-radius);
@@ -141,6 +228,10 @@ h1 {
 a:focus-visible,
 button:focus-visible,
 .form-control:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible,
+summary:focus-visible,
+[tabindex="-1"]:focus-visible,
 #power-mode .form-check-input:focus-visible,
 main:focus-visible {
   outline: 3px solid var(--psc-focus);
@@ -149,6 +240,7 @@ main:focus-visible {
 }
 
 .btn-primary {
+  transition: none;
   --bs-btn-color: var(--psc-body);
   --bs-btn-bg: var(--psc-accent);
   --bs-btn-border-color: var(--psc-accent);
@@ -158,7 +250,27 @@ main:focus-visible {
   --bs-btn-active-color: var(--psc-body);
   --bs-btn-active-bg: var(--psc-focus);
   --bs-btn-active-border-color: var(--psc-focus);
-  min-height: 2.75rem;
+  --bs-btn-disabled-color: var(--psc-body);
+  --bs-btn-disabled-bg: var(--psc-muted);
+  --bs-btn-disabled-border-color: var(--psc-muted);
+}
+
+/* Contain long confirmation names, including the off-screen accessible label. */
+form details, form details > summary {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+form details:has(> .delete-toggle, > .rename-toggle)[open] {
+  flex-basis: 100%;
+  background: var(--psc-elevated);
+  padding: .75rem;
+  border-radius: var(--psc-radius);
+}
+
+form details > p {
+  overflow-wrap: anywhere;
 }
 
 /* Until Cancel is bound, the open summary itself acts as Cancel. */
@@ -170,6 +282,23 @@ details:is(:not([open]), .enhanced) > :is(.delete-toggle, .rename-toggle) > span
 /* A smooth scroll to a field can outlive an asynchronous jump to recovery. */
 html:has(#workspace) {
   scroll-behavior: auto;
+}
+
+/* Fragment navigation must work even when the editor module never loads. */
+#workspace:disabled .sticky-top {
+  position: static;
+}
+
+#workspace label:not(.photo-row), .form-label {
+  font-weight: 550;
+}
+
+#workspace .card > h2 {
+  margin-bottom: 1rem;
+}
+
+#workspace :is(#folder, #choices) h3 {
+  color: var(--psc-accent);
 }
 
 /* Keep the selection reachable without trapping either column in a scroll pane. */
@@ -192,12 +321,15 @@ html:has(#workspace) {
   max-width: 100%;
 }
 @media (height > 480px) {
-  #workspace :is(a, button, input, select, summary, [tabindex]):not(.sticky-top *) {
+  #workspace :is(a, button, input, select, summary, #open, [tabindex]):not(.sticky-top *) {
     scroll-margin-top: calc(var(--workspace-bar, 0px) + 1rem);
   }
 }
-#workspace .btn {
-  overflow-wrap: anywhere;
+#workspace .sticky-top {
+  background: var(--psc-body);
+}
+#workspace :is(#notice, #hint):empty {
+  margin-bottom: 0;
 }
 @media (min-width: 992px) {
   .photo-grid {
@@ -222,7 +354,7 @@ html:has(#workspace) {
   min-height: 2.75rem;
 }
 #power-mode .form-check-input:not(:checked),
-.photo-row input[name="pick"]:enabled:not(:checked, :focus) {
+.photo-row input[name="pick"]:enabled:not(:checked) {
   border-color: var(--psc-muted);
 }
 #inspection {

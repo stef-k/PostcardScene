@@ -2,6 +2,7 @@
 
 import re
 
+import pytest
 from test_photo_recovery import (
     browser,
     draft,
@@ -27,6 +28,37 @@ from test_photo_recovery import (
     scheduled_host as scheduled_host,
 )
 from test_presentations import field, save, show, snapshot
+
+
+@pytest.mark.parametrize("anchor", ["playback", "browse", "scroll-away"])
+def test_delayed_editor_jump(page, journey, anchor):
+    url, _ = start(journey[1])
+    page.set_viewport_size({"width": 320, "height": 720})
+    held = []
+    page.route("**/photo-editor.js", held.append, times=1)
+    with page.expect_request("**/photo-editor.js"):
+        page.goto(url, wait_until="commit")
+    target = "#playback" if anchor == "scroll-away" else "#" + anchor
+    page.click(f'[href="{target}"]')
+    browser.expect(page.locator(target)).to_be_focused()
+    if anchor == "scroll-away":
+        page.mouse.wheel(0, -3000)
+        browser.expect(page.locator("h1")).to_be_in_viewport()
+    held.pop().continue_()
+    page.wait_for_selector("#workspace:enabled")
+    page.evaluate(
+        "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    )
+    if anchor == "scroll-away":
+        assert page.evaluate("scrollY") == 0
+        return
+    bar = page.locator(".sticky-top").bounding_box()
+    controls = [target + " h2"]
+    if anchor == "playback":
+        controls.extend(["#name", "#seconds"])
+    for selector in controls:
+        box = page.locator(selector).bounding_box()
+        assert bar["y"] + bar["height"] <= box["y"] < box["y"] + box["height"] <= 720
 
 
 def test_delayed_editor_on_active_copy(page, journey):
@@ -85,8 +117,17 @@ def test_editor_import_failure(page, journey):
     assert "Draft saved" not in status and "reload" in status
     assert page.is_disabled("#name") and page.is_disabled("#seconds")
     assert page.is_disabled("#preview") and page.is_disabled("#close")
+    page.click('[href="#playback"]')
+    browser.expect(page.locator("#playback h2")).to_be_in_viewport(ratio=1)
+    toolbar = page.locator(".sticky-top").bounding_box()
+    assert toolbar["y"] + toolbar["height"] <= page.locator("#name").bounding_box()["y"]
     page.reload()
     assert page.is_editable("#name") and page.is_enabled("#preview")
+    page.click('[href="#playback"]')
+    for width in (1280, 320):
+        page.set_viewport_size({"width": width, "height": 720})
+        browser.expect(page.locator("#playback h2")).to_be_in_viewport(ratio=1)
+        browser.expect(page.locator("#seconds")).to_be_in_viewport(ratio=1)
 
 
 def test_failed_add_then_remove(page, journey):
@@ -178,6 +219,9 @@ def test_delete_without_scripts(page, journey):
     browser.expect(target).to_have_attribute("aria-describedby", "deleted")
     browser.expect(target).to_be_in_viewport(ratio=1)
     browser.expect(plain.locator("#deleted")).to_be_in_viewport(ratio=1)
+    browser.expect(plain.locator("#deleted")).to_be_focused()
+    plain.keyboard.press("Tab")
+    browser.expect(target).to_be_focused()
 
 
 def cancel_delete(tab, panel, scripted):
@@ -187,6 +231,8 @@ def cancel_delete(tab, panel, scripted):
         browser.expect(summary).to_have_accessible_name(re.compile("^Delete "))
         summary.press(key)
         browser.expect(confirm).to_be_visible()
+        assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert "X" * 128 in panel.locator("p").inner_text()
         if scripted:
             tab.keyboard.press("Tab")
             browser.expect(panel.get_by_text("Cancel", exact=True)).to_be_focused()
@@ -240,11 +286,56 @@ def cancel_rename(tab, scripted):
         browser.expect(summary).to_be_focused()
 
 
+@pytest.mark.parametrize("scripted", [False, True])
+def test_rejected_rename(page, journey, scripted):
+    client, post, db, _, _, folder, _ = journey
+    active = save(post, draft(folder))
+    show(client, post, active)
+    identity = int(active.split("/")[-1])
+    original = snapshot(db, identity)
+    url, revision = start(post)
+    key = url.split("/")[-1]
+    post(action="rename", id=key, revision=revision, name="Original")
+    start(post)
+    tab = page.context.browser.new_context(
+        java_script_enabled=scripted, storage_state=page.context.storage_state()
+    ).new_page()
+    tab.goto(page.url + "presentations")
+    panel = tab.locator(f"form:has(#draft-{key}) details:has([value=rename])")
+    name = panel.locator("input")
+    panel.locator("summary").click()
+    submitted = "X" * 129
+    name.fill(submitted)
+    with tab.expect_response(lambda r: r.request.method == "POST") as response:
+        panel.locator("[value=rename]").click()
+    assert response.value.status == 409
+    browser.expect(name).to_be_focused(timeout=1500)
+    browser.expect(name).to_have_value(submitted)
+    browser.expect(name).to_have_accessible_description("Enter up to 128 characters.")
+    browser.expect(panel.get_by_text("Enter up to 128 characters.")).to_be_visible()
+    assert tab.locator("details[open]").count() == 1
+    assert 'value="Original"' in client.get(url).text
+    cancel = panel.locator("button[type=button]" if scripted else "summary")
+    cancel.click()
+    browser.expect(name).to_be_hidden()
+    panel.locator("summary").click()
+    browser.expect(name).to_have_value("Original" if scripted else submitted)
+    name.fill(submitted[:128])
+    panel.locator("[value=rename]").click()
+    browser.expect(tab.locator(f"#draft-{key}")).to_have_accessible_name(
+        re.compile("Resume " + submitted[:128])
+    )
+    assert snapshot(db, identity) == original
+    tab.context.close()
+
+
 def test_cancel_rename_and_deletion(page, journey):
     client, post, _, _, _, first, second = journey
     show(client, post, save(post, draft(first)))
-    target = save(post, draft(second)).split("/")[-1]
-    start(post)
+    name = "X" * 128
+    target = save(post, draft(second, name=name)).split("/")[-1]
+    url, revision = start(post)
+    post(action="rename", id=url.split("/")[-1], revision=revision, name=name)
     posts = []
     for scripted in (False, True):
         tab = page.context.browser.new_context(
@@ -268,3 +359,47 @@ def test_cancel_rename_and_deletion(page, journey):
             assert tab.input_value("#name") == "Unsaved"
             assert not posts
         tab.context.close()
+
+
+def test_browse_and_skip_in_resumed_draft(page, journey):
+    _, post, _, _, _, folder, _ = journey
+    for i in range(36):
+        (folder / f"{i}.jpg").touch()
+    url, _ = start(post)
+    page.goto(url)
+    page.select_option("#kind", "mounted_directory")
+    page.get_by_role("button", name="Browse folders").press("Enter")
+    browser.expect(page.locator("[data-root]")).to_be_focused()
+    assert page.input_value("#kind") == "mounted_directory"
+    assert not page.input_value("#path")
+    page.select_option("#kind", "local_directory")
+    page.fill("#path", str(folder))
+    page.press("#path", "Enter")
+    page.wait_for_selector("#list")
+    held = []
+    page.route("**/draft/*", held.append, times=1)
+    with page.expect_request("**/draft/*"):
+        page.click("#list")
+    assert page.is_disabled("[data-video-preview] form button")
+    held.pop().continue_()
+    page.check('[value="blue.png"]')
+    page.get_by_role("link", name="Skip to Videos").press("Enter")
+    browser.expect(page.locator("#videos")).to_be_focused()
+    page.keyboard.press("Tab")
+    browser.expect(page.locator("#video-name")).to_be_focused()
+    assert page.is_checked('[value="blue.png"]')
+    page.fill("#name", "Colors")
+    page.fill("#seconds", "17")
+    page.click("#close")
+    page.get_by_role("link", name="Resume Colors").click()
+    assert page.url.endswith(url) and page.input_value("#seconds") == "17"
+    assert page.locator("[data-photo]").get_attribute("data-photo") == "blue.png"
+    (folder / "blue.png").rename(folder / "away.png")
+    page.click("#preview")
+    browser.expect(page.locator("#retry")).to_be_visible()
+    assert page.is_disabled("#save")
+    (folder / "away.png").rename(folder / "blue.png")
+    page.click("#retry")
+    browser.expect(page.locator("#samples")).to_be_focused()
+    page.fill("#seconds", "18")
+    assert page.is_disabled("#save") and not page.locator("#samples").count()

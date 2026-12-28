@@ -12,7 +12,7 @@
   <option value="direct">This folder only</option>
   <option value="recursive">Include subfolders</option>
 </select>
-<button class="btn btn-theme" id="add-folder">Add folder</button>
+<button class="btn btn-primary" id="add-folder">Add folder</button>
 <h4 class="h6 mt-4">Subfolders</h4>
 {% for name in folders %}
 <button class="btn btn-theme d-block mb-1" data-browse="{{ crumbs[-1] / name }}">Open {{ name }}</button>
@@ -24,10 +24,11 @@
   <input class="form-control my-2" id="exact" required>
   <button class="btn btn-theme">Add photo</button>
 </form>
-<button class="btn btn-theme mt-2" id="list" aria-expanded="false" aria-controls="candidates">Browse photos</button>
+<button class="btn btn-primary mt-2" id="list" aria-expanded="false" aria-controls="candidates">Browse photos</button>
 <div id="candidates" hidden></div>
 {% include "video_preview.html" %}
 {% else %}
+<a class="btn btn-theme my-2" href="#videos">Skip to Videos</a>
 {% if partial %}<p>Partial list. Add unlisted photos by exact name.</p>{% endif %}
 {% for name in names %}
 <div class="photo-row">

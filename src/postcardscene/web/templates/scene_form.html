@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "composition_fields.html" import field, checkbox %}
+{% from "composition_fields.html" import field, checkbox with context %}
 {% block title %}{{ 'Edit' if scene_id else 'Add' }} Scene{% endblock %}
 {% block content %}
 <div class="row"><div class="col-lg-9 col-xl-8">
 <h1 class="mb-4">{{ 'Edit' if scene_id else 'Add' }} Scene</h1>
-<section class="card mb-4"><div class="card-body p-4">
+<section class="card mb-4"><div class="card-body">
   <p>Layout: <strong>single</strong>, with one Widget in region <strong>main</strong>.</p>
   {% if not form.widget_id.choices %}<p class="alert alert-warning" role="status">No Widget exists. <a href="{{ url_for('widgets.index') }}">Add a Widget</a> before saving.</p>{% endif %}
   <form method="post">
@@ -21,7 +21,7 @@
   </form>
 </div></section>
 {% if scene_id %}
-<section class="card border-danger"><div class="card-body p-4">
+<section class="card border-danger"><div class="card-body">
   <h2 class="h4">Delete Scene</h2>
   <p id="delete-warning">A Scene referenced by any Sequence cannot be deleted. Deletion preserves Widgets and Sources. Disable above to preserve configuration and references.</p>
   <form method="post" action="{{ url_for('scenes.delete', scene_id=scene_id) }}">

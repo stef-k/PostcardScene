@@ -179,6 +179,9 @@ def test_invalid_occurrence_preserves_complete_configuration(
     data.update({"name": "Must not save", f"occurrences-1-{field}": value})
     response = post(path, **data)
     assert 'aria-invalid="true"' in response.text
+    invalid = f"occurrences-1-{field}"
+    assert re.search(rf'<[^>]*autofocus[^>]*id="{invalid}"', response.text)
+    assert f'aria-describedby="{invalid}-error"' in response.text
     returned = draft_fields(response)
     returned.pop("csrf_token")
     data.pop("csrf_token")
