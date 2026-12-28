@@ -1,3 +1,15 @@
+export function ask(question, action) {
+  const dialog = document.getElementById("decision");
+  dialog.querySelector("p").textContent = question;
+  dialog.querySelector('[value="accept"]').textContent = action;
+  dialog.returnValue = "";
+  return new Promise((resolve) => {
+    dialog.onclose = () => resolve(dialog.returnValue === "accept");
+    dialog.showModal();
+    dialog.querySelector('[value="cancel"]').focus();
+  });
+}
+
 export function autosave(state, editor, notify, refresh, blocked) {
   const el = (id) => document.getElementById(id);
   let timer,
@@ -168,7 +180,10 @@ export function autosave(state, editor, notify, refresh, blocked) {
     ["deleteDraft", "delete"],
   ])
     $(id).onclick = async () => {
-      if (action === "delete" && !confirm("Permanently delete this draft?"))
+      if (
+        action === "delete" &&
+        !(await ask("Permanently delete this draft?", "Delete draft"))
+      )
         return;
       if (!(await flush())) return;
       editor.disabled = true;

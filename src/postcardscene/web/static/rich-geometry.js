@@ -237,6 +237,7 @@ export function geometry({ get, commit, select, draw, notify, released }) {
         );
         if (dir < 0 || l.widget?.kind === "web_view") return;
         e.preventDefault();
+        if (dirty || drag) return;
         if (i !== index) select(i);
         else change(dir % 2, dir < 2 ? -100 : 100);
       };

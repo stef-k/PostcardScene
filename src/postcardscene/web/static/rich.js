@@ -1,6 +1,6 @@
 import { preview } from "./rich-preview.js";
 import { geometry } from "./rich-geometry.js";
-import { autosave } from "./rich-save.js";
+import { ask, autosave } from "./rich-save.js";
 const $ = (id) => document.getElementById(id);
 const editor = $("editor"),
   state = JSON.parse(editor.dataset.state),
@@ -231,8 +231,8 @@ $("include").onclick = () => {
   delete state.pending[key];
   change({ [key]: "include" });
 };
-$("removeScene").onclick = () => {
-  if (!confirm("Remove this occurrence?")) return;
+$("removeScene").onclick = async () => {
+  if (!(await ask("Remove this occurrence?", "Remove Scene"))) return;
   const key = item().key,
     decision = state.pending[key] ? { [key]: "remove" } : {};
   delete state.pending[key];
@@ -332,7 +332,7 @@ $("applyPreset").onclick = () => {
 state.widgets.forEach((w, i) =>
   $("kind").add(new Option("Copy · " + w.name, String(i))),
 );
-function replace() {
+async function replace() {
   const value = $("kind").value;
   if (!value) return;
   const copied = state.widgets[value],
@@ -344,9 +344,10 @@ function replace() {
       scene().transition !== "cut")
   ) {
     if (
-      !confirm(
+      !(await ask(
         "Web pages need their own full-screen Scene. Add this page as a separate Scene?",
-      ) ||
+        "Add separate Scene",
+      )) ||
       !insert()
     )
       return;
@@ -436,12 +437,13 @@ for (const id of [
     draw();
   };
 }
-$("source").onchange = () => {
+$("source").onchange = async () => {
   if (
     widget().picks &&
-    !confirm(
+    !(await ask(
       "Change Source and replace the selected photos with the whole new folder?",
-    )
+      "Change Source",
+    ))
   ) {
     $("source").value = widget().source;
     return;
@@ -450,17 +452,27 @@ $("source").onchange = () => {
   widget().picks = null;
   change();
 };
-$("whole").onclick = () => {
-  if (!widget().picks || confirm("Replace picks with the whole folder?")) {
+$("whole").onclick = async () => {
+  if (
+    !widget().picks ||
+    (await ask("Replace picks with the whole folder?", "Use whole folder"))
+  ) {
     widget().picks = null;
     change();
   }
 };
-$("pick").onclick = async () => {
+$("pick").onclick = () => pick(null);
+async function pick(folder) {
   if (!(await save.flush())) return;
   const source = widget().source,
     current = ++ticket;
-  const data = await save.request("picker", { source, index });
+  let data;
+  try {
+    data = await save.request("picker", { source, index, folder });
+  } catch (error) {
+    if (current === ticket) notify(error.message);
+    return;
+  }
   if (current !== ticket || widget().source !== source) return;
   const nodes = data.names.map((name) => {
     const label = document.createElement("label"),
@@ -484,11 +496,29 @@ $("pick").onclick = async () => {
     label.append(check, " " + name);
     return label;
   });
+  const nav = document.createElement("nav");
+  nav.setAttribute("aria-label", "Source folders");
+  const location = document.createElement("p");
+  location.tabIndex = -1;
+  location.textContent = folder || "Source folder";
+  function link(label, path) {
+    const b = document.createElement("button");
+    b.className = "btn btn-theme d-block mb-1";
+    b.textContent = label;
+    b.onclick = () => pick(path);
+    nav.append(b);
+  }
+  if (folder) link("Up", folder.split("/").slice(0, -1).join("/") || null);
+  for (const name of data.folders || [])
+    link("Open " + name, folder ? folder + "/" + name : name);
   $("picks").replaceChildren(
+    location,
+    nav,
     ...nodes,
     data.partial ? "Partial results" : nodes.length ? "" : "No photos found",
   );
-};
+  location.focus();
+}
 $("newSource").onclick = async (e) => {
   e.preventDefault();
   if (!(await save.flush())) return;

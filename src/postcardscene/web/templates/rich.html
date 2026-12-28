@@ -61,6 +61,13 @@
 <button class="btn btn-primary" id="review">Review</button>
 <section hidden id="confirmSave"><p></p><ol></ol><button id="save">Save inactive</button></section>
 </fieldset>
+<dialog id="decision" aria-labelledby="question">
+<form method="dialog">
+  <p id="question"></p>
+  <button class="btn btn-theme" value="cancel" autofocus>Cancel</button>
+  <button class="btn btn-primary" value="accept"></button>
+</form>
+</dialog>
 <script src="{{ url_for('static',filename='scene-layout.js') }}"></script>
 <script type="module" src="{{ url_for('static',filename='rich.js') }}"></script>
 {% endblock %}

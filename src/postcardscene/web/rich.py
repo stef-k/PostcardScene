@@ -111,10 +111,12 @@ def change(key):
         raise ValueError("Missing draft revision.")
     action = body.get("action")
     if action in ("sample", "picker", "video"):
+        if action == "picker":
+            body.setdefault("folder", None)
         rich.fields(
             body,
             "action revision index"
-            + {"sample": "", "picker": " source", "video": " position"}[action],
+            + {"sample": "", "picker": " source folder", "video": " position"}[action],
         )
         return sample(book, key, body)
     if action in ("review", "delete", "save"):
@@ -214,7 +216,16 @@ def sample(book, key, body):
     if body["action"] == "video":
         return authorize() or _request(choice, key, rich_context=context)
     if body["action"] == "picker":
-        reply = photos("list_photos", folder.path, kind=folder.kind, deadline=deadline)
+        reply = photos(
+            "list_photos",
+            folder.path,
+            folder.recursive,
+            body["folder"],
+            kind=folder.kind,
+            deadline=deadline,
+        )
+        if "error" in reply:
+            raise ValueError("Cannot list this folder. Check the Source and retry.")
     else:
         reply = dict(layers=rich_review.probe(scene, plan, deadline))
     with book.database.transaction() as session:

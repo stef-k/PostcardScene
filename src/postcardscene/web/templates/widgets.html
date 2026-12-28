@@ -14,7 +14,13 @@
   <h2 id="widget-{{ widget.id }}" class="h4 text-break">{{ widget.name }}</h2>
   <p>{{ widget.kind }} · {{ 'Enabled' if widget.enabled else 'Disabled' }}</p>
   <p class="text-break">Source: {{ widget.source }}</p>
-  {% if widget.kind not in kinds %}<a href="{{ url_for('presentations.index') }}">Edit a copy in Presentations</a>{% else %}
+  {% if widget.kind not in kinds %}<a href="{{ url_for('presentations.index') }}">Edit a copy in Presentations</a>
+  <p id="delete-warning-{{ widget.id }}">Deletion preserves Sources and media and is blocked while referenced by a Scene.</p>
+  <form method="post" action="{{ url_for('widgets.delete', widget_id=widget.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-outline-danger" aria-label="Delete {{ widget.name }}" aria-describedby="delete-warning-{{ widget.id }}">Delete Widget</button>
+  </form>
+  {% else %}
   <a class="btn btn-outline-primary" href="{{ url_for('widgets.edit', widget_id=widget.id) }}" aria-label="Edit {{ widget.name }}">Edit</a>{% endif %}
 </div></section></div>
 {% else %}<p>No Widgets configured. Add a Source first, then choose a Widget kind above.</p>{% endfor %}

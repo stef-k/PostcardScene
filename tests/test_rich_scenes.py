@@ -396,13 +396,15 @@ def test_strip_redistributes_only_decoded_oriented_cells(
         first = rich.insert_scene(
             session, scene, rich.resolve_sources(session, [scene])
         )
+        strip["widget"].update(kind="portrait_image_pair", picks=["b.jpg", "c.jpg"])
+        pair = rich.insert_scene(session, scene, rich.resolve_sources(session, [scene]))
         scene.update(name="Text", layers=[panel("Text only")])
         second = rich.insert_scene(session, scene, {})
         seq = d.create_sequence(
             session,
             name="Test",
             mode="ordered",
-            memberships=[(first, None), (second, None)],
+            memberships=[(first, None), (second, None), (pair, None)],
         )
         proof, _ = rich_review.activation(book, session, seq.id)
         key = seq.id
@@ -411,8 +413,11 @@ def test_strip_redistributes_only_decoded_oriented_cells(
         (root / name).rename(root / (name + ".missing"))
     with pytest.raises(ValueError, match="Layer 1"):
         rich_review.activate(book, key, proof)
-    for name in ("b.jpg", "c.jpg"):
-        (root / (name + ".missing")).rename(root / name)
+    (root / "b.jpg.missing").rename(root / "b.jpg")
+    # The strip now has a survivor, but the later pair still needs both cells.
+    with pytest.raises(ValueError, match="Layer 1"):
+        rich_review.activate(book, key, proof)
+    (root / "c.jpg.missing").rename(root / "c.jpg")
     rich_review.activate(book, key, proof)
     state = machine_at(db, policy, surfaces, [0.0])
     assert action(state, "next") == Outcome.OK

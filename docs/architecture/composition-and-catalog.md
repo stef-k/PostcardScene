@@ -108,8 +108,10 @@ Migration `0015_photo_picks` defaults existing and new Widgets to
 The Widget supplies Source identity. Catalog deletion has no effect on picks.
 An empty explicit set selects nothing.
 
-Allow up to 768 unique canonical direct-child image names, each at most
-255 UTF-8 bytes. Preserve case and Unicode. Exclude CR and LF because browser
+Allow up to 768 unique canonical image paths. Quick photo groups use
+direct children. Rich still Widgets may also pick Source-relative paths
+up to 16 directories deep when the Source includes subfolders. Bound each
+component to 255 UTF-8 bytes. Preserve case and Unicode. Exclude CR and LF because browser
 forms normalize line breaks. Reject Source kind, path or recursion changes
 while referenced by an explicit Widget. Reject reassigning that Widget or
 converting it to another media type. Name and enable changes retain picks.

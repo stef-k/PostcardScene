@@ -81,7 +81,7 @@ class PhotoAuthorityError(DomainError):
     """An edit would redirect exact photo identities."""
 
 
-def set_photo_picks(session, widget_id, paths):
+def set_photo_picks(session, widget_id, paths, *, recursive=False):
     """Replace exact membership. Even zero rows retain explicit mode."""
     widget = get_widget(session, widget_id)
     if (
@@ -89,13 +89,16 @@ def set_photo_picks(session, widget_id, paths):
         or not widget.source_id
     ):
         raise DomainError("Choose an image Widget with a Source.")
-    if get_source(session, widget.source_id).kind not in (
+    source = get_source(session, widget.source_id)
+    if source.kind not in (
         "local_directory",
         "mounted_directory",
     ):
         raise DomainError("Choose a filesystem folder.")
     try:
-        paths = validate_picks(paths)
+        paths = validate_picks(
+            paths, recursive=recursive and source.configuration.get("recursive") is True
+        )
     except ValueError as error:
         raise DomainError(str(error)) from error
     _guard_dependency(session, Widget, widget_id)

@@ -132,6 +132,9 @@ saved folder and **Cover**. Select the top slot, choose **Text panel**
 and enter the caption. **Add Source** saves a separate folder or website
 that remains available if you discard the draft.
 
+- Use **Choose photos** to pick individual files. If the Source includes
+  subfolders, open a folder and use **Up** to return. Your picks stay
+  selected as you browse. **Use whole folder** clears them after confirmation.
 - Use **Arrange** to drag a box or resize it by a corner. **Snap** helps
   align nearby edges. For exact placement, enter X, Y, Width and Height
   as percentages and choose **Apply**. **Cancel** restores the last box.
@@ -163,6 +166,10 @@ empty slots left by disabled or incompatible content. Originals remain
 unchanged. To change the selected show's folder, create a separate Source
 or select another show or Idle first. If you disable a selected rich show,
 switch away, enable it in Advanced and review it again in Presentations.
+
+Deleting an inactive show preserves its Scenes, Widgets and Sources.
+In **Advanced**, delete any unwanted Scenes first, then their Widgets.
+You can remove the Source once no Widget uses it. Original files stay in place.
 
 ## Mix photos, video and web pages
 

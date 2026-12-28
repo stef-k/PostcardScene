@@ -141,7 +141,7 @@ def validate_content(widget, complete):
         else:
             validate_web_configuration(kind, config)
     if widget["picks"] is not None:
-        if kind not in STILLS or not validate_picks(widget["picks"]):
+        if kind not in STILLS or not validate_picks(widget["picks"], recursive=True):
             raise ValueError("Choose photos or explicitly use the entire folder.")
 
 
@@ -259,6 +259,8 @@ def resolve_sources(session, scenes):
                 )
             if source.kind == "web_url":
                 validate_web_source(source.kind, source.configuration)
+            elif widget["picks"] and source.configuration.get("recursive") is not True:
+                validate_picks(widget["picks"])
     return sources
 
 
@@ -291,7 +293,7 @@ def insert_scene(session, scene, sources):
             configuration=spec["configuration"],
         )
         if spec["picks"] is not None:
-            d.set_photo_picks(session, widget.id, spec["picks"])
+            d.set_photo_picks(session, widget.id, spec["picks"], recursive=True)
         x, y, w, h = layer["box"]
         session.add(
             d.ScenePlacement(
