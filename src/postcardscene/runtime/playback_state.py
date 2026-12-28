@@ -393,9 +393,11 @@ class PlaybackState:
             )
 
         if content.video_removed and self.current and self.current.layers:
-            self.current = self.current.surviving(
+            original = self.current
+            self.current = original.surviving(
                 [layer for layer in self.current.layers if layer.kind != "video"]
             )
+            self.planner.drop_video(original, self.current)
             self.remaining = self.nonvideo
             if self.static:
                 self.static.exposure.video((), False)

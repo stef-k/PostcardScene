@@ -129,7 +129,9 @@ VIDEO_CONTROLLER = """
     }, {once: true});
     window.postcardVideo = command;
 """
-_SCRIPT = VIDEO_CONTROLLER + """    const readyToPublish = () => !retired && !wantsPlay && frames > 0
+_SCRIPT = (
+    VIDEO_CONTROLLER
+    + """    const readyToPublish = () => !retired && !wantsPlay && frames > 0
         && video.isConnected && video.paused && video.muted
         && !video.ended && !video.seeking && !video.error && video.readyState >= 2;
     /* PUBLICATION */
@@ -138,6 +140,7 @@ _SCRIPT = VIDEO_CONTROLLER + """    const readyToPublish = () => !retired && !wa
     video.src = 'media';
 })();
 """
+)
 
 
 def _hash(content):

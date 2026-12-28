@@ -49,7 +49,7 @@
 <a id="newSource" href="{{ url_for('sources.edit') }}" data-web="{{ url_for('sources.new_web') }}">Add Source</a>
 <div id="photos"><button id="pick">Choose photos</button><button id="whole">Use whole folder</button><p id="chosen"></p><div id="picks"></div></div></div>
 <label id="bodyLabel">Literal text<textarea id="body" rows="4"></textarea></label>
-<div class="tools" id="audio"><label><input type="checkbox" id="sound"> HDMI audio</label><label>Volume<input type="number" min="0" max="100" id="volume"></label><button id="video">Play sample muted</button></div>
+<div class="tools" id="audio"><label><input type="checkbox" id="sound"> HDMI audio</label><label>Volume<input type="number" min="0" max="100" id="volume"></label><button id="video">Play sample muted</button><button id="stopVideo" hidden>Stop sample</button></div>
 <label id="fitLabel">Fit<select id="fit"><option value="contain">Contain</option><option value="cover">Cover</option></select></label>
 <label id="alpha">Opacity (%)<input type="number" id="opacity" min="10" max="100"></label>
 </div>
@@ -59,7 +59,7 @@
 <div class="tools" id="align"></div></fieldset>
 </section></div></fieldset>
 <button class="btn btn-primary" id="review">Review</button>
-<section hidden id="confirmSave"><p></p><button id="save">Save inactive</button></section>
+<section hidden id="confirmSave"><p></p><ol></ol><button id="save">Save inactive</button></section>
 </fieldset>
 <script src="{{ url_for('static',filename='scene-layout.js') }}"></script>
 <script type="module" src="{{ url_for('static',filename='rich.js') }}"></script>

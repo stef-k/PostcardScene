@@ -43,7 +43,7 @@ class DisplayStep:
             layers=tuple(layers),
             kind="video" if video else "rich",
             media=video.media if video else (),
-            widget_id=video.widget_id if video else self.widget_id,
+            widget_id=video.widget_id if video else layers[0].widget_id,
         )
 
 
@@ -175,7 +175,13 @@ class DisplayPlanner:
             self._append(result.step)
         else:
             self._cursor = result.replay_index
+            self._history[self._cursor] = result.step
         return True
+
+    def drop_video(self, original, remaining):
+        """Keep a retired video out of this visit's future replays."""
+        if self._history and self._history[self._cursor] == original:
+            self._history[self._cursor] = remaining
 
     def _append(self, step):
         self._history.append(step)
@@ -315,7 +321,7 @@ class DisplayPlanner:
         if step.kind == "portrait_image_pair":
             # Draw as though first were consumed; commit consumption only after
             # grouping. A rejected lookahead remains owned by this Widget.
-            lookahead = self._candidate(step, stream, first)
+            lookahead = self._candidate(step, stream, (first,))
             if lookahead is not None and lookahead.identity == first.identity:
                 lookahead = None
             frame, consumed = build_image_frame(step.kind, "contain", first, lookahead)
@@ -324,17 +330,12 @@ class DisplayPlanner:
                 stream.pending = lookahead.identity
         if step.kind == "photo_strip":
             for _ in range(2):
-                stream.consume(selected[-1])
-                candidate = self._candidate(step, stream, selected[-1])
+                candidate = self._candidate(step, stream, selected)
                 if candidate is None or candidate.identity in {
                     item.identity for item in selected
                 }:
-                    return replace(
-                        step, media=tuple(item.identity for item in selected)
-                    )
+                    break
                 selected = (*selected, candidate)
-            stream.consume(selected[-1])
-            return replace(step, media=tuple(item.identity for item in selected))
         for candidate in selected:
             stream.consume(candidate)
         return DisplayStep(
@@ -346,12 +347,12 @@ class DisplayPlanner:
             tuple(c.identity for c in selected),
         )
 
-    def _candidate(self, step, stream, first=None):
+    def _candidate(self, step, stream, preceding=()):
         recent = tuple(stream.recent)
         after = stream.after
-        if first is not None:
-            after = first.identity
-            recent = (*recent, first.identity)[-32:]
+        for item in preceding:
+            after = item.identity
+            recent = (*recent, after)[-32:]
         shuffled = self._epoch[1] == "shuffle"
         fraction = self.rng.random() if shuffled else None
         return select_candidate(
@@ -361,7 +362,7 @@ class DisplayPlanner:
             after=after,
             recent=recent,
             random_fraction=fraction,
-            wrap_ordered=first is None,
+            wrap_ordered=not preceding,
         )
 
     def _valid_history(self, step):

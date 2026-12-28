@@ -305,3 +305,30 @@ def test_seek_discovering_eof_retires_playback_without_claiming_success(
     observed = playback_client.read_status()
     assert observed.code == "unavailable" and observed.instance is None
     assert worker.control_snapshot()[1] is None
+
+
+def test_observed_occurrence_and_layer_repairs(sources_ui, player):
+    _, client, _, _, _ = sources_ui
+    owner, _ = player
+    owner.status = PlaybackStatus(
+        state="playing",
+        kind="rich",
+        sequence_instance="a" * 64,
+        sequence_id=2,
+        membership_id=2**63 - 1,
+        layers=(
+            ("photo_strip", "partial"),
+            ("video", "unavailable"),
+            ("image", "covered"),
+            ("text_panel", "truncated"),
+        ),
+        observed_ns=monotonic_ns(),
+    )
+    observed = playback_client.read_status()
+    assert observed.layers == owner.status.layers
+    page = client.get("/").text
+    assert f"Observed occurrence {owner.status.membership_id}" in page
+    assert (
+        "missing cells" in page and "text shortened" in page and "Source health" in page
+    )
+    assert owner.status.sequence_instance not in page

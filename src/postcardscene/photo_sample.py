@@ -63,8 +63,8 @@ class ReadBudget:
         self.mounts = mounts
 
     def accept(self, action):
-        if self.actions is None and action == "rich":
-            self.actions = ("rich",)
+        if self.actions is None and action in ("rich", "rich_check"):
+            self.actions = (action,)
             return
         if self.actions is None and action == "group":
             self.actions = ("group",)
@@ -133,10 +133,12 @@ def _read_image(folder, candidate):
                 width, height = original.size
                 if Image.Image.getexif(original).get(274) in (5, 6, 7, 8):
                     width, height = height, width
-                if folder.budget.actions == ("rich",) and (
+                if folder.budget.actions in (("rich",), ("rich_check",)) and (
                     size > 32 << 20 or width * height > 24000000
                 ):
                     raise SampleLimit
+                if folder.budget.actions == ("rich_check",):
+                    return dict(verified=True, width=width, height=height)
                 original.thumbnail((320, 320))
                 photo = ImageOps.exif_transpose(original).convert("RGBA")
                 result = Image.new("RGB", photo.size)
@@ -423,7 +425,7 @@ class Folder:
         return _decode(self, candidates[0]) or {"error": "unsupported"}
 
     def dispatch(self, fd, action, candidates):
-        if action == "rich":
+        if action in ("rich", "rich_check"):
             return self.rich_sample(candidates)
         if action == "group":
             return self.group(fd, candidates)

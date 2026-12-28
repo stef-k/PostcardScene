@@ -1,5 +1,6 @@
 """Bounded representative catalog choices and fresh reviewed activation."""
 
+from contextlib import closing
 from time import monotonic
 
 from sqlalchemy import select
@@ -9,7 +10,7 @@ from postcardscene import rich_scenes as rich
 from postcardscene.catalog import MediaCatalogState, MediaItem
 from postcardscene.guided_photos import _matches, _sign
 from postcardscene.image_selection import _eligible_images
-from postcardscene.photo_client import photos
+from postcardscene.photo_client import PhotoClient, photos
 from postcardscene.photo_groups import approved_folder, ready
 from postcardscene.saved_configuration import saved_baseline
 from postcardscene.settings import select_sequence
@@ -83,7 +84,8 @@ def plan(book, session, scene):
     return result
 
 
-def probe(scene, planned, deadline, *, activation=False):
+def probe(scene, planned, deadline, *, client=None):
+    activation = client is not None
     results = []
     for i, entry in enumerate(planned):
         samples = []
@@ -97,17 +99,18 @@ def probe(scene, planned, deadline, *, activation=False):
                 reason = "Video placeholder · Play sample on request"
                 continue
             reply = photos(
-                "rich",
+                "rich_check" if activation else "rich",
                 folder.path,
                 folder.recursive,
                 [(name, size, mtime)],
                 kind=folder.kind,
                 deadline=deadline,
+                client=client,
             )
             if (
                 reply.get("video")
                 if kind == "video"
-                else reply.get("photo")
+                else reply.get("verified" if activation else "photo")
                 and (reply.get("width"), reply.get("height")) == (width, height)
             ):
                 samples.append(reply)
@@ -156,8 +159,9 @@ def activate(book, key, supplied):
         proof, plans = activation(book, session, key)
     if not _matches(proof, supplied):
         raise ValueError("Show or selection changed. Review again.")
-    for scene, planned in plans:
-        probe(scene, planned, end, activation=True)
+    with closing(PhotoClient()) as client:
+        for scene, planned in plans:
+            probe(scene, planned, end, client=client)
     with book.database.transaction(write=True, nowait=True) as session:
         if activation(book, session, key)[0] != proof or monotonic() >= end:
             raise ValueError("Review changed or timed out. Check Sources and retry.")

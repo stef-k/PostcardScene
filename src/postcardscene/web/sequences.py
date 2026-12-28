@@ -94,7 +94,7 @@ def sequence_data(session, sequence):
                 if scene
                 else f"Scene {row.scene_id} · Unavailable",
                 layout=scene.layout if scene else "Unavailable",
-                rich=scene is not None and scene.execution=="rich",
+                rich=scene is not None and scene.execution == "rich",
                 enabled=scene.enabled if scene else False,
                 readable=scene is not None and readable_scene(scene),
             )
@@ -112,15 +112,15 @@ def index():
         rows = [sequence_data(session, row) for row in sequences]
         active = read_playback_settings(session).active_sequence_id
         labels = descriptions(session, sequences, active)
-        book=drafts()
+        book = drafts()
         for row in rows:
             if any(item["rich"] for item in row["occurrences"]):
                 try:
-                    row["proof"]=guided.advanced_edit_proof(book,session,row["id"])
-                    if row["id"]!=active:
-                        row["delete"]=guided.review_deletion(book,session,row["id"])
+                    row["proof"] = guided.advanced_edit_proof(book, session, row["id"])
+                    if row["id"] != active:
+                        row["delete"] = guided.review_deletion(book, session, row["id"])
                 except guided.Conflict:
-                    row["damaged"]=True
+                    row["damaged"] = True
     return render_template(
         "sequences.html", labels=labels, sequences=rows, active=active
     )
@@ -219,7 +219,12 @@ def configure_choices(session, form):
     singles = {}
     tokens = {}
     for row in scenes:
-        if row.execution!="legacy" or row.layout != "single" or not readable_scene(row) or row.id <= 0:
+        if (
+            row.execution != "legacy"
+            or row.layout != "single"
+            or not readable_scene(row)
+            or row.id <= 0
+        ):
             continue
         try:
             token = guided.scene_choice(book, session, row.id)
@@ -391,20 +396,34 @@ def edit(sequence_id=None):
 def delete(sequence_id):
     return delete_response(sequence_id, "sequences.index")
 
+
 @sequences.post("/<int:sequence_id>/availability")
 @login_required
 def availability(sequence_id):
-    book=drafts()
+    book = drafts()
     try:
         with database().transaction(write=True) as session:
-            guided.check_advanced_edit(book,session,sequence_id,request.form.get("proof"))
-            row=existing_sequence(session,sequence_id)
-            if not d.rich_sequence(session,sequence_id):
+            guided.check_advanced_edit(
+                book, session, sequence_id, request.form.get("proof")
+            )
+            row = existing_sequence(session, sequence_id)
+            if not d.rich_sequence(session, sequence_id):
                 abort(409)
-            members=d.list_sequence_memberships(session,sequence_id)
-            d.update_sequence(session,sequence_id,name=row.name,mode=row.mode,enabled=not row.enabled,memberships=[(m.scene_id,m.duration_override_seconds) for m in members])
+            members = d.list_sequence_memberships(session, sequence_id)
+            d.update_sequence(
+                session,
+                sequence_id,
+                name=row.name,
+                mode=row.mode,
+                enabled=not row.enabled,
+                memberships=[
+                    (m.scene_id, m.duration_override_seconds) for m in members
+                ],
+            )
     except d.DomainError as exc:
-        flash(str(exc),"warning")
+        flash(str(exc), "warning")
     else:
-        flash("Availability saved. Use Presentations to review Show on frame.","success")
+        flash(
+            "Availability saved. Use Presentations to review Show on frame.", "success"
+        )
     return redirect(url_for(".index"))

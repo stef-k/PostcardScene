@@ -4,7 +4,7 @@ import hashlib
 import json
 from time import time_ns
 
-from sqlalchemy import select,func
+from sqlalchemy import func, select
 
 from postcardscene import domain as d
 from postcardscene import rich_scenes as rich
@@ -50,11 +50,13 @@ def copy_scene(session, row):
     ) != d.SCENE_LAYOUTS.get(row.layout):
         raise ValueError("Repair this Scene in Advanced first.")
     layers = []
-    video_seen=False
+    video_seen = False
     for box, p in zip(rich.PRESETS[row.layout], placements, strict=True):
         widget = d.get_widget(session, p.widget_id)
         layer = empty(box)
-        if widget.enabled and not (widget.kind=="web_view" and row.layout!="single"):
+        if widget.enabled and not (
+            widget.kind == "web_view" and row.layout != "single"
+        ):
             spec = rich.copy_widget(session, widget)
             layer.update(
                 widget=spec,
@@ -64,10 +66,10 @@ def copy_scene(session, row):
             )
             try:
                 rich.validate_layer(layer, True)
-                if widget.kind=="video":
+                if widget.kind == "video":
                     if video_seen:
                         raise ValueError("Only one video is supported.")
-                    video_seen=True
+                    video_seen = True
             except ValueError:
                 layer = empty(box)
         layers.append(layer)
@@ -97,10 +99,14 @@ def baseline(session, original):
 def create(book, kind, key, *, instance=None):
     with book.writer() as (session, owner, _):
         if kind is not None:
-            if kind not in ("sequence","scene") or not rich.number(key,1,2**63-1):
+            if kind not in ("sequence", "scene") or not rich.number(key, 1, 2**63 - 1):
                 raise ValueError("Choose a saved show or Scene.")
-            original_row=d.get_sequence(session,key) if kind=="sequence" else d.get_scene(session,key)
-            if instance!=original_row.instance:
+            original_row = (
+                d.get_sequence(session, key)
+                if kind == "sequence"
+                else d.get_scene(session, key)
+            )
+            if instance != original_row.instance:
                 raise ValueError("Original changed. Choose it again.")
         original = None
         name = "New show"
@@ -129,7 +135,9 @@ def create(book, kind, key, *, instance=None):
             if row.execution == "legacy" and row.layout != "single":
                 pending[str(i)] = "Previously skipped"
             if not row.enabled:
-                pending[str(i)] = ("Previously skipped · " if str(i) in pending else "")+"Disabled Scene · remove and add a replacement"
+                pending[str(i)] = (
+                    "Previously skipped · " if str(i) in pending else ""
+                ) + "Disabled Scene · remove and add a replacement"
             scenes.append(dict(key=str(i), scene=scene))
         if not scenes:
             scenes = [dict(key="0", scene=blank())]
@@ -169,7 +177,7 @@ def validate(show, complete=False):
             raise ValueError("Invalid occurrence.")
         keys.add(key)
         try:
-            rich.validate_scene(item["scene"],complete=complete)
+            rich.validate_scene(item["scene"], complete=complete)
         except ValueError as error:
             raise ValueError(f"Scene {len(keys)} · {error}") from None
         for layer in item["scene"]["layers"]:
@@ -202,8 +210,8 @@ def read(book, session, key, revision=None):
             PhotoDraft.owner == book.owner(session),
             PhotoDraft.kind == "rich",
             PhotoDraft.id == key,
-            func.length(PhotoDraft.payload)<=LIMIT,
-            func.typeof(PhotoDraft.payload)=="blob",
+            func.length(PhotoDraft.payload) <= LIMIT,
+            func.typeof(PhotoDraft.payload) == "blob",
         )
     )
     if not row or revision is not None and row.revision != revision:
@@ -255,7 +263,7 @@ def review(book, session, row, data):
         for layer in scene["layers"]:
             source = sources.get(layer["widget"]["source"])
             if source and source.kind != "web_url":
-                if len(approved_folder(session, source.id, book.policy).path)>4096:
+                if len(approved_folder(session, source.id, book.policy).path) > 4096:
                     raise ValueError("Choose a Source path of up to 4096 characters.")
                 if not ready(session.get(MediaCatalogState, source.id)):
                     refresh.add(source.id)

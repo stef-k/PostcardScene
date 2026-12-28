@@ -8,6 +8,7 @@ const notify = (message) => ($("status").textContent = message);
 const query = new URLSearchParams(location.search);
 let index = Number(query.get("scene")) || 0,
   pos = Number(query.get("layer")) || 0;
+if (location.search) history.replaceState(null, "", location.pathname);
 if (!show.scenes[index]) index = 0;
 const item = () => show.scenes[index],
   scene = () => item().scene,
@@ -18,8 +19,7 @@ if (!layer()) pos = 0;
 let samples = [],
   ticket = 0,
   trial = null,
-  video = null,
-  proof;
+  video = null;
 const geometryTools = geometry({
   get: () => ({ layer: layer(), index: pos, layers: layers() }),
   select,
@@ -52,6 +52,7 @@ function button(text, active, action) {
 }
 function stop() {
   ticket++;
+  $("stopVideo").hidden = true;
   if (video) {
     video.pause();
     video.removeAttribute("src");
@@ -260,7 +261,10 @@ function insert() {
   }
   const s = structuredClone(state.blank);
   s.name = "Scene " + (show.scenes.length + 1);
-  show.scenes.splice(++index, 0, { key: crypto.getRandomValues(new Uint32Array(4)).join("-"), scene: s });
+  show.scenes.splice(++index, 0, {
+    key: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+    scene: s,
+  });
   pos = 0;
   return true;
 }
@@ -339,6 +343,7 @@ function previewPreset() {
     return notify("Remove extra Widgets before applying this layout.");
   if (used.some((l) => l.widget.kind === "web_view") && preset !== "single")
     return notify("Web pages need their own full-screen Scene.");
+  stop();
   trial = {
     layout: ["panel", "strip"].includes(preset) ? "custom" : preset,
     layers: boxes.map((box, i) => {
@@ -348,11 +353,17 @@ function previewPreset() {
     }),
   };
   $("applyPreset").hidden = $("cancelPreset").hidden = false;
+  for (const node of editor.querySelectorAll("button,input,textarea,select,a"))
+    node.inert = !["applyPreset", "cancelPreset", "target"].includes(node.id);
+  $("applyPreset").focus();
   draw();
 }
 $("tryPreset").onclick = previewPreset;
 function endTrial() {
   trial = null;
+  for (const node of editor.querySelectorAll("[inert]")) node.inert = false;
+  $("tryPreset").focus();
+  queueMicrotask(save.flush);
   $("applyPreset").hidden = $("cancelPreset").hidden = true;
   draw();
 }
@@ -385,6 +396,18 @@ function replace() {
     )
       return;
   }
+  const others = layers()
+    .filter((l) => l !== layer())
+    .map((l) => l.widget?.kind);
+  if (kind === "video" && others.includes(kind))
+    return notify(
+      "Only one video per Scene. Replace or remove the other video.",
+    );
+  const stills = { image: 1, portrait_image_pair: 2, photo_strip: 3 };
+  if ([...others, kind].reduce((n, k) => n + (stills[k] || 0), 0) > 4)
+    return notify(
+      "Maximum four photos. A pair counts as two and a strip as three.",
+    );
   const text = kind === "text_panel",
     web = kind === "web_view",
     old = widget();
@@ -524,12 +547,17 @@ $("refresh").onclick = refresh;
 $("play").onclick = () => {
   if (scene().transition === "fade") SceneLayout.fade($("canvas"));
 };
+$("stopVideo").onclick = () => {
+  stop();
+  draw();
+};
 $("video").onclick = async () => {
   if (!(await save.flush())) return;
   stop();
   const current = ticket;
   const reply = await save.request("video", { index, position: pos });
   if (ticket !== current) return;
+  $("stopVideo").hidden = false;
   video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
@@ -543,41 +571,6 @@ $("video").onclick = async () => {
   video.src = reply.url;
   await video.play();
 };
-$("review").onclick = async () => {
-  if (!(await save.flush())) return;
-  const version = save.version();
-  const data = await save.request("review");
-  if (version !== save.version()) return;
-  proof = data.proof;
-  $("confirmSave").hidden = false;
-  $("confirmSave").querySelector("p").textContent =
-    (state.original ? "Copy of " + state.original.join(" ") + " · " : "") +
-    "Save " +
-    show.name +
-    " as a new inactive show with " +
-    show.scenes.length +
-    " Scenes? " +
-    data.pending +
-    " catalogs pending. Missing or offline media may be omitted.";
-  $("save").focus();
-};
-for (const [id, action] of [
-  ["save", "save"],
-  ["deleteDraft", "delete"],
-])
-  $(id).onclick = async () => {
-    if (action === "delete" && !confirm("Permanently delete this draft?"))
-      return;
-    if (!(await save.flush())) return;
-    editor.disabled = true;
-    try {
-      save.go((await save.request(action, { proof })).url);
-    } catch (e) {
-      notify(e.message + " Check Presentations before retrying.");
-      $("repair").hidden = false;
-      $("retry").disabled = true;
-    }
-  };
 window.addEventListener("unhandledrejection", (e) =>
   notify(e.reason.message || "Unable to continue. Reload or retry."),
 );

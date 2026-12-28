@@ -62,7 +62,7 @@ export function autosave(state, editor, notify, refresh, blocked) {
   async function flush() {
     clearTimeout(timer);
     if (blocked()) return false;
-    while (dirty && !failed) {
+    while (dirty && !failed && !blocked()) {
       if (!writing)
         writing = send().finally(() => {
           writing = null;
@@ -107,6 +107,77 @@ export function autosave(state, editor, notify, refresh, blocked) {
   editor.addEventListener("focusout", (e) => {
     if (e.target.matches("input,textarea") && dirty) flush();
   });
+  const $ = el,
+    show = state.show;
+  let proof;
+  $("review").onclick = async () => {
+    if (!(await flush())) return;
+    const reviewed = version;
+    const data = await request("review");
+    if (reviewed !== version) return;
+    proof = data.proof;
+    $("confirmSave").hidden = false;
+    $("confirmSave").querySelector("p").textContent =
+      (state.original ? "Copy of " + state.original.join(" ") + " · " : "") +
+      "Save " +
+      show.name +
+      " as a new inactive show with " +
+      show.scenes.length +
+      " Scenes? " +
+      data.pending +
+      " catalogs pending. Missing or offline media may be omitted.";
+    const list = $("confirmSave").querySelector("ol");
+    list.replaceChildren();
+    show.scenes.forEach(({ scene }, i) => {
+      const row = document.createElement("li");
+      const jump = document.createElement("button");
+      jump.className = "btn btn-theme";
+      jump.textContent = scene.name;
+      jump.onclick = () => {
+        $("scenes").children[i].click();
+        $("preview").scrollIntoView();
+      };
+      row.append(
+        jump,
+        " · " +
+          (scene.override || scene.seconds || "Inherited") +
+          " · " +
+          scene.transition,
+      );
+      scene.layers.forEach(({ widget, opacity, fit }, j) => {
+        const entry = document.createElement("div");
+        entry.textContent = [
+          widget.name,
+          widget.kind,
+          fit,
+          opacity + "%",
+          data.summaries[i][j],
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        row.append(entry);
+      });
+      list.append(row);
+    });
+    $("save").focus();
+  };
+  for (const [id, action] of [
+    ["save", "save"],
+    ["deleteDraft", "delete"],
+  ])
+    $(id).onclick = async () => {
+      if (action === "delete" && !confirm("Permanently delete this draft?"))
+        return;
+      if (!(await flush())) return;
+      editor.disabled = true;
+      try {
+        go((await request(action, action === "save" ? { proof } : {})).url);
+      } catch (e) {
+        notify(e.message + " Check Presentations before retrying.");
+        $("repair").hidden = false;
+        $("retry").disabled = true;
+      }
+    };
   return {
     request,
     changed,

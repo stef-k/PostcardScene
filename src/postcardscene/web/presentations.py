@@ -19,11 +19,11 @@ from flask_login import current_user, login_required
 from flask_wtf.csrf import generate_csrf
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
-from postcardscene.draft_store import PhotoDraft
 
 from postcardscene import domain
 from postcardscene import guided_photos as guided
 from postcardscene.draft_snapshot import TOKEN, DraftLimitError
+from postcardscene.draft_store import PhotoDraft
 from postcardscene.filesystem_source import InvalidSource, PathPolicy
 from postcardscene.persistence import DatabaseError
 from postcardscene.photo_drafts import (
@@ -122,7 +122,13 @@ def manager(book, error=None, *, rejected=None):
             .order_by(PhotoDraft.modified_ns.desc())
         ).all()
         copies = [
-            (key, labels[key], domain.rich_sequence(session, key),sequences[key].instance) for key in sequences
+            (
+                key,
+                labels[key],
+                domain.rich_sequence(session, key),
+                sequences[key].instance,
+            )
+            for key in sequences
         ]
         baselines = {}
         for key in sequences:

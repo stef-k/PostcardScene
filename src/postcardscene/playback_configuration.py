@@ -108,6 +108,7 @@ def _read_scene(session, identity):
     if row is None:
         return Eligibility.SCENE_MISSING, None
     if row.execution == "rich":
+        from postcardscene.domain import get_widget
         from postcardscene.rich_scenes import digest, read_scene
 
         try:
@@ -122,7 +123,13 @@ def _read_scene(session, identity):
             ids[0],
             "rich",
             ids,
-            digest(scene),
+            digest(
+                [
+                    row.instance,
+                    scene,
+                    [(key, get_widget(session, key).instance) for key in ids],
+                ]
+            ),
         )
         return (
             Eligibility.READY if row.enabled else Eligibility.SCENE_DISABLED

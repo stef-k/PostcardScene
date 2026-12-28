@@ -220,8 +220,8 @@ def test_skipped_occurrences_activation_and_source_guard(catalog, book, listener
         )
         select_sequence(session, legacy.id)
         original = legacy.id
-        instance=legacy.instance
-    draft = drafts.create(book, "sequence", original,instance=instance)
+        instance = legacy.instance
+    draft = drafts.create(book, "sequence", original, instance=instance)
     with db.transaction(write=True) as session:
         row, data = drafts.read(book, session, draft)
         assert len(data["pending"]) == 2
@@ -325,3 +325,69 @@ def test_rounded_video_removal_never_rejoins(catalog, browser):
     resize(3840)
     assert evaluate(controller, 'document.querySelector("video")===null')
     assert surfaces.active == ContentClass.TRUSTED_IMAGE
+
+
+def test_strip_redistributes_only_decoded_oriented_cells(catalog, browser):
+    from PIL import Image
+    from test_catalog import scan
+    from test_static_canvas import action, evaluate, machine_at
+
+    from postcardscene.runtime.presentation import Outcome
+
+    db, source, root, policy = catalog
+    controller, surfaces, _ = browser
+    orientation = Image.Exif()
+    orientation[274] = 6
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        Image.new("RGB", (60, 40), "blue").save(root / name, exif=orientation)
+    scan(catalog)
+    with db.transaction(write=True) as session:
+        strip = dict(
+            box=rich.FULL,
+            opacity=100,
+            fit="cover",
+            widget=dict(
+                name="Strip",
+                kind="photo_strip",
+                source=rich.binding(d.get_source(session, source)),
+                configuration={},
+                picks=None,
+            ),
+        )
+        scene = dict(
+            name="Strip",
+            layout="single",
+            transition="cut",
+            seconds=None,
+            override=None,
+            layers=[strip],
+        )
+        first = rich.insert_scene(
+            session, scene, rich.resolve_sources(session, [scene])
+        )
+        scene.update(name="Text", layers=[panel("Text only")])
+        second = rich.insert_scene(session, scene, {})
+        seq = d.create_sequence(
+            session,
+            name="Test",
+            mode="ordered",
+            memberships=[(first, None), (second, None)],
+        )
+        select_sequence(session, seq.id, reviewed_rich=True)
+    (root / "b.jpg").rename(root / "missing")
+    state = machine_at(db, policy, surfaces, [0.0])
+    assert action(state, "next") == Outcome.OK
+    assert state.content.layers == (("photo_strip", "partial"),)
+    assert state.current.layers[0].media == ((source, "a.jpg"), (source, "c.jpg"))
+    assert (
+        evaluate(
+            controller,
+            "Array.from(document.images,x=>[x.naturalWidth,x.naturalHeight])",
+        )
+        == [[40, 60]] * 2
+    )
+    (root / "missing").rename(root / "b.jpg")
+    assert action(state, "next") == Outcome.OK
+    assert state.content.layers == (("text_panel", "ready"),)
+    assert action(state, "previous") == Outcome.OK
+    assert evaluate(controller, "document.images.length") == 2

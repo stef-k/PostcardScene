@@ -33,7 +33,7 @@
 {% call heading("Presentations") %}
 <form method="post" action="{{ url_for('rich.create') }}">{{ csrf() }}<button class="btn btn-primary">Create rich show</button></form>
 {% if roots %}<form method="post" action="{{ manage }}">{{ csrf() }}{{ acknowledgement('create') }}
-<button id="create"{% if deleted == 'create' %} aria-describedby="deleted" autofocus{% endif %} class="btn btn-primary" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
+<button id="create"{% if deleted == 'create' %} aria-describedby="deleted" autofocus{% endif %} class="btn btn-primary" name="action" value="create">Create photo show</button></form>
 {% endif %}
 {% endcall %}
 
