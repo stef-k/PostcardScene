@@ -1,0 +1,102 @@
+#editor .tools,
+#repair:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+  margin: 0.75rem 0;
+}
+#editor label {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 0.25rem;
+}
+#editor :is(input, select, textarea, button) {
+  max-width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+#editor input[type="checkbox"] {
+  vertical-align: middle;
+}
+#editor input[type="number"] {
+  width: 8rem;
+}
+#editor button[aria-pressed="true"] {
+  background: var(--bs-primary);
+  color: white;
+}
+#scroll {
+  overflow: auto;
+  max-height: 70vh;
+  background: var(--bs-tertiary-bg);
+}
+#view {
+  position: relative;
+  background: black;
+  isolation: isolate;
+}
+#scroll.large #view {
+  margin: 24px;
+  width: max(100%, 940px);
+}
+#canvas,
+#boxes {
+  position: absolute;
+  inset: 0;
+  transform-origin: top left;
+  overflow: hidden;
+}
+#boxes {
+  z-index: 10;
+  overflow: visible;
+}
+#boxes .box {
+  position: absolute;
+  background: transparent;
+  border: 0;
+  min-height: 0;
+  padding: 0;
+  outline: 1px dashed white;
+  outline-offset: -1px;
+}
+#boxes .selected {
+  outline: 3px solid #35e0ff;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px black;
+}
+#boxes .handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+  border: 0;
+  background: radial-gradient(
+    white 16%,
+    #086997 18%,
+    #086997 32%,
+    transparent 34%
+  );
+  transform: translate(-50%, -50%);
+}
+#scroll.large .selected {
+  touch-action: none;
+}
+#view.dragging::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  background:
+    linear-gradient(to right, transparent 49.9%, cyan 50%, transparent 50.1%),
+    linear-gradient(transparent 49.9%, cyan 50%, transparent 50.1%);
+}
+#picks {
+  max-height: 18rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#editor section {
+  scroll-margin-top: 1rem;
+}

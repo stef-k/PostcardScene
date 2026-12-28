@@ -233,7 +233,7 @@ def _open_preview(client, packet):
         sleep(0.025)
 
 
-def _request(choice, draft_id, identity=None):
+def _request(choice, draft_id, identity=None, rich_context=None):
     book = drafts()
     kind, path, name = choice
     try:
@@ -250,6 +250,12 @@ def _request(choice, draft_id, identity=None):
         if client.visit:
             client.visit.check_media()
         with book.database.transaction() as session:
+            if rich_context:
+                from postcardscene.web.rich import video_choice
+
+                if video_choice(book, session, draft_id, rich_context) != choice:
+                    raise ValueError
+                return
             draft = book.current(session, draft_id, draft)
             check_location(session, draft, kind, path)
 
@@ -283,10 +289,16 @@ def _request(choice, draft_id, identity=None):
         if identity is None:
             key = token_urlsafe(24)
             with _lock:
-                _choices[key] = (_owner(), choice, draft_id, result["identity"])
+                _choices[key] = (
+                    _owner(),
+                    choice,
+                    draft_id,
+                    result["identity"],
+                    rich_context,
+                )
                 if len(_choices) > 64:
                     _choices.popitem(last=False)
-            return {"url": url_for(".stream", key=key)}
+            return {"url": url_for("video_preview.stream", key=key)}
         response = _response(client, result["size"], name, resources, check, delivery)
         if isinstance(response, Response) and response.is_streamed:
             # WSGI may close without ever starting the body iterator.

@@ -110,7 +110,10 @@ class VisitDatabase(Database):
                     db.connection().exec_driver_sql("PRAGMA query_only=ON")
                 yield db
             return
-        show = request.endpoint == "presentations.review" and request.method == "POST"
+        show = (
+            request.endpoint in ("presentations.review", "rich.show")
+            and request.method == "POST"
+        )
         visit.check()
         if show:
             visit.report(b"show")

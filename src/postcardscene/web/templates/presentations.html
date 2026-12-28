@@ -31,6 +31,7 @@
 {% endmacro %}
 {% block content %}
 {% call heading("Presentations") %}
+<form method="post" action="{{ url_for('rich.create') }}">{{ csrf() }}<button class="btn btn-primary">Create rich show</button></form>
 {% if roots %}<form method="post" action="{{ manage }}">{{ csrf() }}{{ acknowledgement('create') }}
 <button id="create"{% if deleted == 'create' %} aria-describedby="deleted" autofocus{% endif %} class="btn btn-primary" name="action" value="create">Create {{ 'a' if rows else 'your first' }} presentation</button></form>
 {% endif %}
@@ -50,6 +51,17 @@
 {% if damaged %}<p role="alert">Current selection unavailable. Ask your administrator to repair the frame selection.</p>
 {% elif active is not none %}{{ protection() }}{% endif %}
 {% for row in rows if row.id==active %}{{ saved(row) }}{% endfor %}
+<h2 class="h4 mt-4">Rich shows</h2>
+{% for draft in rich_drafts %}
+<p><a class="btn btn-theme text-break" href="{{ url_for('rich.edit',key=draft.id) }}">Resume {{ draft.name or 'Untitled draft' }}</a> · {{ draft.modified_ns|modified }}</p>
+{% endfor %}
+{% for id,label,rich in copies %}
+<form class="d-flex flex-wrap gap-2 mb-3 align-items-center" method="post" action="{{ url_for('rich.create') }}">
+{{ csrf() }}<input type="hidden" name="kind" value="sequence"><input type="hidden" name="key" value="{{ id }}">
+<strong class="text-break">{{ label }}</strong><button class="btn btn-theme">{{ 'Edit a copy' if rich else 'Review as rich copy' }}</button>
+{% if rich and id!=active %}<a class="btn btn-theme" href="{{ url_for('rich.show',identity=id) }}">Review Show on frame</a>{% endif %}
+</form>
+{% endfor %}
 {{ acknowledgement('drafts') }}
 <h2 class="h4 mt-4" id="drafts"{% if deleted == 'drafts' %} aria-describedby="deleted" autofocus{% endif %} tabindex="-1">Drafts</h2>
 {% for item in drafts %}

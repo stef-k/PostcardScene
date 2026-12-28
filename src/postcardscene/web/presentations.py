@@ -113,6 +113,18 @@ def manager(book, error=None, *, rejected=None):
         active = read_playback_settings(session).active_sequence_id
         sequences = {row.id: row for row in domain.list_sequences(session)}
         labels = descriptions(session, sequences.values(), active)
+        from sqlalchemy import select
+
+        from postcardscene.draft_store import PhotoDraft
+
+        rich_drafts = session.execute(
+            select(PhotoDraft.id, PhotoDraft.name, PhotoDraft.modified_ns)
+            .where(PhotoDraft.kind == "rich", PhotoDraft.owner == book.owner(session))
+            .order_by(PhotoDraft.modified_ns.desc())
+        ).all()
+        copies = [
+            (key, labels[key], domain.rich_sequence(session, key)) for key in sequences
+        ]
         baselines = {}
         for key in sequences:
             review = inspect_saved(session, key)
@@ -149,6 +161,8 @@ def manager(book, error=None, *, rejected=None):
         error, rename = rename_feedback(page, rejected, error)
     return render_template(
         "presentations.html",
+        rich_drafts=rich_drafts,
+        copies=copies,
         deleted=deleted,
         rows=rows,
         damaged=active is not None and active not in labels,

@@ -16,6 +16,7 @@ from postcardscene.filesystem_source import (
     SourceUnavailable,
     StaleMediaItem,
     _open_directory,
+    _open_media_item,
     classify_media_candidate,
     open_image_item,
     validate_relative_path,
@@ -62,6 +63,9 @@ class ReadBudget:
         self.mounts = mounts
 
     def accept(self, action):
+        if self.actions is None and action == "rich":
+            self.actions = ("rich",)
+            return
         if self.actions is None and action == "group":
             self.actions = ("group",)
         elif self.actions is None:
@@ -126,6 +130,13 @@ def _read_image(folder, candidate):
             ) as original:
                 if original.width * original.height > 48_000_000:
                     raise SampleLimit
+                width, height = original.size
+                if Image.Image.getexif(original).get(274) in (5, 6, 7, 8):
+                    width, height = height, width
+                if folder.budget.actions == ("rich",) and (
+                    size > 32 << 20 or width * height > 24000000
+                ):
+                    raise SampleLimit
                 original.thumbnail((320, 320))
                 photo = ImageOps.exif_transpose(original).convert("RGBA")
                 result = Image.new("RGB", photo.size)
@@ -150,7 +161,10 @@ def _read_image(folder, candidate):
         info = os.fstat(stream.fileno())
         if (info.st_size, info.st_mtime_ns) != (size, modified):
             raise SourceUnavailable
-        return base64.b64encode(data.getvalue()).decode("ascii")
+        encoded = base64.b64encode(data.getvalue()).decode("ascii")
+        if folder.budget.actions == ("rich",):
+            return dict(photo=encoded, width=width, height=height)
+        return encoded
 
 
 class Folder:
@@ -396,7 +410,21 @@ class Folder:
         result["directory"] = directories.index(identity)
         return result
 
+    def rich_sample(self, candidates):
+        if type(candidates) is not list or len(candidates) != 1:
+            raise InvalidSource
+        name, size, modified = candidates[0]
+        if classify_media_candidate(validate_relative_path(name)) == "video":
+            with _open_media_item(
+                self.kind, self.config, self.policy, name, size, modified
+            ) as stream:
+                self.verify(self.root / name, stream.fileno())
+                return {"video": True}
+        return _decode(self, candidates[0]) or {"error": "unsupported"}
+
     def dispatch(self, fd, action, candidates):
+        if action == "rich":
+            return self.rich_sample(candidates)
         if action == "group":
             return self.group(fd, candidates)
         if action == "lookup":

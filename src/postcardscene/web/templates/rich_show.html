@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Review Show on frame{% endblock %}
+{% block content %}
+<h1 class="text-break">{{ show.name }}</h1>
+<p>Saved · {{ show.mode }}. Playback changes only after confirmation and when the frame is awake and out of setup.</p>
+<ol>{% for scene,plan in plans %}
+<li class="text-break">{{ scene.name }} · {{ scene.override or scene.seconds or 'Inherited' }} · {{ scene.transition }}
+<ul>{% for layer in scene.layers %}<li>{{ layer.widget.name }} · {{ layer.widget.kind }} · {{ layer.opacity }}%{% if plan[loop.index0] %} {{ plan[loop.index0][0] }}{% endif %}</li>{% endfor %}</ul></li>
+{% endfor %}</ol>
+<p>Confirmation checks current samples. Later files may be unavailable. A video ends its Scene at EOF or the earlier explicit deadline.</p>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="proof" value="{{ proof }}">
+<button class="btn btn-primary">Show on frame</button> <a class="btn btn-theme" href="{{ url_for('presentations.index') }}">Keep inactive</a></form>
+{% endblock %}

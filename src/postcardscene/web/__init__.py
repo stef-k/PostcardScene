@@ -17,6 +17,7 @@ from postcardscene.web.database import init_database
 from postcardscene.web.display import display
 from postcardscene.web.presentations import presentations
 from postcardscene.web.response_policy import control_response
+from postcardscene.web.rich import editor
 from postcardscene.web.scenes import scenes
 from postcardscene.web.schedule import schedule
 from postcardscene.web.sequences import sequences
@@ -63,7 +64,11 @@ def create_app(
         if request.endpoint == "presentations.edit" and request.method == "POST":
             request.max_content_length = 480 * 1024
 
+        if request.endpoint == "rich.change":
+            request.max_content_length = 4 * 1024 * 1024 + 1024
+
     init_auth(app)
+    app.register_blueprint(editor)
     app.register_blueprint(control)
     app.register_blueprint(video_preview)
     app.register_blueprint(presentations)
