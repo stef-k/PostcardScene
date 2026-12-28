@@ -18,81 +18,22 @@ subsystem document is standalone authority detached from the overview.
 
 If implementation and documentation disagree, do not silently invent a new architecture. Resolve the inconsistency explicitly and update the relevant authority document in the same change when the decision is consequential.
 
-## Deterministic issue execution protocol
+## Delivery workflow
 
-The GitHub milestone/tracker/epic/child graph is the project execution authority. A fresh coding agent must not choose work merely because an issue looks interesting, has a low issue number, or is easy to implement.
+Deliver working product increments with the least process that preserves correctness, security and data integrity. Owner instructions take precedence over scheduling conventions.
 
-For V0, start from tracker issue `#1` and use this algorithm:
+- Use the active milestone tracker and relevant issue to choose work. Respect real dependencies, but combine related work into coherent changes. Create child issues only when they help delivery; no mandatory decomposition or separate planning artifact.
+- Read only the contracts relevant to the change. Resolve consequential inconsistencies in the owning document.
+- Implement, test, document and reconcile completed tracker work together. Use a work branch and obtain owner approval before merging or publishing.
+- Routine engineering operations, trusted public dependency downloads and disposable fixtures are authorized within the task scope. Ask only about material scope, cost, safety or irreversible changes outside that scope.
+- Before assigning or starting work requiring special hardware, tools or permissions, establish feasibility. Time-box environment setup and stop when its expected assurance no longer justifies the cost. Do not repeatedly assign an unavailable capability.
+- For material defects, reproduce the failure, identify its root cause and affected invariants, and implement the smallest complete correction. Consider intermediate states, ownership, cancellation and recovery where relevant.
+- Independent review is risk-based: prioritize authentication, privilege, destructive operations, durable state, concurrency and consequential lifecycle changes. Use focused review of corrections rather than restarting accepted reviews. Routine low-risk changes need no separate design or adversarial review campaign.
+- Reuse evidence for unchanged behavior when the relevant inputs and assumptions still hold. Verify final artifact identity and affected behavior; a new checksum alone does not require repeating every hardware or lifecycle test.
+- Distinguish demonstrated defects from tooling limitations and missing evidence. If an acceptance requirement is disproportionate or infeasible, propose an explicit, technically justified revision for owner approval; never fabricate a pass or silently waive a product guarantee.
+- Report outcomes, PASS/BLOCK, concrete reasons and next action concisely. Continue independent useful work when blocked. Do not produce repeated readiness reports without new results.
 
-1. Read `#1`, the repository authority documents and relevant subsystem contracts above, and the current milestone state.
-2. Walk the incomplete V0 epics in the order listed by `#1`.
-3. Cross-issue `Depends on`, `Blocks`, explicit prerequisite text, and authoritative architecture dependencies override display/list order. An item is **dependency-ready** only when every required prerequisite is complete or the owning issue explicitly permits parallel work.
-4. Select the first incomplete dependency-ready epic in tracker order.
-5. If that epic already has implementation children, follow its explicit `Suggested execution` order when present. Otherwise use the child checklist order. Select the first incomplete dependency-ready child.
-6. If the selected epic has not yet been decomposed, harden/decompose the epic first: reread repository authority, resolve only decisions needed to make the work executable, create bounded child issues with parent/dependency links and acceptance criteria, and update the epic checklist/execution order. Do not treat an undecomposed epic as permission to implement the entire epic in one oversized change.
-7. Implement one bounded child issue at a time unless the owning issue explicitly authorizes a cohesive combined slice. Run the required checks and update affected documentation in the same change.
-8. Close a child only when its acceptance criteria and required evidence are satisfied. Keep the parent epic checklist accurate; do not rely on issue closure automatically updating every Markdown task list.
-9. Close an epic only after every owned child is complete and the epic-level completion contract has been reread against the resulting repository. A completed child checklist alone is not sufficient if an epic requirement is still unmet.
-10. Return to `#1` after each child/epic completion and resolve the next dependency-ready item using the same algorithm.
-11. Close `#1` only after all V0 epics and the explicit V0 closure gates are satisfied for the exact release candidate.
-
-Canonical precedence:
-
-```text
-explicit dependency / prerequisite
-        >
-tracker epic order
-        >
-epic Suggested execution
-        >
-epic child checklist order
-        >
-issue number
-```
-
-Issue number by itself is never scheduling authority. A cross-epic dependency can make a later-listed epic or child runnable before an earlier-listed epic is complete; dependency readiness wins. Do not skip an earlier ready item merely for convenience.
-
-### Implementation and correction
-
-Keep routine single-owner changes lightweight. For shared state, lifecycle
-transitions, durable identity, concurrency, cancellation, recovery or authority
-across subsystems, use the existing implementation plan to identify the invariant
-and its authoritative owner before coding. Trace which events establish,
-preserve, replace or revoke it, who consumes the state, where actions are
-admitted and which intermediate states could expose incorrect behavior.
-No separate planning document is needed.
-
-Have an independent reviewer challenge the design before implementation
-when introducing a new authority boundary, a novel ordering mechanism or
-an irreversible change to durable state, or when a cross-subsystem decision
-remains unresolved. Routine changes need no additional design reviewer.
-
-For a material defect, reproduce the failure and identify the violated
-invariant and root cause. Inspect related reachable paths that establish,
-consume or revoke the same state. Assess how the proposed fix affects
-compatibility, capacity, ordering, recovery and availability. Implement and
-validate the smallest complete correction across those paths. Keep unrelated
-refactoring out of scope.
-
-### Parallel and blocked work
-
-Parallel work is allowed only when the graph makes it independent. If a branch is blocked by unavailable physical hardware, an external prerequisite, or another genuine evidence dependency:
-
-- report the blocker truthfully;
-- do not mark the blocked issue complete;
-- do not manufacture mock evidence for a physical/external requirement;
-- continue only with a dependency-ready independent item that does not violate an explicit prerequisite or architecture boundary;
-- return to the blocked gate when the required evidence becomes available.
-
-For example, software display checks may proceed in CI, but native 1080p HDMI evidence in `#66/#31` remains mandatory for V0. Deferred native 4K HDMI qualification (`#194`) does not block V0.
-
-### Milestone progression
-
-V1 and V2 intentionally exist without speculative implementation backlogs. Do not begin them merely because no V0 child is immediately convenient.
-
-- Finish the current V0 capability boundary and closure gates first unless the user explicitly reprioritizes the roadmap.
-- When V1 or V2 becomes active, use its roadmap section to create the milestone tracker/epics just in time, then apply the same tracker -> epic -> child protocol.
-- Do not pre-create large future backlogs solely to make a milestone look populated.
+Finish the active milestone before expanding scope unless the owner reprioritizes. Plan V1/V2 work just in time. Keep optional improvements out of release-critical work.
 
 ## Product boundary
 
@@ -302,7 +243,7 @@ Release/install lifecycle is a first-class V0 concern.
 - Apply production schema changes explicitly through migrations.
 - Forward updates that mutate schema/durable state require the recovery boundary owned by backup/restore.
 - Do not interpret installing older application files as database rollback.
-- Safe remove/uninstall preserves durable state and backups by default; destructive purge/factory reset is a separate deliberate action if ever implemented.
+- Safe remove/uninstall preserves durable state and backups by default; destructive application purge is a separate deliberate action.
 - Do not introduce an auto-update daemon in V0.
 
 ## Backup and restore
@@ -371,8 +312,7 @@ still applies and its limitations.
 
 Distinguish acceptance of a correction from acceptance of the full feature.
 Assess inherited behavior against the applicable contract and reachable
-consequences regardless of when it was introduced. All required independent
-reviews, acceptance checks and release gates still apply.
+consequences regardless of when it was introduced. Apply the risk-based delivery workflow above. Existing release contracts remain authoritative until explicitly revised.
 
 In addition to the globally supplied testing/review workflow, select the relevant product-specific validation seams below according to the changed behavior and actual risk. These are validation areas, not a mandatory per-change checklist or a requirement for separate tests at every layer. Prefer existing behavioral coverage and representative integrated evidence.
 
