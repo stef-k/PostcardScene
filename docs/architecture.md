@@ -283,6 +283,20 @@ backup status is advisory. #175 adds internal [pre-mutation update primitives](a
 #178 supplies [installed update evidence and the #144 audit](architecture/installation-recovery-and-operations.md#managed-update-evidence-and-144-audit-178),
 using an unpublished synthetic predecessor without physical support claims.
 
+## Rich Scenes direction
+
+[V1](roadmap.md#rich-scenes--v1) extends Scene placements and the existing
+playback worker together. The Scene remains the unit of transport, timing
+and retirement. A layer refresh cannot restart unrelated media or renew
+static exposure. V1.2 owns mixed-media completion, audio arbitration and
+the isolated web + panel design. Existing saved splits need an explicit
+path into playback so an upgrade cannot unexpectedly show skipped content.
+
+[Built-in connections](architecture/composition-and-catalog.md#data-collection-and-caching)
+are read-only upstream. V1.3 owns cache policy and the credential decision
+below, including recovery, before a credentialed integration persists secrets.
+Configured web navigation grants no server-side fetch authority.
+
 ## Open architectural decisions
 
 The following are intentionally unresolved until the owning issue has enough evidence:

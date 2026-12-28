@@ -8,7 +8,7 @@ and release criteria. An entry here does not establish that it has shipped.
 
 | Stage | What it means for your frame |
 | --- | --- |
-| [V0](#foundation--v0) | Local and mounted media, web pages, one Widget per Scene, schedules and appliance administration. |
+| [V0](#foundation--v0) · [released](https://github.com/stef-k/PostcardScene/releases/tag/v0.1.0) | Local and mounted media, web pages, one Widget per Scene, schedules and appliance administration. |
 | [V1](#rich-scenes--v1) · planned | Richer layouts, Immich, weather and feeds. |
 | [V2](#contextual-travel--v2) · planned | Travel displays that change with location and Wayfarer data. |
 
@@ -408,90 +408,47 @@ Do not postpone reliability, security, recovery, or operability work merely to a
 
 ## Rich scenes / V1
 
-Goal: move from a capable media appliance to the richer ambient-information experience envisioned for PostcardScene.
+Build a presentation from local or Immich media and current information.
+Preview it before it reaches the frame. If a service goes offline, keep
+useful content visible and show the administrator what needs attention.
 
-### Immich
+The [V1 tracker](https://github.com/stef-k/PostcardScene/issues/309) owns
+progress and dependencies. These eight units share [one milestone](https://github.com/stef-k/PostcardScene/milestone/2).
+Their numbers describe the preferred implementation order within V1.
 
-- Immich source/provider
-- authenticated connection configuration
-- image/video asset metadata
-- orientation/dimensions
-- capture time
-- geolocation where present
-- source/album selection as supported by the chosen integration
-- use Immich assets in normal image and photo-strip widgets
+### Implementation order
+
+| Unit | User outcome |
+| --- | --- |
+| [V1.1 · UI foundation](https://github.com/stef-k/PostcardScene/issues/299) | Find the right editor, start a draft, resolve overlapping picks and reach videos on small screens or by keyboard. Fix shared contrast, focus and navigation. Reduce routine CI duplication while retaining supported Python versions and full release coverage. |
+| [V1.2 · Rich composition](https://github.com/stef-k/PostcardScene/issues/310) | Create, edit, preview and play multiple Widgets in responsive regions. Arrange layers, opacity, photo or video backgrounds, text, photo strips and transitions. |
+| [V1.3 · External data](https://github.com/stef-k/PostcardScene/issues/311) | Test and manage secure connections, control refresh and understand stale data and outages. |
+| [V1.4 · Weather](https://github.com/stef-k/PostcardScene/issues/312) | Preview conditions, temperature and daily forecast for a chosen location and units. Reuse Weather on the utility screensaver. |
+| [V1.5 · Immich](https://github.com/stef-k/PostcardScene/issues/313) | Browse albums, preview and select assets, then play photos, strips and videos in ordinary Scenes. |
+| [V1.6 · Feeds and data](https://github.com/stef-k/PostcardScene/issues/314) | Set RSS/Atom headline and age limits or map a sample HTTP/JSON response to an existing Widget without writing code. |
+| [V1.7 · Integrated editor](https://github.com/stef-k/PostcardScene/issues/209) | Build and revise complete mixed presentations in one workflow. Include individual videos and dynamic folder-name selections alongside existing photo and folder picks. |
+| [V1.8 · Integrated design](https://github.com/stef-k/PostcardScene/issues/315) | Redesign and implement navigation, visual hierarchy, interactions and feedback across the full application, including existing administration and projected content. |
+
+Composition and external data can progress independently after the UI
+foundation. Each integration needs both and delivers its own working setup,
+editing and preview. Follow the [shared workflow](ui-design.md#rich-scenes-workflow)
+from the first unit onward.
 
 ### Weather
 
-- provider abstraction
-- explicit-location weather source
-- configurable refresh/cache behavior
-- weather widget(s)
-- graceful stale-data behavior
-- reusable Weather presentation and cached provider state for the utility
-  screensaver, including conditions, temperature and relevant daily forecast;
-  omit missing or unusably stale data without affecting its offline clock/date
-
-### News and feeds
-
-- RSS/Atom source using `feedparser`
-- configurable feeds
-- age/headline limits
-- refresh interval
-- headline/news widget
-- optional media/image handling where feed data supports it safely
-
-### HTTP/data sources
-
-- shared `requests`-based HTTP client abstraction
-- connection reuse where useful
-- explicit timeouts
-- bounded retries
-- generic HTTP/JSON source foundation
-- outbound URL/SSRF/privacy rules derived from the V0 security boundary
-
-### Rich composition
-
-Expand the scene system to support combinations such as:
-
-```text
-Photo + Weather
-News + Weather
-Photo + Text/Context
-Map/Web + Information Panel
-Photo Strip + Main Content
-```
-
-Include:
-
-- multiple widgets per scene
-- layered/region layouts
-- photos and video as ordinary SceneCanvas layers, including backgrounds with responsive geometry, opacity and stacking
-- reusable layout definitions or templates where useful
-- per-widget configuration
-- richer transitions
-- scene preview/editing workflow in the web UI
-
-### Data refresh and cache
-
-- provider refresh jobs owned by the long-running runtime/background-work boundary unless a concrete reason changes it
-- local cached state
-- source freshness/error metadata
-- rendering from cached state rather than blocking directly on normal remote requests
-- when Calendar or another appropriate information Widget reaches its owning
-  later milestone, reuse its regular authorized data provider, cache and
-  presentation pieces in the utility screensaver. No duplicate data pipeline
-  or new V0 dependency. Calendar is not assigned to a specific milestone here
-
-### Live renderer updates
-
-Use ordinary authenticated HTTP polling where it provides the required update cadence. This keeps the Flask control plane synchronous and avoids adding persistent-connection plumbing before it is needed.
-
-If a concrete live-scene requirement demonstrates a material benefit from server push, evaluate the smallest suitable mechanism at that time, such as SSE or WebSockets. Do not preselect Flask-Sock, Socket.IO, an ASGI migration, a message broker, or other event infrastructure merely to anticipate future live updates.
+The saver uses the same authorized cached Weather and presentation as the
+Widget. Omit missing or unusably stale data without affecting its offline
+clock and date. Calendar remains unassigned.
 
 ### V1 completion criteria
 
-V1 is successful when PostcardScene can create polished mixed-content scenes from local/Immich photography plus current information such as weather and news, while continuing to operate gracefully and securely when remote sources are slow or unavailable.
+Upgrade from V0 without losing existing shows or drafts. Create, preview,
+save and activate mixed Scenes such as photo + Weather, news + Weather and
+photo strip + main content. Resolve map/web + information panel composition
+while preserving [web isolation](architecture/rendering.md#web-content-isolation).
+Keep local content, scheduling, silent Sleep and recovery working when remote
+data is slow, missing or stale. Complete the application-wide design changes
+and verify the resulting journeys on the appliance and remotely.
 
 ---
 

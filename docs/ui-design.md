@@ -446,6 +446,45 @@ focus. Give repeated actions names that include their target.
 | Unavailable, timeout or runtime down | Identify the affected location when known. Distinguish checking access/mount, retrying a slow read and checking the runtime. Allow Retry or removal without clearing other choices. |
 | Preparing or failed refresh | Show the affected group and Check again or [refresh help](sources.md#refresh-the-catalog). Retain saved membership. |
 
+## Rich Scenes workflow
+
+Apply this contract to every user-facing [V1 unit](roadmap.md#implementation-order).
+Keep the short photo path. Start a richer show from **Presentations** or
+manage a reusable connection from **Sources**. Provide a clear way to add
+a missing Source while editing and return to the same draft and placement.
+Explain which arrangements require Advanced and link directly to the right
+page. Never silently flatten a show the current editor cannot represent.
+
+1. **Connect and select.** Show one obvious first action. Offer a connection
+   test where relevant. Reuse the picker for folders and media, show albums
+   and asset previews for Immich, and use direct fields for a location or
+   feed. Skip irrelevant steps. Explain the scope of shared changes.
+2. **Configure and preview.** Let users select a region, add or replace a
+   Widget and adjust its settings in context. Show a labeled layer order
+   with keyboard and touch controls. Keep every operation available without
+   dragging. On narrow screens retain selection and focus when moving
+   between the preview and controls.
+3. **Check the result.** Update a representative draft preview as choices
+   change. Reflect the target aspect ratio, crop, stacking and transitions.
+   Distinguish sample, live, stale and unavailable content. Explain any
+   placeholder, including isolated web pages. Ignore superseded results.
+   Show empty results separately from failures and offer a next action
+   without losing valid input.
+4. **Save and show.** Distinguish autosaved work, inactive save, confirmed
+   activation and observed playback. Preserve the existing local setup hold
+   and remote playback isolation. Never autosave credential input in drafts.
+
+Use the same labels, spacing, focus behavior, progress, error and recovery
+patterns across integrations. Check desktop and 320 CSS px, both themes,
+keyboard and touch. Keep feedback readable and focused fields clear of
+sticky controls. Check projected legibility separately.
+
+V1.8 revisits the entire journey from first login through daily use and
+recovery. Implement improvements to the shared shell, existing screens,
+editor, provider flows and projected presentation together. Check that a
+user can trace a playback problem to its source, fix it and return without
+losing their place.
+
 ## Projected scenes and information overlays
 
 The display-facing UI shares the restrained design language but has a different

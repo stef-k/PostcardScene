@@ -825,7 +825,7 @@ The V0 security model for outbound URLs, credentials, logging, privacy, and rete
 
 ## Shared context
 
-Rich V1/V2 scenes need a controlled way to share context.
+V2 travel scenes need a controlled way to share context.
 
 A key example is live travel:
 
@@ -865,4 +865,13 @@ The long-running runtime process owns these jobs initially, just as it owns file
 
 Refresh intervals should be configurable where appropriate. A provider outage should leave the last valid cached state usable when sensible and should expose stale/error state without breaking unrelated scene content.
 
-The exact general cache implementation remains open.
+For V1, a Source owns the connection and available data. Widgets select
+subsets and presentation independently. Resolve stable identities within
+the authorized Source. A missing selection never expands to the library.
+External reads use a bounded requests client, including feed retrieval
+before parsing with feedparser. Keep provider-specific validation local.
+
+V1.3 defines freshness, expiry, storage limits and invalidation on connection
+or permission changes. Keep derived state regenerable and separate from
+durable choices. Preview and playback share access rules. Fetch media on
+bounded demand without exposing upstream credentials to the renderer.
