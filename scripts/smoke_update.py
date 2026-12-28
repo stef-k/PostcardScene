@@ -132,8 +132,13 @@ def update_drill(
     upgraded["application_settings"][0].extend((0, 0))
     for widget in upgraded["widget"]:
         widget.append("whole")
+    # 0019 preserves legacy execution and leaves all rich placement fields unset.
+    for scene in upgraded["scene"]:
+        scene.extend(("legacy", None))
+    for placement in upgraded["scene_placement"]:
+        placement.extend([None] * 6)
     actual = json.loads(state("snapshot"))
-    for table in ("source", "sequence"):
+    for table in ("source", "sequence", "scene", "widget"):
         tokens = {bytes.fromhex(row.pop()) for row in actual[table]}
         assert len(tokens) == len(upgraded[table]) and all(len(t) == 32 for t in tokens)
     assert actual == upgraded
