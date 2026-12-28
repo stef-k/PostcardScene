@@ -12,8 +12,9 @@ for published builds.
 
 - Create photo presentations from local folders or mounted shares, pair
   portraits and mix photos with videos and isolated web pages.
-- Set up the frame on screen or from a browser. Preview and save a show
-  without interrupting playback, then choose **Show on frame** to switch.
+- Set up the frame on screen or from a browser. Remote editing and preview
+  let the current show keep playing; local setup pauses it. Choose
+  **Show on frame** when you are ready to switch.
 - Schedule active hours, override them temporarily and check playback
   status remotely. Compatible TVs can sleep and wake with the frame.
 - Back up settings and presentations manually or on a schedule. Restore
@@ -40,5 +41,7 @@ for published builds.
 
 - The tested display setup uses a Raspberry Pi 5, Ubuntu Server 26.04.1 ARM64
   and 1080p HDMI. Native 4K remains unverified. Managed playback requires Ubuntu.
-- On-screen controls were tested with simulated input. Some narrow screens
-  have layout and navigation issues. See [known UI issues](https://github.com/stef-k/PostcardScene/issues/299).
+- On-screen setup and playback controls were tested on the reference Pi 5
+  with keyboard and mouse; other displays and input devices are unverified.
+  Some narrow screens have layout and navigation issues. See
+  [known UI issues](https://github.com/stef-k/PostcardScene/issues/299).
