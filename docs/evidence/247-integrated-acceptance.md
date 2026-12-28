@@ -2,7 +2,7 @@
 
 Unit 4 software evidence for `49ba3460f9e5276061a183eaa06f212b277ba613`,
 2026-12-19. This supplements [the picker evidence](235-remote-photos.md)
-and [operator instructions](../operations/runtime.md). The change containing
+and [operator instructions](../reference/runtime.md). The change containing
 this record affects documentation only. Final combined review belongs to
 [#237](https://github.com/stef-k/PostcardScene/issues/237).
 

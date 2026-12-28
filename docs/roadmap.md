@@ -1,6 +1,17 @@
 # Roadmap
 
-This roadmap keeps the first implementation deliberately smaller than the complete PostcardScene vision while preserving the architecture needed for richer scenes later.
+[User guide](index.md) · [Tested hardware](display-hardware.md) · [Contributor reference](architecture.md)
+
+V0 is in development. The [current guide](index.md) describes the source
+tree. Check the [release notes](https://github.com/stef-k/PostcardScene/releases)
+for what you can download. The detailed lists below are engineering goals
+and release criteria. An entry here does not establish that it has shipped.
+
+| Stage | What it means for your frame |
+| --- | --- |
+| [V0](#foundation--v0) | Local and mounted media, web pages, one Widget per Scene, schedules and appliance administration. |
+| [V1](#rich-scenes--v1) · planned | Richer layouts, Immich, weather and feeds. |
+| [V2](#contextual-travel--v2) · planned | Travel displays that change with location and Wayfarer data. |
 
 The phases describe capability boundaries rather than fixed release dates.
 
@@ -228,7 +239,7 @@ and [panel power](architecture/graphics-and-panel.md#display-power-management).
 #122 packages the RuntimeHost unit with five-second failure restart, five starts
 per minute, a 30-second cleanup bound and weak graphics ordering. Installed
 services share `/etc/postcardscene/config.py`; durable/cache/transient roots and
-journald-only logs follow the [operations contract](operations/runtime.md#installed-runtime-service-122).
+journald-only logs follow the [operations contract](reference/runtime.md#installed-runtime-service-122).
 #26 installs/enables/provisions these assets; physical recovery evidence is #127.
 
 This work owns the behavior of an already-installed runtime. Physical panel standby is a separate subsystem, and release packaging/install/update is owned separately.
@@ -272,7 +283,7 @@ auto-update daemon, or transactional rollback engine.
 with separate runtime/web UIDs, shared SQLite sidecars, private signing authority,
 explicit bootstrap and versioned service activation. Real two-UID Linux CI proves
 software/DAC behavior; #143 adds final artifact verification while physical Pi
-gates remain open. See [managed operations](operations/installation.md#managed-initial-installation-140).
+gates remain open. See [managed operations](reference/installation.md#managed-initial-installation-140).
 
 #144 implements recovery-backed forward update through #175–#178: verified target
 bundle, continuous backup lock, explicit migration and finish-forward-only durable

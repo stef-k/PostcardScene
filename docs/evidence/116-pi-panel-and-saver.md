@@ -282,7 +282,7 @@ boot, recovered on reconnect and waited through disconnected boot.
 The web UID had no device access. Missing or unsafe approval and the wrong
 adapter caused no claim. The device nodes were 0660 root:video for cec1
 and root:i2c for i2c-14. The runtime runs wlopm in its own labwc session.
-[Enrollment](../operations/installation.md#enroll-managed-hdmi-cec-221)
+[Enrollment](../reference/installation.md#enroll-managed-hdmi-cec-221)
 does not establish TV power state.
 
 ## Integrated schedule and wake

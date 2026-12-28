@@ -64,7 +64,7 @@ already-loaded operator snapshot to the factory, then applies transport override
 Server binding remains outside the factory; no forwarded-header middleware is
 installed in Flask. The shell has a lazy shared
 database handle and explicit migration CLI; #15 adds authentication, without settings
-behavior or runtime IPC. See README for local startup.
+behavior or runtime IPC. See [Development](../development.md) for local startup.
 
 Issue #16 adds authenticated Overview/status and Settings. The explicit
 `0003_application_settings` migration seeds one typed singleton with timezone `UTC`;
@@ -156,7 +156,7 @@ happens only at the web boundary, with end 00:00 representing minute 1440.
 Settings remains the timezone authority. The page labels configured intent and
 local override expiry, without claiming actual runtime/panel state. Errors are
 sanitized; there are no probes, runtime commands, schema or scheduler additions.
-See [operations](../operations/runtime.md#weekly-schedule-and-temporary-overrides).
+See [operations](../reference/runtime.md#weekly-schedule-and-temporary-overrides).
 
 ## Remote photo setup (#235)
 
@@ -489,8 +489,8 @@ Unit A retains the atomic save and existing maximum-static setting (default 1800
 seconds, inclusive integer range 300–14400, no Off in V0). Stored values do not
 change and no migration is needed. Enforcement and the utility saver are Unit B.
 Cleanup failure requires runtime recovery and is never retried from Flask. General runtime/playback
-IPC remains #29 authority. See [Display guidance](../operations/display.md#display-settings-and-status).
-See [wire protocol and operations](../operations/display.md#live-panel-runtime-and-local-control-113).
+IPC remains #29 authority. See [Display guidance](../reference/display.md#display-settings-and-status).
+See [wire protocol and operations](../reference/display.md#live-panel-runtime-and-local-control-113).
 
 ## Playback observations (#240)
 
@@ -600,7 +600,7 @@ Host CLI commands provision a protected persistent signing file and bootstrap/re
 Initial creation checks the singleton and its draft ownership under the same
 immediate writer. If drafts survive a missing administrator, refuse creation
 and direct the operator to recovery. Password reset retains draft ownership.
-Cookies are HttpOnly/SameSite=Lax, age-bounded to 12 hours; Secure is transport-derived in production and configurable for development. [Managed recovery](../operations/runtime.md#local-administrator-recovery-133) owns the installed procedure; README covers development setup.
+Cookies are HttpOnly/SameSite=Lax, age-bounded to 12 hours; Secure is transport-derived in production and configurable for development. [Managed recovery](../reference/runtime.md#local-administrator-recovery-133) owns the installed procedure; [Development](../development.md) covers local setup.
 
 ### V0 secret authority and credential persistence (#133)
 
@@ -654,7 +654,7 @@ process. It reads the shared trusted `POSTCARDSCENE_CONFIG` file, validates befo
 listening, and starts no runtime workers. Debug/testing are forced off; startup
 failure exits nonzero. Flask/Waitress diagnostics use fixed sanitized messages,
 without exception text or request-access logging. The factory/CLI remains usable
-without production serving settings. See [operations](../operations/runtime.md#production-control-plane-131)
+without production serving settings. See [operations](../reference/runtime.md#production-control-plane-131)
 for the exact configuration and installed paths.
 
 Production requires nonempty finite-sequence Flask `TRUSTED_HOSTS`: string
@@ -694,7 +694,7 @@ hard link. RuntimeHost never reads it. Shared SQLite state stays under
 secret via existing auth CLI as web UID, and exact DB/WAL/SHM modes/umask; #125/#26
 must prove two-UID database operation without web graphics authority. Application
 startup performs no recursive chmod/chown repair. #27 owns sensitive backup/restore.
-#125 packages the [independent web unit](../operations/runtime.md#installed-web-service-125)
+#125 packages the [independent web unit](../reference/runtime.md#installed-web-service-125)
 with no capabilities or device/Wayland access, read-only signing authority, and
 writes limited to shared state plus private temporary buffering. Network and
 fixed panel-client access remain available. #26 installs/provisions it; #29/#134
