@@ -120,6 +120,8 @@ def saved_baseline(session, identity, *, full=False):
 
 def scene_fingerprint(session, identity):
     """Cover one candidate and its stored graph, independent of membership."""
+    if d.get_scene(session,identity).execution!="legacy":
+        raise d.DomainError("Edit a copy in Presentations.")
     placements = d.list_scene_placements(session, identity)
     if [(row.position, row.region) for row in placements] != [(0, "main")]:
         raise d.DomainError("Missing or unsupported single Scene placement.")

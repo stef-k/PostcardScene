@@ -12,7 +12,11 @@ function detach(){
   video.load()
   video.remove()
   if(movie)movie.cells=[]
-  detached=video.muted&&video.paused&&!video.isConnected&&!video.hasAttribute("src")&&!video.currentSrc&&video.readyState===0
+  return verifyRemoval()
+}
+function verifyRemoval(){
+  // Chrome retains currentSrc after load(). Require an empty resource selection.
+  detached=retired&&video.muted&&video.paused&&!video.isConnected&&!video.hasAttribute("src")&&video.networkState===video.NETWORK_EMPTY&&video.readyState===video.HAVE_NOTHING
   return detached
 }
 function layout(){
@@ -51,16 +55,25 @@ function load(layer,asset,i){
 for(const layer of layers)layer.assets.forEach((asset,i)=>load(layer,asset,i))
 if(movie&&movie.enabled){
   jobs++;video.muted=true
-  video.requestVideoFrameCallback(frame)
-  video.requestVideoFrameCallback(finish)
-  video.addEventListener("error",finish,{once:true})
+  // Chrome may acknowledge a frame before it updates readyState to HAVE_CURRENT_DATA.
+  let pending=true
+  function ready(){
+    if(pending&&(video.error||(frames>0&&video.readyState>=2))){
+      pending=false
+      finish()
+    }
+  }
+  video.requestVideoFrameCallback((time,data)=>{frame(time,data);ready()})
+  video.addEventListener("loadeddata",ready,{once:true})
+  video.addEventListener("error",ready,{once:true})
   video.src="media"
 }
 if(!jobs)settle()
 setTimeout(settle,plan.ms)
 window.postcardScene=action=>{
   if(action==="settle")settle()
-  if(action==="detach")detach()
+  if(action==="detach"&&!retired)detach()
+  if(retired)verifyRemoval()
   if(action==="pause")animation?.finish()
   return {settled,detached,states,visible,ids:layers.map(l=>l.cells.map(c=>c.path||"video"))}
 }

@@ -378,7 +378,8 @@ def test_sleep_before_first_saver_reveal(appliance, monkeypatch):
     wait_for(
         lambda: local.browser.profile.process and not host.controls.covered.is_set()
     )
-    player._machine.static.exposure.since -= 1801
+    for key in player._machine.static.exposure.starts:
+        player._machine.static.exposure.starts[key] -= 1801
     schedule = host.schedule_worker
     update = ChromiumController.update_utility
     committed, revealed = Event(), Event()

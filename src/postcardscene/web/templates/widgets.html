@@ -14,7 +14,8 @@
   <h2 id="widget-{{ widget.id }}" class="h4 text-break">{{ widget.name }}</h2>
   <p>{{ widget.kind }} · {{ 'Enabled' if widget.enabled else 'Disabled' }}</p>
   <p class="text-break">Source: {{ widget.source }}</p>
-  <a class="btn btn-outline-primary" href="{{ url_for('widgets.edit', widget_id=widget.id) }}" aria-label="Edit {{ widget.name }}">Edit</a>
+  {% if widget.kind not in kinds %}<a href="{{ url_for('presentations.index') }}">Edit a copy in Presentations</a>{% else %}
+  <a class="btn btn-outline-primary" href="{{ url_for('widgets.edit', widget_id=widget.id) }}" aria-label="Edit {{ widget.name }}">Edit</a>{% endif %}
 </div></section></div>
 {% else %}<p>No Widgets configured. Add a Source first, then choose a Widget kind above.</p>{% endfor %}
 </div>

@@ -34,7 +34,7 @@ def index():
     with database().transaction() as session:
         rows = [
             dict(
-                id=scene.id,
+                id=scene.id,instance=scene.instance,
                 name=scene_label(scene),
                 layout=scene.layout,
                 rich=scene.execution != "legacy",
@@ -80,7 +80,7 @@ def edit(scene_id=None):
                     )
                 )
         form.widget_id.choices = [
-            (widget.id, choice_label(widget)) for widget in d.list_widgets(session)
+            (widget.id, choice_label(widget)) for widget in d.list_widgets(session) if widget.kind not in ("photo_strip","text_panel")
         ]
     if form.validate_on_submit():
         try:

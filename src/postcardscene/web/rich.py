@@ -38,7 +38,7 @@ def failure(error):
 @login_required
 def create():
     key = drafts.create(
-        book_for_request(), request.form.get("kind"), request.form.get("key", type=int)
+        book_for_request(), request.form.get("kind"), request.form.get("key", type=int),instance=request.form.get("instance")
     )
     return redirect(url_for(".edit", key=key))
 
@@ -74,6 +74,13 @@ def edit(key):
         row, data = drafts.read(book, session, key)
         if request.args.get("status"):
             return dict(revision=row.revision)
+        if request.args.get("revision") not in (None,row.revision):
+            raise ValueError("Draft changed during Source setup. Resume to check the destination.")
+        original=data["original"]
+        if original:
+            kind,identity=original
+            record=session.get(d.Sequence if kind=="sequence" else d.Scene,identity)
+            original=[kind,record.name if record else "Missing"]
         return render_template(
             "rich.html",
             key=key,
@@ -82,7 +89,7 @@ def edit(key):
                 show=data["show"],
                 pending=data["pending"],
                 revision=row.revision,
-                original=data["original"],
+                original=original,
             ),
         )
 
@@ -96,12 +103,20 @@ def change(key):
         raise ValueError("Missing draft revision.")
     action = body.get("action")
     if action in ("sample", "picker", "video"):
+        rich.fields(body,"action revision index"+{"sample":"","picker":" source","video":" position"}[action])
         return sample(book, key, body)
+    if action in ("review","delete","save"):
+        rich.fields(body,"action revision proof" if action=="save" else "action revision")
     if action == "review":
         with book.database.transaction() as session:
             row, data = drafts.read(book, session, key, body["revision"])
             proof, refresh, _ = drafts.review(book, session, row, data)
-            return dict(proof=proof, pending=len(refresh))
+            summaries=[]
+            for item in data["show"]["scenes"]:
+                scene=item["scene"]
+                plan=rich_review.plan(book,session,scene)
+                summaries.append([entry[0] if entry else "" for entry in plan])
+            return dict(proof=proof, pending=len(refresh),summaries=summaries)
     with book.writer(cleanup=action == "delete") as (session, owner, warning):
         row, data = drafts.read(book, session, key, body["revision"])
         if action == "delete":
@@ -182,14 +197,18 @@ def sample(book, key, body):
 @login_required
 def show(identity):
     book = book_for_request()
+    if identity>2**63-1:
+        raise ValueError("Invalid presentation.")
     if request.method == "POST":
         rich_review.activate(book, identity, request.form.get("proof"))
         flash("Selection saved. Check observed playback on Overview.")
         return redirect(url_for("presentations.index"))
     with book.database.transaction() as session:
         proof, plans = rich_review.activation(book, session, identity)
+        from postcardscene.settings import read_playback_settings
+        current=read_playback_settings(session).active_sequence_id
         return render_template(
-            "rich_show.html",
+            "rich_show.html",selected=session.get(d.Sequence,current) if current else None,
             proof=proof,
             plans=plans,
             show=d.get_sequence(session, identity),

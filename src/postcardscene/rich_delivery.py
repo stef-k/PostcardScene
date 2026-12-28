@@ -18,7 +18,7 @@ from postcardscene.graphics.chromium._publication import GATE
 from postcardscene.mounted_source import _check_open_mount
 from postcardscene.video_delivery import _MIME, VideoDelivery, VideoError, VideoFailure
 from postcardscene.video_file import _open_selected
-from postcardscene.video_frame_page import _SCRIPT, _hash
+from postcardscene.video_frame_page import VIDEO_CONTROLLER, _hash
 from postcardscene.video_frame_server import VideoRequest
 
 STYLE = """
@@ -37,7 +37,7 @@ def page(layers, fade, end):
     script = (
         geometry
         + ";\n"
-        + _SCRIPT[: _SCRIPT.index("    const readyToPublish")]
+        + VIDEO_CONTROLLER
         + f"const plan={data};\n"
         + controller
         + GATE

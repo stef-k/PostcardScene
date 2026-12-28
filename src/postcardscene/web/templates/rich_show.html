@@ -2,6 +2,7 @@
 {% block title %}Review Show on frame{% endblock %}
 {% block content %}
 <h1 class="text-break">{{ show.name }}</h1>
+<p>Current selection · {{ selected.name if selected else "None / Idle" }}</p>
 <p>Saved · {{ show.mode }}. Playback changes only after confirmation and when the frame is awake and out of setup.</p>
 <ol>{% for scene,plan in plans %}
 <li class="text-break">{{ scene.name }} · {{ scene.override or scene.seconds or 'Inherited' }} · {{ scene.transition }}

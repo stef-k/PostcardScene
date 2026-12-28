@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "composition_fields.html" import heading %}
+{% from "saved_delete.html" import confirmation %}
 {% block title %}Sequences{% endblock %}
 {% block content %}
 {% call heading("Sequences") %}
@@ -16,10 +17,21 @@
   <ol>
   {% for row in sequence.occurrences %}
     <li class="text-break">{{ row.name }} · {{ 'Enabled' if row.enabled else 'Disabled' }} · Override: {{ (row.duration_override_seconds ~ ' seconds') if row.duration_override_seconds is not none else 'None (use Scene/default timing)' }}
-    {% if row.layout != 'single' %}<p class="text-warning">{{ row.layout }} — Not executable in V0 — reserved for future composition.</p>{% endif %}</li>
+    {% if row.rich %} · Rich {{ row.layout }}{% elif row.layout != 'single' %}<p class="text-warning">{{ row.layout }} — Not executable in V0 — reserved for future composition.</p>{% endif %}</li>
   {% endfor %}
   </ol>
-  <a class="btn btn-outline-primary" href="{{ url_for('sequences.edit', sequence_id=sequence.id) }}" aria-label="Edit {{ labels[sequence.id] }}">Edit</a>
+  {% if sequence.proof %}
+  <a href="{{ url_for('presentations.index') }}">Edit a copy in Presentations</a>
+  {% if sequence.enabled or active != sequence.id %}
+  <form method="post" class="mt-2" action="{{ url_for('.availability',sequence_id=sequence.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="proof" value="{{ sequence.proof }}">
+    <button class="btn btn-theme">{{ 'Disable' if sequence.enabled else 'Enable inactive show' }}</button>
+  </form>
+  {% else %}<p>Choose None / Idle or another presentation first, then enable and review Show on frame.</p>{% endif %}
+  {% if sequence.delete %}{{ confirmation(url_for('.delete',sequence_id=sequence.id),labels[sequence.id],sequence.delete,true) }}{% endif %}
+  {% else %}
+  <a class="btn btn-outline-primary" href="{{ url_for('sequences.edit' , sequence_id=sequence.id) }}" aria-label="Edit {{ labels[sequence.id] }}">Edit</a>
+  {% endif %}
 </div></section></div>
 {% else %}<p>No Sequences configured. <a href="{{ url_for('scenes.index') }}">Create a single Scene</a>, then add a Sequence.</p>{% endfor %}
 </div>

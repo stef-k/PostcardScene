@@ -17,7 +17,9 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from flask_wtf.csrf import generate_csrf
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from postcardscene.draft_store import PhotoDraft
 
 from postcardscene import domain
 from postcardscene import guided_photos as guided
@@ -113,9 +115,6 @@ def manager(book, error=None, *, rejected=None):
         active = read_playback_settings(session).active_sequence_id
         sequences = {row.id: row for row in domain.list_sequences(session)}
         labels = descriptions(session, sequences.values(), active)
-        from sqlalchemy import select
-
-        from postcardscene.draft_store import PhotoDraft
 
         rich_drafts = session.execute(
             select(PhotoDraft.id, PhotoDraft.name, PhotoDraft.modified_ns)
@@ -123,7 +122,7 @@ def manager(book, error=None, *, rejected=None):
             .order_by(PhotoDraft.modified_ns.desc())
         ).all()
         copies = [
-            (key, labels[key], domain.rich_sequence(session, key)) for key in sequences
+            (key, labels[key], domain.rich_sequence(session, key),sequences[key].instance) for key in sequences
         ]
         baselines = {}
         for key in sequences:

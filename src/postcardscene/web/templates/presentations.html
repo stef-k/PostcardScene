@@ -55,10 +55,10 @@
 {% for draft in rich_drafts %}
 <p><a class="btn btn-theme text-break" href="{{ url_for('rich.edit',key=draft.id) }}">Resume {{ draft.name or 'Untitled draft' }}</a> · {{ draft.modified_ns|modified }}</p>
 {% endfor %}
-{% for id,label,rich in copies %}
+{% for id,label,rich,instance in copies %}
 <form class="d-flex flex-wrap gap-2 mb-3 align-items-center" method="post" action="{{ url_for('rich.create') }}">
-{{ csrf() }}<input type="hidden" name="kind" value="sequence"><input type="hidden" name="key" value="{{ id }}">
-<strong class="text-break">{{ label }}</strong><button class="btn btn-theme">{{ 'Edit a copy' if rich else 'Review as rich copy' }}</button>
+{{ csrf() }}<input type="hidden" name="kind" value="sequence"><input type="hidden" name="instance" value="{{ instance }}"><input type="hidden" name="key" value="{{ id }}">
+<strong class="text-break">{{ label }} · {{ label.state }}</strong><button class="btn btn-theme">{{ 'Edit a copy' if rich else 'Review as rich copy' }}</button>
 {% if rich and id!=active %}<a class="btn btn-theme" href="{{ url_for('rich.show',identity=id) }}">Review Show on frame</a>{% endif %}
 </form>
 {% endfor %}

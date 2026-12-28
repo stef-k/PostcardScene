@@ -4,6 +4,8 @@ import re
 
 import pytest
 from test_canvas_video_browser import browser as browser
+from test_photo_drafts import book as book
+from test_photo_setup import listener as listener
 
 from postcardscene import domain as d
 from postcardscene import rich_scenes as rich
@@ -158,3 +160,168 @@ def test_mixed_canvas(catalog, browser):
     assert state.remaining == 5
     assert action(state, "resume") == Outcome.OK
     assert len(state.static.exposure.starts) == 2
+
+
+def test_exposure_intersection_and_video_resume():
+    from postcardscene.runtime.static_protection import StaticExposure
+
+    now = 0
+    age = StaticExposure(lambda: (300, "UTC"), lambda: now)
+    age.refresh()
+    text = ("text", "Clock")
+    p1, p2, p3 = [("photo", (1, n)) for n in "123"]
+    age.ready(frozenset((text, p1)))
+    now = 290
+    age.ready(frozenset((text, p2)))
+    age.video(((1, "clip"),), True)
+    now = 299
+    age.video((), False)
+    assert age.deadline == 300
+    now = 300
+    assert age.check()
+    assert age.cutoff(frozenset((text, p3))) < now
+    assert age.cutoff(("image", (p2[1], p3[1]))) == 590
+    age.ready(("image", (p2[1], p3[1])))
+    assert not age.check() and age.deadline == 590
+
+
+def test_skipped_occurrences_activation_and_source_guard(catalog, book, listener):
+    from PIL import Image
+    from test_catalog import scan
+
+    from postcardscene import rich_drafts as drafts
+    from postcardscene import rich_review
+    from postcardscene.playback_configuration import (
+        Eligibility,
+        resolve_active_sequence,
+    )
+
+    db, source, root, _ = catalog
+    Image.new("RGB", (60, 40), "blue").save(root / "image.jpg", exif=Image.Exif())
+    scan(catalog)
+    with db.transaction(write=True) as session:
+        widgets = [
+            d.create_widget(
+                session, name=name, kind="image", configuration={}, source_id=source
+            )
+            for name in ("left", "right")
+        ]
+        row = d.create_scene(
+            session,
+            name="Split",
+            layout="split_vertical",
+            placements=[(w.name, w.id) for w in widgets],
+        )
+        legacy = d.create_sequence(
+            session,
+            name="Old",
+            mode="ordered",
+            memberships=[(row.id, 12), (row.id, 15)],
+        )
+        select_sequence(session, legacy.id)
+        original = legacy.id
+        instance=legacy.instance
+    draft = drafts.create(book, "sequence", original,instance=instance)
+    with db.transaction(write=True) as session:
+        row, data = drafts.read(book, session, draft)
+        assert len(data["pending"]) == 2
+        drafts.update(row, data, data["show"], {"0": "include"})
+        with pytest.raises(ValueError, match="skipped"):
+            drafts.review(book, session, row, data)
+        data["show"]["scenes"].pop()
+        drafts.update(row, data, data["show"], {"1": "remove"})
+        proof, *_ = drafts.review(book, session, row, data)
+        key = drafts.save(book, session, row, data, proof)
+    assert (
+        resolve_active_sequence(db, membership_id=1).eligibility
+        == Eligibility.UNSUPPORTED_LAYOUT
+    )
+    with db.transaction() as session:
+        proof, _ = rich_review.activation(book, session, key)
+    rich_review.activate(book, key, proof)
+    with db.transaction(write=True) as session:
+        assert read_playback_settings(session).active_sequence_id == key
+        member = d.list_sequence_memberships(session, key)[0]
+        assert member.duration_override_seconds == 12
+        with pytest.raises(d.DomainError):
+            d.update_source(
+                session,
+                source,
+                name="Photos",
+                kind="local_directory",
+                configuration={"path": str(root), "recursive": False},
+                enabled=True,
+            )
+        args = dict(name="New", mode="ordered", memberships=[(member.scene_id, 12)])
+        d.update_sequence(session, key, **args, enabled=False)
+        with pytest.raises(d.DomainError):
+            d.update_sequence(session, key, **args, enabled=True)
+    with pytest.raises(ValueError):
+        rich_review.activate(book, key, proof)
+
+
+def test_rounded_video_removal_never_rejoins(catalog, browser):
+    from test_canvas_video_browser import cdp, composition, wait_for
+    from test_static_canvas import action, evaluate, machine_at
+
+    from postcardscene.graphics.surfaces import ContentClass
+    from postcardscene.runtime.presentation import Outcome
+
+    db, policy, _ = composition(catalog)
+    controller, surfaces, _ = browser
+    with db.transaction(write=True) as session:
+        movie = dict(
+            box=rich.FULL,
+            opacity=100,
+            fit="contain",
+            widget=rich.copy_widget(session, d.list_widgets(session)[0]),
+        )
+        left, right = panel("Left"), panel("Right")
+        left.update(box=[0, 0, 5000, 10000], opacity=100)
+        right.update(box=[5000, 0, 5000, 10000], opacity=100)
+        scene = dict(
+            name="Sliver",
+            layout="custom",
+            transition="cut",
+            seconds=None,
+            override=None,
+            layers=[movie, left, right],
+        )
+        with pytest.raises(ValueError, match="Uncover"):
+            rich.validate_scene(scene)
+        right["box"] = [5002, 0, 4998, 10000]
+        identity = rich.insert_scene(
+            session, scene, rich.resolve_sources(session, [scene])
+        )
+        seq = d.create_sequence(
+            session, name="Mixed", mode="ordered", memberships=[(identity, None)]
+        )
+        select_sequence(session, seq.id, reviewed_rich=True)
+    now = [0.0]
+    state = machine_at(db, policy, surfaces, now)
+
+    def resize(width):
+        cdp(
+            controller,
+            "Emulation.setDeviceMetricsOverride",
+            dict(width=width, height=600, deviceScaleFactor=1, mobile=False),
+        )
+
+    navigate = controller.navigate_frame
+
+    def load(url, **kwargs):
+        controller.blank(cancelled=lambda: False)
+        resize(3840)
+        navigate(url, **kwargs)
+
+    controller.navigate_frame = load
+    assert action(state, "next") == Outcome.OK
+    assert state.current.kind == "video"
+    resize(1920)
+    wait_for(lambda: evaluate(controller, "window.postcardScene('status').detached"))
+    now[0] = 12
+    state.tick(lambda: False)
+    assert state.current.kind == "rich" and state.remaining == 18
+    resize(3840)
+    assert evaluate(controller, 'document.querySelector("video")===null')
+    assert surfaces.active == ContentClass.TRUSTED_IMAGE
