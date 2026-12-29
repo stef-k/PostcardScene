@@ -46,7 +46,12 @@
 <p>Only this GitLab server receives the token during Test or refresh. Use an expiring read_api token limited to this project.</p>
 {{ field(form.token,hint='Enter a new token when the service or project changes.') }}
 </div>
-{% if saved and saved.config.auth=='token' %}<label id="clear-access" hidden><input type="checkbox" name="clear" value="yes"> Clear token and switch to anonymous access. Private issues may become unavailable.</label>{% endif %}
+{% if saved and saved.config.auth=='token' %}
+<div id="clear-access" hidden>
+<label><input type="checkbox" name="clear" value="yes" aria-describedby="clear-error"> Clear token and switch to anonymous access. Private issues may become unavailable.</label>
+<div id="clear-error" class="text-danger-emphasis" role="alert"></div>
+</div>
+{% endif %}
 </div></section>
 <section class="card" id="refresh"><div class="card-body">
 <h2 class="h4">Refresh</h2>

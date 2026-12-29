@@ -63,7 +63,7 @@ function stop() {
 function report(result, prefix="") {
   feedback.textContent = prefix + result.message;
   byId("reload").hidden = !["storage","conflict"].includes(result.error);
-  const control = ["name","origin","project","token","minutes"].includes(result.error) && fields[result.error];
+  const control = ["name","origin","project","token","minutes","clear"].includes(result.error) && fields[result.error];
   if (control && byId(result.error+"-error")) {
     if (control === fields.token) byId("credential").hidden = false;
     control.setAttribute("aria-invalid","true");
@@ -72,17 +72,23 @@ function report(result, prefix="") {
     control.scrollIntoView({block:"center"});
   } else feedback.scrollIntoView({block:"nearest"});
 }
+function clearError(control) {
+  control.removeAttribute("aria-invalid");
+  const error = byId(control.name+"-error");
+  if (error) error.textContent = "";
+}
 form.addEventListener("input", e => {
   dirty = true;
   stop();
   feedback.textContent = "";
-  e.target.removeAttribute("aria-invalid");
-  const error = byId(e.target.name+"-error");
-  if (error) error.textContent = "";
+  clearError(e.target);
   if (targetFields.includes(e.target.name)) {
     fields.token.value = "";
     fields.review.checked = false;
-    if (fields.clear) fields.clear.checked = false;
+    if (fields.clear) {
+      fields.clear.checked = false;
+      clearError(fields.clear);
+    }
     update();
   }
 });
