@@ -36,6 +36,18 @@
   background: black;
   isolation: isolate;
 }
+/* A stale canvas scale must not toggle scrollbars during ResizeObserver redraw.
+   Arrange mode needs overflow for the handles beyond the edges. */
+#scroll:not(.large) #view {
+  overflow: clip;
+}
+#canvas .empty-slot {
+  display: grid;
+  place-items: center;
+  color: white;
+  outline: 0.06em dashed white;
+  outline-offset: -0.08em;
+}
 #scroll.large #view {
   margin: 24px;
   width: max(100%, 940px);

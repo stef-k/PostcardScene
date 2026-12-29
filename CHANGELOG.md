@@ -26,6 +26,9 @@ for published builds.
 
 ### Fixed
 
+- Show numbered regions in empty layout previews and keep the preview
+  steady when the frame uses scrollbars.
+
 - Keep typed bounds when changing Widget or Source with the keyboard.
   Rich drafts now explain when photo paths exceed the 192 KiB Widget
   or 512 KiB presentation limit and keep the last saved draft.

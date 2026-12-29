@@ -344,3 +344,15 @@ def test_pending_geometry(kiosk, draft, browser, target):
         kiosk(f"{target}.focus()")
         press("ArrowDown", 40)
         assert kiosk(f"{target}.selectedIndex") == 1
+
+
+def test_empty_layout_preview(kiosk):
+    kiosk("frameElement.style='width:1920px;height:1080px;border:none'")
+    kiosk("preset.value='split_vertical';tryPreset.click()")
+    assert kiosk("""[...canvas.children].filter(n => n.getClientRects().length)
+        .map(n => [n.offsetLeft, n.offsetWidth, n.textContent]).sort()""") == [
+        [0, 960, "1"],
+        [960, 960, "2"],
+    ]
+    kiosk("cancelPreset.click()")
+    assert kiosk("!boxes.hidden && boxes.childElementCount===1")

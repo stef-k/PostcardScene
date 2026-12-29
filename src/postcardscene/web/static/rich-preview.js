@@ -35,6 +35,16 @@ export function preview(layers, trial, samples, video, pos) {
   $("samples").replaceChildren(
     ...paint.map((l, i) => {
       const row = document.createElement("div");
+      if (!l.widget) {
+        // Reuse the mapped layer, including its stacking order for panel layouts.
+        l.node.hidden = false;
+        l.node.className = "empty-slot";
+        l.node.style.background = "rgba(36, 82, 105, 0.8)";
+        l.node.style.opacity = "1";
+        l.node.style.fontSize = Math.min(width, height) * 0.08 + "px";
+        l.node.textContent = String(i + 1);
+        l.node.setAttribute("aria-hidden", "true");
+      }
       const reason =
         l.kind === "web_view"
           ? "Isolated web placeholder"
