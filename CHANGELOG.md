@@ -8,6 +8,12 @@ for published builds.
 
 ### Added
 
+- Choose a place and show Weather beside photos or under the moving
+  screensaver clock. Widgets and the saver share one forecast. Choose
+  Open-Meteo or Pirate Weather and optionally authorize the other for
+  automatic fallback. Pirate Weather requires a personal free-plan key.
+  The saver starts with Weather off.
+
 - Test and save a read-only GitLab project connection in **Advanced → Sources**.
   See the latest visible open issue number, refresh status and recovery steps.
   Access tokens are encrypted. After restoring a backup, review each destination

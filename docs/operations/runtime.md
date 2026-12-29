@@ -197,6 +197,49 @@ certificate. With multiple names or a nonstandard port, set
 `WEB_LOCAL_ORIGIN = "https://display.example.com:8443"` to the actual origin.
 Restart the web and runtime services and test both sign-in routes.
 
+## Show Weather on the frame
+
+Use the [secure connection controls](#read-gitlab-project-issues). In
+**Advanced → Sources → Add connection → Weather**, enter a name, read
+the Search disclosure and choose **Find places**. Check country, region,
+timezone and coordinates before choosing a result. Choose again if it
+expires after 15 minutes. Search uses Open-Meteo even for Pirate Weather.
+
+- Choose **Primary** and optionally the other provider as **Backup**.
+  Authorize each destination. Open-Meteo is for personal noncommercial
+  use. Pirate Weather needs an adult account and a personal
+  [free-plan API key](https://pirateweather.net/). Enter it only in the
+  protected API key field. Changing the location or order can require
+  re-entry. Removing Pirate Weather clears the saved key. Revoke obsolete
+  keys with the provider. Treat backups as sensitive location data.
+- **Test connection** reads only the chosen provider. **Save connection**
+  starts enabled refresh even if you discard the show. The default is
+  every 15 minutes. Share a Source between Widgets to conserve quota.
+  Pirate Weather allows 10,000 calls per month. This frame limits starts
+  to 12 per hour including tests. Other clients can exhaust the allowance.
+  Choose a longer interval or disable unused Sources.
+- In a rich show choose **Add Widget → Weather**. Replace the fictional
+  sample with a saved Source or add one here. Choose units and fields.
+  **Refresh preview** reads local data only. Review at the intended size.
+  If attribution cannot fit, enlarge the panel or move it above overlapping
+  layers. **Save inactive** and **Show on frame** are separate decisions.
+- In **Display → Utility screensaver** select a Source and units, confirm
+  and choose **Save screensaver**. Off keeps the clock and date. To change
+  a shared destination, switch away from any selected show and detach the
+  saver first. Do this after [restore](installation.md) before confirming
+  the Source and entering a new key. Recheck draft references.
+
+Today follows the place timezone. The clock follows the frame timezone.
+Model estimates can differ between providers. A missing field or mismatched
+daily boundary leaves that part blank. A failed refresh can switch supplier.
+After takeover the primary normally gets another try after two intervals.
+Check Sources for the actual supplier, last success and next attempt.
+Server limits can delay retries. Use **Retry saved connection** after
+correcting access problems. Refused data disappears immediately. During
+temporary outages, stale data expires three intervals after success.
+Sleep stops requests while the data ages. With no remaining content the
+frame can move on or show the clock.
+
 ## Read GitLab project issues
 
 Use **Advanced → Sources → Add connection** on the configured HTTPS

@@ -47,7 +47,7 @@ ordinary recovery, not another browser owner or a power command.
 
 Show local hour/minute, date and weekday in the configured application IANA
 timezone, including date rollover and DST. Use the local system clock, packaged
-assets and fonts, no network or data provider. Use a black background and a
+assets and fonts. The clock needs no network. Optional [Weather](weather.md#utility-presentation) uses only a local runtime snapshot and moves with the clock. Use a black background and a
 small, comfortably readable, muted information group. Keep the whole group
 within safe insets of the active logical viewport, including after reflow.
 Move smoothly around the safe regions on a continuous loop, taking at least
