@@ -30,6 +30,7 @@
 <input type="hidden" name="revision" value="{{ saved.revision if saved else '' }}">
 <section class="card" id="service"><div class="card-body">
 <h2 class="h4">Service</h2>
+{% if not saved %}<p>Project issues (JSON) · <a href="{{ url_for('connections.edit',instance='weather') }}">Weather</a></p>{% endif %}
 <p>Read the latest visible open issue number from GitLab. Testing and enabled refresh share the project number and frame’s network address with this server.</p>
 <div class="row"><div class="col-md-6">{{ field(form.name) }}</div><div class="col-md-6">{{ field(form.network) }}</div></div>
 <div class="row"><div class="col-md-8">{{ field(form.origin,hint='Use HTTPS without a path. Public services use port 443.') }}</div><div class="col-md-4">{{ field(form.project) }}</div></div>

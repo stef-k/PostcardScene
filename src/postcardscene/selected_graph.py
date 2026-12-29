@@ -22,6 +22,12 @@ def guard_dependency(session, model, identity):
         if session.scalar(query.where(Scene.execution != "legacy").limit(1)):
             raise PhotoAuthorityError("Edit a rich copy in Presentations.")
     elif model is Source:
+        from postcardscene.connections.records import UtilityWeather
+
+        if session.scalar(
+            select(UtilityWeather.id).where(UtilityWeather.source_id == identity)
+        ):
+            raise PhotoAuthorityError("Detach Weather in Display first.")
         query = query.where(Widget.source_id == identity)
     else:
         query = query.where(Scene.id == identity)

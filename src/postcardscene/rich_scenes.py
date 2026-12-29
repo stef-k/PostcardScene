@@ -31,6 +31,12 @@ def digest(value):
 
 
 def binding(source):
+    if source.kind == "weather":
+        from sqlalchemy.orm import object_session
+        from postcardscene.connections.records import Binding
+
+        record = object_session(source).get(Binding, source.id)
+        return source.instance + (record.revision if record else "0" * 32)
     return digest([source.instance, source.kind, source.configuration])
 
 
@@ -98,10 +104,10 @@ def validate_layer(layer, complete):
         kind = widget["kind"]
         d._validate_name_enabled(widget["name"], True)
         validate_content(widget, complete)
-    low = 80 if kind == "text_panel" else 10
+    low = 80 if kind in ("text_panel", "weather") else 10
     if not number(layer["opacity"], low, 100):
         raise ValueError(f"Opacity must be {low}–100%.")
-    if kind in ("web_view", "text_panel"):
+    if kind in ("web_view", "text_panel", "weather"):
         if layer["fit"] is not None:
             raise ValueError("Fit applies only to photos and video.")
     elif layer["fit"] not in ("contain", "cover"):
@@ -130,11 +136,18 @@ def validate_content(widget, complete):
     else:
         if (source is not None or complete) and (
             type(source) is not str
-            or len(source) != 64
+            or len(source) != (96 if kind == "weather" else 64)
             or any(c not in "0123456789abcdef" for c in source)
         ):
             raise ValueError("Choose a saved Source.")
-        if kind in STILLS:
+        if kind == "weather":
+            fields(config, "units place icon today humidity")
+            if config["units"] not in ("C", "F") or any(
+                type(config[k]) is not bool
+                for k in ("place", "icon", "today", "humidity")
+            ):
+                raise ValueError("Check Weather units and fields.")
+        elif kind in STILLS:
             validate_image_configuration(kind, config)
         elif kind == "video":
             validate_video_configuration(kind, config)
@@ -257,7 +270,18 @@ def resolve_sources(session, scenes):
                 raise ValueError(
                     "Source changed or unavailable. Choose an enabled compatible Source again."
                 )
-            if source.kind == "web_url":
+            if widget["kind"] == "weather":
+                from postcardscene.connections.records import weather_source
+
+                try:
+                    weather_source(session, source)
+                except ValueError:
+                    raise ValueError(
+                        "Choose an enabled, reviewed Weather Source."
+                    ) from None
+            elif source.kind not in d.SOURCE_KINDS:
+                raise ValueError("Choose a compatible Source.")
+            elif source.kind == "web_url":
                 validate_web_source(source.kind, source.configuration)
             elif widget["picks"] and source.configuration.get("recursive") is not True:
                 validate_picks(widget["picks"])

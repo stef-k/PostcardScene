@@ -293,7 +293,9 @@ class DisplayPlanner:
             for layer in step.layers:
                 try:
                     choice = (
-                        layer if layer.kind == "text_panel" else self._plan_media(layer)
+                        layer
+                        if layer.kind in ("text_panel", "weather")
+                        else self._plan_media(layer)
                     )
                 except ValueError:
                     continue

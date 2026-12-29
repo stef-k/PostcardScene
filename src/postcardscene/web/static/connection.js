@@ -1,3 +1,4 @@
+import {weatherForm} from "./weather-form.js";
 const byId = id => document.getElementById(id);
 const form = byId("connection");
 const fields = form.elements;
@@ -7,10 +8,11 @@ const grants = JSON.parse(form.dataset.grants);
 const dialog = byId("decision");
 const review = byId("review-label");
 const required = !review.hidden;
-const wasPrivate = fields.network.value === "private";
+const weather=fields.nonce && weatherForm(form,run);
+const wasPrivate = fields.network?.value === "private";
 const targetFields = ["origin", "project", "network", "auth"];
 const target = () => targetFields.map(name => fields[name].value).join("\n");
-const original = target();
+const original = weather ? "" : target();
 let dirty = false, saving = false, replacing = false, generation = 0, handle;
 let addresses = "";
 function update() {
@@ -29,8 +31,8 @@ function update() {
   if (byId("clear-access")) byId("clear-access").hidden = !anonymous;
   byId("credential").hidden = anonymous || (byId("replace") && !replacing && target() === original && !required);
 }
-update();
-byId("replace")?.addEventListener("click", () => {
+if(!weather)update();
+if(!weather)byId("replace")?.addEventListener("click", () => {
   replacing = true;
   fields.auth.value = "token";
   fields.auth.dispatchEvent(new Event("input",{bubbles:true}));
@@ -41,9 +43,15 @@ byId("replace")?.addEventListener("click", () => {
 async function send(op, extra = {}) {
   const data = new URLSearchParams({op, ...extra});
   for (const name of ["csrf_token", "instance", "revision"]) data.set(name, fields[name].value);
+  if(weather)data.set("nonce", fields.nonce.value);
+  if(op==="search"){
+    data.set("query",fields.query.value);
+    if(fields.permission.checked)data.set("permission","yes");
+  }
   if (op === "test" || op === "save") {
     for (const [name,value] of new FormData(form)) data.set(name,value);
-    data.set("addresses", addresses);
+    if(!weather)data.set("addresses", addresses);
+    if(weather && op==="test" && fields.member.value!=="pirate") data.delete("token");
   }
   try {
     const response = await fetch(form.action, {method:"POST",body:data,keepalive:op==="cancel",redirect:"error",signal:AbortSignal.timeout(6000)});
@@ -59,16 +67,17 @@ function stop() {
   if (handle) send("cancel",{handle});
   handle = null;
   test.textContent = "Test connection";
+  if(weather) byId("search").textContent="Find places";
 }
 function report(result, prefix="") {
   feedback.textContent = prefix + result.message;
   byId("reload").hidden = !["storage","conflict"].includes(result.error);
-  const control = ["name","origin","project","token","minutes","clear"].includes(result.error) && fields[result.error];
+  const control = ["name","origin","project","token","minutes","clear","query","choice","permission","consent0","consent1","review"].includes(result.error) && fields[result.error];
   if (control && byId(result.error+"-error")) {
     if (control === fields.token) byId("credential").hidden = false;
     control.setAttribute("aria-invalid","true");
     byId(result.error+"-error").textContent = feedback.textContent;
-    control.focus();
+    if(control===fields.choice)byId("places").focus(); else control.focus();
     control.scrollIntoView({block:"center"});
   } else feedback.scrollIntoView({block:"nearest"});
 }
@@ -92,16 +101,17 @@ form.addEventListener("input", e => {
     update();
   }
 });
-test.onclick = async () => {
-  if (test.textContent === "Cancel test") {
+test.onclick=()=>run("test");
+async function run(op){
+  if (test.textContent === "Cancel test" || (weather && byId("search").textContent==="Cancel search")) {
     stop();
     feedback.textContent = "Test cancelled.";
     return;
   }
   const id = ++generation;
-  test.textContent = "Cancel test";
+  if(op==="search")byId("search").textContent="Cancel search";else test.textContent = "Cancel test";
   report({message:"Testing…"},"Test only · ");
-  let result = await send("test");
+  let result = await send(op);
   if (id !== generation) {
     if (result.handle) send("cancel",{handle:result.handle});
     return;
@@ -116,7 +126,8 @@ test.onclick = async () => {
   if (id !== generation) return;
   handle = null;
   stop();
-  report(result,"Test only · ");
+  if(weather)weather(result);
+  report(result,op==="search"?"Search · ":"Test only · ");
 };
 async function commit(op) {
   if (saving) return;
@@ -130,7 +141,11 @@ async function commit(op) {
   if (result.location) {
     dirty = false;
     fields.token.value = "";
-    location.assign(result.location);
+    if(form.dataset.return && op==="save"){
+      const url=new URL(form.dataset.return,location.origin);
+      if(result.binding)url.searchParams.set("weather",result.binding);
+      location.assign(url);
+    }else location.assign(result.location);
     return;
   }
   saving = false;
@@ -159,7 +174,7 @@ document.addEventListener("click", e => {
 });
 window.addEventListener("pagehide",()=>{ stop(); fields.token.value = ""; });
 if (fields.instance.value) {
-  byId("remove").onclick = () => confirmAction("Remove “"+form.dataset.name+"”? Stored access, cached results and unsaved edits will be lost. Revoke tokens separately in GitLab. Drafts may need repair.","Remove",()=>commit("remove"));
+  byId("remove").onclick = () => confirmAction("Remove “"+form.dataset.name+"”? Stored access, cached results and unsaved edits will be lost. Revoke tokens at the provider. Drafts may need repair.","Remove",()=>commit("remove"));
   byId("retry").onclick = async () => {
     byId("retry").disabled = true;
     byId("retry-result").textContent = (await send("retry")).message;

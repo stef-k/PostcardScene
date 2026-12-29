@@ -1,0 +1,76 @@
+{% extends "configuration.html" %}
+{% from "composition_fields.html" import field,checkbox %}
+{% block title %}Weather Source{% endblock %}
+{% set tasks = ([('saved','Saved connection')] if saved else []) + [('service','Place'),('access','Providers'),('refresh','Test and save')] %}
+{% macro credit(url,text) %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ text }}</a>{% endmacro %}
+{% macro place(p) %}<bdi>{{ p.name }}{% if p.admin1 %}, {{ p.admin1 }}{% endif %}, {{ p.country_code }} · {{ p.timezone }} · {{ p.latitude }}, {{ p.longitude }} · ID {{ p.id }}</bdi>{% endmacro %}
+{% macro consent(id,text) %}<div class="my-2"><label><input type="checkbox" name="{{ id }}" value="yes"> <span id="{{ id }}-label">{{ text }}</span></label><div role="alert" id="{{ id }}-error"></div></div>{% endmacro %}
+{% block configuration %}
+{% set blocked=saved and saved.review %}
+{% set order=saved.config.providers if saved else ['open-meteo'] %}
+{% if saved %}
+<section class="card mb-4" id="saved"><div class="card-body text-break">
+<h2 class="h4">{{ saved.name }} · {{ 'Enabled' if saved.enabled else 'Disabled' }}</h2>
+<p>{{ place(saved.config.place) }} · {{ saved.config.minutes }} min · {% for k in order %}{{ names[k] }}{{ ' → ' if not loop.last }}{% endfor %}</p>
+{% if blocked %}<p>Review and save again before Search, Test or Retry. Re-enter any key. Switch away and detach the saver first.</p>
+{% else %}<p id="health" class="connection-health" role="status">Checking saved settings…</p>{% endif %}
+{% for widget,show,selected in links %}<p>Used by <a href="{{ url_for('widgets.index') }}">{{ widget }}</a>{% if show %} in <a href="{{ url_for('presentations.index') }}">{{ show }}</a>{% endif %}{{ ' · Selected' if selected }}</p>{% endfor %}
+{% if used %}<p>Used by <a href="{{ url_for('display.index',_anchor='saver') }}">Utility screensaver</a>.</p>{% endif %}
+<p>Only rename while selected. Detach all uses before removing. Drafts may need repair.</p>
+<button class="btn btn-outline-primary" id="retry" {% if blocked or not saved.enabled %}disabled{% endif %}>Retry saved connection</button>
+<button class="btn btn-outline-danger" id="remove" {% if used or links %}disabled{% endif %}>Remove</button>
+<p role="status" id="retry-result"></p>
+</div></section>
+{% endif %}
+<form id="connection" method="post" autocomplete="off" action="{{ url_for('connections.command') }}" data-grants="{}" data-name="{{ saved.name if saved else '' }}" data-return="{{ back if request.args.get('draft') else '' }}" data-demand="{{ demand }}">
+{{ form.hidden_tag() }}
+<input type="hidden" name="instance" value="{{ saved.instance if saved else '' }}">
+<input type="hidden" name="revision" value="{{ saved.revision if saved else '' }}">
+<input type="hidden" name="nonce" value="{{ nonce }}">
+<section id="service" class="card"><div class="card-body">
+<h2 class="h4">Choose a place</h2>
+{{ field(form.name) }}
+<p>Search shares place text and public IP with Open-Meteo. Its troubleshooting logs may retain coordinates for 90 days. Personal noncommercial use only. No ads, subscriptions or promotional signage.
+{{ credit('https://open-meteo.com/en/terms','Terms and privacy') }} · {{ credit('https://open-meteo.com/en/pricing','Free limits') }} · Places by Open-Meteo / {{ credit('https://www.geonames.org/export/','GeoNames') }}.</p>
+<div id="lookup" {% if saved %}hidden{% endif %}>
+{{ consent('permission','I accept these terms and limits for Open-Meteo Search.') }}
+<label class="w-100">City or postal code<input class="form-control" name="query"></label><div role="alert" id="query-error"></div>
+<button type="button" class="btn btn-theme my-2" id="search" {% if blocked %}disabled{% endif %}>Find places</button></div>
+<input type="hidden" name="choice" value="{{ choice }}">
+<div id="places" class="text-break" tabindex="-1" aria-live="polite">{% if saved %}{{ place(saved.config.place) }}{% endif %}</div>
+<div role="alert" id="choice-error"></div>
+<button type="button" id="changePlace" class="btn btn-theme" {% if not saved or blocked %}hidden{% endif %}>Change place</button>
+<p id="sample" role="status"></p>
+</div></section>
+<section class="card" id="access"><div class="card-body">
+<h2 class="h4">Forecast providers</h2>
+<p>Test sends one request. Enabled refresh runs even off screen and after discarding a draft. If the primary fails, the backup takes over automatically. The frame tries the primary again after two intervals or longer limits. Results expire after three intervals.</p>
+{% for role in ['primary','backup'] %}
+<label>{{ role|title }}<select class="form-select" name="{{ role }}">{% if loop.index0 %}<option value="">Off</option>{% endif %}{% for k,v in names.items() %}<option value="{{ k }}" {% if order[loop.index0]==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+{% endfor %}
+<p class="mt-3">Forecasts are estimates. Rounding, condition mapping and unit conversions are adaptations.
+{{ credit('https://open-meteo.com/','Open-Meteo') }} receives public IP, coordinates and zone under the terms above · {{ credit('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0') }}.</p>
+<div id="pirate">
+<p>{{ credit('https://pirateweather.net/','Pirate Weather free plan and registration') }} requires an adult account. It receives IP, key and coordinates. Review account and usage logging, location, analytics and service providers in its
+{{ credit('https://github.com/Pirate-Weather/pirateweather/blob/main/docs/Apiable/ApiablePrivacy.md','privacy policy') }} and {{ credit('https://github.com/Pirate-Weather/pirateweather/blob/main/docs/Apiable/ApiableTerms.md','terms') }}.
+{{ credit('https://docs.pirateweather.net/en/latest/DataSources/','Model sources') }} may include NOAA, ECMWF, ECCC, DWD and FMI. 10,000 calls/month. External use counts. Local limits restart with the runtime and upstream may refuse requests.</p>
+{% if saved and saved.envelope[0] %}<button type="button" id="replace" class="btn btn-theme">Keep configured key · Replace key</button>{% endif %}
+<div id="credential"><label class="w-100">API key{{ form.token(class="form-control") }}</label><div id="token-error" role="alert"></div></div>
+<p role="status" id="demand"></p></div>
+{{ consent('consent0','') }}{{ consent('consent1','') }}
+</div></section>
+<section class="card" id="refresh"><div class="card-body">
+<h2 class="h4">Test and save</h2>
+<label>Refresh every<select class="form-select" name="minutes">{% for n in [15,30,60] %}<option value="{{ n }}" {% if saved and saved.config.minutes==n %}selected{% endif %}>{{ n }} minutes</option>{% endfor %}</select></label>
+{{ checkbox(form.enabled) }}
+<label>Test provider<select name="member" class="form-select"></select></label>
+<button type="button" id="test" class="btn btn-theme my-2" {% if blocked %}disabled{% endif %}>Test connection</button>
+<p>Testing is optional. Saving changes replaces shared settings and clears the previous observation. Removing Pirate Weather clears its key.</p>
+<div id="review-label" {% if not saved %}hidden{% endif %}>{{ consent('review','I reviewed these changes for all uses and will replace any restored key.') }}</div>
+<button type="submit" class="btn btn-primary" id="save">Save connection</button> <a class="btn btn-secondary" href="{{ back }}">Cancel</a>
+<p id="feedback" role="status" tabindex="-1" class="connection-health"></p>
+<a id="reload" hidden href="">Reload saved settings</a>
+</div></section></form>
+<dialog id="decision" class="bg-body text-body border rounded p-4"><p></p><button class="btn btn-secondary" autofocus>Keep editing</button> <button class="btn btn-danger">Discard</button></dialog>
+<script type="module" src="{{ url_for('static',filename='connection.js') }}"></script>
+{% endblock %}

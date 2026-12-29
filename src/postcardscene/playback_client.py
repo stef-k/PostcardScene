@@ -21,7 +21,14 @@ _REPLY = re.compile(
 # One bounded byte per position. Enumeration order belongs to playback/2.
 LAYERS = tuple(
     (kind, state)
-    for kind in ("image", "portrait_image_pair", "photo_strip", "text_panel", "video")
+    for kind in (
+        "image",
+        "portrait_image_pair",
+        "photo_strip",
+        "text_panel",
+        "video",
+        "weather",
+    )
     for state in ("ready", "partial", "unavailable", "truncated", "covered")
 )
 

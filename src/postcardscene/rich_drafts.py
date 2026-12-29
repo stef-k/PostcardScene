@@ -271,7 +271,7 @@ def review(book, session, row, data):
     for scene in scenes:
         for layer in scene["layers"]:
             source = sources.get(layer["widget"]["source"])
-            if source and source.kind != "web_url":
+            if source and source.kind not in ("web_url", "weather"):
                 if len(approved_folder(session, source.id, book.policy).path) > 4096:
                     raise ValueError("Choose a Source path of up to 4096 characters.")
                 if not ready(session.get(MediaCatalogState, source.id)):

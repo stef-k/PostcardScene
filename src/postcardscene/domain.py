@@ -335,6 +335,7 @@ def update_widget(session, widget_id, *, name, kind, configuration, enabled, sou
 
 def remove_source(session, source_id):
     source = get_source(session, source_id)
+    guard_dependency(session, Source, source_id)
     if (
         session.scalar(select(Widget.id).where(Widget.source_id == source_id).limit(1))
         is not None

@@ -259,3 +259,43 @@ def revoke(session, *, all_connections):
             b.approved = []
             b.review = True
             b.revision = secrets.token_hex(16)
+
+
+class UtilityWeather(Base):
+    __tablename__ = "utility_weather"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("source.id", ondelete="RESTRICT")
+    )
+    revision: Mapped[str] = mapped_column(String(32))
+    units: Mapped[str] = mapped_column(String(1))
+
+
+def weather_source(session, source):
+    if not source or source.kind != "weather" or not source.enabled:
+        raise Fault("disabled")
+    saved = snapshot(source, session.get(Binding, source.id))
+    saved.authorize({})
+    return saved
+
+
+def saver_binding(session):
+    setting = session.get(UtilityWeather, 1)
+    if not setting.source_id or setting.units not in ("C", "F"):
+        return None
+    saved = weather_source(session, session.get(domain.Source, setting.source_id))
+    return saved.instance, saved.revision, setting.units, setting.revision
+
+
+def set_saver(session, revision, key, units):
+    setting = session.get(UtilityWeather, 1)
+    if setting.revision != revision or units not in ("C", "F"):
+        raise Fault("conflict")
+    if key:
+        source, _, _ = current(session, key[:64], key[64:])
+        weather_source(session, source)
+        setting.source_id = source.id
+    else:
+        setting.source_id = None
+    setting.revision = secrets.token_hex(16)
+    setting.units = units
