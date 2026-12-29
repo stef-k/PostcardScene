@@ -43,6 +43,7 @@ const save = autosave(
   editor,
   notify,
   refresh,
+  openScene,
   () => geometryTools.busy() || !!trial || !!editor.querySelector(":invalid"),
 );
 function button(text, active, action) {
@@ -83,6 +84,15 @@ async function refresh() {
       $("samples").textContent = "Samples unavailable. Retry or sign in again.";
   }
 }
+function openScene(i, layerIndex = 0) {
+  stop();
+  samples = [];
+  index = i;
+  pos = layerIndex;
+  $("properties").scrollTop = 0;
+  render();
+  refresh();
+}
 function list() {
   $("scenes").replaceChildren(
     ...show.scenes.map(({ scene: s, key }, i) => {
@@ -104,14 +114,7 @@ function list() {
               ? " · Empty"
               : ""),
         i === index,
-        () => {
-          stop();
-          samples = [];
-          index = i;
-          pos = 0;
-          render();
-          refresh();
-        },
+        () => openScene(i),
       );
     }),
   );
@@ -123,6 +126,7 @@ function select(i) {
   if (trial || geometryTools.busy()) return;
   stop();
   pos = i;
+  $("properties").scrollTop = 0;
   render();
 }
 let selectedKind;
@@ -186,7 +190,7 @@ function render() {
     $("volume").value = w.configuration.volume ?? 50;
     $("fitLabel").hidden = web || text;
     $("fit").value = layer().fit || "contain";
-    $("alpha").hidden = web;
+    $("appearance").hidden = web;
     $("opacity").min = text ? 80 : 10;
     $("opacity").value = layer().opacity;
   }

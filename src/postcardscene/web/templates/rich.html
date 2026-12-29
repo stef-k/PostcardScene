@@ -43,7 +43,8 @@
 </section>
 <section class="col-md-5 col-xl-4" id="inspector">
 <h2 class="h4">Selected layer <span id="layerNumber"></span></h2>
-<a href="#preview">Preview</a> · <a href="#layers">Layers</a> · <a href="#review">Review</a>
+<div><a href="#preview">Preview</a> · <a href="#layers">Layers</a> · <a href="#review">Review</a></div>
+<div id="properties">
 <div class="tools"><label>Widget<select id="kind"><option value="">Choose content</option><option value="image">Photo</option><option value="portrait_image_pair">Portrait pair</option><option value="photo_strip">Photo strip</option><option value="text_panel">Text panel</option><option value="video">Video</option><option value="web_view">Web page</option></select></label><button id="replace">Replace</button></div>
 <div id="content">
 <label>Widget name<input id="widgetName" maxlength="128"></label>
@@ -52,14 +53,17 @@
 <div id="photos"><button id="pick">Choose photos</button><button id="whole">Use whole folder</button><p id="chosen"></p><div id="picks"></div></div></div>
 <label id="bodyLabel">Literal text<textarea id="body" rows="4"></textarea></label>
 <div class="tools" id="audio"><label><input type="checkbox" id="sound"> HDMI audio</label><label>Volume<input type="number" min="0" max="100" id="volume"></label><button id="video">Play sample muted</button><button id="stopVideo" hidden>Stop sample</button></div>
-<label id="fitLabel">Fit<select id="fit"><option value="contain">Contain</option><option value="cover">Cover</option></select></label>
+<div id="appearance">
 <h3 class="h6 mt-3">Appearance</h3>
-<label id="alpha">Opacity (%)<input type="number" id="opacity" min="10" max="100"></label>
+<label id="fitLabel">Fit<select id="fit"><option value="contain">Contain</option><option value="cover">Cover</option></select></label>
+<label class="mt-3" id="alpha">Opacity (%)<input type="number" id="opacity" min="10" max="100"></label>
+</div>
 </div>
 <fieldset id="geometry"><legend>Bounds (%)</legend>
 <p>X and Y start at zero. Width and height must be at least 10%. Keep both far edges within 100%.</p>
 <div id="numbers"></div><div class="tools"><button id="apply">Apply</button><button id="cancel">Cancel</button></div>
 <div class="tools" id="align"></div></fieldset>
+</div>
 </section></div></fieldset>
 <button class="btn btn-primary" id="review">Review</button>
 <section hidden id="confirmSave" tabindex="-1" aria-label="Review show"><p></p><ol></ol><button id="save">Save inactive</button></section>
