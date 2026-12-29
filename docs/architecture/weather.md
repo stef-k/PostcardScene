@@ -48,13 +48,13 @@ Current means a model estimate, never a station report or safety warning.
 
 ### Permission, disclosure and credit
 
-- Before Search or saving or testing Open-Meteo, show and require acknowledgment of
+- Before Search, Open-Meteo Test or Save require acknowledgment of
   [terms and privacy](https://open-meteo.com/en/terms) and
   [free tier limits](https://open-meteo.com/en/pricing). Personal home use
   qualifies. Exclude commercial products, advertising, subscriptions and
   promotional signage. The project's MIT license and open data rights do
   not grant commercial API access. Recheck terms before release or changing
-  distribution. Paid endpoints and keys require separate approval and design.
+  distribution. Paid endpoints and Open-Meteo keys are outside scope.
 - Explain that Open-Meteo sees the appliance's public IP, submitted place
   text on Search, coordinates and zone on Test and enabled refresh, even
   with no visible Widget. Troubleshooting logs can contain coordinates
@@ -179,7 +179,9 @@ literal dummy segment, `units=si`, `blocks=currently,daily,flags` and
 No city lookup or alternate authentication on failure.
 
 - Require one non-error object with numeric latitude and longitude matching
-  the request at saved precision, `flags.units=si`, resolvable IANA
+  the request within 0.00005° per axis (decimal comparison, [four-place
+  echo](https://github.com/Pirate-Weather/pirate-weather-code/blob/09323c5c4323bb54467191b5de79c7898bce0621/API/responseLocal.py#L1385-L1386)).
+  Never persist the echo. Require `flags.units=si`, resolvable IANA
   `timezone`, and [currently](https://docs.pirateweather.net/en/latest/API/data-blocks/)
   object. Apply the same Unix time window to `time`, Celsius bounds
   to `temperature` and shared display conversion. Optional finite
@@ -189,13 +191,15 @@ No city lookup or alternate authentication on failure.
   fog, wind and sleet literally. Use local text and symbols only. Unknown
   or absent icon follows unknown code rules. Ignore summaries and URLs.
 - Neither supplier needs client aggregation. For non-null `daily` require
-  two `data` objects. Validate integer Unix `time` at consecutive local
-  midnights in both returned and saved zones, first day as above. If
-  civil dates or boundaries disagree omit daily and explain, never shift
+  entries in its `data` array, both objects. Require integer Unix `time`
+  at consecutive midnights in the returned zone. Check both boundaries
+  against saved-zone midnights, first date at request or receipt.
+  If civil dates or boundaries disagree omit daily and explain, never shift
   or replace the place. Use `temperatureMax` and `temperatureMin` with
   the same bounds, pair and missing rules. Omit Pirate daily condition
   because its summary period can differ from midnight-to-midnight.
-  Apply shared type and structural rejection throughout.
+  Treat Pirate numeric −999 as missing for optional humidity and
+  extrema only. Apply shared type and structural rejection throughout.
 
 ## Authorization and lifecycle
 
@@ -276,9 +280,10 @@ or Open-Meteo. Never put credentials in drafts or Test replies.
    after failure, with original credit and unchanged 3I cutoff. Otherwise
    show Unavailable. Schedule at the earliest remaining eligibility,
    or await repair when all suspended. Manual Retry coalesces, lifts
-   member suspension but respects holds, quota, server delays and the
-   V1.3 minute between manual round starts and prior saved starts.
-   Apply that minimum to starting a manual round, not its distinct legs.
+   member suspension and bypasses exponential backoff only. Respect
+   holds, quota and server delays. Start a manual round at least one
+   minute after the revision's last saved dispatch. Distinct legs of
+   one round may follow immediately.
    Edits including reorder and rename invalidate the entire revision.
 
 ### Admission limits
@@ -289,7 +294,8 @@ or Open-Meteo. Never put credentials in drafts or Test replies.
   are 600/min, 5,000/h, 10,000/day and 300,000/month. Routine maximum
   3,072/day. Respect longer valid Retry-After on 429/503 host-wide across
   all operations and revisions. Apply at least one minute host cooldown
-  on 429. Quota metadata never publishes an obsolete observation.
+  on 429. Charge observed limits even on Test or supersession without
+  publishing obsolete observations or health.
 - Additionally serialize Pirate starts across the appliance, at most
   12/rolling hour (8,928 per 31 days), last two reserved for saved work.
   Warn when configured demand exceeds 12/h even counting backups.
@@ -317,7 +323,8 @@ or Open-Meteo. Never put credentials in drafts or Test replies.
    and enabled state. Show **Primary** and **Backup** (Off by default),
    only the other provider as backup at launch. Show free plan sign-up,
    protected key field and Keep/Replace when Pirate is selected. Name
-   each destination at consent and Test. Update the sample location immediately. **Test**
+   each destination at consent and Test. Update the sample location
+   immediately. **Test**
    shows progress, Cancel and either test-only Weather or actionable
    failure. **Save connection** persists separately and starts eligible
    refresh even if the draft is discarded. Return with the Source selected
@@ -402,7 +409,8 @@ Moving group
   If still too large remove humidity, daily condition, whole daily row,
   icon, place then current condition in order, retrying sizes each time.
   Allow single-line grapheme ellipsis on place before dropping it.
-  Keep temperature with unit, full supplier credit including backup status and **Stale** when applicable.
+  Keep temperature with unit, full supplier credit including backup
+  status and **Stale** when applicable.
   If these cannot fit, or a higher configured rectangle intersects credit,
   omit the layer. Explain omissions and offer resize or reorder in preview
   and Review. Never shrink to phone CSS size before measuring.
@@ -512,7 +520,6 @@ Optional public smoke reads cannot replace these cases.
    when available. No repeat codec, panel or 4K campaign or new hardware
    claims for this overlay.
 
-
 ### Additional checks for provider choice
 
 Extend the preceding cases with controlled peers and a recorded request
@@ -532,7 +539,8 @@ sequence. Use the original timing cases with backup Off.
   supplier, credit, age, omissions and backup label switch together.
 - Repeat New York rollover with Pirate local midnights, SI 10°C → 50°F,
   humidity 0.705 → 71%, mismatched zone boundaries and inverted extrema.
-  Inspect identical requested coordinates, no new Search or mixed fields.
+  Send 40.71283,−74.00602 unchanged, accept a 40.7128,−74.0060 echo,
+  reject 40.7130,−74.0060. Verify no new Search or mixed fields.
   Hold a superseded result across reorder and Sleep. Reject late status,
   pixels and deadline renewal. Fail every eligible member transiently
   through 3I and observe disappearance, offline clock and later recovery.
