@@ -140,7 +140,7 @@ def _record_dependencies(session, digest, scenes, *, legacy=False):
         rows = select(model.__table__).where(condition).order_by(*order)
         for row in session.execute(rows).mappings():
             values = dict(row)
-            if model is d.Source and values["kind"] == "project_issues":
+            if model is d.Source and values["kind"] in ("project_issues", "weather"):
                 from postcardscene.connections.records import Binding
 
                 binding = session.get(Binding, values["id"])

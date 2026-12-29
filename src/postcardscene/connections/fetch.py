@@ -12,6 +12,7 @@ import dns.exception
 import requests
 import urllib3
 
+from . import weather
 from .destination import Refused, destination, origin
 from .response import Oversize, result
 
@@ -46,16 +47,24 @@ class Pinned(requests.adapters.HTTPAdapter):
 
 def fetch(config, approved, token, deadline):
     try:
-        target = origin(config["origin"])
-        address = destination(target, approved)
-        path = f"/api/v4/projects/{config['project']}/issues?state=opened&order_by=created_at&sort=desc&per_page=1"
+        start = time.time()
+
         headers = {
             "Accept": "application/json",
             "Accept-Encoding": "identity",
             "Connection": "close",
         }
-        if token:
-            headers["PRIVATE-TOKEN"] = token
+        if "operation" in config:
+            url, path, extra = weather.request(config, token)
+            headers.update(extra)
+            target = origin(url)
+            approved = []
+        else:
+            target = origin(config["origin"])
+            path = f"/api/v4/projects/{config['project']}/issues?state=opened&order_by=created_at&sort=desc&per_page=1"
+            if token:
+                headers["PRIVATE-TOKEN"] = token
+        address = destination(target, approved)
         request = requests.Request("GET", target.url + path, headers=headers).prepare()
         timeout = min(3, deadline - time.monotonic())
         if timeout <= 0:
@@ -64,7 +73,9 @@ def fetch(config, approved, token, deadline):
             closing(Pinned(address)) as adapter,
             adapter.send(request, stream=True, verify=CA, timeout=timeout) as response,
         ):
-            return result(response)
+            if "operation" not in config:
+                return result(response)
+            return weather_result(response, config, start)
     except Refused:
         reason = "destination"
     except dns.exception.Timeout:
@@ -82,6 +93,36 @@ def fetch(config, approved, token, deadline):
     except Exception:
         reason = "network"
     return dict(reason=reason)
+
+
+def weather_result(response, c, start):
+    try:
+        reply = result(response, c, start)
+    except Oversize:
+        reply = dict(reason="size")
+    except (
+        KeyError,
+        AttributeError,
+        TypeError,
+        OverflowError,
+        ValueError,
+        urllib3.exceptions.ProtocolError,
+    ):
+        reply = dict(reason="invalid")
+    if c["operation"] == weather.PIRATE and (
+        response.status_code == 429
+        or response.headers.get("RateLimit-Remaining") == "0"
+    ):
+        reset = response.headers.get("RateLimit-Reset", "")
+        seconds = (
+            int(reset.lstrip("0")[:20] or "0")
+            if reset.isascii() and reset.isdecimal()
+            else 0
+        )
+        reply["delay"] = max(
+            reply.get("delay", 0), min(2**63 - 1, seconds or 31 * 86400)
+        )
+    return reply
 
 
 if __name__ == "__main__":

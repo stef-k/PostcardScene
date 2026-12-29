@@ -28,7 +28,7 @@ def finite(value):
     return number
 
 
-def issue(data):
+def parse(data):
     text = data.decode("utf8")
     depth = 0
     quoted = escaped = False
@@ -43,9 +43,13 @@ def issue(data):
             depth += (char in "[{") - (char in "]}")
             if depth > 32:
                 raise ValueError
-    rows = json.loads(
+    return json.loads(
         text, object_pairs_hook=unique, parse_float=finite, parse_constant=finite
     )
+
+
+def issue(data):
+    rows = parse(data)
     if rows == []:
         return None
     if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict):
@@ -79,7 +83,7 @@ def body(raw):
 def delay(value):
     try:
         if re.fullmatch("[0-9]+", value):
-            return min(MAX, int(value))
+            return min(MAX, int(value.lstrip("0")[:20] or "0"))
         return max(
             0, (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()
         )
@@ -87,7 +91,7 @@ def delay(value):
         return 0
 
 
-def result(response):
+def result(response, c=None, start=None):
     status = response.status_code
     if status == 200:
         if not re.fullmatch(
@@ -96,6 +100,13 @@ def result(response):
             re.I,
         ):
             return dict(reason="type")
+        if c:
+            import time
+
+            from .forecast import normalize
+
+            data = parse(body(response.raw))
+            return dict(reason="ok", **normalize(data, c, start, time.time()))
         return dict(reason="ok", iid=issue(body(response.raw)))
     if status in (429, 503):
         return dict(
@@ -104,6 +115,16 @@ def result(response):
         )
     if status in (401, 403):
         return dict(reason="auth")
+    if c:
+        return dict(
+            reason="place"
+            if status == 400
+            else "redirect"
+            if 300 <= status < 400
+            else "server"
+            if 500 <= status < 600
+            else "http"
+        )
     if status == 404:
         return dict(reason="hidden")
     if 300 <= status < 400:

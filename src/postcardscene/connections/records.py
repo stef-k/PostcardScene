@@ -12,7 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from postcardscene import domain
 from postcardscene.persistence import Base
 
-from . import files
+from . import files, weather
 from .destination import KIND, origin
 from .response import MAX
 
@@ -47,6 +47,10 @@ class Saved:
 
     def aad(self):
         c = self.config
+        if "providers" in c:
+            return json.dumps(
+                weather.binding(self.instance, c), separators=(",", ":")
+            ).encode()
         return json.dumps(
             [
                 1,
@@ -89,6 +93,11 @@ def validate_token(token):
 
 
 def validate(c, grants):
+    if isinstance(c, dict) and "providers" in c:
+        try:
+            return weather.authority(c)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise Fault("configuration") from None
     if not isinstance(c, dict) or set(c) != {
         "version",
         "origin",
@@ -125,7 +134,10 @@ def validate(c, grants):
 
 
 def snapshot(source, b):
-    if source.kind != KIND or b is None:
+    if (
+        source.kind != ("weather" if "providers" in source.configuration else KIND)
+        or b is None
+    ):
         raise Fault("configuration")
     return Saved(
         source.instance,
@@ -155,6 +167,8 @@ def current(session, instance, revision):
 def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
     if not 1 <= len(name.strip()) <= 128:
         raise Fault("name")
+    if old and ("providers" in old.config) != ("providers" in config):
+        raise Fault("configuration")
     grants = files.available() if config["network"] == "private" else {}
     approved = validate(config, grants)
     draft = Saved(
@@ -168,7 +182,11 @@ def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
     if not confirmed and (
         (old and old.review)
         or (old and old.approved != approved)
-        or (approved and (not old or old.config["origin"] != config["origin"]))
+        or (
+            "providers" not in config
+            and approved
+            and (not old or old.config["origin"] != config["origin"])
+        )
     ):
         raise Fault("review")
     if config["auth"] == "anonymous":
@@ -211,7 +229,10 @@ def save(session, old, draft):
     else:
         if session.scalar(select(func.count()).select_from(Binding)) >= 32:
             raise Fault("capacity")
-        source = domain.Source(kind=KIND, instance=draft.instance)
+        source = domain.Source(
+            kind="weather" if "providers" in draft.config else KIND,
+            instance=draft.instance,
+        )
         session.add(source)
     source.name, source.configuration, source.enabled = (
         draft.name,
