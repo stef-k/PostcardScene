@@ -28,9 +28,9 @@ from postcardscene.connections.records import Fault
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import get_timezone, read_playback_settings
 
+from . import weather
 from .connection_feedback import MESSAGES, summary
 from .sources import database
-from . import weather
 
 connections = Blueprint("connections", __name__, url_prefix="/sources/connections")
 

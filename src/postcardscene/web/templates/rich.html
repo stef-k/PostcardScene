@@ -5,7 +5,7 @@
 <h1>Rich show</h1>
 <p id="status" role="status">Starting editor. Reload if controls stay disabled.</p>
 <div id="repair" hidden><button id="retry">Stay and retry</button><button id="discard">Discard all unsaved changes</button><a href="{{ url_for('presentations.index') }}">Leave without saving</a></div>
-<fieldset disabled id="editor" data-state="{{ state|tojson|forceescape }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('presentations.index') }}">
+<fieldset disabled id="editor" data-weather="{{ url_for('connections.command') }}" data-state="{{ state|tojson|forceescape }}" data-csrf="{{ csrf_token() }}" data-home="{{ url_for('presentations.index') }}">
 <div class="tools">
 <label>Show name<input id="name" maxlength="128" value="{{ state.show.name }}"></label>
 <label>Order<select id="mode"><option value="ordered">Ordered</option><option value="shuffle">Shuffle</option></select></label>
@@ -45,12 +45,15 @@
 <h2 class="h4">Selected layer <span id="layerNumber"></span></h2>
 <div><a href="#preview">Preview</a> · <a href="#layers">Layers</a> · <a href="#review">Review</a></div>
 <div id="properties">
-<div class="tools"><label>Widget<select id="kind"><option value="">Choose content</option><option value="image">Photo</option><option value="portrait_image_pair">Portrait pair</option><option value="photo_strip">Photo strip</option><option value="text_panel">Text panel</option><option value="video">Video</option><option value="web_view">Web page</option></select></label><button id="replace">Replace</button></div>
+<div class="tools"><label>Widget<select id="kind"><option value="">Choose content</option><option value="image">Photo</option><option value="portrait_image_pair">Portrait pair</option><option value="photo_strip">Photo strip</option>{% if state.weather %}<option value="weather">Weather</option>{% endif %}<option value="text_panel">Text panel</option><option value="video">Video</option><option value="web_view">Web page</option></select></label><button id="replace">Replace</button></div>
 <div id="content">
 <label>Widget name<input id="widgetName" maxlength="128"></label>
 <div id="folder"><label>Source<select id="source"></select></label>
-<a id="newSource" href="{{ url_for('sources.edit') }}" data-web="{{ url_for('sources.new_web') }}">Add Source</a>
+<a id="newSource" data-weather="{{ url_for('connections.edit',instance='weather') }}" href="{{ url_for('sources.edit') }}" data-web="{{ url_for('sources.new_web') }}">Add Source</a>
 <div id="photos"><button id="pick">Choose photos</button><button id="whole">Use whole folder</button><p id="chosen"></p><div id="picks"></div></div></div>
+<div id="weatherOptions" hidden><label>Units<select id="units"><option value="C">°C</option><option value="F">°F</option></select></label>
+{% for name in ['place','icon','today','humidity'] %}<label><input id="{{ name }}" type="checkbox"> {{ name|title }}</label>{% endfor %}
+<a href="{{ url_for('sources.index',_anchor='connections') }}">Check Sources</a></div>
 <label id="bodyLabel">Literal text<textarea id="body" rows="4"></textarea></label>
 <div class="tools" id="audio"><label><input type="checkbox" id="sound"> HDMI audio</label><label>Volume<input type="number" min="0" max="100" id="volume"></label><button id="video">Play sample muted</button><button id="stopVideo" hidden>Stop sample</button></div>
 <div id="appearance">
@@ -75,6 +78,7 @@
   <button class="btn btn-primary" value="accept"></button>
 </form>
 </dialog>
+<script src="{{ url_for('static',filename='weather-card.js') }}"></script>
 <script src="{{ url_for('static',filename='scene-layout.js') }}"></script>
 <script type="module" src="{{ url_for('static',filename='rich.js') }}"></script>
 {% endblock %}

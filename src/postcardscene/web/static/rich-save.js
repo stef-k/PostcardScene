@@ -1,3 +1,4 @@
+import { weatherKeys, reviewCard } from "./weather-preview.js";
 export function ask(question, action) {
   const dialog = document.getElementById("decision");
   dialog.querySelector("p").textContent = question;
@@ -32,7 +33,15 @@ function textCheck(layer, target) {
   }
 }
 
-export function autosave(state, editor, notify, refresh, openScene, blocked) {
+export function autosave(
+  weather,
+  state,
+  editor,
+  notify,
+  refresh,
+  openScene,
+  blocked,
+) {
   const el = (id) => document.getElementById(id);
   let timer,
     writing,
@@ -151,7 +160,17 @@ export function autosave(state, editor, notify, refresh, openScene, blocked) {
     const data = await request("review");
     if (reviewed !== version) return;
     proof = data.proof;
-    showReview(state, data, openScene);
+    const target = $("target").value;
+    if (
+      !(await weather.load(
+        state.show.scenes.flatMap(({ scene }) => weatherKeys(scene.layers)),
+        true,
+      )) ||
+      reviewed !== version ||
+      target !== $("target").value
+    )
+      return;
+    showReview(state, data, openScene, weather);
   };
   for (const [id, action] of [
     ["save", "save"],
@@ -182,7 +201,7 @@ export function autosave(state, editor, notify, refresh, openScene, blocked) {
   };
 }
 
-function showReview(state, data, openScene) {
+function showReview(state, data, openScene, weather) {
   const $ = (id) => document.getElementById(id);
   const show = state.show;
   const target = $("target").value;
@@ -226,6 +245,16 @@ function showReview(state, data, openScene) {
       ]
         .filter(Boolean)
         .join(" · ");
+      if (widget.kind === "weather") {
+        checkedText = true;
+        const update = reviewCard(entry, scene, j, target, weather);
+        update();
+        const timer = setInterval(() => {
+          if (!entry.isConnected || $("confirmSave").hidden)
+            clearInterval(timer);
+          else update();
+        }, 1000);
+      }
       if (widget.kind === "text_panel") {
         checkedText = true;
         const result = textCheck(layer, target);

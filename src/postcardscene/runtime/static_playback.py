@@ -63,6 +63,8 @@ class StaticPlayback:
     def show_saver(self, owner, cancelled):
         policy = self.exposure.policy
         if self.saver:
+            if hasattr(owner.presenter, "poll_saver"):
+                owner.presenter.poll_saver(cancelled=cancelled)
             if policy is not None and policy[1] != self.timezone:
                 owner.presenter.update_saver(policy[1], cancelled=cancelled)
                 self.timezone = policy[1]
@@ -370,6 +372,8 @@ class StaticPlayback:
             wait_until = now + wait if wait is not None else float("inf")
         if self.saver or exposure.key is not None:
             deadlines = [exposure.policy_at, wait_until]
+            if self.saver and hasattr(owner.presenter, "poll_saver"):
+                deadlines.append(now + 1)
             if exposure.deadline is not None:
                 deadlines.append(exposure.deadline)
             wait_until = min(deadlines)

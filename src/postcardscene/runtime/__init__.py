@@ -157,6 +157,8 @@ class RuntimeHost:
             if database is not None
             else None
         )
+        if self.playback_worker and self.connections:
+            self.playback_worker.bind_connections(self.connections)
         if self.schedule_worker and self.photos and "TRUSTED_HOSTS" in config:
             self._configure_setup(session, config)
 

@@ -4,6 +4,7 @@ The runtime owner serializes calls. Cancellation predicates may observe its
 existing shutdown Event; no controller thread, worker or retry loop is started.
 """
 
+import json
 import os
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -295,6 +296,31 @@ class ChromiumController:
             Deadline(timeout_seconds, cancelled),
             user_gesture=False,
         )
+
+    def weather(self, url, packets, started, *, cancelled):
+        """Apply local observations to the exact trusted loader, deducting IPC time."""
+        if url is not None:
+            self._validate_frame_url(url)
+        else:
+            url = UTILITY_PAGE
+        if self.context != BrowserContext.TRUSTED_IMAGE or not self._control:
+            raise ChromiumError(Failure.INVALID_SPEC)
+        deadline = Deadline(1, cancelled)
+        evaluate = self._control.evaluate_frame
+        failure = Failure.CDP_FAILED
+        sample = evaluate(url, "performance.now()", deadline, failure)
+        if type(sample) not in (int, float) or not isfinite(sample):
+            raise ChromiumError(failure)
+        base = sample - 1000 * (monotonic() - started) - 1
+        data = json.dumps(packets, allow_nan=False)
+        if (
+            len(data) > 65536
+            or evaluate(
+                url, f"window.postcardWeather?.({data},{base})", deadline, failure
+            )
+            is not True
+        ):
+            raise ChromiumError(failure)
 
     def publish_frame(self, url, publication, *, cancelled):
         """Enable paint only in the prepared document, on its own monotonic clock."""

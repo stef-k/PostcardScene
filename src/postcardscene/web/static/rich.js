@@ -1,3 +1,5 @@
+import { showFolder } from "./rich-picker.js";
+import { snapshots, weatherKeys } from "./weather-preview.js";
 import { preview } from "./rich-preview.js";
 import { geometry, protectBounds } from "./rich-geometry.js";
 import { ask, autosave } from "./rich-save.js";
@@ -38,7 +40,9 @@ const geometryTools = geometry({
   },
 });
 const blockChange = protectBounds(editor, geometryTools.busy, notify);
+const weather = snapshots(editor.dataset.weather, editor.dataset.csrf, draw);
 const save = autosave(
+  weather,
   state,
   editor,
   notify,
@@ -55,6 +59,7 @@ function button(text, active, action) {
   return b;
 }
 function stop() {
+  weather.cancel();
   ticket++;
   $("stopVideo").hidden = true;
   if (video) {
@@ -66,12 +71,13 @@ function stop() {
 }
 window.addEventListener("pagehide", stop);
 function draw() {
-  const target = preview(layers(), trial, samples, video, pos);
+  const target = preview(layers(), trial, samples, video, pos, weather);
   if (!trial) geometryTools.render(...target);
 }
 async function refresh() {
   if (save.pending() || trial || geometryTools.busy()) return;
   stop();
+  weather.load(weatherKeys(layers()));
   const current = ++ticket;
   try {
     const reply = await save.request("sample", { index });
@@ -135,7 +141,8 @@ function render() {
   const s = scene(),
     w = widget(),
     web = w?.kind === "web_view",
-    text = w?.kind === "text_panel";
+    text = w?.kind === "text_panel",
+    forecast = w?.kind === "weather";
   const reason = state.pending[item().key];
   $("adoption").hidden = !reason;
   $("adoption").firstElementChild.textContent = reason || "";
@@ -157,7 +164,7 @@ function render() {
   );
   $("forward").disabled = pos === layers().length - 1;
   $("backward").disabled = !pos;
-  $("background").disabled = !w || text || web;
+  $("background").disabled = !w || text || web || forecast;
   $("add").disabled =
     web || (layers().length === 4 && layers().every((l) => l.widget));
   selectedKind = w?.kind || "";
@@ -170,7 +177,7 @@ function render() {
     $("source").replaceChildren(
       new Option("Choose a saved Source", ""),
       ...state.sources
-        .filter((s) => s.web === web)
+        .filter((s) => s.web === web && !!s.weather === forecast)
         .map((s) => new Option(s.name, s.key)),
     );
     $("source").value = w.source || "";
@@ -179,19 +186,24 @@ function render() {
         new Option("Missing or changed · replace", w.source, true, true),
       );
     $("folder").hidden = text;
+    $("newSource").textContent = forecast ? "Add Weather Source" : "Add Source";
+    $("weatherOptions").hidden = !forecast;
+    if (forecast)
+      for (const id of Object.keys(WeatherCard.defaults))
+        $(id)[id === "units" ? "value" : "checked"] = w.configuration[id];
     $("bodyLabel").hidden = !text;
     $("audio").hidden = w.kind !== "video";
-    $("photos").hidden = web || w.kind === "video";
+    $("photos").hidden = forecast || web || w.kind === "video";
     $("body").value = w.configuration.body || "";
     $("chosen").textContent = w.picks
       ? w.picks.length + " selected"
       : "Whole folder";
     $("sound").checked = w.configuration.audio_enabled ?? false;
     $("volume").value = w.configuration.volume ?? 50;
-    $("fitLabel").hidden = web || text;
+    $("fitLabel").hidden = web || text || forecast;
     $("fit").value = layer().fit || "contain";
     $("appearance").hidden = web;
-    $("opacity").min = text ? 80 : 10;
+    $("opacity").min = text || forecast ? 80 : 10;
     $("opacity").value = layer().opacity;
   }
   geometryTools.reset();
@@ -361,11 +373,14 @@ async function replace() {
   const text = kind === "text_panel",
     web = kind === "web_view",
     old = widget();
-  const config = text
-    ? { body: "" }
-    : kind === "video"
-      ? { audio_enabled: false, volume: 50 }
-      : {};
+  const config =
+    kind === "weather"
+      ? { ...WeatherCard.defaults }
+      : text
+        ? { body: "" }
+        : kind === "video"
+          ? { audio_enabled: false, volume: 50 }
+          : {};
   layer().widget = copied
     ? structuredClone(copied)
     : {
@@ -375,17 +390,18 @@ async function replace() {
         source: null,
         picks: null,
       };
-  const media = !text && !web;
+  const media = !text && !web && kind !== "weather";
   layer().fit = media
     ? (old && layer().fit) ||
       layer().widget.configuration.fit ||
       (kind === "photo_strip" ? "cover" : layer().fit || "contain")
     : null;
-  layer().opacity = text
-    ? 85
-    : web || !old || old.kind === "text_panel"
-      ? 100
-      : layer().opacity;
+  layer().opacity =
+    text || kind === "weather"
+      ? 85
+      : web || !old || old.kind === "text_panel"
+        ? 100
+        : layer().opacity;
   change();
 }
 $("replace").onclick = replace;
@@ -471,58 +487,21 @@ async function pick(folder) {
     return;
   }
   if (current !== ticket || widget().source !== source) return;
-  const nodes = data.names.map((name) => {
-    const label = document.createElement("label"),
-      check = document.createElement("input");
-    check.type = "checkbox";
-    check.checked = widget().picks?.includes(name) || false;
-    check.onchange = () => {
-      const picks = new Set(widget().picks || []);
-      if (check.checked) picks.add(name);
-      else picks.delete(name);
-      if (!picks.size) {
-        check.checked = true;
-        return notify("Keep one pick or explicitly use the whole folder.");
-      }
-      widget().picks = [...picks];
-      $("chosen").textContent = picks.size + " selected";
-      samples = [];
-      draw();
-      save.changed();
-    };
-    label.append(check, " " + name);
-    return label;
+  showFolder(data, folder, pick, widget, notify, () => {
+    samples = [];
+    draw();
+    save.changed();
   });
-  const nav = document.createElement("nav");
-  nav.setAttribute("aria-label", "Source folders");
-  const location = document.createElement("p");
-  location.tabIndex = -1;
-  location.textContent = folder || "Source folder";
-  function link(label, path) {
-    const b = document.createElement("button");
-    b.className = "btn btn-theme d-block mb-1";
-    b.textContent = label;
-    b.onclick = () => pick(path);
-    nav.append(b);
-  }
-  if (folder) link("Up", folder.split("/").slice(0, -1).join("/") || null);
-  for (const name of data.folders || [])
-    link("Open " + name, folder ? folder + "/" + name : name);
-  $("picks").replaceChildren(
-    location,
-    nav,
-    ...nodes,
-    data.partial ? "Partial results" : nodes.length ? "" : "No photos found",
-  );
-  location.focus();
 }
 $("newSource").onclick = async (e) => {
   e.preventDefault();
   if (!(await save.flush())) return;
   const path =
-    widget().kind === "web_view"
-      ? $("newSource").dataset.web
-      : $("newSource").pathname;
+    widget().kind === "weather"
+      ? $("newSource").dataset.weather
+      : widget().kind === "web_view"
+        ? $("newSource").dataset.web
+        : $("newSource").pathname;
   save.go(
     path +
       "?" +
@@ -536,9 +515,21 @@ $("newSource").onclick = async (e) => {
 };
 $("target").onchange = () => {
   $("confirmSave").hidden = true;
+  weather.load(weatherKeys(layers()));
   draw();
 };
-$("refresh").onclick = refresh;
+$("refresh").onclick = () => {
+  weather.clear();
+  refresh();
+};
+for (const id of Object.keys(WeatherCard.defaults))
+  $(id).onchange = () => {
+    widget().configuration[id] = id === "units" ? $(id).value : $(id).checked;
+    stop();
+    save.changed();
+    weather.load(weatherKeys(layers()));
+    draw();
+  };
 $("play").onclick = () => {
   if (scene().transition === "fade") SceneLayout.fade($("canvas"));
 };
@@ -589,4 +580,12 @@ for (const b of document.querySelectorAll("button:not([class])"))
 render();
 editor.disabled = false;
 notify("Draft loaded");
-refresh();
+const returned = query.get("weather");
+if (
+  returned &&
+  widget()?.kind === "weather" &&
+  state.sources.some((s) => s.weather && s.key === returned)
+) {
+  widget().source = returned;
+  change();
+} else refresh();

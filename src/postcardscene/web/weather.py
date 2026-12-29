@@ -1,11 +1,14 @@
 """Authenticated Weather proposals. Only the runtime can search or test."""
 
 import secrets
+
 from flask import current_app, render_template, request, url_for
-from itsdangerous import URLSafeTimedSerializer, BadData
+from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import select
+
 from postcardscene import domain as d
-from postcardscene.connections import weather as w, ipc, records
+from postcardscene.connections import ipc, records
+from postcardscene.connections import weather as w
 from postcardscene.connections.records import Fault, UtilityWeather
 
 
@@ -135,7 +138,16 @@ def utility(op, database):
         with database.transaction() as db:
             source, _, _ = records.current(db, key[:64], key[64:])
             records.weather_source(db, source)
-        return ipc.call("status", instance=key[:64], revision=key[64:])
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from postcardscene.settings import get_timezone
+
+        data = ipc.call("status", instance=key[:64], revision=key[64:])
+        if data.get("success"):
+            data["last"] = datetime.fromtimestamp(
+                data["success"], ZoneInfo(get_timezone(database))
+            ).strftime("%d %b %H:%M %Z")
+        return data
     if raw.get("confirm") != "yes":
         raise Fault("review")
     with database.transaction(write=True) as db:

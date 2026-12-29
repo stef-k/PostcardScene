@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+from pathlib import Path
 
 _STYLE = """
 html, body { margin: 0; width: 100%; height: 100%; background: black; overflow: hidden; }
@@ -22,7 +23,34 @@ time { display: block; font-size: 1.65em; font-variant-numeric: tabular-nums; }
 }
 """
 
-_SCRIPT = """
+_SCRIPT = (
+    (Path(__file__).parents[2] / "web/static/weather-card.js").read_text()
+    + """
+(() => {
+    const group=document.querySelector("section");
+    const panel=document.createElement("div");
+    panel.style.margin="auto";
+    group.append(panel);
+    let current,options;
+    function layout(){
+        panel.replaceChildren();
+        if(!current)return;
+        const w=Math.floor(innerWidth*.6);
+        const h=Math.floor(Math.min(innerHeight*.4,innerHeight*.76-group.offsetHeight));
+        if(h<=0)return;
+        const layer={weather:current,configuration:options,muted:true};
+        WeatherCard.paint(panel,layer,[0,0,w,h],Math.min(innerWidth,innerHeight),[]);
+        if(group.offsetWidth>innerWidth*.76||group.offsetHeight>innerHeight*.76)panel.replaceChildren();
+    }
+    const read=WeatherCard.reader((b,packet)=>{
+        current=b;
+        options={...WeatherCard.defaults,units:packet?.units};
+        layout();
+    });
+    window.postcardWeather=(packets,base)=>{read(packets[0],base);return true};
+    addEventListener("resize",layout);
+    new MutationObserver(layout).observe(document.querySelector("#date"),{childList:true});
+})();
 (() => {
     const time = document.querySelector('time');
     const date = document.querySelector('#date');
@@ -52,6 +80,7 @@ _SCRIPT = """
     setInterval(update, 1000);
 })();
 """
+)
 
 
 def _digest(content):

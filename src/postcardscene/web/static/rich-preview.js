@@ -4,7 +4,7 @@ new ResizeObserver(([header]) => {
   $("preview").style.setProperty("--header", header.contentRect.height + "px");
 }).observe($("previewHeader"));
 
-export function preview(layers, trial, samples, video, pos) {
+export function preview(layers, trial, samples, video, pos, weather) {
   const [width, height] = $("target").value.split("×").map(Number);
   const root = $("canvas");
   $("view").style.setProperty("--ratio", width / height);
@@ -31,7 +31,13 @@ export function preview(layers, trial, samples, video, pos) {
       ...l,
       kind: l.widget?.kind,
       body: l.widget?.configuration.body?.trim(),
-      reason: samples[i]?.reason,
+      weather:
+        l.widget?.kind === "weather" ? weather.get(l.widget).value : null,
+      configuration: l.widget?.configuration,
+      reason:
+        l.widget?.kind === "weather"
+          ? weather.get(l.widget).message
+          : samples[i]?.reason,
       node: document.createElement("div"),
       cells,
     };
@@ -70,6 +76,7 @@ export function preview(layers, trial, samples, video, pos) {
         (l.widget?.name || "Empty") +
         " · " +
         (reason || states[i]) +
+        (l.warning ? " · " + l.warning : "") +
         (covered
           ? l.kind === "video"
             ? " · Video hidden at target, omitted until next visit"

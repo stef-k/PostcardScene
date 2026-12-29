@@ -30,7 +30,9 @@ ROOT = Path(__file__).parent
 
 
 def page(layers, fade, end):
-    geometry = (ROOT / "web/static/scene-layout.js").read_text()
+    geometry = (ROOT / "web/static/weather-card.js").read_text() + (
+        ROOT / "web/static/scene-layout.js"
+    ).read_text()
     controller = (ROOT / "runtime/rich-frame.js").read_text()
     data = json.dumps(
         dict(layers=layers, fade=fade, ms=max(0, (end - monotonic()) * 1000))

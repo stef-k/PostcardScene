@@ -162,6 +162,9 @@ class PlaybackWorker:
                     self.setup.playback_changed(status)
                 self._status = status
 
+    def bind_connections(self, owner):
+        self._machine.presenter.bind_connections(owner)
+
     def start(self, *, initially_suppressed=False):
         if initially_suppressed and self.thread.ident is None:
             # No presentation exists to retire before the first schedule decision.

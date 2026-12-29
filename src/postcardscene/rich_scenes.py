@@ -33,6 +33,7 @@ def digest(value):
 def binding(source):
     if source.kind == "weather":
         from sqlalchemy.orm import object_session
+
         from postcardscene.connections.records import Binding
 
         record = object_session(source).get(Binding, source.id)

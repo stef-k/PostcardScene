@@ -72,11 +72,14 @@ def index():
     from .connections import secure
 
     if not error and secure():
-        from .weather import options, UtilityWeather
+        from .weather import UtilityWeather, options
 
         with database.transaction() as db:
             setting = db.get(UtilityWeather, 1)
+            from postcardscene.settings import get_timezone
+
             saver = dict(
+                zone=get_timezone(database),
                 options=options(db),
                 revision=setting.revision,
                 units=setting.units,

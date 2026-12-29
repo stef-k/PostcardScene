@@ -1,0 +1,20 @@
+<section id="saver" class="card"><div class="card-body">
+<h2 class="h4">Utility screensaver</h2>
+{% if saver %}
+<p>Weather appears below the moving clock and date. Saving applies immediately to a visible saver. Off keeps the clock and Source refresh running.</p>
+<form id="saver-form" data-zone="{{ saver.zone }}" action="{{ url_for('connections.command') }}" method="post">
+<input type="hidden" name="op" value="saver"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="revision" value="{{ saver.revision }}">
+<label>Weather<select class="form-select" name="binding"><option value="">Off</option>
+{% if saver.source and saver.source not in saver.options|map(attribute='id') %}<option selected disabled>Needs review · detach first</option>{% endif %}
+{% for s in saver.options %}<option value="{{ s.key }}" {% if s.id==saver.source %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
+<label>Units<select class="form-select" name="units"><option value="C">°C</option><option value="F" {% if saver.units=='F' %}selected{% endif %}>°F</option></select></label>
+<p class="mt-2">Preview · 1920 × 1080</p>
+<div id="motion" class="bg-black position-relative overflow-hidden"><div id="group"><strong></strong><div></div><div></div></div></div>
+<p role="status" id="saver-status"></p>
+<label><input required name="confirm" type="checkbox" value="yes"> Confirm screensaver change</label>
+<button class="btn btn-primary" type="submit">Save screensaver</button>
+</form>
+<script src="{{ url_for('static',filename='weather-card.js') }}"></script>
+<script type="module" src="{{ url_for('static',filename='weather-saver.js') }}"></script>
+{% else %}<p>Manage Weather through HTTPS or a loopback-only control address.</p>{% endif %}
+</div></section>
