@@ -4,6 +4,11 @@ PostcardScene is a quiet, image-led display appliance. Photography, video and ma
 provide the visual richness; the interface provides clear hierarchy and restraint.
 This is the design authority for later UI work, not a component catalogue.
 
+Start with [task layout](#task-layout), then follow the relevant journey
+for [local setup](#setup-on-the-appliance-239), [photo selection](#one-workspace),
+[rich shows](#rich-scenes-workflow), [preview fitting](#whole-frame-preview)
+or [projected text](#projected-scenes-and-information-overlays).
+
 ## Control interface
 
 The Flask/Jinja control interface uses Bootstrap 5.3.x, pinned initially to 5.3.8,
@@ -59,6 +64,35 @@ including destructive actions. Keep unchecked photo borders at least 3:1
 against both interior and surroundings at rest and on focus. Preserve a visible
 keyboard outline and distinct checked mark. Keep full confirmation targets
 and actions in flow, including long unbroken names at 320 CSS px.
+
+### Task layout
+
+Apply the [V1.2 findings](evidence/315-ui-journeys.md) as surfaces change.
+Use familiar Bootstrap controls, shared fields, theme buttons and spacing
+utilities. Follow the [rendered journey checks](development.md#rendered-journey-checks).
+
+- Keep Overview and Presentations easy to reach. Use consistent links
+  between Settings, Schedule, Display and Backup with task names and a
+  clear way back. Keep Advanced composition discoverable. At narrow widths
+  use a compact disclosure for secondary destinations that still identifies
+  the current section. Keep local Return guidance visible on entry.
+- Align configuration headings and forms to the same grid edge. Use one
+  page title, h2 task headings, body-size labels and subordinate help.
+  Keep field, hint and error closer together than separate field groups.
+  Use the same card padding at a given breakpoint. Avoid introductory
+  banners that push the first decision out of view.
+- Lead each task with a short saved-state summary. Distinguish proposed
+  values and live observations. Group related fields and their scoped
+  action together, for example timezone with **Save timezone**. Keep
+  cancel or return secondary and destructive operations apart. Disclose
+  detailed diagnostics and uncommon options on demand. Leave prerequisites,
+  failure, stale state and consequences visible, including when collapsed.
+- Allow vertical scrolling for lists and long forms. At 1366×768 a
+  timezone change should show the field, hint and save together. At
+  320×680 submit “Athens” and reach the visible error by focus without
+  searching. Correct it and verify Schedule reflects the saved timezone.
+  On multi-section pages provide direct jumps to tasks and back without
+  losing edits. Reuse the photo workspace pattern where appropriate.
 
 ## V0 user journeys and help
 
@@ -546,6 +580,22 @@ anchor and focus after changes. Keep local setup return reachable,
 including on error. Use the existing single-window visit and remote
 login rules. Never request remote takeover.
 
+### Whole-frame preview
+
+In normal editing fit the complete target inside both available width
+and height after allowing for controls. Center unused space. Scale the
+composed target and selection together without changing target pixels,
+stored bounds or media fit. Give the preview priority beside a compact
+inspector for the selected layer. Group content, appearance and bounds.
+Keep the current selection, its warnings and the route to Review evident.
+
+At 1366×768 and local 1920×1080, switch from 16:9 to 4:3 to portrait
+and back. With the workspace in view, see all four edges together without
+panning while editing the selected property. At 320 CSS px fit the target
+above the stacked controls and verify both jump directions. Resize and
+return from enlarged Arrange without drift. Keep enlarged scrolling,
+keyboard and tap alternatives and drag cancellation intact.
+
 ### Arrange and revise
 
 1. Choose a [starting layout](architecture/rich-scenes.md#composition)
@@ -669,6 +719,11 @@ frame** with separate current → proposed confirmation. Separate
 selection, waiting for wake/setup exit and observed playback. Link
 failures back to the affected layer or Source.
 
+Carry known truncation into Review beside the affected Scene and layer.
+Identify the sampled target, offer a return to the layer and distinguish
+unchecked targets from verified results. Changing target must not present
+an obsolete warning as current. Never infer actual playback from a sample.
+
 Verify both themes at 320 CSS px and desktop, keyboard-only, touch and
 local F12 setup. Drag, resize and reproduce the same box without drag.
 With a box 3000 units wide and no neighbors, moving x to 6950 snaps
@@ -679,6 +734,17 @@ conflict in another tab, recover, save and activate. Verify remote
 editing leaves playback alone and local exit respects Sleep.
 
 ## Projected scenes and information overlays
+
+For literal panels follow the [shared fitting rules](architecture/rich-scenes.md#geometry-and-paint).
+Verify whole visible glyphs inside the placement, including the leading
+accent and descender in the [frame example](evidence/315-ui-journeys.md#presentation-text).
+Keep the specified inset for layout and allow for glyph overhang within
+the panel. Check short and overflowing text at minimum and ordinary sizes
+in preview and output, including over light and dark imagery. Require
+readable wrapping, deliberate grapheme-safe ellipsis with truthful status
+or the defined failure state. Never bleed into another placement.
+For future structured Widgets keep values and units together and define
+which secondary details yield space first in the provider contract.
 
 The display-facing UI shares the restrained design language but has a different
 job. Images, video, maps and other content remain visually dominant. Do not project

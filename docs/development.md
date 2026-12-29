@@ -45,6 +45,36 @@ development. To reset this development login use
 See [installed account recovery](reference/runtime.md#local-administrator-recovery-133)
 for a managed appliance.
 
+## Rendered journey checks
+
+For meaningful changes to controls, setup or projected content, use
+[established patterns and existing components](ui-design.md#task-layout).
+Explain any necessary departure in the change description.
+
+1. Run the application with representative disposable data. Follow the
+   affected path from entry through its outcome. Include relevant errors,
+   correction and return. Verify saved or observed results where applicable.
+2. Capture and **look at** representative rendered screenshots at actual
+   viewport size. Inspect hierarchy, wrapping, contrast, focus, clipping
+   and which controls remain visible together. Include affected desktop,
+   narrow (320 CSS px), both themes and local setup layouts, including
+   shared pages in the local shell. Inspect projected changes on the
+   rendered frame too. DOM sizes and automated checks alone are insufficient.
+3. Watch behavior that stills miss, such as keyboard focus after rejection,
+   touch scrolling, resize, a transition or delayed feedback. Fix affected
+   usability and visual defects and repeat the affected steps before
+   reporting completion. State any unresolved limitation explicitly.
+4. Report the journey, viewing conditions and result with a small selection
+   of safe captures available for review. Keep credentials, private paths
+   and personal media out. Temporary browser tools suffice. No routine
+   screenshot commits, video recording or new test infrastructure.
+
+When independently reviewing, inspect relevant captures against the UI
+contract. Replay changed interactions or unclear results where risk warrants
+it. Reuse unchanged evidence within the existing review. Browser and virtual
+setup checks do not qualify physical hardware. Require hardware only for
+claims or contracts that depend on it.
+
 ## Runtime development
 
 In another terminal with the same configuration, run
