@@ -2,6 +2,7 @@ import threading
 import time
 
 import pytest
+from test_canvas_video_browser import browser as browser
 
 from postcardscene.connections import records
 from postcardscene.connections.cache import Entry
@@ -68,3 +69,57 @@ def test_unscheduled_worker_rejects_local_and_retires(tmp_path):
         stop.set()
         owner.join()
     assert not owner.path.exists()
+
+
+def test_disposable_read_during_photo_playback(catalog, browser, monkeypatch):
+    from test_static_canvas import action, evaluate, machine_at, repeated_pair
+
+    from postcardscene.connections.cache import Placement
+    from postcardscene.runtime import connections
+    from postcardscene.runtime.presentation import Outcome
+
+    controller, surfaces, _ = browser
+    db, policy = repeated_pair(catalog)
+    state = machine_at(db, policy, surfaces, [0.0])
+    assert action(state, "next") == Outcome.OK
+    before = state.remaining, state.planner.history, state.static.exposure.starts.copy()
+    saved = records.prepare(None, "Issues", True, CONFIG, b"")
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    owner.scan(0)
+    entry = owner.entries[saved.instance]
+    generation = (state.current, 1)
+    layer = Placement(saved, generation)
+    evaluate(
+        controller,
+        "window.photo=document.images[0]; window.issue=document.body.appendChild(document.createElement('output')); true",
+    )
+
+    def show(value):
+        number = value[1] if value else None
+        evaluate(controller, f"issue.textContent='{number or ''}'; true")
+
+    start = time.monotonic()
+    for seconds, result, expected in [
+        (0, dict(reason="ok", iid=42), "42"),
+        (900, dict(reason="timeout"), "42"),
+        (2700, None, ""),
+        (2701, dict(reason="ok", iid=43), "43"),
+    ]:
+        if result:
+            entry.complete(result, start + seconds, 0)
+        with monkeypatch.context() as patch:
+            patch.setattr(connections.time, "monotonic", lambda: start + seconds)
+            seen = []
+            layer.tick(owner, lambda: (state.current, 1), seen.append)
+        for value in seen:
+            show(value)
+        assert evaluate(controller, "issue.textContent") == expected
+        assert evaluate(controller, "photo===document.images[0] && photo.complete")
+    assert before == (
+        state.remaining,
+        state.planner.history,
+        state.static.exposure.starts,
+    )

@@ -73,3 +73,36 @@ class Entry:
             success=self.succeeded,
             next=due if due < 253402214400 else None,
         )
+
+
+class Placement:
+    """Visible, generation-bound local reader for the presentation owner.
+
+    Tick from the owning presentation loop. The callback replaces only this
+    placement, or clears it on expiry, invalidation or a failed local read.
+    """
+
+    def __init__(self, source, generation):
+        self.identity = source.instance, source.revision
+        self.generation = generation
+        self.poll_at = 0
+        self.expires = 0
+        self.value = None
+
+    def tick(self, owner, current, reveal):
+        import time
+
+        now = time.monotonic()
+        if current() != self.generation:
+            return
+        if now < self.poll_at and (self.value is None or now < self.expires):
+            return
+        self.poll_at = now + 1
+        data = owner.local(*self.identity)
+        self.expires = now + data["remaining"] if data else now
+        value = None
+        if data and self.expires > time.monotonic():
+            value = (data["state"], data["iid"])
+        if value != self.value and current() == self.generation:
+            self.value = value
+            reveal(value)
