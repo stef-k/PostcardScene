@@ -585,8 +585,11 @@ separates reauthentication from setup. Keep references intact during repair.
    Require deliberate entry after a target change. Confirm clearing with
    the consequence that access becomes anonymous. Never reveal a saved value.
 3. Edit in page memory only. Test validates exactly those inputs, even if
-   disabled, and performs one read without saving, activating, changing
-   saved health or populating cache. It may consume upstream quota.
+   disabled, except where review is required or saved grants mismatch.
+   There, disable Test and Retry and explain the required reviewed Save.
+   Require explicit confirmation of the displayed destination and approval
+   scope on that Save. An admitted Test makes one read without saving,
+   activating, changing saved health or populating cache. It may consume upstream quota.
    Show Testing and **Cancel test**. On edit, cancel or navigation invalidate
    the attempt and ignore late replies. Announce **Test only** with success,
    empty, timeout or specific correction. A successful test is optional.

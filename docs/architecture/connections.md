@@ -76,8 +76,13 @@ the service address independently. No in-app file write.
 
 Stop runtime before changing grants, atomically replace or remove, then
 restart to reload and drop prior jobs/data. Bind each private enrollment
-to the sorted matching grant set. Require explicit review and Save after
-a mismatch. Never switch modes automatically. A self-hosted service needs
+to the sorted matching grant set. Compare with the current
+set before every operation. A mismatch blocks all use of that saved
+binding, including Test and Retry. Save the reviewed new set with new
+credentials before using it. This is a current allowlist, with no history.
+Restoring the exact previous grants deliberately reauthorizes unchanged
+bindings on restart. For permanent revocation remove the stored token
+and revoke upstream. Never switch modes automatically. A self-hosted service needs
 a verifiable certificate even on a LAN. Use an operator-managed HTTPS
 front end when necessary. No plaintext fallback or trust-on-first-use.
 
@@ -112,7 +117,7 @@ front end when necessary. No plaintext fallback or trust-on-first-use.
    after TLS verification. No caller-supplied headers or ambient sessions.
    Reject every 3xx, even same-origin, without preparing a next request,
    reading its body or exposing Location. Use a streaming adapter directly
-   to avoid Session redirect preparation. Never send credentials on a
+   to avoid Session redirect preparation. Never reuse stored credentials on a
    changed binding. Test with a stored token accepts only the saved target.
 4. Trust host DNS infrastructure, routing, CA administration and intentional
    choice of service. The address gate controls socket destinations. It
@@ -224,9 +229,11 @@ and restore with the installed two-UID SQLite/WAL permissions.
 On **both** in-place and replacement restore, in the existing staged
 invalidation transaction alongside catalog and login/draft revocation,
 clear every provider envelope and private binding, rotate revisions and
-mark all connections for review. Keep settings, enabled intent and links,
-suppress all reads upstream until explicit Save after review, reapproval
-and token re-entry where applicable. Even same-host restore must not
+mark all connections for review. Keep settings, enabled intent and links.
+While review is required, reject Test (even with new inputs on that
+record), Retry and automatic reads. Only an explicit Save confirming
+review of the destination, current grants and re-entered token where
+applicable clears the flag. Never clear it via rename or enable alone. Even same-host restore must not
 reactivate an obsolete token or target. Preserve local files on in-place
 restore. On clean replacement provision a fresh key, no private grants.
 Failed restore rolls back under existing recovery rules.
@@ -268,8 +275,8 @@ unavailable feedback without occupying a web thread for network I/O.
   fetch slots, oldest due first, tie by instance. One extra Test slot
   with no queue. At most one saved attempt per Source. A slow read leaves
   another slot and Test cannot starve refresh. Never enqueue unbounded
-  tasks. Reject excess before saving. One replaceable Test result for 30 s
-  or until consumed, keyed to an unpredictable 128-bit handle and initiating
+  tasks. Reject excess before saving. One Test result for 30 s
+  after completion or until consumed, keyed to an unpredictable 128-bit handle and initiating
   login/visit. Poll once a second. Busy while occupied. Cancel on disconnect
   from the page via explicit cancel or after three seconds without polling.
   Recheck authority on each web operation. Drop expired and superseded results.
@@ -279,9 +286,13 @@ unavailable feedback without occupying a web thread for network I/O.
   in parallel. Keep uncertain slots charged, report cleanup failure and
   propagate shutdown failure within the existing 30 s service stop budget.
   Never wait for a fetch on playback or schedule threads.
-- Gate on current operating intent. Start closed until awake is established.
+- Gate on current operating intent. Use ScheduleWorker.active
+  when present. Start closed until awake is established. With no schedule
+  owner configured (including catalog-only operation), admit work while
+  runtime runs. Never interpret schedule startup or error as absence.
   On Sleep intent close admission and invalidate attempts before panel work,
-  including Test. Reject Test/Retry while asleep. Cancel on shutdown too.
+  including Test. Reject Test/Retry while asleep. Cancel on lost
+  schedule authority and reopen on confirmed active state. Cancel on shutdown too.
   Keep prior eligible data aging through Sleep. Wake admits overdue work once.
   No catch-up. Pause, output loss and local setup alone do not stop refresh.
   Restart loses data, status, tests, Retry and backoff. Reread configuration
@@ -371,6 +382,8 @@ No live customer endpoint, production archive or physical display needed.
    between validation and connect, then repeat as a new attempt. Require
    the original peer first and fresh refusal next. Exercise mixed answers,
    missing grant, wrong port, loopback, link-local, mapped and own IP.
+   Restart with changed grants, verify refusal including manual requests,
+   restore the exact original set and observe reauthorization.
    Observe no HTTP to denied targets. Reject wrong-name and untrusted
    certificates before sending the token. Observe one request only for
    same-origin and foreign redirects with a second recording listener.
@@ -381,7 +394,8 @@ No live customer endpoint, production archive or physical display needed.
    tag and remove the key. Verify blocked reads, explicit repair, reset
    interruption, clear and deletion. Inspect DB, archive members and all
    disclosure surfaces with distinct sentinels. Restore in place and clean
-   host. Observe no outbound work before review and re-entry, then successful
+   host. Attempt Test and Retry before confirming review. Observe no
+   outbound work until reviewed Save with re-entry, then successful
    refresh. Verify preserved remove, reinstall and deliberate purge.
 3. With saved playback running, test an edited draft, cancel mid-read and
    change target. Compare durable rows, saved cache, playback generation
