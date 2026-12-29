@@ -429,6 +429,83 @@ def test_exhausted_pirate_headers(monkeypatch, timeout):
     ]
 
 
+@pytest.mark.parametrize("stop", ["cancel", "epoch", "watchdog"])
+def test_queued_pirate_embargo(catalog, monkeypatch, stop):
+    import os
+    import select
+    import subprocess
+    import sys
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from postcardscene.connections.attempt import Attempt
+
+    schedule = SimpleNamespace(connection_epoch=0)
+    schedule.connection_admission = lambda: nullcontext(schedule.connection_epoch)
+    owner = Connections(catalog[0], threading.Event(), schedule)
+    config = w.configuration(PLACE, [w.PIRATE], 15)
+    monkeypatch.setattr(Attempt, "run", lambda *_: None)
+    owner.weather_test(
+        None, {"owner": "test"}, config.copy(), w.PIRATE, b"synthetic", 0
+    )
+    job = owner.jobs[""]
+    job.thread.join()
+
+    read, write = os.pipe()
+    child = (
+        f"import os, time; os.read({read}, 1); print(7200, flush=True); time.sleep(10)"
+    )
+    with (
+        os.fdopen(read),
+        os.fdopen(write, "wb", buffering=0) as release,
+        subprocess.Popen(
+            [sys.executable, "-c", child],
+            pass_fds=(read,),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as process,
+    ):
+        communicate = process.communicate
+
+        def interrupt(packet, timeout):
+            try:
+                return communicate(packet, timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                assert error.output is None
+                release.write(b"x")
+                assert select.select([process.stdout], [], [], 2)[0]
+                if stop == "cancel":
+                    owner.cancel_test()
+                elif stop == "epoch":
+                    schedule.connection_epoch += 1
+                else:
+                    job.deadline = 0
+                raise
+
+        process.communicate = interrupt
+        try:
+            job.receive(process, b"request")
+        finally:
+            job.retire(process)
+
+    assert not job.failed and job.receipt is None
+    now = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    owner.collect()
+    assert owner.test is None or owner.test["result"] == "timeout"
+    monkeypatch.setattr(owner, "start_test", lambda *_: "started")
+    reply = owner.weather_test(
+        None, {}, config.copy(), w.PIRATE, b"synthetic", owner.epoch()
+    )
+    entry = WeatherEntry(SimpleNamespace(config=config), now, budget=owner.budget)
+    assert (reply, entry.next_leg(now, owner.epoch())) == (
+        dict(reason="limit", wait=7200),
+        None,
+    )
+    assert entry.next_leg(now + 7199, owner.epoch()) is None
+    assert entry.next_leg(now + 7200, owner.epoch()) == w.PIRATE
+
+
 @pytest.mark.parametrize("refusal", [False, True])
 def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
     from postcardscene.runtime import connections

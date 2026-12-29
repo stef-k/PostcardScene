@@ -42,7 +42,8 @@ for published builds.
 
 ### Fixed
 
-- Weather respects Pirate Weather quota limits even if a read times out.
+- Weather respects Pirate Weather quota limits even if a request is
+  cancelled, superseded or times out.
   It retries the primary provider at the first eligible refresh. A busy
   database no longer extends forecast lifetime or turns a provider access
   refusal into an automatic retry.

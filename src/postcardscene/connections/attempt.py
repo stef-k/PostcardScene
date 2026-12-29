@@ -1,10 +1,30 @@
 """Each charged slot has an independent watchdog, including during DB contention."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
+
+from .response import MAX
+
+# Room for a decimal reset or a fractional HTTP-date delay, including newline.
+NOTICE_BYTES = 32
+
+
+def queued_notice(stdout, data):
+    # A timeout snapshot can precede the helper's flush. Never wait for the
+    # body or accept it as an observation during retirement.
+    prefix = data[:NOTICE_BYTES]
+    if not stdout.closed and len(prefix) < NOTICE_BYTES and b"\n" not in prefix:
+        fd = stdout.fileno()
+        os.set_blocking(fd, False)
+        try:
+            prefix += os.read(fd, NOTICE_BYTES - len(prefix))
+        except BlockingIOError:
+            pass
+    return prefix
 
 
 class Attempt:
@@ -62,17 +82,24 @@ class Attempt:
                 packet = None
                 continue
             now = time.monotonic()
-            if now < self.deadline:
+            if now < self.deadline and self.valid():
                 self.receipt = now, time.time()
             break
 
-        # An exhausted Pirate response flushes a delay before the final JSON.
-        # communicate retains partial stdout on timeout and cancellation.
-        first, newline, tail = data.partition(b"\n")
         self.result = dict(reason="timeout" if self.receipt is None else "network")
-        if newline and not first.startswith(b"{"):
-            self.result["delay"] = json.loads(first)
-            data = tail
+        if self.receipt is None:
+            data = queued_notice(process.stdout, data)
+        if not data.startswith(b"{"):
+            first, newline, data = data.partition(b"\n")
+            if not newline or len(first) >= NOTICE_BYTES:
+                return
+            try:
+                delay = json.loads(first)
+            except ValueError:
+                return
+            if type(delay) not in (int, float) or not 0 < delay <= MAX:
+                return
+            self.result["delay"] = delay
         if self.receipt is not None:
             self.result.update(json.loads(data))
 
