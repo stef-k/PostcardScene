@@ -168,6 +168,7 @@ class Connections(PrivateListener):
         self.test = dict(
             handle=handle,
             owner=fields["owner"],
+            epoch=epoch,
             expires=time.monotonic() + 3,
             result=None,
             saved=saved,
@@ -191,7 +192,11 @@ class Connections(PrivateListener):
             except Fault:
                 self.cancel_test()
                 raise
-        if op == "cancel" or self.test["expires"] <= time.monotonic():
+        if (
+            op == "cancel"
+            or self.test["epoch"] != self.epoch()
+            or self.test["expires"] <= time.monotonic()
+        ):
             self.cancel_test()
             raise Fault("expired")
         if self.test["result"]:
@@ -207,7 +212,10 @@ class Connections(PrivateListener):
             while not self.stop_event.is_set():
                 with self.lock:
                     now = time.monotonic()
-                    if self.test and self.test["expires"] <= now:
+                    if self.test and (
+                        self.test["expires"] <= now
+                        or self.test["epoch"] != self.epoch()
+                    ):
                         self.cancel_test()
                     if now >= next_scan:
                         next_scan = now + 1

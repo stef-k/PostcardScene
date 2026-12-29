@@ -34,13 +34,13 @@ def bootstrap(python, run):
 def setup_record(bundle):
     """Bind the initialized files to this exact verified bundle without reading secrets."""
     manifest = host.read_regular(bundle / "release-manifest.json")
-    files = [host.DATABASE, host.KEY, host.MARKER, CONFIG]
+    files = [host.DATABASE, host.KEY, host.MARKER, CONFIG, PROVIDER]
     return json.dumps(
         [
             hashlib.sha256(manifest).hexdigest(),
             host.preserved_authority(),
             [(s.st_dev, s.st_ino) for s in map(Path.lstat, files)],
-            [p.lstat().st_ctime_ns for p in (host.KEY, host.MARKER, CONFIG)],
+            [p.lstat().st_ctime_ns for p in files[1:]],
         ]
     ).encode()
 
@@ -254,7 +254,9 @@ def purge_inventory():
     if set(host.KEY.parent.iterdir()) - {lock, host.KEY}:
         raise InstallError("unexpected_private_files")
     return record, tuple(
-        path.lstat().st_ino for path in (host.DATABASE, host.KEY, CONFIG)
+        path.lstat().st_ino
+        for path in (host.DATABASE, host.KEY, CONFIG, PROVIDER, ORIGINS)
+        if os.path.lexists(path)
     )
 
 

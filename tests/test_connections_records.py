@@ -68,3 +68,28 @@ def test_sealing_ownership_rotation_and_restore(tmp_path, monkeypatch):
         r.prepare(restored, "First", True, CONFIG, b"fresh", confirmed=True).secret()
         == b"fresh"
     )
+
+
+def test_private_grants_reauthorize_only_exact_bindings(monkeypatch):
+    key = os.urandom(32)
+    monkeypatch.setattr(r.files, "key", lambda: key)
+    config = dict(CONFIG, network="private")
+    grants = {config["origin"]: ["10.1.1.1"]}
+    monkeypatch.setattr(r.files, "available", lambda: grants)
+    saved = r.prepare(None, "Private", True, config, b"original", confirmed=True)
+    saved.authorize(grants)
+    grants[config["origin"]] = ["10.1.1.2"]
+    with pytest.raises(r.Fault, match="approval"):
+        saved.authorize(grants)
+    with pytest.raises(r.Fault, match="token"):
+        r.prepare(saved, "Private", True, config, b"", confirmed=True)
+    grants[config["origin"]] = ["10.1.1.1"]
+    saved.authorize(grants)
+    assert saved.secret() == b"original"
+    key = os.urandom(32)
+    with pytest.raises(r.Fault, match="credential"):
+        saved.secret()
+    assert (
+        r.prepare(saved, "Private", True, config, b"replacement").secret()
+        == b"replacement"
+    )

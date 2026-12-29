@@ -174,10 +174,7 @@ class ScheduleWorker:
 
     @property
     def active(self):
-        status = self.status
-        return (
-            status.state == "ready" and status.applied_active and status.desired_active
-        )
+        return self.connection_epoch is not None
 
     def _tick(self, remaining):
         try:

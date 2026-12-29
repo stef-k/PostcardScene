@@ -49,6 +49,8 @@ def test_install_continues_interrupted_admin_without_rebootstrap(
         monkeypatch.setattr(managed, name, path)
     monkeypatch.setattr(lifecycle, "CONFIG", tmp_path / "config.py")
     lifecycle.CONFIG.write_bytes(managed.CONFIG)
+    monkeypatch.setattr(lifecycle, "PROVIDER", tmp_path / "provider.key")
+    lifecycle.PROVIDER.write_bytes(bytes(32))
     release = root / "releases" / version
     release.mkdir(parents=True)
     site = release / "venv/lib/python3.12/site-packages"
