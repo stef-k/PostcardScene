@@ -1,0 +1,237 @@
+"""Immutable read snapshots and short revision-checked writes."""
+
+import json
+import secrets
+from dataclasses import dataclass, field
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy import JSON, ForeignKey, String, func, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from postcardscene import domain
+from postcardscene.persistence import Base
+
+from . import files
+from .destination import KIND, origin
+from .response import MAX
+
+
+class Binding(Base):
+    __tablename__ = "provider_connection"
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("source.id", ondelete="CASCADE"), primary_key=True
+    )
+    revision: Mapped[str] = mapped_column(String(32))
+    approved: Mapped[list] = mapped_column(JSON)
+    review: Mapped[bool]
+    version: Mapped[int | None]
+    nonce: Mapped[bytes | None]
+    ciphertext: Mapped[bytes | None]
+
+
+class Fault(ValueError):
+    """Fixed reason safe for status."""
+
+
+@dataclass(frozen=True)
+class Saved:
+    instance: str
+    revision: str
+    name: str
+    enabled: bool
+    config: dict
+    approved: list
+    review: bool = False
+    envelope: tuple = field(default=(None, None, None), repr=False)
+
+    def aad(self):
+        c = self.config
+        return json.dumps(
+            [
+                1,
+                self.instance,
+                KIND,
+                c["network"],
+                c["origin"],
+                self.approved,
+                c["project"],
+                c["auth"],
+            ],
+            separators=(",", ":"),
+        ).encode()
+
+    def secret(self):
+        version, nonce, cipher = self.envelope
+        if self.config["auth"] == "anonymous":
+            if self.envelope != (None, None, None):
+                raise Fault("credential")
+            return b""
+        if version != 1:
+            raise Fault("credential")
+        try:
+            token = AESGCM(files.key()).decrypt(nonce, cipher, self.aad())
+            validate_token(token)
+            return token
+        except (InvalidTag, KeyError, OSError, TypeError, ValueError):
+            raise Fault("credential") from None
+
+    def authorize(self, grants):
+        if self.review:
+            raise Fault("review")
+        if validate(self.config, grants) != self.approved:
+            raise Fault("approval")
+
+
+def validate_token(token):
+    if not 1 <= len(token) <= 512 or not all(33 <= byte <= 126 for byte in token):
+        raise Fault("token")
+
+
+def validate(c, grants):
+    if not isinstance(c, dict) or set(c) != {
+        "version",
+        "origin",
+        "network",
+        "project",
+        "auth",
+        "minutes",
+    }:
+        raise Fault("configuration")
+    if (
+        type(c["version"]) is not int
+        or c["version"] != 1
+        or c["auth"] not in ("anonymous", "token")
+        or c["network"] not in ("public", "private")
+    ):
+        raise Fault("configuration")
+    if type(c["project"]) is not int or not 1 <= c["project"] <= MAX:
+        raise Fault("project")
+    if type(c["minutes"]) is not int or not 5 <= c["minutes"] <= 1440:
+        raise Fault("minutes")
+    try:
+        target = origin(c["origin"])
+    except (ValueError, TypeError):
+        raise Fault("origin") from None
+    if target.url != c["origin"]:
+        raise Fault("origin")
+    if c["network"] == "public":
+        if target.port != 443:
+            raise Fault("origin")
+        return []
+    if not grants.get(target.url):
+        raise Fault("approval")
+    return grants[target.url]
+
+
+def snapshot(source, b):
+    if source.kind != KIND or b is None:
+        raise Fault("configuration")
+    return Saved(
+        source.instance,
+        b.revision,
+        source.name,
+        source.enabled,
+        source.configuration,
+        b.approved,
+        b.review,
+        (b.version, b.nonce, b.ciphertext),
+    )
+
+
+def current(session, instance, revision):
+    source = session.scalar(
+        select(domain.Source).where(domain.Source.instance == instance)
+    )
+    if source is None:
+        raise Fault("conflict")
+    binding = session.get(Binding, source.id)
+    value = snapshot(source, binding)
+    if value.revision != revision:
+        raise Fault("conflict")
+    return source, binding, value
+
+
+def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
+    if not 1 <= len(name.strip()) <= 128:
+        raise Fault("name")
+    grants = files.available() if config["network"] == "private" else {}
+    approved = validate(config, grants)
+    draft = Saved(
+        old.instance if old else secrets.token_hex(32),
+        secrets.token_hex(16),
+        name.strip(),
+        enabled,
+        config,
+        approved,
+    )
+    if old and (old.review or old.approved != approved) and not confirmed:
+        raise Fault("review")
+    if config["auth"] == "anonymous":
+        if token or (old and old.config["auth"] == "token" and not clear):
+            raise Fault("clear")
+        return draft
+    if not token:
+        if not old or old.review or draft.aad() != old.aad():
+            raise Fault("token")
+        old.secret()
+        envelope = old.envelope
+    else:
+        validate_token(token)
+        nonce = secrets.token_bytes(12)
+        try:
+            envelope = (
+                1,
+                nonce,
+                AESGCM(files.key()).encrypt(nonce, token, draft.aad()),
+            )
+        except (KeyError, ValueError, OSError):
+            raise Fault("credential") from None
+    from dataclasses import replace
+
+    return replace(draft, envelope=envelope)
+
+
+def save(session, old, draft):
+    if old:
+        source, b, value = current(session, old.instance, old.revision)
+        if value != old:
+            raise Fault("conflict")
+        if (old.enabled, old.config, old.approved, old.review, old.envelope) != (
+            draft.enabled,
+            draft.config,
+            draft.approved,
+            draft.review,
+            draft.envelope,
+        ):
+            domain.guard_dependency(session, domain.Source, source.id)
+    else:
+        if session.scalar(select(func.count()).select_from(Binding)) >= 32:
+            raise Fault("capacity")
+        source = domain.Source(kind=KIND, instance=draft.instance)
+        session.add(source)
+    source.name, source.configuration, source.enabled = (
+        draft.name,
+        draft.config,
+        draft.enabled,
+    )
+    if not old:
+        session.flush()
+        b = Binding(source_id=source.id)
+        session.add(b)
+    b.revision, b.approved, b.review = draft.revision, draft.approved, False
+    b.version, b.nonce, b.ciphertext = draft.envelope
+    session.flush()
+
+
+def revoke(session, *, all_connections):
+    for source, b in session.execute(select(domain.Source, Binding).join(Binding)):
+        if (
+            all_connections
+            or b.version is not None
+            or source.configuration.get("auth") == "token"
+        ):
+            b.version = b.nonce = b.ciphertext = None
+            b.approved = []
+            b.review = True
+            b.revision = secrets.token_hex(16)

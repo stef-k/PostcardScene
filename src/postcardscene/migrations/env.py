@@ -11,6 +11,7 @@ from postcardscene import (  # noqa: F401 -- register migration metadata
     operating_schedule,
     settings,
 )
+from postcardscene.connections import records  # noqa: F401
 from postcardscene.persistence import Base
 
 connection = context.config.attributes.get("connection")

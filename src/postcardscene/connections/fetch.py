@@ -1,4 +1,5 @@
 """Single-use helper. No session, ambient credentials or shared pool."""
+
 import json
 import logging
 import socket

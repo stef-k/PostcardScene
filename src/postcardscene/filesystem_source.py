@@ -73,7 +73,11 @@ class PathPolicy:
         if not isinstance(self.allowed_roots, (tuple, list)):
             raise InvalidSource("Allowed roots must be an explicit list or tuple.")
         roots = tuple(_absolute_path(str(p)) for p in self.allowed_roots)
-        if Path("/") in roots:
+        if any(
+            Path("/etc/postcardscene").is_relative_to(root)
+            or root.is_relative_to(Path("/etc/postcardscene"))
+            for root in roots
+        ):
             raise InvalidSource("The filesystem root cannot be allowed authority.")
         object.__setattr__(self, "allowed_roots", roots)
 

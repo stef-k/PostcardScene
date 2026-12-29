@@ -75,6 +75,9 @@ def validate_data(identities, immutable, *, invalidate):
                 raise BackupError("restore_administrator_missing")
             if invalidate:
                 invalidate_catalog(session)
+                from postcardscene.connections.records import revoke
+
+                revoke(session, all_connections=True)
                 revoke_restored_access(session)
         database.check()
         for entry in restore_files.file_set(identities):
