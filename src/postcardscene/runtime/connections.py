@@ -316,9 +316,10 @@ class Connections(PrivateListener):
                         if self.schedule
                         else nullcontext(0)
                     )
+                    # Local setup reads schedule readiness under the mailbox.
                     with (
-                        admission as epoch,
                         getattr(self.stop_event, "mailbox", nullcontext()),
+                        admission as epoch,
                     ):
                         if (
                             not job.cancel.is_set()

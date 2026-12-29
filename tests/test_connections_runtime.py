@@ -123,3 +123,61 @@ def test_disposable_read_during_photo_playback(catalog, browser, monkeypatch):
         state.planner.history,
         state.static.exposure.starts,
     )
+
+
+def test_completion_waiting_for_local_controls_rechecks_stop(catalog):
+    from types import SimpleNamespace
+
+    from postcardscene.runtime.local_setup import LocalSetup
+    from postcardscene.runtime.playback import RuntimeStop
+    from postcardscene.runtime.schedule import ScheduleWorker
+
+    db = catalog[0]
+    waiting = threading.Event()
+
+    class Mailbox(threading.Condition):
+        def __enter__(self):
+            if threading.current_thread() is collector:
+                waiting.set()
+            return super().__enter__()
+
+    stop = RuntimeStop()
+    stop.mailbox = Mailbox()
+    schedule = ScheduleWorker(db, None, stop)
+    schedule._publish(state="ready", desired_active=True, applied_active=True)
+    owner = Connections(db, stop, schedule)
+    owner.grants = {}
+    owner.command("test", dict(instance="", owner="test", config=CONFIG), b"")
+    job = owner.jobs[""]
+    job.thread.join(5)
+    assert job.result == {"reason": "destination"}
+    draft = owner.test
+    collector = threading.Thread(target=owner.collect, daemon=True)
+
+    ready = SimpleNamespace(state="ready", operating_active=True)
+    host = SimpleNamespace(
+        stop_event=stop,
+        schedule_worker=schedule,
+        panel_coordinator=SimpleNamespace(status=ready),
+        output_monitor=SimpleNamespace(
+            status=SimpleNamespace(state="running", display=None), readiness=None
+        ),
+        controls=SimpleNamespace(),
+        playback_worker=SimpleNamespace(),
+    )
+    local = LocalSetup(host, None)
+
+    def refresh():
+        with stop.mailbox:
+            collector.start()
+            assert waiting.wait(2)
+            local.offer()
+            stop.set()
+
+    controls = threading.Thread(target=refresh, daemon=True)
+    controls.start()
+    controls.join(3)
+    collector.join(3)
+    assert not controls.is_alive() and not collector.is_alive()
+    assert stop.is_set() and not owner.jobs
+    assert draft["result"] is None and owner.test is None
