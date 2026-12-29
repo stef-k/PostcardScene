@@ -11,6 +11,19 @@ import postcardscene_install_update_recovery as recovery
 from postcardscene_install_services import InstallError
 
 
+def require_quiesced(preflight):
+    """Verify the stopped installation before mutating durable state."""
+    for unit in (*host.AUXILIARY_UNITS, *host.SERVICES):
+        expected = "static" if unit == host.AUXILIARY_UNITS[0] else "disabled"
+        if host.service_state(preflight, unit) != {
+            "LoadState": "loaded",
+            "ActiveState": "inactive",
+            "UnitFileState": expected,
+        }:
+            raise InstallError("services_must_be_stopped")
+    host.require_no_processes(host.preserved_identities())
+
+
 def quiesce(preflight, run):
     """Retire every unit even after failure; never infer this from a phase file."""
     failed = False
@@ -26,20 +39,8 @@ def quiesce(preflight, run):
             run(("/usr/bin/systemctl", action, unit), timeout=45)
         except (Exception, KeyboardInterrupt):
             failed = True
-    for unit in (*host.AUXILIARY_UNITS, *host.SERVICES):
-        try:
-            values = host.service_state(preflight, unit)
-            expected = "static" if unit == oneshot else "disabled"
-            if (
-                values.get("LoadState") != "loaded"
-                or values.get("ActiveState") != "inactive"
-                or values.get("UnitFileState") != expected
-            ):
-                failed = True
-        except (Exception, KeyboardInterrupt):
-            failed = True
     try:
-        host.require_no_processes(host.preserved_identities())
+        require_quiesced(preflight)
     except (Exception, KeyboardInterrupt):
         failed = True
     if failed:

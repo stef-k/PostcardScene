@@ -538,7 +538,7 @@ def require_no_processes(identities):
         time.sleep(0.1)
 
 
-def classify(version, wheel, preflight):
+def classify(version, wheel, preflight, *, provider_reset=False):
     import postcardscene_install_home as home
 
     try:
@@ -569,7 +569,16 @@ def classify(version, wheel, preflight):
             return "removed_preserved"
         installed_authority(version, wheel)
         service_authority(preflight)
-        require_auxiliary_installed(preflight)
+        if (
+            provider_reset
+            and service_state(preflight, AUXILIARY_UNITS[1])["ActiveState"]
+            == "inactive"
+        ):
+            from postcardscene_install_update_transaction import require_quiesced
+
+            require_quiesced(preflight)
+        else:
+            require_auxiliary_installed(preflight)
         return "installed_managed"
     except (
         OSError,

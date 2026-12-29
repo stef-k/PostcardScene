@@ -356,7 +356,9 @@ sudo python3 install.py reset-provider-key
 Confirm only if ready to re-enter **every** connection token. The reset
 stops services, clears token access before replacing the key, and leaves
 anonymous settings and administrator sign-in intact. If interrupted, leave
-services stopped, correct the reported problem and repeat before re-entry.
+services and the backup timer stopped. Correct the reported problem and
+repeat the reset before re-entering tokens. The reset verifies the stopped
+units and restarts them after installing the new key.
 Normal removal and reinstall preserve the key. Purge removes it with the
 database and keeps operator approvals. Revoke old tokens separately.
 Historical backups and SQLite free space may retain encrypted records.

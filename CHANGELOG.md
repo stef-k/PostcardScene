@@ -11,7 +11,9 @@ for published builds.
 - Test and save a read-only GitLab project connection in **Advanced → Sources**.
   See the latest visible open issue number, refresh status and recovery steps.
   Access tokens are encrypted. After restoring a backup, review each destination
-  and enter its token again before the frame contacts it.
+  and enter its token again before the frame contacts it. If a provider key
+  reset stops after clearing tokens, repeat it with services and the backup
+  timer still stopped.
 
 - Arrange photos, portrait pairs, strips, video and captions in a rich
   Scene. Preview different screen shapes, save an inactive copy and

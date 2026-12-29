@@ -376,7 +376,8 @@ def reset_provider(version, wheel, preflight, run):
 
     if (
         os.geteuid() != 0
-        or host.classify(version, wheel, preflight) != "installed_managed"
+        or host.classify(version, wheel, preflight, provider_reset=True)
+        != "installed_managed"
     ):
         raise InstallError("installed_host_required")
     if input(
@@ -386,7 +387,8 @@ def reset_provider(version, wheel, preflight, run):
     with mutation_lock() as fd:
         if (
             update.state_files.read() is not None
-            or host.classify(version, wheel, preflight) != "installed_managed"
+            or host.classify(version, wheel, preflight, provider_reset=True)
+            != "installed_managed"
         ):
             raise InstallError("installation_changed")
         shared = host.preserved_identities()[2]
@@ -402,6 +404,7 @@ def reset_provider(version, wheel, preflight, run):
             user="postcardscene-web",
             pass_fds=(fd,),
         )
+        transaction.require_quiesced(preflight)
         provider_files(shared)
         staged = PROVIDER.with_name(".provider-" + os.urandom(16).hex())
         host.write_new(staged, os.urandom(32), 0o640, shared)
