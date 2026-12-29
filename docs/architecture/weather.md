@@ -45,7 +45,8 @@ but this adds work and special request policy. Ship only Open-Meteo.
   general status, browser storage and drafts. Saved place details are
   administrator data in the DB and its sensitive backups.
 - Follow the [attribution rules](https://open-meteo.com/en/licence).
-  Beside results and every data display credit Open-Meteo and GeoNames,
+  Beside results and every data display credit Open-Meteo and
+  [GeoNames](https://www.geonames.org/export/),
   link [Open-Meteo](https://open-meteo.com/) and
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and identify
   formatting, rounding and conversion. Use no-referrer links in remote
@@ -107,7 +108,7 @@ Default model, no additional reads. Keep one normalized observation.
 - Require one object, no error, integer `utc_offset_seconds` within ±14 h,
   current object and integer Unix seconds within −30 to +5 minutes of
   receipt UTC. Require finite current temperature in −100…70 °C. Check
-  declared units for supplied values (Unix seconds, °C, WMO code and %).
+  declared units for supplied values (`unixtime`, `°C`, `wmo code` and `%`).
   Wrong types, units, nonfinite or out-of-range values and malformed
   structures reject the whole observation. Ignore unrelated metadata.
 - Missing/null current code gives **Conditions unknown**. Map the documented
@@ -141,7 +142,7 @@ Default model, no additional reads. Keep one normalized observation.
 Use [connection controls](connections.md#control-and-disclosure) including
 transport restrictions, CSRF, visit checks and no-store for Weather
 management, Search, Test and preview reads. Extend the existing typed
-runtime IPC and single Test slot to return either five choices or a
+runtime IPC and single Test slot to return up to five choices or a
 normalized **Test only** sample. Keep packets including envelope ≤16 KiB.
 Bind requests and consumption to the exact operation, initiating authority,
 handle and saved revision. Recheck on completion. Retain one-second Test
@@ -149,7 +150,8 @@ polling, cancel on edit, navigation, visit loss or three seconds without
 polling, consume once within 30 seconds. Busy refuses immediately. No
 saved health or cache mutation. Test is optional even offline. Disabled
 records can be tested explicitly. Restore review blocks Search on that
-record, Test, Retry and reads until explicit confirmed Save.
+record, Test, Retry and reads until explicit confirmed Save. If selected,
+switch the show away and detach saver use first, then review and reselect.
 
 - Reuse the 32-connection inventory, two saved slots and
   [runtime owner](connections.md#runtime-ownership). Extend `cache.Entry`
@@ -260,7 +262,8 @@ Moving group
   line height, ink containment, contrast and grapheme rules. At mapped
   width ≥ twice height use two columns (equal halves, current left,
   forecast right) when forecast present. Otherwise stack. Credit spans
-  full width below. Use place name and country, current icon beside
+  full width below. Without forecast use the full width for current.
+  Use place name and country, current icon beside
   temperature, condition below, then humidity. Today shows Source-local
   day and English short month, daily condition and paired high/low.
 - Start temperature at 6% of target short side and secondary text at 3%.
@@ -278,8 +281,12 @@ Moving group
   Poll the local reader every second while visible, including absent
   Weather slots in surviving Scenes. Check authority again before paint.
   Pass conservative remaining freshness and expiry, deduct delivery time,
-  hide locally on deadline or lost authority. Update on state, value,
-  date or layout change only. Preserve controller acknowledgment,
+  mark stale at I and hide locally at 3I or on lost authority. For both
+  Widget and saver, replace deadlines on every new successful receipt,
+  even for identical observations. Bind timers and updates to the current
+  document, consumer binding generation and monotonic receipt identity.
+  Reject superseded timers and replies. Repaint only when state, value,
+  date or layout changes. Preserve controller acknowledgment,
   cancellation, video coverage checks **before** reveal and verified
   retirement. No media reload, dwell restart, history write or new draw.
 - Missing Weather is a failed layer. With no visible survivor follow
@@ -346,7 +353,10 @@ Optional public smoke reads cannot replace these cases.
 3. At I=15 min inject malformed JSON then 429 with Retry-After. Check
    exact attempt times, stale immediately, expiry at 45 min even through
    Sleep, one overdue wake attempt after embargo and automatic recovery.
-   Contrast refusal clearing immediately. Verify quota admission and
+   With I=60 min, Retry at +1 min returning the identical model sample.
+   Hold further results. In both Widget and saver verify fresh at +60,
+   stale at +61, visible at +180 and gone at +181 minutes from first
+   receipt. Old timers must have no effect. Contrast immediate refusal. Verify quota admission and
    cancellation on edit, restore, shutdown and scheduled Sleep.
 4. In real software Chromium show photo + Weather. Delay A across B and
    A again, change units and target, reject late success and failure.
