@@ -21,6 +21,7 @@ from ._errors import ChromiumError, Deadline, Failure
 
 BLACK_PAGE = "data:text/html,%3Chtml%20style=%22background:black%22%3E%3C/html%3E"
 CACHE_ROOT = Path("/var/cache/postcardscene")
+CANVAS_PROFILE = "SceneCanvas"
 ENVIRONMENT_KEYS = frozenset({"PATH", "LANG", "LC_ALL"})
 
 
@@ -235,6 +236,15 @@ def _audio_arguments(spec, context):
     return (f"--alsa-output-device=plughw:CARD={spec.hdmi_card},DEV=0",)
 
 
+def cache_profiles(context):
+    """Include the old trusted cache in bounded low-space reclamation."""
+    return (
+        (CANVAS_PROFILE, "Default")
+        if context == BrowserContext.TRUSTED_IMAGE
+        else ("Default",)
+    )
+
+
 def _cache_arguments(spec, context):
     if not spec.managed_cache:
         return ()
@@ -242,16 +252,13 @@ def _cache_arguments(spec, context):
     # creation of the top-level cache authority.
     parent = CACHE_ROOT / "chromium"
     directory = parent / context.value
-    default = directory / "Default"
+    paths = [parent, directory]
+    for name in cache_profiles(context):
+        profile = directory / name
+        paths.extend((profile, profile / "Cache", profile / "Code Cache"))
     try:
         private_directory(CACHE_ROOT)
-        for path in (
-            parent,
-            directory,
-            default,
-            default / "Cache",
-            default / "Code Cache",
-        ):
+        for path in paths:
             path.mkdir(mode=0o700, exist_ok=True)
             private_directory(path)
             if not os.access(path, os.W_OK):
@@ -280,8 +287,16 @@ def launch_arguments(
         if private_pipe
         else ("--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0")
     )
+    # Incognito alone still loads Default's accumulated loopback site scores.
+    # Start clean and keep future per-port engagement out of the next launch.
+    canvas = (
+        (f"--profile-directory={CANVAS_PROFILE}", "--incognito")
+        if profile.context == BrowserContext.TRUSTED_IMAGE
+        else ()
+    )
     return [
         *spec.command,
+        *canvas,
         "--ozone-platform=wayland",
         f"--user-data-dir={profile.path}",
         *_cache_arguments(spec, profile.context),

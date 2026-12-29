@@ -132,7 +132,8 @@ def _unlink(parent, entry, mount, check):
 class _Tree:
     """Keep only one scandir cursor per level. Reopen authority on every pass."""
 
-    def __init__(self, browser, name):
+    def __init__(self, browser, profile, name):
+        self.profile = profile
         self.browser = browser
         self.name = name
         self.stack = []
@@ -151,10 +152,10 @@ class _Tree:
             with (
                 _directory(root, "chromium", mount, check) as parent,
                 _directory(parent, self.browser.context.value, mount, check) as context,
-                _directory(context, "Default", mount, check) as default,
+                _directory(context, self.profile, mount, check) as profile,
             ):
                 try:
-                    self._walk(default, self.name, 0, mount, work, check)
+                    self._walk(profile, self.name, 0, mount, work, check)
                 except (OSError, _Changed):
                     self.close()
                     raise
@@ -253,7 +254,10 @@ class CacheCleanup:
         self.browsers = browsers
         self.stop = stop
         self.trees = deque(
-            _Tree(b, name) for name in ("Cache", "Code Cache") for b in browsers
+            _Tree(browser, profile, name)
+            for name in ("Cache", "Code Cache")
+            for browser in browsers
+            for profile in _launch.cache_profiles(browser.context)
         )
         self.thread = Thread(target=self._run, name="chrome-cache", daemon=True)
 

@@ -176,7 +176,10 @@ A Chromium, cataloging, source, or media failure must be recoverable without los
 
 #189 selects one durable [SceneCanvas](architecture/rendering.md#scenecanvas-189)
 for V0 single-Widget playback and later layered Scenes. Photos and local video
-are ordinary HTML layers. Configured third-party web pages retain their isolated
+are ordinary HTML layers. Trusted playback uses a [separate incognito
+profile](architecture/graphics-and-panel.md#managed-chrome-caches-126) inside
+its existing user-data directory to avoid accumulating loopback site history.
+Configured third-party web pages retain their isolated
 profile and top-level surface. Neither mpv nor labwc is a second Scene engine.
 The [C1 presenter](architecture/runtime-and-scheduling.md#image-and-web-presenter-93-c1)
 connects the trusted image adapter and isolated web browser to the playback

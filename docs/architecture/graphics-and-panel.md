@@ -309,16 +309,24 @@ metrics. C3c verifies the installed package and setup on the reference Pi.
 
 #### Managed Chrome caches (#126)
 
+Trusted Canvas launches select the fixed `SceneCanvas` profile in incognito
+mode. Each delivery uses an ephemeral loopback port. Loading thousands of
+prior origins from `Default` can stall browser control during startup, even
+in incognito mode. Leave those preferences untouched. The isolated web
+browser continues using its persistent `Default` profile.
+
 For each managed launch, under the context profile lock, validate the installed
 `/var/cache/postcardscene` root and create or validate private runtime-owned
-directories below it through `chromium/<context>/Default/{Cache,Code Cache}`.
+directories below `chromium/<context>/<profile>/{Cache,Code Cache}`.
+Include both `SceneCanvas` and legacy `Default` for trusted playback and only
+`Default` for web.
 Missing installation authority, symlinks, incorrect ownership or modes, and
 unwritable cache paths fail launch with `invalid_spec`. Never repair permissions
 or retry with the profile as a cache destination. Development launch groups
 receive no cache flags or installed cache access.
 
 Chrome owns HTTP and compiled code caching. Set `--disk-cache-dir` to the
-context directory above `Default` and `--disk-cache-size` to 33,554,432 bytes
+context directory above the profile and `--disk-cache-size` to 33,554,432 bytes
 for `trusted_image` or 536,870,912 bytes for `untrusted_web`. These are advisory
 targets. Original images and pinned video (including ranges) remain
 `Cache-Control: no-store`. Keep XDG paths, profiles, existing in-profile caches
@@ -343,7 +351,7 @@ playback owner services its mailbox and retries the selected presentation
 after release, without spending a failed attempt or advancing history.
 External lock contention remains a launch error.
 
-Under the marker, descend only through the two fixed cache paths
+Under the marker, descend only through the fixed cache paths
 above using no-follow directory descriptors. Require the runtime UID, private
 0700 directories, single-link 0600 regular files and the cache root's Linux
 mount ID, including across same-device binds. Unlink files only.

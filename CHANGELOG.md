@@ -26,6 +26,9 @@ for published builds.
 
 ### Fixed
 
+- Prevent rich Scenes from ending after a few seconds when Chrome has
+  accumulated a long playback history.
+
 - Show numbered regions in empty layout previews and keep the preview
   steady when the frame uses scrollbars.
 

@@ -480,3 +480,51 @@ def test_web_copy_is_fullscreen_and_bound_without_url(catalog, book):
         rich_review.activate(book, saved, proof)
     with db.transaction() as session:
         assert read_playback_settings(session).active_sequence_id is None
+
+
+def test_still_survives_accumulated_canvas_origins(catalog, browser):
+    from time import sleep
+
+    from test_static_canvas import action, machine_at
+
+    from postcardscene.runtime.presentation import Outcome
+
+    controller, surfaces, _ = browser
+    # Thousands of ephemeral origins stalled Chrome's startup work through
+    # a status deadline on the Pi. Seed only loopback engagement preferences.
+    legacy = controller._profile.path / "Default"
+    legacy.mkdir()
+    score = {"lastEngagementTime": 13442955751496008.0, "rawScore": 5.5}
+    scores = {
+        f"http://127.0.0.1:{port},*": {"setting": score} for port in range(33000, 36300)
+    }
+    settings = {"exceptions": {"site_engagement": scores}}
+    (legacy / "Preferences").write_text(
+        json.dumps({"profile": {"content_settings": settings}})
+    )
+    db, _, _, policy = catalog
+    with db.transaction(write=True) as session:
+        scene = dict(
+            name="Still",
+            layout="single",
+            transition="cut",
+            seconds=320,
+            override=None,
+            layers=[panel("Hold")],
+        )
+        identity = rich.insert_scene(session, scene, {})
+        seq = d.create_sequence(
+            session, name="Long", mode="ordered", memberships=[(identity, None)]
+        )
+        select_sequence(session, seq.id, reviewed_rich=True)
+    now = [0.0]
+    state = machine_at(db, policy, surfaces, now)
+    assert action(state, "next") == Outcome.OK
+    for _ in range(8):
+        sleep(0.5)
+        now[0] += 0.5
+        state.check_static_owner(lambda: False)
+        state.tick(lambda: False)
+    assert state.remaining == 316
+    # Fast hosts may beat the timeout even with the wrong profile.
+    assert not (legacy / "History").exists()
