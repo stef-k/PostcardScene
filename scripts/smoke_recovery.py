@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from smoke_restore import DATABASE, KEY, PYTHON, restore_archive
+from smoke_restore import DATABASE, KEY, PYTHON, diagnose_units, restore_archive
 from smoke_scheduled_backup import scheduled_lifecycle, web_python
 
 CONFIG = Path("/etc/postcardscene/config.py")
@@ -99,7 +99,8 @@ def lost_host(entrypoint, bundle, host, preflight, version, wheel):
     # Normal removal first retires units, validates/deletes exact packaged assets,
     # discards the release and restores conflicts. Only disposable durable roots
     # remain for this test-only host-loss step.
-    entrypoint.Installation(bundle).remove()
+    with diagnose_units():
+        entrypoint.Installation(bundle).remove()
     assert host.classify(version, wheel, preflight) == "removed_preserved"
     for root in (
         Path("/opt/postcardscene"),
@@ -181,8 +182,26 @@ def clean_install(entrypoint, bundle):
     return validated
 
 
+def prepare_smoke_bundle(bundle, entrypoint):
+    # The copied two-UID worker remains standalone outside the source checkout.
+    from release_bundle import write_manifest
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    shutil.copyfile(sys.argv[1], bundle / Path(sys.argv[1]).name)
+    for name in ("install.py", *entrypoint.INPUT_HASHES):
+        shutil.copyfile(ROOT / name, bundle / name)
+    # Root in the disposable CI VM reads this explicitly selected runner checkout.
+    sha = subprocess.check_output(
+        ["git", "-c", f"safe.directory={ROOT}", "rev-parse", "HEAD"],
+        cwd=ROOT,
+        text=True,
+    ).strip()
+    write_manifest(bundle, Path(sys.argv[1]).name.split("-")[1], sha)
+
+
 def recovery_smoke(entrypoint, host, preflight):
-    from smoke_native_install import lifecycle_smoke, prepare_smoke_bundle
+    from smoke_native_install import lifecycle_smoke
 
     with tempfile.TemporaryDirectory(
         prefix="postcardscene-recovery-", dir="/tmp"
@@ -207,7 +226,9 @@ def recovery_smoke(entrypoint, host, preflight):
                 b"MEDIA_ALLOWED_ROOTS = ()", b'MEDIA_ALLOWED_ROOTS = ("/private",)'
             )
         )
-        expected = state("seed")
+        expected = state("seed_connections")
+        provider = CONFIG.with_name("provider.key")
+        original = provider.read_bytes()
         exact = {p: p.read_bytes() for p in (CONFIG, KEY)}
         created = backup_cli("create", "--destination", str(destination))
         archive = destination / created["archive_filename"]
@@ -228,6 +249,10 @@ def recovery_smoke(entrypoint, host, preflight):
                 "session.key",
                 "backup-manifest.json",
             }
+            assert (
+                b"disposable-recovery-marker"
+                not in content.extractfile("postcardscene.sqlite3").read()
+            )
             assert content.extractfile("config.py").read() == exact[CONFIG]
             assert content.extractfile("session.key").read() == exact[KEY]
         immutable = {p: p.read_bytes() for p in host.asset_bytes(wheel)}
@@ -236,6 +261,7 @@ def recovery_smoke(entrypoint, host, preflight):
         for path in (DATABASE, CONFIG, KEY):
             path.write_bytes(b"distinct damaged current content")
         restore_archive(archive)
+        assert provider.read_bytes() == original
         verify_restored(expected)
         assert all(
             p.read_bytes() == value for p, value in {**exact, **immutable}.items()
@@ -281,7 +307,10 @@ def recovery_smoke(entrypoint, host, preflight):
         installed_lock = fresh_host.metadata(lock, fresh_web, fresh_shared, 0o600)
         # Replacement UIDs need not match the lost host. Root restore can read the
         # untouched pair; strict API rechecks also run as root from this point.
+        replacement = provider.read_bytes()
+        assert replacement != original
         restore_archive(archive)
+        assert provider.read_bytes() == replacement
         assert os.path.samestat(installed_lock, lock.lstat())
         verify_restored(expected)
         assert all(p.read_bytes() == value for p, value in exact.items())

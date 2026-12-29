@@ -118,6 +118,9 @@ def snapshot(invalidated=False):
             for table in DURABLE
         }
         if invalidated:
+            assert db.execute(
+                "SELECT review,version,nonce,ciphertext,approved FROM provider_connection"
+            ).fetchall() == [(1, None, None, None, "[]")]
             assert db.execute("SELECT count(*) FROM media_item").fetchone() == (0,)
             rows = db.execute(
                 "SELECT scan_generation, completed_generation, "
@@ -129,6 +132,23 @@ def snapshot(invalidated=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "seed":
+    if sys.argv[1] in ("seed", "seed_connections"):
         seed()
+    if sys.argv[1] == "seed_connections":
+        from postcardscene.connections import records
+        from postcardscene.persistence import Database
+
+        config = dict(
+            version=1,
+            auth="token",
+            network="public",
+            origin="https://git.example:443",
+            project=7,
+            minutes=15,
+        )
+        pending = records.prepare(
+            None, "Recovery connection", False, config, b"disposable-recovery-marker"
+        )
+        with Database().transaction(write=True) as session:
+            records.save(session, None, pending)
     snapshot(sys.argv[1] == "restored")

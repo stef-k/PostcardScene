@@ -61,13 +61,18 @@ def create_app(
     # Bound one location delta before CSRF parses the request.
     @app.before_request
     def photo_form_limit():
+        if request.blueprint == "connections":
+            request.max_content_length = 16384
         if request.endpoint == "presentations.edit" and request.method == "POST":
             request.max_content_length = 480 * 1024
 
         if request.endpoint == "rich.change":
             request.max_content_length = 4 * 1024 * 1024 + 1024
 
+    from .connections import connections
+
     init_auth(app)
+    app.register_blueprint(connections)
     app.register_blueprint(editor)
     app.register_blueprint(control)
     app.register_blueprint(video_preview)

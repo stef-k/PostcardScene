@@ -32,6 +32,7 @@ def test_packaged_runtime_service_contract():
         },
         "Service": {
             "Type": "exec",
+            "LimitCORE": "0",
             "User": "postcardscene",
             "Group": "postcardscene",
             "Environment": (

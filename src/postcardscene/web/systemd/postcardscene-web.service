@@ -4,6 +4,7 @@ StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
+LimitCORE=0
 Type=exec
 User=postcardscene-web
 Group=postcardscene

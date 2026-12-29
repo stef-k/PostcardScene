@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from test_native_install import bundle as bundle
-from test_native_install import installer
+from test_native_install import host, installer
 
 
 def test_bootstrap_uses_web_cli_without_password_arguments(bundle):
@@ -49,6 +49,8 @@ def test_install_continues_interrupted_admin_without_rebootstrap(
         monkeypatch.setattr(managed, name, path)
     monkeypatch.setattr(lifecycle, "CONFIG", tmp_path / "config.py")
     lifecycle.CONFIG.write_bytes(managed.CONFIG)
+    monkeypatch.setattr(lifecycle, "PROVIDER", tmp_path / "provider.key")
+    lifecycle.PROVIDER.write_bytes(bytes(32))
     release = root / "releases" / version
     release.mkdir(parents=True)
     site = release / "venv/lib/python3.12/site-packages"
@@ -123,3 +125,28 @@ def test_install_continues_interrupted_admin_without_rebootstrap(
     assert activated == [managed.RELEASES / version]
     assert len(calls) == (1 if committed else 2)
     assert not marker.exists()
+
+
+def test_process_quiescence_waits_boundedly_without_killing_foreign_processes(
+    monkeypatch,
+):
+    states = iter((True, False))
+    monkeypatch.setattr(host, "owned_processes", lambda _: next(states))
+    monkeypatch.setattr(host.time, "sleep", lambda _: None)
+    host.require_no_processes((11, 12, 13, 14))
+    monkeypatch.setattr(host, "owned_processes", lambda _: True)
+    times = iter((0, 16))
+    monkeypatch.setattr(host.time, "monotonic", lambda: next(times))
+    with pytest.raises(host.InstallError, match="owned_processes_remain"):
+        host.require_no_processes((11, 12, 13, 14))
+
+
+def test_process_inspection_checks_all_uid_authority_fields(tmp_path, monkeypatch):
+    process = tmp_path / "123"
+    process.mkdir()
+    status = process / "status"
+    monkeypatch.setattr(host, "Path", lambda _: tmp_path)
+    status.write_text("Name:\ttest\nUid:\t0\t11\t0\t0\n")
+    assert host.owned_processes((11, 12, 13, 14))
+    status.write_text("Name:\ttest\nUid:\t0\t0\t0\t0\n")
+    assert not host.owned_processes((11, 12, 13, 14))

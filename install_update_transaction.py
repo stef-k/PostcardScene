@@ -11,6 +11,19 @@ import postcardscene_install_update_recovery as recovery
 from postcardscene_install_services import InstallError
 
 
+def require_quiesced(preflight):
+    """Verify the stopped installation before mutating durable state."""
+    for unit in (*host.AUXILIARY_UNITS, *host.SERVICES):
+        expected = "static" if unit == host.AUXILIARY_UNITS[0] else "disabled"
+        if host.service_state(preflight, unit) != {
+            "LoadState": "loaded",
+            "ActiveState": "inactive",
+            "UnitFileState": expected,
+        }:
+            raise InstallError("services_must_be_stopped")
+    host.require_no_processes(host.preserved_identities())
+
+
 def quiesce(preflight, run):
     """Retire every unit even after failure; never infer this from a phase file."""
     failed = False
@@ -26,20 +39,8 @@ def quiesce(preflight, run):
             run(("/usr/bin/systemctl", action, unit), timeout=45)
         except (Exception, KeyboardInterrupt):
             failed = True
-    for unit in (*host.AUXILIARY_UNITS, *host.SERVICES):
-        try:
-            values = host.service_state(preflight, unit)
-            expected = "static" if unit == oneshot else "disabled"
-            if (
-                values.get("LoadState") != "loaded"
-                or values.get("ActiveState") != "inactive"
-                or values.get("UnitFileState") != expected
-            ):
-                failed = True
-        except (Exception, KeyboardInterrupt):
-            failed = True
     try:
-        host.require_no_processes(host.preserved_identities())
+        require_quiesced(preflight)
     except (Exception, KeyboardInterrupt):
         failed = True
     if failed:
@@ -90,7 +91,16 @@ def prepared_state(current, target):
 
 
 def commit(current, target, state, preflight, point, run, destination, archive):
+    import os
+
+    import postcardscene_install_lifecycle as lifecycle
+
     lock_fd = point.lock_fd
+    first = "0020_connections" in target.identity[
+        "revisions"
+    ] and "0020_connections" not in current.get("revisions", {})
+    if first and state is None and os.path.lexists(lifecycle.PROVIDER):
+        raise InstallError("unexpected_provider_key")
     if state is not None and state.phase == "committed":
         import postcardscene_install_update_finish as finish
 
@@ -119,6 +129,10 @@ def commit(current, target, state, preflight, point, run, destination, archive):
         quiesce(preflight, run)
     if database.classify(state, target.identity["application_id"]) != "old":
         raise InstallError("update_database_unrecognized")
+    if first and not os.path.lexists(lifecycle.PROVIDER):
+        lifecycle.provision(host.preserved_identities()[2])
+    if first or os.path.lexists(lifecycle.PROVIDER):
+        lifecycle.provider_files(host.preserved_identities()[2])
     state = replace(state, phase="migrating")
     update.state_files.write(state)
     target_database(target, run, lock_fd, upgrade=True)

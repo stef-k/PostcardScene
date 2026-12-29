@@ -140,6 +140,13 @@ def _record_dependencies(session, digest, scenes, *, legacy=False):
         rows = select(model.__table__).where(condition).order_by(*order)
         for row in session.execute(rows).mappings():
             values = dict(row)
+            if model is d.Source and values["kind"] == "project_issues":
+                from postcardscene.connections.records import Binding
+
+                binding = session.get(Binding, values["id"])
+                if not binding:
+                    raise d.DomainError("Missing connection.")
+                values["revision"] = binding.revision
             if legacy and model in (d.Widget, d.Scene, d.ScenePlacement):
                 # Existing #246 Edit baselines use the exact V0 column set.
                 for key in (

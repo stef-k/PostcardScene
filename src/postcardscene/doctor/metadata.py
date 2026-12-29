@@ -158,6 +158,11 @@ def conflicts():
 
 
 def permissions(identifier):
+    if identifier == "config_authority":
+        from postcardscene.connections import files
+
+        files.key()
+        files.approvals()
     runtime, web, shared, private = identities()
     entries = {
         "config_authority": (

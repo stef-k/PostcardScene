@@ -73,7 +73,11 @@ class PathPolicy:
         if not isinstance(self.allowed_roots, (tuple, list)):
             raise InvalidSource("Allowed roots must be an explicit list or tuple.")
         roots = tuple(_absolute_path(str(p)) for p in self.allowed_roots)
-        if Path("/") in roots:
+        if any(
+            Path("/etc/postcardscene").is_relative_to(root)
+            or root.is_relative_to(Path("/etc/postcardscene"))
+            for root in roots
+        ):
             raise InvalidSource("The filesystem root cannot be allowed authority.")
         object.__setattr__(self, "allowed_roots", roots)
 
@@ -85,9 +89,13 @@ class PathPolicy:
         # Non-strict resolution also detects escapes through existing ancestors
         # when the final path is missing. Strict availability is checked separately.
         canonical = path.resolve()
+        if canonical.is_relative_to("/etc/postcardscene"):
+            raise InvalidSource("Application configuration cannot be used as media.")
         for root in roots:
             authority = root.resolve()
-            if authority != Path("/") and canonical.is_relative_to(authority):
+            if not Path("/etc/postcardscene").is_relative_to(
+                authority
+            ) and canonical.is_relative_to(authority):
                 return
         raise InvalidSource("Source canonical path escapes allowed authority.")
 

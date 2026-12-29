@@ -151,7 +151,7 @@ def main():
             "hash-pinned pip 26.2.2",
             "installer host pin",
         ],
-        "schemas": "0012_backup_policy -> 0019_rich_scenes",
+        "schemas": "0012_backup_policy -> 0020_connections",
         "limitation": "software-only update; 0011 migration also uses a separate installed-target fixture",
     }
     (output / "provenance.json").write_text(json.dumps(evidence, indent=2) + "\n")

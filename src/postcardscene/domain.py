@@ -27,6 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from postcardscene.catalog import MediaCatalogState, MediaItem, supersede_catalog
 from postcardscene.persistence import Base
 from postcardscene.photo_picks import MAX_MEMBERS, validate_picks
+from postcardscene.selected_graph import guard_dependency
 
 SOURCE_KINDS = frozenset({"local_directory", "mounted_directory", "web_url"})
 WIDGET_KINDS = frozenset(
@@ -101,7 +102,7 @@ def set_photo_picks(session, widget_id, paths, *, recursive=False):
         )
     except ValueError as error:
         raise DomainError(str(error)) from error
-    _guard_dependency(session, Widget, widget_id)
+    guard_dependency(session, Widget, widget_id)
     widget.selection_mode = "explicit"
     session.execute(delete(WidgetPhoto).where(WidgetPhoto.widget_id == widget_id))
     session.add_all(
@@ -264,8 +265,10 @@ def create_source(session, *, name, kind, configuration, enabled=True):
 def update_source(session, source_id, *, name, kind, configuration, enabled):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = get_source(session, source_id)
+    if source.kind == "project_issues":
+        raise DomainError("Edit connections in Sources.")
     if _changes(source, fields):
-        _guard_dependency(session, Source, source_id)
+        guard_dependency(session, Source, source_id)
     authority_changed = source.kind != kind or any(
         source.configuration.get(key) != fields["configuration"].get(key)
         for key in ("path", "recursive")
@@ -307,7 +310,7 @@ def update_widget(session, widget_id, *, name, kind, configuration, enabled, sou
     _validate_source_id(session, source_id)
     widget = get_widget(session, widget_id)
     if _changes(widget, dict(fields, source_id=source_id)):
-        _guard_dependency(session, Widget, widget_id)
+        guard_dependency(session, Widget, widget_id)
     if widget.selection_mode == "explicit" and (
         source_id != widget.source_id
         or kind not in ("image", "portrait_image_pair", "photo_strip")
@@ -481,7 +484,7 @@ def update_scene(
     scene = get_scene(session, scene_id)
     if scene.execution != "legacy":
         raise DomainError("Edit a rich copy in Presentations.")
-    _guard_dependency(session, Scene, scene_id)
+    guard_dependency(session, Scene, scene_id)
     session.execute(delete(ScenePlacement).where(ScenePlacement.scene_id == scene_id))
     for key, value in fields.items():
         setattr(scene, key, value)
@@ -527,6 +530,12 @@ class Sequence(Base):
 @event.listens_for(Widget, "before_insert")
 @event.listens_for(Source, "before_insert")
 def _assign_instance(mapper, connection, target):
+    if (
+        isinstance(target, Source)
+        and target.kind == "project_issues"
+        and target.instance
+    ):
+        return
     target.instance = secrets.token_hex(32)
 
 
@@ -682,30 +691,3 @@ def _changes(row, fields):
     return any(
         getattr(row, key) != value for key, value in fields.items() if key != "name"
     )
-
-
-def _guard_dependency(session, model, identity):
-    from postcardscene.settings import read_playback_settings
-
-    selected = read_playback_settings(session).active_sequence_id
-    query = select(Scene.id).join(ScenePlacement).join(Widget)
-    if model is Widget:
-        query = query.where(Widget.id == identity)
-        if session.scalar(query.where(Scene.execution != "legacy").limit(1)):
-            raise PhotoAuthorityError("Edit a rich copy in Presentations.")
-    elif model is Source:
-        query = query.where(Widget.source_id == identity)
-    else:
-        query = query.where(Scene.id == identity)
-    if (
-        selected
-        and rich_sequence(session, selected)
-        and session.scalar(
-            query.join(SequenceMembership, SequenceMembership.scene_id == Scene.id)
-            .where(SequenceMembership.sequence_id == selected)
-            .limit(1)
-        )
-    ):
-        raise PhotoAuthorityError(
-            "Switch away from the selected rich show or use a copy with a separate Source."
-        )

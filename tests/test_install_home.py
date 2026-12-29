@@ -128,6 +128,14 @@ def installed_layout(managed, monkeypatch, tmp_path, bundle):
     monkeypatch.setattr(host, "KEY", tmp_path / "web/session.key")
     monkeypatch.setattr(host, "DATABASE", tmp_path / "state/postcardscene.sqlite3")
     monkeypatch.setattr(lifecycle, "CONFIG", tmp_path / "etc/config.py")
+    monkeypatch.setattr(
+        lifecycle, "PROVIDER", lifecycle.CONFIG.with_name("provider.key")
+    )
+    monkeypatch.setattr(
+        lifecycle, "ORIGINS", lifecycle.CONFIG.with_name("provider-origins")
+    )
+    # The disposable accounts all map to root, with no system provider group.
+    monkeypatch.setattr(lifecycle, "provider_files", lambda shared: None)
     monkeypatch.setattr(host, "preserved_identities", host.preserved_authority)
     for name in (
         "require_no_processes",
@@ -142,6 +150,7 @@ def installed_layout(managed, monkeypatch, tmp_path, bundle):
         path.mkdir(mode=0o700)
     lifecycle.CONFIG.parent.mkdir(mode=0o750)
     lifecycle.CONFIG.write_bytes(host.CONFIG)
+    lifecycle.provision(0)
     approval = lifecycle.CONFIG.with_name("cec-playback")
     approval.write_bytes(b"HDMI-A-2\n")
     approval.chmod(0o640)
@@ -281,6 +290,7 @@ def test_complete_removal_and_fresh_install_keep_external_data(
             host.DATABASE.parent,
             host.KEY.parent,
             lifecycle.CONFIG,
+            lifecycle.PROVIDER,
             home.HOME / home.COMMON,
             legacy,
             host.RELEASES,
@@ -297,5 +307,107 @@ def test_complete_removal_and_fresh_install_keep_external_data(
     operation.install()
     assert operation.phase == "complete"
     assert lifecycle.CONFIG.read_bytes() == host.CONFIG
+    assert lifecycle.PROVIDER.stat().st_size == 32
     assert (home.HOME / home.COMMON).is_dir() and not legacy.exists()
     assert not (host.ROOT / "retained-accounts").exists()
+
+
+def reset_units(host, pf, provider):
+    oneshot, timer = host.AUXILIARY_UNITS
+    states = {
+        unit: dict(LoadState="loaded", ActiveState="active", UnitFileState="enabled")
+        for unit in (*host.SERVICES, timer)
+    }
+    states[oneshot] = dict(
+        LoadState="loaded", ActiveState="inactive", UnitFileState="static"
+    )
+    pf.service_state = lambda observer, unit: states[unit]
+
+    def systemctl(args):
+        unit = states[args[-1]]
+        if args[1] == "enable":
+            assert provider.stat().st_size == 32
+            unit.update(ActiveState="active", UnitFileState="enabled")
+        elif args[1] == "stop":
+            unit.update(ActiveState="inactive")
+        else:
+            assert args[1] == "disable"
+            unit.update(UnitFileState="disabled")
+
+    return states, systemctl
+
+
+def test_repeat_provider_reset_after_committed_revocation(
+    installed_layout, managed, monkeypatch, catalog
+):
+    from sqlalchemy import select
+    from test_connections_records import CONFIG
+
+    from postcardscene.connections import records
+
+    update, _, current, pf = managed
+    host = update.host
+    lifecycle = sys.modules["postcardscene_install_lifecycle"]
+    services = sys.modules["postcardscene_install_services"]
+    monkeypatch.setattr(
+        host, "require_auxiliary_installed", services.require_auxiliary_installed
+    )
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    version = current.name
+    _, wheel = update.stored_release(version)
+    timer = host.AUXILIARY_UNITS[1]
+    states, systemctl = reset_units(host, pf, lifecycle.PROVIDER)
+    db = catalog[0]
+    monkeypatch.setattr(host, "DATABASE", db.path)
+    monkeypatch.setattr(records.files, "key", lifecycle.PROVIDER.read_bytes)
+    token = records.prepare(None, "Private", True, CONFIG, b"synthetic-token")
+    public = records.prepare(None, "Public", True, dict(CONFIG, auth="anonymous"), b"")
+    with db.transaction(write=True) as session:
+        records.save(session, None, token)
+        records.save(session, None, public)
+    lifecycle.PROVIDER.unlink()
+    signing = host.KEY.read_bytes()
+    interrupt = True
+
+    def run(args, **options):
+        if args[0] == "/usr/bin/systemctl":
+            systemctl(args)
+            return
+        assert options["user"] == "postcardscene-web"
+        assert all(state["ActiveState"] == "inactive" for state in states.values())
+        with db.transaction(write=True) as session:
+            records.revoke(session, all_connections=False)
+        if interrupt:
+            raise KeyboardInterrupt
+
+    def check_revocation():
+        with db.transaction() as session:
+            assert (
+                records.current(session, public.instance, public.revision)[2] == public
+            )
+            source = session.scalar(
+                select(records.domain.Source).filter_by(instance=token.instance)
+            )
+            saved = records.snapshot(source, session.get(records.Binding, source.id))
+            assert saved.review and saved.revision != token.revision
+            assert saved.envelope == (None, None, None)
+            assert saved.config == token.config and saved.enabled
+
+    with pytest.raises(KeyboardInterrupt):
+        lifecycle.reset_provider(version, wheel, pf, run)
+    check_revocation()
+    assert not lifecycle.PROVIDER.exists()
+    assert states[timer]["UnitFileState"] == "disabled"
+    assert host.classify(version, wheel, pf) == "partial_or_unknown"
+    interrupt = False
+    states[host.SERVICES[0]]["ActiveState"] = "active"
+    with pytest.raises(host.InstallError, match="installed_host_required"):
+        lifecycle.reset_provider(version, wheel, pf, run)
+    states[host.SERVICES[0]]["ActiveState"] = "inactive"
+    lifecycle.reset_provider(version, wheel, pf, run)
+    assert host.KEY.read_bytes() == signing
+    assert all(
+        states[u]["ActiveState"] == "active" and states[u]["UnitFileState"] == "enabled"
+        for u in (*host.SERVICES, timer)
+    )
+    check_revocation()

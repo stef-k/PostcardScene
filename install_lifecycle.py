@@ -34,13 +34,13 @@ def bootstrap(python, run):
 def setup_record(bundle):
     """Bind the initialized files to this exact verified bundle without reading secrets."""
     manifest = host.read_regular(bundle / "release-manifest.json")
-    files = [host.DATABASE, host.KEY, host.MARKER, CONFIG]
+    files = [host.DATABASE, host.KEY, host.MARKER, CONFIG, PROVIDER]
     return json.dumps(
         [
             hashlib.sha256(manifest).hexdigest(),
             host.preserved_authority(),
             [(s.st_dev, s.st_ino) for s in map(Path.lstat, files)],
-            [p.lstat().st_ctime_ns for p in (host.KEY, host.MARKER, CONFIG)],
+            [p.lstat().st_ctime_ns for p in files[1:]],
         ]
     ).encode()
 
@@ -136,6 +136,11 @@ def check_configuration(shared, *, purged=False):
     host.metadata(directory, 0, shared, 0o750, stat.S_ISDIR)
     approval = directory / "cec-playback"
     expected = set() if purged else {CONFIG}
+    provider_files(shared)
+    if not purged and os.path.lexists(PROVIDER):
+        expected.add(PROVIDER)
+    if os.path.lexists(ORIGINS):
+        expected.add(ORIGINS)
     if os.path.lexists(approval):
         host.metadata(approval, 0, shared, 0o640)
         expected.add(approval)
@@ -249,7 +254,9 @@ def purge_inventory():
     if set(host.KEY.parent.iterdir()) - {lock, host.KEY}:
         raise InstallError("unexpected_private_files")
     return record, tuple(
-        path.lstat().st_ino for path in (host.DATABASE, host.KEY, CONFIG)
+        path.lstat().st_ino
+        for path in (host.DATABASE, host.KEY, CONFIG, PROVIDER, ORIGINS)
+        if os.path.lexists(path)
     )
 
 
@@ -312,6 +319,8 @@ def erase_state(lock, record, profiles):
     for suffix in ("-shm", "-wal"):
         Path(str(host.DATABASE) + suffix).unlink(missing_ok=True)
     host.DATABASE.parent.rmdir()
+    PROVIDER.unlink(missing_ok=True)
+    sync(CONFIG.parent)
     CONFIG.unlink()
     if not any(CONFIG.parent.iterdir()):
         CONFIG.parent.rmdir()
@@ -321,3 +330,87 @@ def erase_state(lock, record, profiles):
     host.write_new(host.ROOT / "retained-accounts", record, 0o600)
     pending.unlink()
     sync(host.ROOT)
+
+
+PROVIDER = CONFIG.with_name("provider.key")
+ORIGINS = CONFIG.with_name("provider-origins")
+
+
+def provider_files(shared):
+    import grp
+    import pwd
+
+    group = grp.getgrnam("postcardscene")
+    if group.gr_gid != shared or not shared:
+        raise InstallError("provider_group_invalid")
+    members = set(group.gr_mem) | {
+        u.pw_name for u in pwd.getpwall() if u.pw_gid == shared
+    }
+    if members != {"postcardscene", "postcardscene-web"}:
+        raise InstallError("provider_group_invalid")
+    host.trusted_parent(CONFIG)
+    host.metadata(CONFIG.parent, 0, shared, 0o750, stat.S_ISDIR)
+    for path in (CONFIG.parent, PROVIDER, ORIGINS):
+        if not os.path.lexists(path):
+            continue
+        if path != CONFIG.parent:
+            info = host.metadata(path, 0, shared, 0o640)
+            if info.st_nlink != 1 or (path == PROVIDER and info.st_size != 32):
+                raise InstallError("provider_file_invalid")
+        if any(
+            x.startswith("system.posix_acl")
+            for x in os.listxattr(path, follow_symlinks=False)
+        ):
+            raise InstallError("provider_acl_invalid")
+
+
+def provision(shared):
+    provider_files(shared)
+    host.write_new(PROVIDER, os.urandom(32), 0o640, shared)
+    sync(CONFIG.parent)
+    provider_files(shared)
+
+
+def reset_provider(version, wheel, preflight, run):
+    import postcardscene_install_update_transaction as transaction
+
+    if (
+        os.geteuid() != 0
+        or host.classify(version, wheel, preflight, provider_reset=True)
+        != "installed_managed"
+    ):
+        raise InstallError("installed_host_required")
+    if input(
+        "All token connections will need review and token re-entry. Reset provider key? [y/N] "
+    ).strip().lower() not in ("yes", "y"):
+        return
+    with mutation_lock() as fd:
+        if (
+            update.state_files.read() is not None
+            or host.classify(version, wheel, preflight, provider_reset=True)
+            != "installed_managed"
+        ):
+            raise InstallError("installation_changed")
+        shared = host.preserved_identities()[2]
+        provider_files(shared)
+        transaction.quiesce(preflight, run)
+        run(
+            (
+                "/opt/postcardscene/venv/bin/python",
+                "-I",
+                "-c",
+                "from postcardscene.persistence import Database\nfrom postcardscene.connections.records import revoke\nwith Database().transaction(write=True) as db: revoke(db,all_connections=False)",
+            ),
+            user="postcardscene-web",
+            pass_fds=(fd,),
+        )
+        transaction.require_quiesced(preflight)
+        provider_files(shared)
+        staged = PROVIDER.with_name(".provider-" + os.urandom(16).hex())
+        host.write_new(staged, os.urandom(32), 0o640, shared)
+        os.replace(staged, PROVIDER)
+        sync(CONFIG.parent)
+        provider_files(shared)
+        for unit in host.SERVICES:
+            run(("/usr/bin/systemctl", "enable", "--now", unit))
+    run(("/usr/bin/systemctl", "enable", "--now", host.AUXILIARY_UNITS[1]))

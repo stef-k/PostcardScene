@@ -1,6 +1,7 @@
 """Current-state schedule convergence over one bounded operating target."""
 
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -74,6 +75,7 @@ class ScheduleWorker:
         self._elapsed = elapsed
         self._lock = Lock()
         self._status = ScheduleStatus()
+        self._connection_epoch = 0
         self._failure = None
         self._target_unsettled = False
         self._expired_override = None
@@ -96,6 +98,25 @@ class ScheduleWorker:
                 self._status = replace(
                     self._status, observed_ns=monotonic_ns(), **changes
                 )
+
+                if not self._status.desired_active or self._status.state != "ready":
+                    self._connection_epoch += 1
+
+    @contextmanager
+    def connection_admission(self):
+        """Serialize only the final in-memory swap with Sleep intent."""
+        with self._lock:
+            s = self._status
+            yield (
+                self._connection_epoch
+                if s.state == "ready" and s.desired_active and s.applied_active
+                else None
+            )
+
+    @property
+    def connection_epoch(self):
+        with self.connection_admission() as epoch:
+            return epoch
 
     def _fatal(self, reason):
         with self._lock:
@@ -153,10 +174,7 @@ class ScheduleWorker:
 
     @property
     def active(self):
-        status = self.status
-        return (
-            status.state == "ready" and status.applied_active and status.desired_active
-        )
+        return self.connection_epoch is not None
 
     def _tick(self, remaining):
         try:

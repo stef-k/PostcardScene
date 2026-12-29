@@ -8,6 +8,7 @@ from postcardscene.graphics import WaylandSession
 from postcardscene.graphics.mutation import DisplayMutationGuard
 from postcardscene.power import CecBackend, DdcBackend, SignalBackend
 from postcardscene.runtime.catalog_refresh import CatalogRefreshWorker
+from postcardscene.runtime.connections import Connections
 from postcardscene.runtime.controls import ControlsCleanupError
 from postcardscene.runtime.launch import playback_components
 from postcardscene.runtime.local_setup import LocalSetup
@@ -146,6 +147,16 @@ class RuntimeHost:
                 ),
             )
 
+        self.connections = (
+            Connections(
+                database,
+                self.stop_event,
+                self.schedule_worker,
+                self.panel_control or self.photos,
+            )
+            if database is not None
+            else None
+        )
         if self.schedule_worker and self.photos and "TRUSTED_HOSTS" in config:
             self._configure_setup(session, config)
 
@@ -253,6 +264,7 @@ class RuntimeHost:
             self.schedule_worker,
             self.cache_cleanup,
             self.playback_listener,
+            self.connections,
         ):
             if self._shutdown_pending():
                 break
