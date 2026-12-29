@@ -9,7 +9,6 @@ import json
 import os
 import pwd
 import secrets
-import shutil
 import socket
 import stat
 import subprocess
@@ -415,23 +414,9 @@ def failed_reinstalls(entrypoint, bundle, validated, before):
         entrypoint.validate_preserved_application = compatibility
 
 
-def prepare_smoke_bundle(bundle, entrypoint):
-    # The copied two-UID worker remains standalone outside the source checkout.
-    from release_bundle import write_manifest
-
-    shutil.copyfile(sys.argv[1], bundle / Path(sys.argv[1]).name)
-    for name in ("install.py", *entrypoint.INPUT_HASHES):
-        shutil.copyfile(ROOT / name, bundle / name)
-    # Root in the disposable CI VM reads this explicitly selected runner checkout.
-    sha = subprocess.check_output(
-        ["git", "-c", f"safe.directory={ROOT}", "rev-parse", "HEAD"],
-        cwd=ROOT,
-        text=True,
-    ).strip()
-    write_manifest(bundle, Path(sys.argv[1]).name.split("-")[1], sha)
-
-
 def lifecycle_smoke(entrypoint, installer, runtime, web, shared, *, before_remove=None):
+    from smoke_recovery import prepare_smoke_bundle
+
     # Runtime/web are real systemd services; graphics start alone is substituted
     # because this x86 VM has no supported seat/display. No ownership gate is bypassed.
     before = {
@@ -558,6 +543,8 @@ def lifecycle_smoke(entrypoint, installer, runtime, web, shared, *, before_remov
 
 
 def main():
+    from smoke_recovery import prepare_smoke_bundle
+
     assert os.geteuid() == 0, "Run only as root in a disposable Linux CI VM"
     assert Path("/proc/1/comm").read_text().strip() == "systemd"
     spec = importlib.util.spec_from_file_location("native_install", ROOT / "install.py")

@@ -181,8 +181,26 @@ def clean_install(entrypoint, bundle):
     return validated
 
 
+def prepare_smoke_bundle(bundle, entrypoint):
+    # The copied two-UID worker remains standalone outside the source checkout.
+    from release_bundle import write_manifest
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    shutil.copyfile(sys.argv[1], bundle / Path(sys.argv[1]).name)
+    for name in ("install.py", *entrypoint.INPUT_HASHES):
+        shutil.copyfile(ROOT / name, bundle / name)
+    # Root in the disposable CI VM reads this explicitly selected runner checkout.
+    sha = subprocess.check_output(
+        ["git", "-c", f"safe.directory={ROOT}", "rev-parse", "HEAD"],
+        cwd=ROOT,
+        text=True,
+    ).strip()
+    write_manifest(bundle, Path(sys.argv[1]).name.split("-")[1], sha)
+
+
 def recovery_smoke(entrypoint, host, preflight):
-    from smoke_native_install import lifecycle_smoke, prepare_smoke_bundle
+    from smoke_native_install import lifecycle_smoke
 
     with tempfile.TemporaryDirectory(
         prefix="postcardscene-recovery-", dir="/tmp"

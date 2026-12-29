@@ -61,7 +61,7 @@ def main():
         text=True,
         timeout=30,
     )
-    assert "{install,remove,update}" in result.stdout
+    assert "{install,remove,update,reset-provider-key}" in result.stdout
     print("Extracted installer identity, pins and pre-mutation manifest gate passed.")
 
 
