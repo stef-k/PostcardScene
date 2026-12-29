@@ -1,6 +1,9 @@
 """Exact managed systemd authority and retirement primitives; authenticated by install.py."""
 
+import os
+import signal
 import subprocess
+import time
 
 SERVICES = tuple(
     f"postcardscene-{name}.service" for name in ("graphics", "runtime", "web")
@@ -41,21 +44,89 @@ def service_authority(preflight):
             raise InstallError("managed_service_authority_invalid")
 
 
-def stop_auxiliary(run):
-    # Retire the trigger first so no new oneshot can race process quiescence.
-    # Attempt every action even when one fails; recovery must still disable it.
-    failed = False
-    for action, unit in (
-        ("stop", AUXILIARY_UNITS[1]),
-        ("disable", AUXILIARY_UNITS[1]),
-        ("stop", AUXILIARY_UNITS[0]),
+def _backup_status(run):
+    properties = (
+        "ActiveState,Result,InvocationID,MainPID,ControlPID,ControlGroup,"
+        "ExecMainPID,ExecMainCode,ExecMainStatus,ExecMainExitTimestampMonotonic"
+    )
+    output = run(
+        (
+            "/usr/bin/systemctl",
+            "show",
+            AUXILIARY_UNITS[0],
+            "--all",
+            "--property=" + properties,
+        ),
+        capture=True,
+        timeout=10,
+    )
+    return dict(
+        line.split("=", 1)
+        for line in output.decode(errors="replace").splitlines()
+        if "=" in line
+    )
+
+
+def _interrupted_by_stop(before, after, started):
+    # A oneshot remains activating throughout ExecStart. A previous failure
+    # or a different invocation must never authorize clearing a failed unit.
+    pid = before.get("MainPID", "")
+    exited = after.get("ExecMainExitTimestampMonotonic", "")
+    return (
+        before.get("ActiveState") == "activating"
+        and before.get("Result") == "success"
+        and pid.isdecimal()
+        and int(pid) > 0
+        and after.get("ExecMainPID") == pid
+        and bool(before.get("InvocationID"))
+        and before["InvocationID"] == after.get("InvocationID")
+        and after.get("ActiveState") == "failed"
+        and after.get("Result") == "signal"
+        and after.get("ExecMainCode") == str(os.CLD_KILLED)
+        and after.get("ExecMainStatus") == str(signal.SIGTERM.value)
+        and exited.isdecimal()
+        and int(exited) >= started
+    )
+
+
+def _stopped_backup(run):
+    state = _backup_status(run)
+    # systemd releases the unit cgroup once the last worker has gone.
+    if not (
+        state.get("MainPID") == state.get("ControlPID") == "0"
+        and state.get("ControlGroup") == ""
     ):
-        try:
-            run(("/usr/bin/systemctl", action, unit))
-        except (OSError, RuntimeError, InstallError, subprocess.SubprocessError):
-            failed = True
-    if failed:
         raise InstallError("auxiliary_stop_failed")
+    return state
+
+
+def stop_auxiliary(run):
+    # Retire the trigger first. Even a failed observation must not skip stop.
+    service, timer = AUXILIARY_UNITS
+    errors = (OSError, RuntimeError, InstallError, subprocess.SubprocessError)
+    timer_failed = False
+    for action in ("stop", "disable"):
+        try:
+            run(("/usr/bin/systemctl", action, timer))
+        except errors:
+            timer_failed = True
+    try:
+        try:
+            before = _backup_status(run)
+        finally:
+            # ExecMainExitTimestampMonotonic uses microseconds since boot.
+            started = time.monotonic_ns() // 1000
+            run(("/usr/bin/systemctl", "stop", service))
+        if timer_failed or before.get("ActiveState") == "failed":
+            raise InstallError("auxiliary_stop_failed")
+        after = _stopped_backup(run)
+        if _interrupted_by_stop(before, after, started):
+            run(("/usr/bin/systemctl", "reset-failed", service))
+            after = _stopped_backup(run)
+        if after.get("ActiveState") != "inactive" or after.get("Result") != "success":
+            raise InstallError("auxiliary_stop_failed")
+    except errors:
+        raise InstallError("auxiliary_stop_failed") from None
 
 
 def require_auxiliary_stopped(preflight):

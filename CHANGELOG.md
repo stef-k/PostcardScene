@@ -26,6 +26,9 @@ for published builds.
 
 ### Fixed
 
+- Allow managed removal and installation recovery to finish when they
+  interrupt a scheduled backup just as the hourly timer fires.
+
 - Prevent rich Scenes from ending after a few seconds when Chrome has
   accumulated a long playback history.
 
