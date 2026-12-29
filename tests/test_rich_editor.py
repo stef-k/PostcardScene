@@ -356,3 +356,35 @@ def test_empty_layout_preview(kiosk):
     ]
     kiosk("cancelPreset.click()")
     assert kiosk("!boxes.hidden && boxes.childElementCount===1")
+
+
+def test_frame_and_text_review(kiosk):
+    kiosk(r"""frameElement.style='width:1366px;height:768px;border:none';
+        target.value='900×1200';target.dispatchEvent(new Event('change'));
+        kind.value='text_panel';kind.dispatchEvent(new Event('change'));
+        body.value='Όμβροι\njazz';body.dispatchEvent(new Event('input'))""")
+    assert kiosk("view.clientHeight<=document.getElementById('scroll').clientHeight")
+    assert kiosk("getComputedStyle(canvas.firstChild.firstChild).overflow==='visible'")
+    kiosk("""arrange.click();document.getElementById('scroll').scrollTop=300;
+        arrange.click();""")
+    assert kiosk("document.getElementById('scroll').scrollTop===0")
+    kiosk("""for (const field of [...numbers.querySelectorAll('input')].slice(2)) {
+        field.value='10';field.dispatchEvent(new Event('input'));
+    }
+    apply.click();body.value='é'.repeat(240);body.dispatchEvent(new Event('input'));
+    review.click()""")
+    wait_for(lambda: kiosk("!confirmSave.hidden"))
+    assert kiosk("confirmSave.textContent.includes('900×1200')")
+    assert kiosk(
+        "confirmSave.querySelector('li div').textContent.includes('truncated')"
+    )
+    assert kiosk("/^(é)+…$/.test(canvas.textContent)")
+    kiosk("target.value='1920×1080';target.dispatchEvent(new Event('change'))")
+    assert kiosk("confirmSave.hidden")
+    kiosk("review.focus();review.click()")
+    wait_for(lambda: kiosk("!confirmSave.hidden"))
+    kiosk("confirmSave.querySelector('li div button').click()")
+    assert kiosk("document.activeElement.id") == "body"
+    kiosk("body.value='Port';body.dispatchEvent(new Event('input'));review.click()")
+    wait_for(lambda: kiosk("!confirmSave.hidden"))
+    assert kiosk("!confirmSave.textContent.includes('truncated')")

@@ -141,6 +141,7 @@ function render() {
     $(id).disabled = !!reason || (id === "transition" && web);
     $(id).value = s[id === "sceneName" ? "name" : id] ?? "";
   }
+  $("layerNumber").textContent = pos + 1;
   $("stack").replaceChildren(
     ...layers()
       .map((l, i) =>
@@ -529,7 +530,10 @@ $("newSource").onclick = async (e) => {
       }),
   );
 };
-$("target").onchange = draw;
+$("target").onchange = () => {
+  $("confirmSave").hidden = true;
+  draw();
+};
 $("refresh").onclick = refresh;
 $("play").onclick = () => {
   if (scene().transition === "fade") SceneLayout.fade($("canvas"));

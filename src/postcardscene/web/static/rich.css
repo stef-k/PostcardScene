@@ -26,12 +26,18 @@
   background: var(--bs-primary);
   color: white;
 }
-#scroll {
+#previewHeader {
+  display: flow-root;
+}
+#scroll.large {
   overflow: auto;
-  max-height: 70vh;
+  max-height: 70dvh;
+}
+#scroll {
   background: var(--bs-tertiary-bg);
 }
 #view {
+  aspect-ratio: var(--ratio);
   position: relative;
   background: black;
   isolation: isolate;
@@ -39,6 +45,9 @@
 /* A stale canvas scale must not toggle scrollbars during ResizeObserver redraw.
    Arrange mode needs overflow for the handles beyond the edges. */
 #scroll:not(.large) #view {
+  /* Reserve the toolbar, selection readout and Arrange controls. */
+  width: min(100%, max(8rem, 100dvh - var(--header) - 10rem) * var(--ratio));
+  margin-inline: auto;
   overflow: clip;
 }
 #canvas .empty-slot {
@@ -111,4 +120,25 @@
 }
 #editor section {
   scroll-margin-top: 1rem;
+}
+
+#bounds {
+  margin-bottom: 0;
+}
+#samples, #bounds, #confirmSave {
+  overflow-wrap: anywhere;
+}
+#inspector label {
+  display: grid;
+  gap: 0.25rem;
+}
+#inspector textarea {
+  width: 100%;
+}
+@media (min-width: 768px) {
+  #inspector {
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
 }

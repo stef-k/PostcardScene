@@ -26,22 +26,24 @@
 <div class="tools"><label>Starting layout<select id="preset"><option value="single">Single</option><option value="split_vertical">Vertical · left/right</option><option value="split_horizontal">Horizontal · top/bottom</option><option value="panel">Background and panel</option><option value="strip">Main and strip</option></select></label>
 <button id="tryPreset">Preview layout</button><button hidden id="applyPreset">Apply layout</button><button hidden id="cancelPreset">Cancel layout</button></div>
 <div class="row g-3">
-<section class="col-md-7" id="preview">
-<h2 class="h4">Preview</h2>
+<section class="col-md-7 col-xl-8" id="preview">
+<div id="previewHeader">
+<h2 class="h4 d-flex justify-content-between">Preview <a class="fs-6" href="#inspector">Layer fields</a></h2>
 <div class="tools"><label>Assumed target<select id="target"><option>1920×1080</option><option>3840×2160</option><option>1440×1080</option><option>900×1200</option></select></label>
 <button id="refresh">Retry samples</button><button id="play">Play transition</button></div>
-<p>Ordered samples. JPEG detail, transparency, fonts and crop landmarks are approximate. Web pages are placeholders.</p>
+</div>
 <div id="scroll"><div id="view"><div id="canvas"></div><div id="boxes"></div></div></div>
 <span id="guide" aria-hidden="true"></span><p id="bounds" role="status"></p><div id="samples"></div>
-<div class="tools"><button id="arrange">Arrange</button><button id="cancelDrag">Cancel drag</button><label><input id="snap" type="checkbox" checked> Snap</label><a href="#inspector">Layer fields</a></div>
+<div class="tools"><button id="arrange">Arrange</button><button id="cancelDrag">Cancel drag</button><label><input id="snap" type="checkbox" checked> Snap</label><a href="#review">Review</a></div>
+<p>Ordered samples. JPEG detail, transparency, fonts and crop landmarks are approximate. Web pages are placeholders.</p>
 <h2 class="h4" id="layers">Layers · front first</h2>
 <div id="stack" class="tools"></div>
 <div class="tools"><button id="add">Add Widget</button><button id="forward">Forward</button><button id="backward">Backward</button><button id="background">Use as background</button><button id="remove">Remove</button></div>
 <p>Empty slots in copies need replacement or removal, including disabled Widgets and pages from old splits. Up to four layers, one video and four photos. A pair uses two photos and a strip uses three.</p>
 </section>
-<section class="col-md-5" id="inspector">
-<h2 class="h4">Selected layer</h2>
-<a href="#preview">Preview</a> · <a href="#layers">Layers</a>
+<section class="col-md-5 col-xl-4" id="inspector">
+<h2 class="h4">Selected layer <span id="layerNumber"></span></h2>
+<a href="#preview">Preview</a> · <a href="#layers">Layers</a> · <a href="#review">Review</a>
 <div class="tools"><label>Widget<select id="kind"><option value="">Choose content</option><option value="image">Photo</option><option value="portrait_image_pair">Portrait pair</option><option value="photo_strip">Photo strip</option><option value="text_panel">Text panel</option><option value="video">Video</option><option value="web_view">Web page</option></select></label><button id="replace">Replace</button></div>
 <div id="content">
 <label>Widget name<input id="widgetName" maxlength="128"></label>
@@ -51,6 +53,7 @@
 <label id="bodyLabel">Literal text<textarea id="body" rows="4"></textarea></label>
 <div class="tools" id="audio"><label><input type="checkbox" id="sound"> HDMI audio</label><label>Volume<input type="number" min="0" max="100" id="volume"></label><button id="video">Play sample muted</button><button id="stopVideo" hidden>Stop sample</button></div>
 <label id="fitLabel">Fit<select id="fit"><option value="contain">Contain</option><option value="cover">Cover</option></select></label>
+<h3 class="h6 mt-3">Appearance</h3>
 <label id="alpha">Opacity (%)<input type="number" id="opacity" min="10" max="100"></label>
 </div>
 <fieldset id="geometry"><legend>Bounds (%)</legend>
@@ -59,7 +62,7 @@
 <div class="tools" id="align"></div></fieldset>
 </section></div></fieldset>
 <button class="btn btn-primary" id="review">Review</button>
-<section hidden id="confirmSave"><p></p><ol></ol><button id="save">Save inactive</button></section>
+<section hidden id="confirmSave" tabindex="-1" aria-label="Review show"><p></p><ol></ol><button id="save">Save inactive</button></section>
 </fieldset>
 <dialog id="decision" aria-labelledby="question">
 <form method="dialog">

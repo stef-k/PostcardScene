@@ -44,6 +44,11 @@ const SceneLayout = (() => {
     panel.replaceChildren(node);
     position(node, [padding, padding, w - 2 * padding, h - 2 * padding]);
     Object.assign(node.style, {
+      // Measure the natural line boxes in target pixels. Ink (e.g. Ό, j)
+      // may extend into the inset. Only the placement clips paint.
+      overflow: "visible",
+      height: "auto",
+      minWidth: "min-content",
       color: "white",
       fontFamily: "sans-serif",
       lineHeight: "1.25",
@@ -51,10 +56,11 @@ const SceneLayout = (() => {
       overflowWrap: "anywhere",
       textAlign: "left",
     });
+    const layout = getComputedStyle(node);
     const fits = () =>
-      node.scrollHeight <= node.clientHeight &&
-      node.scrollWidth <= node.clientWidth &&
-      node.clientWidth > 0;
+      parseFloat(layout.height) <= h - 2 * padding &&
+      parseFloat(layout.width) <= w - 2 * padding &&
+      parseFloat(layout.width) > 0;
     node.textContent = body;
     for (
       let size = Math.ceil(short * 0.04);
@@ -151,5 +157,5 @@ const SceneLayout = (() => {
         easing: "linear",
       });
   }
-  return { map, position, covered, paint, fade };
+  return { map, position, covered, text, paint, fade };
 })();

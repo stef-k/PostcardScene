@@ -10,6 +10,28 @@ export function ask(question, action) {
   });
 }
 
+// Sample every literal at the current target, including unvisited Scenes.
+// Never reuse results from a previous target, trial layout or edit.
+function textCheck(layer, target) {
+  const [width, height] = target.split("×").map(Number);
+  const [, , w, h] = SceneLayout.map(layer.box, width, height);
+  const panel = document.createElement("div");
+  panel.style.visibility = "hidden";
+  SceneLayout.position(panel, [0, 0, w, h]);
+  document.body.append(panel);
+  try {
+    return SceneLayout.text(
+      panel,
+      layer.widget.configuration.body.trim(),
+      w,
+      h,
+      Math.min(width, height),
+    );
+  } finally {
+    panel.remove();
+  }
+}
+
 export function autosave(state, editor, notify, refresh, blocked) {
   const el = (id) => document.getElementById(id);
   let timer,
@@ -130,6 +152,7 @@ export function autosave(state, editor, notify, refresh, blocked) {
     const data = await request("review");
     if (reviewed !== version) return;
     proof = data.proof;
+    const target = $("target").value;
     $("confirmSave").hidden = false;
     $("confirmSave").querySelector("p").textContent =
       (state.original ? "Copy of " + state.original.join(" ") + " · " : "") +
@@ -158,7 +181,8 @@ export function autosave(state, editor, notify, refresh, blocked) {
           " · " +
           scene.transition,
       );
-      scene.layers.forEach(({ widget, opacity, fit }, j) => {
+      scene.layers.forEach((layer, j) => {
+        const { widget, opacity, fit } = layer;
         const entry = document.createElement("div");
         entry.textContent = [
           widget.name,
@@ -169,11 +193,34 @@ export function autosave(state, editor, notify, refresh, blocked) {
         ]
           .filter(Boolean)
           .join(" · ");
+        if (widget.kind === "text_panel") {
+          const result = textCheck(layer, target);
+          const edit = document.createElement("button");
+          edit.className = "btn btn-theme";
+          edit.textContent = "Edit layer " + (j + 1);
+          edit.onclick = () => {
+            jump.click();
+            $("stack").children[scene.layers.length - 1 - j].click();
+            $("body").focus();
+          };
+          const status = document.createElement("strong");
+          status.textContent =
+            target + " sample · " + (result === "ready" ? "fits" : result);
+          if (result !== "ready") status.className = "text-warning-emphasis";
+          entry.append(document.createElement("br"), status, " ", edit);
+        }
         row.append(entry);
       });
       list.append(row);
     });
-    $("save").focus();
+    if (show.scenes.some(({ scene }) =>
+      scene.layers.some((layer) => layer.widget.kind === "text_panel")
+    ))
+      $("confirmSave").querySelector("p").append(
+        " Other screen sizes and live playback are unchecked.",
+      );
+    $("confirmSave").focus();
+    $("confirmSave").scrollIntoView();
   };
   for (const [id, action] of [
     ["save", "save"],

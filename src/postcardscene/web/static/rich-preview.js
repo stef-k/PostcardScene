@@ -2,7 +2,11 @@ const $ = (id) => document.getElementById(id);
 export function preview(layers, trial, samples, video, pos) {
   const [width, height] = $("target").value.split("×").map(Number);
   const root = $("canvas");
-  $("view").style.aspectRatio = width + "/" + height;
+  $("view").style.setProperty("--ratio", width / height);
+  $("preview").style.setProperty(
+    "--header",
+    $("previewHeader").offsetHeight + "px",
+  );
   Object.assign(root.style, {
     width: width + "px",
     height: height + "px",
