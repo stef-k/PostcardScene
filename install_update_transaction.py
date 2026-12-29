@@ -90,7 +90,16 @@ def prepared_state(current, target):
 
 
 def commit(current, target, state, preflight, point, run, destination, archive):
+    import os
+
+    import postcardscene_install_lifecycle as lifecycle
+
     lock_fd = point.lock_fd
+    first = "0020_connections" in target.identity[
+        "revisions"
+    ] and "0020_connections" not in current.get("revisions", {})
+    if first and state is None and os.path.lexists(lifecycle.PROVIDER):
+        raise InstallError("unexpected_provider_key")
     if state is not None and state.phase == "committed":
         import postcardscene_install_update_finish as finish
 
@@ -119,6 +128,10 @@ def commit(current, target, state, preflight, point, run, destination, archive):
         quiesce(preflight, run)
     if database.classify(state, target.identity["application_id"]) != "old":
         raise InstallError("update_database_unrecognized")
+    if first and not os.path.lexists(lifecycle.PROVIDER):
+        lifecycle.provision(host.preserved_identities()[2])
+    if first or os.path.lexists(lifecycle.PROVIDER):
+        lifecycle.provider_files(host.preserved_identities()[2])
     state = replace(state, phase="migrating")
     update.state_files.write(state)
     target_database(target, run, lock_fd, upgrade=True)

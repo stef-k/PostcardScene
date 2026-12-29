@@ -15,7 +15,7 @@ from pathlib import Path
 # Reviewed #138/#139 input pins, checked against source by release-input validation.
 # These are installer inputs, not a release manifest or published-bundle schema.
 INPUT_HASHES = {
-    "install_lifecycle.py": "baae7c096e418430d14553b9821ff1afd6c829f5ec173add2d6442c8c487a5aa",
+    "install_lifecycle.py": "b3a258406e6d03f150bbe4587a93cb49bbba5e2b590689280dbf052df589a0b7",
     "install_inputs.py": "b9238f3ad67e1a7b9825f07ae2aa303ac5c432432b547f0990daec0c4b293a8b",
     "install_services.py": "26cd958fe481e185fcffc1d7b8b554fb6e85dba51832c4eff07c07e5e682a01d",
     "install_host.py": "785cf7e5e809d662da52571d21edc763cd995d08ab356a4ee7eaffbd4ad6fb48",
@@ -24,10 +24,10 @@ INPUT_HASHES = {
     "install_preflight.py": "8e15e463c30ab4a6f6daedb2ac1ff504d3772b74122aad201617b554673498d8",
     "install_update_state.py": "5979eea7b598c27b157e5f8f91230453d8d2430c1e2c613ea2f8ef3b53ece5d9",
     "install_update.py": "99714b8d42b96499c91445cfe3fbd9eb6f90e579ecb6b64356e7e7796bbcdb76",
-    "runtime-requirements.txt": "ecbceb990bad0af60c920126e416e21774c495a348747494ca179bf5d11f1396",
+    "runtime-requirements.txt": "48b1419df2b8b88674a1a6203725471ddb822a5a1d9e01dc837834c327c05d10",
     "install_update_recovery.py": "9f73ea1c7af10b1c9c7c87fe0c46fb0b0bcdc23ccc11c6f6ada20e7d26577743",
     "install_update_database.py": "01db5a25f8a7f9f8c86ca7bbc11671b99218142316966706ef6f28546e418956",
-    "install_update_transaction.py": "0424baf5491f6f76147de1b0c40d8460f545fac579f1d3abaf37cb4dbba9cf2e",
+    "install_update_transaction.py": "11f39f95264a2f832ea7b75ba3fd872c53eed35f7b2ebb4cf45f7df5c6e243c7",
     "install_update_assets.py": "073f31cd9c404f5f9749eeb4583cc76425685df949b1625a109e690e80646a6c",
     "install_update_finish.py": "c5c051c3eae172ec55418722a34ab1277a5fa2ce248472310506fa10fc9b25cc",
     "install_command.py": "dbacdbca6c89f46ea4d4cfd52c72cc3a74e4111cbaaf0de51dd74479d770a653",
@@ -222,6 +222,7 @@ class Installation:
         if not after_purge or not os.path.lexists(config.parent):
             host.directory(config.parent, gid=shared, mode=0o750)
         host.write_new(config, host.CONFIG, 0o640, shared)
+        lifecycle.provision(shared)
         host.directory(host.DATABASE.parent, runtime, shared, 0o2770)
         host.directory(host.KEY.parent, web, private, 0o700)
         host.directory(host.CACHE, runtime, shared, 0o700)
@@ -438,7 +439,9 @@ class Installation:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("action", choices=("install", "remove", "update"))
+    parser.add_argument(
+        "action", choices=("install", "remove", "update", "reset-provider-key")
+    )
     parser.add_argument(
         "--purge",
         action="store_true",
@@ -454,7 +457,16 @@ def main():
         parser.error("Recovery options require update.")
     operation = Installation(Path(__file__).resolve().parent)
     try:
-        if args.action == "update":
+        if args.action == "reset-provider-key":
+            operation._require_terminal()
+            version, _, wheel, _, preflight, host = validate_inputs(operation.bundle)
+            try:
+                sys.modules["postcardscene_install_lifecycle"].reset_provider(
+                    version, wheel, preflight, host.command
+                )
+            except host.InstallError as error:
+                raise InstallError("provider_reset_incomplete") from error
+        elif args.action == "update":
             operation.update(args.backup_destination, args.recovery_archive)
         elif args.purge:
             operation.remove(purge=True)

@@ -187,6 +187,11 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
     monkeypatch.setattr(host, "provision_identities", lambda *a: (11, 12, 13, 14))
     monkeypatch.setattr(
         sys.modules["postcardscene_install_lifecycle"],
+        "provision",
+        lambda shared: step("provider"),
+    )
+    monkeypatch.setattr(
+        sys.modules["postcardscene_install_lifecycle"],
         "finish_setup",
         lambda *a, **kw: None,
     )
@@ -223,6 +228,7 @@ def test_ordering_and_failure_preservation(bundle, monkeypatch, failure, capsys)
             events.index("payload")
             < events.index("home")
             < events.index("config")
+            < events.index("provider")
             < events.index("bootstrap")
         )
         assert (
