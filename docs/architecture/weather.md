@@ -10,27 +10,45 @@ Only the following Weather-specific extensions are in scope.
 
 ## Provider decision
 
-Choose [Open-Meteo](https://open-meteo.com/) for eligible noncommercial
-installations. One operator supplies place search and a combined current
-and daily read with public HTTPS JSON, no registration, key or recurring
-fee. Automatic model selection combines global and finer regional coverage
-(down to about 1 km in some areas). Current means a model estimate at
-15-minute resolution. Neither local accuracy nor uptime is guaranteed.
-Do not present it as a station observation or safety warning.
+Propose two independently operated worldwide forecasts for personal,
+noncommercial installations (29 Dec 2026). Keep a closed list of one
+to four qualified services. Each addition requires the same evidence
+and an exact built-in operation. No regional services or plugin framework.
+Consume hosted JSON only. Server licenses, data reuse and free hosting
+are separate decisions. Neither accuracy nor uptime is guaranteed.
+Current means a model estimate, never a station report or safety warning.
 
-[MET Norway](https://api.met.no/) also offers free global coverage,
-including commercial reuse under CC BY. Its keyless
-[Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation)
-has richer Nordic data but gives a coordinate time series. We'd need
-separate place and zone lookup and local daily aggregation.
-[Service rules](https://api.met.no/doc/TermsOfService) require identification,
-cache discipline, staggered requests and under 20 requests/s for ordinary
-use. IP and coordinates can be logged. No SLA. Public HTTPS is viable,
-but this adds work and special request policy. Ship only Open-Meteo.
+- **Open-Meteo** by default. [AGPLv3 server](https://github.com/open-meteo/open-meteo/blob/main/LICENSE),
+  [CC BY 4.0 data](https://open-meteo.com/en/licence),
+  [free without registration or key](https://open-meteo.com/) for eligible
+  use. [Global models and regional refinements](https://open-meteo.com/en/docs)
+  supply 15-minute current estimates and daily rows. Also supplies Search.
+- **Pirate Weather** optional as primary or backup. [AGPLv3 server](https://github.com/Pirate-Weather/pirate-weather-code),
+  [worldwide current and daily, free reuse including commercial and
+  10,000 calls/month](https://pirateweather.net/). Public agency inputs,
+  [mixed sources](https://docs.pirateweather.net/en/latest/DataSources/),
+  no assumption of a single open license for all raw grids. Requires
+  registration, free plan and personal key. No paid plans, pooled project
+  key or quota circumvention. Its separate gateway and servers can survive
+  an Open-Meteo outage. Both draw on NOAA GFS and ECMWF, so upstream
+  delays can correlate. Neither solves local network loss. Search remains
+  a single dependency only for choosing a new place.
+- **Exclude MET Norway** despite [global coverage](https://api.met.no/doc/locationforecast/datamodel),
+  free keyless CC BY 4.0 series suitable for deriving current and local
+  daily values, and [FORTI backend](https://api.met.no/blog/2020-06-12-locfc2)
+  ([Apache 2.0](https://github.com/metno/forti), excluding batch generation).
+  Its [terms](https://api.met.no/doc/TermsOfService) require redirect and
+  gzip support incompatible with V1.3. Identification, four-decimal
+  truncation, Expires, conditional reads and aggregate traffic limits
+  would also apply. Do not relax transport for it.
+- **Exclude OpenWeather**. [One Call](https://openweathermap.org/guide)
+  offers a global service with a free allowance and metered overage.
+  Could not verify an open-source license for that server. A free tier
+  or open client is insufficient.
 
 ### Permission, disclosure and credit
 
-- Before Search, Test or enabling, show and require acknowledgment of
+- Before Search or saving or testing Open-Meteo, show and require acknowledgment of
   [terms and privacy](https://open-meteo.com/en/terms) and
   [free tier limits](https://open-meteo.com/en/pricing). Personal home use
   qualifies. Exclude commercial products, advertising, subscriptions and
@@ -44,26 +62,40 @@ but this adds work and special request policy. Ship only Open-Meteo.
   Keep queries, results, coordinates and request URLs out of logs, errors,
   general status, browser storage and drafts. Saved place details are
   administrator data in the DB and its sensitive backups.
-- Follow the [attribution rules](https://open-meteo.com/en/licence).
-  Beside results and every data display credit Open-Meteo and
-  [GeoNames](https://www.geonames.org/export/),
-  link [Open-Meteo](https://open-meteo.com/) and
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and identify
-  formatting, rounding and conversion. Use no-referrer links in remote
-  controls. For inert preview, local kiosk and output print the URLs
-  in place without navigation. Use the compact credit below. Never crop
-  it or leave it fixed behind the moving saver. No third-party assets.
+- Separately acknowledge each forecast destination before Test or Save,
+  even as backup. Bind consent to operation scope, provider, place,
+  role and disclosure version. Show the proposed order and explain
+  automatic fallback and recovery even off screen. Reconfirm changes
+  and restored settings. Search consent covers only Open-Meteo Search.
+  Pirate Weather receives IP, key and coordinates, never query text or
+  zone. Explain [account and usage logging, location, analytics and
+  service providers](https://github.com/Pirate-Weather/pirateweather/blob/main/docs/Apiable/ApiablePrivacy.md)
+  and [adult account and terms](https://github.com/Pirate-Weather/pirateweather/blob/main/docs/Apiable/ApiableTerms.md).
+  No outbound calls for unchecked destinations.
+- Credit Search as Open-Meteo / [GeoNames](https://www.geonames.org/export/).
+  Keep that place credit when showing a searched name. Beside every
+  observation identify its actual supplier with [Open-Meteo](https://open-meteo.com/)
+  or [Pirate Weather](https://pirateweather.net/) and mark adaptations
+  (rounding, mapping and units). Include [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+  for Open-Meteo data. For Pirate Weather add its linked model credits
+  (Data Sources above) and list NOAA, ECMWF, ECCC, DWD and FMI in Source
+  details as possible inputs. Use no-referrer links in remote controls.
+  Print URLs on inert preview, kiosk and output, distinguishing place
+  from forecast. Never crop credit or leave it fixed behind the moving
+  saver. No third-party assets.
 
-## Two exact operations
+## Permitted operations
 
 Extend the built-in kind checks in `connections/records.py`, destination,
-fetch and response handling with Weather. Public 443, Anonymous only.
+fetch and response handling with Weather. Public HTTPS 443 only.
 Require [outbound authority](connections.md#outbound-authority) unchanged
-for **both** hosts, including all-answer checks, pinned verified TLS,
-one GET, no redirects, cookies, credentials, proxy or implicit retries,
+for every host, including all-answer checks, pinned verified TLS,
+one GET, no redirects, cookies, proxy or implicit retries,
 identity JSON, 1 MiB strict parser and ten-second watchdog. Encode typed
 parameters once. Never accept a URL, provider link, arbitrary field list
-or private grant. Keep GitLab behavior isolated.
+or private grant. Use V1.3 JSON, identity and close headers, fixed
+`User-Agent: PostcardScene/<application-version>`, anonymous except
+for the one Pirate header below. Keep GitLab behavior isolated.
 
 ### Search and selection
 
@@ -92,11 +124,11 @@ or private grant. Keep GitLab behavior isolated.
    expired choice gives **Choose a place again**. Zero results invites
    refinement. Transport failure offers another explicit search.
 4. Save the selected tuple, existing Source name, enabled intent (default
-   on), fixed provider binding and interval in one revision-checked write.
+   on), ordered authorizations, credential if needed and interval in one revision-checked write.
    This tuple alone determines the forecast target and local day. Never
    re-geocode, substitute a model grid point or trust a browser timezone.
 
-### Forecast and normalization
+### Open-Meteo forecast and shared normalization
 
 Use [api.open-meteo.com/v1/forecast](https://open-meteo.com/en/docs)
 with saved or explicitly selected latitude, longitude and timezone,
@@ -136,6 +168,34 @@ Default model, no additional reads. Keep one normalized observation.
   and Source details. Celsius default or Fahrenheit (`C × 9/5 + 32`),
   round only at display to whole degrees, decimal halves away from zero,
   normalize negative zero. Label both extremes and units. No other units.
+
+### Pirate Weather forecast
+
+Use the [documented header alternative](https://docs.pirateweather.net/en/latest/API/)
+on `api.pirateweather.net` only. GET `/forecast/placeholder/{lat},{lon}`
+with the same signed decimal degrees (five places, ASCII minus if negative),
+literal dummy segment, `units=si`, `blocks=currently,daily,flags` and
+`daily_indices=0,1`. Only `apikey` carries the secret, never the URL.
+No city lookup or alternate authentication on failure.
+
+- Require one non-error object with numeric latitude and longitude matching
+  the request at saved precision, `flags.units=si`, resolvable IANA
+  `timezone`, and [currently](https://docs.pirateweather.net/en/latest/API/data-blocks/)
+  object. Apply the same Unix time window to `time`, Celsius bounds
+  to `temperature` and shared display conversion. Optional finite
+  `humidity` in 0…1 becomes percent, round halves up. Map `clear-day`
+  and `clear-night` to Clear, both `partly-cloudy-*` day/night variants
+  to Partly cloudy, `cloudy` to Overcast. Map rain, snow, thunderstorm,
+  fog, wind and sleet literally. Use local text and symbols only. Unknown
+  or absent icon follows unknown code rules. Ignore summaries and URLs.
+- Neither supplier needs client aggregation. For non-null `daily` require
+  two `data` objects. Validate integer Unix `time` at consecutive local
+  midnights in both returned and saved zones, first day as above. If
+  civil dates or boundaries disagree omit daily and explain, never shift
+  or replace the place. Use `temperatureMax` and `temperatureMin` with
+  the same bounds, pair and missing rules. Omit Pirate daily condition
+  because its summary period can differ from midnight-to-midnight.
+  Apply shared type and structural rejection throughout.
 
 ## Authorization and lifecycle
 
