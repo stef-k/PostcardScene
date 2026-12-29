@@ -56,9 +56,11 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
                 "SELECT instance FROM sequence"
             ).scalar_one()
             before["sequence"] = [(*row, token) for row in before["sequence"]]
+            from migration_rows import rich_defaults
+
+            before["widget"] = [(*row, "whole") for row in before["widget"]]
+            rich_defaults(connection, before)
             for table, rows in before.items():
-                if table == "widget":
-                    rows = [(*row, "whole") for row in rows]
                 if table == "application_settings":
                     rows = [
                         (*row, 0, 0) for row in rows

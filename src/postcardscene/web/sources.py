@@ -145,7 +145,7 @@ def save_source(form, configuration, source_id):
                 "Source saved, but catalog refresh could not be queued. Retry with Refresh.",
                 "warning",
             )
-    return redirect(url_for("sources.index"))
+    return redirect(return_to_editor())
 
 
 @sources.route(
@@ -251,3 +251,23 @@ def delete(source_id):
             "success",
         )
     return redirect(url_for("sources.index"))
+
+
+@sources.context_processor
+def rich_return():
+    return dict(source_cancel=return_to_editor())
+
+
+def return_to_editor():
+    from postcardscene.draft_snapshot import TOKEN
+
+    key = request.args.get("draft", "")
+    if TOKEN.fullmatch(key):
+        return url_for(
+            "rich.edit",
+            key=key,
+            scene=request.args.get("scene", 0, type=int),
+            layer=request.args.get("layer", 0, type=int),
+            revision=request.args.get("revision"),
+        )
+    return url_for("sources.index")

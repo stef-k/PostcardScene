@@ -281,6 +281,21 @@ class ChromiumController:
             authorize=authorize,
         )
 
+    def scene_state(self, url, action, *, cancelled, timeout_seconds=1):
+        """Read or settle the pinned document using only trusted fixed operations."""
+        self._validate_frame_url(url)
+        if (
+            action not in ("status", "settle", "detach", "pause")
+            or self._control is None
+        ):
+            raise ChromiumError(Failure.INVALID_SPEC)
+        return self._control.video(
+            url,
+            f'window.postcardScene?.("{action}")',
+            Deadline(timeout_seconds, cancelled),
+            user_gesture=False,
+        )
+
     def publish_frame(self, url, publication, *, cancelled):
         """Enable paint only in the prepared document, on its own monotonic clock."""
         self._validate_frame_url(url)

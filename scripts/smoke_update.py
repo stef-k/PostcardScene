@@ -132,8 +132,13 @@ def update_drill(
     upgraded["application_settings"][0].extend((0, 0))
     for widget in upgraded["widget"]:
         widget.append("whole")
+    # 0019 preserves legacy execution and leaves all rich placement fields unset.
+    for scene in upgraded["scene"]:
+        scene.extend(("legacy", None))
+    for placement in upgraded["scene_placement"]:
+        placement.extend([None] * 6)
     actual = json.loads(state("snapshot"))
-    for table in ("source", "sequence"):
+    for table in ("source", "sequence", "scene", "widget"):
         tokens = {bytes.fromhex(row.pop()) for row in actual[table]}
         assert len(tokens) == len(upgraded[table]) and all(len(t) == 32 for t in tokens)
     assert actual == upgraded
@@ -175,7 +180,7 @@ def main():
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
         assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
-        assert candidate["schema"]["alembic_head"] == "0018_source_instance"
+        assert candidate["schema"]["alembic_head"] == "0019_rich_scenes"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.

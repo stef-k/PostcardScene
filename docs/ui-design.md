@@ -528,6 +528,156 @@ editor, provider flows and projected presentation together. Check that a
 user can trace a playback problem to its source, fix it and return without
 losing their place.
 
+## Viewport editor
+
+For [#310](architecture/rich-scenes.md), keep **Create photo show** and
+offer **Create rich show** alongside it. Start an ordered draft with
+one blank single Scene and **Add Widget**. Show the Scene list with
+number, name, effective time and errors. Add, reorder, remove with
+confirmation, and select Scenes without leaving the draft. Offer
+ordered/shuffle, inherited or explicit Scene and occurrence seconds,
+Cut/Fade and a summary of video EOF behavior. Reopen saved rich shows
+via **Edit a copy**. Show the original and the new name before saving.
+
+Keep one shared editor. On desktop place the viewport beside the
+selected layer inspector. Stack at widths below 768 CSS px with jump
+links between preview, layers and fields. Preserve selection, scroll
+anchor and focus after changes. Keep local setup return reachable,
+including on error. Use the existing single-window visit and remote
+login rules. Never request remote takeover.
+
+### Arrange and revise
+
+1. Choose a [starting layout](architecture/rich-scenes.md#composition)
+   or add to the current one. The two split names describe the divider.
+   Fill empty slots in order. Additional
+   Widgets start centered at 50% × 50% on top. Reapplying a preset
+   previews the change, keeps existing Widgets in paint order and
+   requires Apply. Leave unfilled slots explicit. Refuse fewer slots
+   than Widgets until the user removes some. Cancel restores the prior
+   arrangement. Replacing content retains the box and position.
+   Retain compatible placement settings and reset incompatible ones
+   to visible defaults. Adding and removing never moves other boxes.
+2. Select an existing Widget as an independent copy or configure one
+   in place. Reuse an approved Source, #246 picker and overlap
+   decisions within a selection. Separate Widgets may intentionally
+   reuse photos. For a missing Source open **Add Source** with a return
+   to the same draft, slot and acknowledged revision. Explicitly saving
+   a Source is separate and survives draft deletion. Cancel adds nothing.
+   Revalidate on return. Use existing #82 configuration for web.
+3. Select the topmost box at the pointer or any named row in **Layers**
+   (front first). Outline it and show its name and dimensions, even
+   when hidden. Offer **Forward**, **Backward** (one step), **Use as
+   background** (media only, move to bottom, full viewport, Cover),
+   **Replace** and **Remove**. Disable unavailable directions. Removal
+   keeps remaining geometry and selects the nearest remaining row,
+   preferring the one below. Never delete a shared object.
+4. Explain capacity and fit limits beside the affected action. Show
+   text truncation, resource omissions and obscured layers before save.
+   For web explain “Web pages need their own full-screen Scene. Add
+   this page as a separate Scene.” Offer that explicit insertion after
+   the current Scene. Cancel preserves the original composition.
+   Never auto-convert a saved split, including on an Advanced route.
+
+### Move and resize
+
+Use [Pointer Events](https://www.w3.org/TR/pointerevents3/) with one
+captured primary pointer. Drag a selected body to move or a corner to
+resize both axes independently about the opposite corner. No aspect
+lock. Fit controls media proportions. Use touch-action none only on
+active drag affordances. On touch require explicit **Arrange** mode
+for body drags, with a visible Done action. Otherwise allow page scroll.
+Keep 44 CSS px touch targets. Where handles would conflict, provide a
+separate enlarged arrangement view with scrollable margins and the
+same controls. Never require zoom or precise dragging.
+
+- Measure deltas from pointer-down against the displayed target content
+  box excluding borders and letterbox margins. Convert each axis to
+  10000 units, round the proposed moving edge to nearest unit (ties
+  toward positive infinity). Use original edges every time. Clamp moves
+  preserving size, and resize edges preserving the opposite edge and
+  10% minimum. Never flip or wrap. Show live bounds and guides.
+- **Snap** starts on per visit and affects pointer operations only.
+  After clamping, compare moving edges and, on moves, center against
+  viewport and other box edges and centers on that axis. Use the
+  nearest legal translation within 100 units inclusive. Break ties by
+  viewport first, then frontmost reference layer, then smaller target
+  coordinate, then leading moving edge before center before trailing.
+  Round half-unit centers up. Resize snaps only the dragged edges.
+  Resolve axes independently. No persistent constraints.
+- Release commits one changed placement. Escape, Cancel, pointer cancel,
+  unexpected capture loss, second touch, resize of the editing surface
+  or navigation before release restores the original with no write.
+  Do not treat normal lost capture after release as cancellation.
+- Meet [WCAG dragging alternatives](https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements.html)
+  with labeled X, Y, Width and Height percentage fields (up to two
+  decimals), tap buttons and keyboard steps of one percentage point.
+  Provide left, center, right and top, middle, bottom alignment within
+  the viewport, centering with half units rounded up. Steps clamp and
+  keep top left fixed when changing size. Use arrows on a focused box
+  for moves only. Never intercept text input or normal Tab navigation.
+  Validate typed fields together on Apply. Show the allowable range,
+  focus the first error and retain typed values and last valid box.
+  Allow Cancel. Do not autosave or silently clamp invalid typed input.
+  Announce committed bounds and stacking changes without per-frame chatter.
+
+### Preview and delivery
+
+Update draft geometry immediately using the last authorized sample.
+Start with a labeled 1920×1080 target, offer 4:3 (1440×1080), portrait
+(900×1200) and current logical size when known. Distinguish the assumed
+target from observed output. Provide **Play transition** on demand
+and honor reduced motion. Do not scale layout to the phone's aspect.
+Use the same [geometry and paint](architecture/rich-scenes.md#geometry-and-paint)
+for all targets. Warn when rounding hides video at that target and
+explain that playback omits it until another visit.
+
+For rich photo preview return an uncropped, unpadded, oriented JPEG
+thumbnail with the original presentation width and height after EXIF
+orientation, verified from the same authorized file before reduction.
+Use those dimensions for aspect, Contain bars and centered Cover crop.
+Map the complete sample into that calculated image box before clipping.
+Never infer the ratio from rounded thumbnail dimensions. For example,
+6000×4000 at 2160 high spans 3240 pixels even with a 320×213 sample.
+Keep placement edges and stacking exact at target size. Label detail,
+alpha flattened into JPEG and crop landmarks approximate. If dimensions
+cannot be verified, show the unavailable state within existing limits.
+
+Preview one selected Scene at a time. Show representative ordered
+samples (first eligible candidates even for shuffle), real text, visible
+crop, layer labels outside the composition and distinct empty, missing,
+unverified and failed states. Reuse bounded photo samples and #247
+explicit muted video preview with the chosen file's first decoded frame.
+Use an inert labeled placeholder until requested or on failure. Web
+always uses a placeholder. No live frame stream. Stop old readers and
+media on replacement, exit or visit loss. Ignore replies for an old
+revision, selection, sample or visit. Explain approximate content,
+font differences and how to retry. No polling.
+
+Keep #235 sample and #247 range authorization, visit and packet limits.
+Recheck saved Source bindings and exact selections on each request.
+Use one five-second sample budget per Scene for stills. Mark remaining
+cells unavailable on exhaustion. For video use explicit Play sample
+and Stop, no sound, one active player and existing #247 stream bounds.
+Chosen samples are page-local and never become saved video picks.
+
+Keep [autosave feedback](#autosave-feedback). Review the acknowledged
+whole draft with ordered summaries, warnings and links to each Scene.
+Changing the draft invalidates review. **Save inactive** consumes only
+that draft. Show the saved identity, catalog readiness and **Show on
+frame** with separate current → proposed confirmation. Separate
+selection, waiting for wake/setup exit and observed playback. Link
+failures back to the affected layer or Source.
+
+Verify both themes at 320 CSS px and desktop, keyboard-only, touch and
+local F12 setup. Drag, resize and reproduce the same box without drag.
+With a box 3000 units wide and no neighbors, moving x to 6950 snaps
+to 7000. Snap off retains 6950. Typing 70.01% fails. Resize past the
+opposite edge, cancel and confirm no draft revision changed. Select a
+covered layer, reorder, preview, close, resume after login and reboot,
+conflict in another tab, recover, save and activate. Verify remote
+editing leaves playback alone and local exit respects Sleep.
+
 ## Projected scenes and information overlays
 
 The display-facing UI shares the restrained design language but has a different

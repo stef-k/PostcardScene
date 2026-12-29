@@ -16,6 +16,7 @@ from postcardscene.filesystem_source import (
     SourceUnavailable,
     StaleMediaItem,
     _open_directory,
+    _open_media_item,
     classify_media_candidate,
     open_image_item,
     validate_relative_path,
@@ -27,9 +28,8 @@ from postcardscene.mounted_source import (
     _mount_table,
 )
 from postcardscene.panel_client import decode_packet
-from postcardscene.photo_picks import CHECK_BATCH, validate_picks
+from postcardscene.photo_picks import CHECK_BATCH, MAX_DIRECTORY_DEPTH, validate_picks
 
-MAX_DIRECTORY_DEPTH = 16
 MAX_PREVIEW_NAMES = 64
 MAX_DECODE_ATTEMPTS = 8
 
@@ -62,6 +62,9 @@ class ReadBudget:
         self.mounts = mounts
 
     def accept(self, action):
+        if self.actions is None and action in ("rich", "rich_check"):
+            self.actions = (action,)
+            return
         if self.actions is None and action == "group":
             self.actions = ("group",)
         elif self.actions is None:
@@ -126,6 +129,15 @@ def _read_image(folder, candidate):
             ) as original:
                 if original.width * original.height > 48_000_000:
                     raise SampleLimit
+                width, height = original.size
+                if Image.Image.getexif(original).get(274) in (5, 6, 7, 8):
+                    width, height = height, width
+                if folder.budget.actions in (("rich",), ("rich_check",)) and (
+                    size > 32 << 20 or width * height > 24000000
+                ):
+                    raise SampleLimit
+                if folder.budget.actions == ("rich_check",):
+                    return dict(verified=True, width=width, height=height)
                 original.thumbnail((320, 320))
                 photo = ImageOps.exif_transpose(original).convert("RGBA")
                 result = Image.new("RGB", photo.size)
@@ -150,7 +162,10 @@ def _read_image(folder, candidate):
         info = os.fstat(stream.fileno())
         if (info.st_size, info.st_mtime_ns) != (size, modified):
             raise SourceUnavailable
-        return base64.b64encode(data.getvalue()).decode("ascii")
+        encoded = base64.b64encode(data.getvalue()).decode("ascii")
+        if folder.budget.actions == ("rich",):
+            return dict(photo=encoded, width=width, height=height)
+        return encoded
 
 
 class Folder:
@@ -214,37 +229,49 @@ class Folder:
                 continue
             yield name, info
 
-    def browse(self, fd):
+    def listing(self, fd, *, photos=False, prefix=Path()):
         folders = []
-        videos = []
-        for name, info in self.entries(fd):
-            if stat.S_ISREG(info.st_mode) and classify_media_candidate(name) == "video":
-                if len(videos) == 32 or "\r" in name or "\n" in name:
+        names = []
+        for name, info in self.entries(fd, prefix):
+            if stat.S_ISDIR(info.st_mode):
+                if photos and not self.config["recursive"]:
+                    continue
+                if len(folders) == 32 or len(prefix.parts) == MAX_DIRECTORY_DEPTH:
+                    self.truncated = True
+                    if not photos:
+                        break
+                    continue
+                folders.append(name)
+            elif stat.S_ISREG(info.st_mode) and classify_media_candidate(name) == (
+                "image" if photos else "video"
+            ):
+                if (not photos and len(names) == 32) or "\r" in name or "\n" in name:
                     self.truncated = True
                 else:
-                    videos.append(name)
-                continue
-            if not stat.S_ISDIR(info.st_mode):
-                continue
-            if len(folders) == 32:
-                self.truncated = True
-                break
-            folders.append(name)
-        return {"folders": folders, "videos": videos, "partial": self.truncated}
+                    names.append(str(prefix / name))
+        if not photos:
+            return dict(folders=folders, videos=names, partial=self.truncated)
+        result = dict(names=names, partial=self.truncated)
+        if self.config["recursive"]:
+            result["folders"] = folders
+        return result
 
-    def list_photos(self, fd):
-        names = []
-        for name, info in self.entries(fd):
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or classify_media_candidate(name) != "image"
-            ):
-                continue
-            if "\r" in name or "\n" in name:
-                self.truncated = True
-                continue
-            names.append(name)
-        return {"names": names, "partial": self.truncated}
+    def list_photos(self, fd, folder):
+        if folder is None:
+            return self.listing(fd, photos=True)
+        if not self.config["recursive"]:
+            raise InvalidSource
+        relative = Path(validate_relative_path(folder))
+        if len(relative.parts) > MAX_DIRECTORY_DEPTH:
+            raise SampleLimit
+        with ExitStack() as stack:
+            prefix = Path()
+            for part in relative.parts:
+                prefix /= part
+                self.mount(self.root / prefix)
+                fd = stack.enter_context(_open_directory(part, parent=fd))
+                self.verify(self.root / prefix, fd)
+            return self.listing(fd, photos=True, prefix=prefix)
 
     def lookup(self, fd, name):
         validate_picks([name])
@@ -396,7 +423,21 @@ class Folder:
         result["directory"] = directories.index(identity)
         return result
 
+    def rich_sample(self, candidates):
+        if type(candidates) is not list or len(candidates) != 1:
+            raise InvalidSource
+        name, size, modified = candidates[0]
+        if classify_media_candidate(validate_relative_path(name)) == "video":
+            with _open_media_item(
+                self.kind, self.config, self.policy, name, size, modified
+            ) as stream:
+                self.verify(self.root / name, stream.fileno())
+                return {"video": True}
+        return _decode(self, candidates[0]) or {"error": "unsupported"}
+
     def dispatch(self, fd, action, candidates):
+        if action in ("rich", "rich_check"):
+            return self.rich_sample(candidates)
         if action == "group":
             return self.group(fd, candidates)
         if action == "lookup":
@@ -411,12 +452,12 @@ class Folder:
                 paths = [name for name, _, _ in candidates]
                 return self.picks(fd, paths, dict(zip(paths, candidates, strict=True)))
             return self.sample(candidates)
+        if action == "list_photos":
+            return self.list_photos(fd, candidates)
         if candidates is not None:
             raise InvalidSource
-        if action == "list_photos":
-            return self.list_photos(fd)
         if action == "browse":
-            return self.browse(fd)
+            return self.listing(fd)
         if action == "sample":
             return self.sample(self.candidates(fd))
         raise InvalidSource

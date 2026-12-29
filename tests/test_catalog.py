@@ -97,6 +97,9 @@ def test_migration_preserves_full_configuration(tmp_path):
         before["source"] = [(*row, token) for row in before["source"]]
         token = connection.exec_driver_sql("SELECT instance FROM sequence").scalar_one()
         before["sequence"] = [(*row, token) for row in before["sequence"]]
+        from migration_rows import rich_defaults
+
+        rich_defaults(connection, before)
         for table in tables:
             assert (
                 connection.exec_driver_sql(
@@ -408,9 +411,9 @@ def test_whole_catalog_invalidation_preserves_durable_tables(tmp_path):
     with database.transaction() as session:
         for statement in (
             "INSERT INTO source VALUES (2, 'Other', 'local_directory', '{}', 1, lower(hex(randomblob(32))))",
-            "INSERT INTO widget VALUES (1, 'Image', 'image', '{}', 0, 1, 'whole')",
-            "INSERT INTO scene VALUES (1, 'Scene', 'single', 30, 0)",
-            "INSERT INTO scene_placement VALUES (1, 1, 1, 0, 'main')",
+            "INSERT INTO widget VALUES (1, 'Image', 'image', '{}', 0, 1, 'whole',lower(hex(randomblob(32))))",
+            "INSERT INTO scene VALUES (1, 'Scene', 'single', 30, 0,'legacy',NULL,lower(hex(randomblob(32))))",
+            "INSERT INTO scene_placement(id,scene_id,widget_id,position,region) VALUES (1, 1, 1, 0, 'main')",
             "INSERT INTO sequence VALUES (1, 'Sequence', 'ordered', 1, lower(hex(randomblob(32))))",
             "INSERT INTO sequence_membership VALUES (1, 1, 1, 0, NULL)",
             "INSERT INTO operating_window VALUES (1, 2, 300, 600)",

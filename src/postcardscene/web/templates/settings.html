@@ -27,7 +27,7 @@
     </section>
     <section class="card mt-4" aria-labelledby="playback-title"><div class="card-body p-4 p-md-5">
       <h2 id="playback-title" class="h4 mb-3">Playback configuration</h2>
-      <p>Manage Scenes and their order in <a href="{{ url_for('sequences.index') }}">Sequences</a>. None / Idle intentionally selects no playback. Disabled Sequences can stay selected but are ineligible until enabled.</p>
+      <p>Manage Scenes and their order in <a href="{{ url_for('sequences.index') }}">Sequences</a>. Choose <a href="{{ url_for('presentations.index') }}">Show on frame in Presentations</a> for rich shows. None / Idle intentionally selects no playback. Disabled Sequences can stay selected but are ineligible until enabled.</p>
       <p>When playback is enabled, the player reads changes at its next display step or idle check. Saving does not send runtime commands. Playback controls are on the appliance display. <a href="{{ url_for('control.index', _anchor='playback') }}">Check playback status</a></p>
       <form method="post" action="{{ url_for('settings.active_sequence') }}">
         {{ active_form.hidden_tag() }}

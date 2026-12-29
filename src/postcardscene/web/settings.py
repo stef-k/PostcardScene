@@ -61,6 +61,8 @@ class ActiveSequenceForm(FlaskForm):
         labels = descriptions(session, sequences, active)
         for row in [None, *sequences]:
             identity = row.id if row else None
+            if row and identity != active and d.rich_sequence(session, identity):
+                continue
             try:
                 option = selection_option(book, session, identity)
             except d.DomainError:

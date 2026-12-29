@@ -23,7 +23,7 @@ def existing_scene(session, scene_id, *, single=False):
     scene = session.get(d.Scene, scene_id)
     if scene is None:
         abort(404)
-    if single and scene.layout != "single":
+    if single and (scene.layout != "single" or scene.execution != "legacy"):
         abort(409)
     return scene
 
@@ -35,8 +35,10 @@ def index():
         rows = [
             dict(
                 id=scene.id,
+                instance=scene.instance,
                 name=scene_label(scene),
                 layout=scene.layout,
+                rich=scene.execution != "legacy",
                 enabled=scene.enabled,
             )
             for scene in d.list_scenes(session)
@@ -79,7 +81,9 @@ def edit(scene_id=None):
                     )
                 )
         form.widget_id.choices = [
-            (widget.id, choice_label(widget)) for widget in d.list_widgets(session)
+            (widget.id, choice_label(widget))
+            for widget in d.list_widgets(session)
+            if widget.kind not in ("photo_strip", "text_panel")
         ]
     if form.validate_on_submit():
         try:

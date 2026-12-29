@@ -17,7 +17,7 @@ from pathlib import Path
 INPUT_HASHES = {
     "install_lifecycle.py": "baae7c096e418430d14553b9821ff1afd6c829f5ec173add2d6442c8c487a5aa",
     "install_inputs.py": "b9238f3ad67e1a7b9825f07ae2aa303ac5c432432b547f0990daec0c4b293a8b",
-    "install_services.py": "242374f2d91d18a25998e7cf9001351537a56b76902869dd600bbc95ffd47568",
+    "install_services.py": "26cd958fe481e185fcffc1d7b8b554fb6e85dba51832c4eff07c07e5e682a01d",
     "install_host.py": "785cf7e5e809d662da52571d21edc763cd995d08ab356a4ee7eaffbd4ad6fb48",
     "install_home.py": "97b020ab11965d82b46b8fd17195afd6f89dbbb8bd59be955bed2fcd2999187e",
     "install_chrome.py": "e1985c09ca9b5b10f56351698f45441196cf4980a0cd547aa659491dbb2bd888",

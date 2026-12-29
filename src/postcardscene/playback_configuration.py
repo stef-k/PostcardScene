@@ -50,6 +50,9 @@ class SceneSnapshot:
     enabled: bool
     duration_seconds: int | None
     widget_id: int | None
+    execution: str = "legacy"
+    widgets: tuple[int, ...] = ()
+    fingerprint: str = ""
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,35 @@ def _read_scene(session, identity):
     row = session.get(Scene, identity)
     if row is None:
         return Eligibility.SCENE_MISSING, None
+    if row.execution == "rich":
+        from postcardscene.domain import get_widget
+        from postcardscene.rich_scenes import digest, read_scene
+
+        try:
+            scene, ids = read_scene(session, row)
+        except (ValueError, TypeError, AttributeError):
+            return Eligibility.OCCURRENCE_DAMAGED, None
+        snapshot = SceneSnapshot(
+            row.id,
+            row.layout,
+            row.enabled,
+            row.duration_seconds,
+            ids[0],
+            "rich",
+            ids,
+            digest(
+                [
+                    row.instance,
+                    scene,
+                    [(key, get_widget(session, key).instance) for key in ids],
+                ]
+            ),
+        )
+        return (
+            Eligibility.READY if row.enabled else Eligibility.SCENE_DISABLED
+        ), snapshot
+    if row.execution != "legacy":
+        return Eligibility.OCCURRENCE_DAMAGED, None
     placements = session.scalars(
         select(ScenePlacement).where(ScenePlacement.scene_id == identity).limit(2)
     ).all()

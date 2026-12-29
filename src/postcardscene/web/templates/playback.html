@@ -23,6 +23,17 @@
       {% if sample.age_ns is not none %}
         <p class="small text-body-secondary">Snapshot at page load · observed {% if sample.age_ns < 1000000000 %}less than a second{% else %}{{ sample.age_ns // 1000000000 }} s{% endif %} earlier. Refresh to check again.</p>
       {% endif %}
+      {% if sample.layers %}
+      <p>Observed occurrence {{ sample.membership }} · back to front</p>
+      <ol>{% for kind, reason in sample.layers %}
+        <li>{{ kind|replace('_',' ') }} · {% if reason=='ready' %}Ready
+          {% elif reason=='covered' %}Degraded · covered. Move the layer forward or reduce opacity above it.
+          {% elif reason=='truncated' %}Degraded · text shortened. Enlarge the panel.
+          {% elif kind=='text_panel' %}Unavailable · enlarge the panel and check text.
+          {% else %}{{ 'Degraded · missing cells' if reason=='partial' else 'Unavailable' }}. Check visibility, media limits and <a href="{{ url_for('sources.index') }}">Source health</a>, then refresh the catalog.
+          {% endif %}</li>
+      {% endfor %}</ol>
+      {% endif %}
       {% if different %}<p>The player reported a different presentation. Changes can wait until the next item.</p>{% endif %}
       {% if sample.code in ('missing', 'stale') %}
         <p>Playback is unconfirmed. Refresh after startup. If this continues, ask the administrator to check the runtime service and playback settings.

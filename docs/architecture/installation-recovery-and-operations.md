@@ -745,6 +745,12 @@ text containing exactly 64 lowercase hexadecimal characters without NULs.
 Malformed rows stop the upgrade without repair or identity rotation. Restore
 older archives with their matching package before upgrading the database.
 
+Revision `0019_rich_scenes` adds [rich composition](rich-scenes.md#persistence-and-adoption),
+immutable Scene and Widget identities and separate draft kinds. Existing
+Scenes retain legacy execution. Apply the migration explicitly after the
+normal recovery checkpoint. Use the matching prior package to restore
+an older archive before upgrading it.
+
 Whole-DB backup preserves instance tokens, drafts and their bindings.
 For both in-place and replacement-host restore, keep the exact version,
 schema and key checks below. After validation and before activation, extend
@@ -892,7 +898,10 @@ oneshot active. Unknown PostcardScene units remain rejected. Removal retires the
 timer and oneshot before service-UID quiescence, removes auxiliary assets and retains
 archives, policy/history and private state. Failure recovery attempts timer stop,
 disable and oneshot stop before always-on service recovery, preserving uncertain
-assets for diagnosis. Removed-preserved requires absent/inactive auxiliary authority;
+assets for diagnosis. After verifying an intentional SIGTERM and worker retirement,
+the installer uses `busctl` to call `ResetFailed` on that invocation’s systemd
+object path. A stale path or failed call blocks cleanup without a unit-name retry.
+Removed-preserved requires absent/inactive auxiliary authority;
 compatible reinstall restores the timer without changing policy/history.
 
 ## Documentation and release evidence

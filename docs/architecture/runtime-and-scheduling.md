@@ -590,6 +590,10 @@ point. Confirmed renderer unavailability still falls back to safe black.
 
 ### Static age and bounded progression
 
+For V1.2 apply [set comparison and recovery](rich-scenes.md#static-exposure-and-recovery)
+to the single-key rules below, including individual ages for both members
+of legacy portrait pairs. Pair order still governs playback and history.
+
 Start one worker-private monotonic age at authoritative static readiness.
 Compare content equality, not membership, Widget or renderer generation.
 Images use the ordered Source-relative media identities of the successful

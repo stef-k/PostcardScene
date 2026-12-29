@@ -306,7 +306,8 @@ def test_failed_browser_cannot_renew_expired_static_exposure(setup):
     held = state.current
     confirm(host, local, TrustedAction.SETUP)
     assert admin.open.wait(2)
-    state.static.exposure.since -= 1801
+    for key in state.static.exposure.starts:
+        state.static.exposure.starts[key] -= 1801
     admin.failure = True
     assert admin.closed.wait(2)
     wait_for(lambda: player.local_snapshot()[3])

@@ -6,6 +6,18 @@ for published builds.
 
 ## [Unreleased]
 
+### Added
+
+- Arrange photos, portrait pairs, strips, video and captions in a rich
+  Scene. Preview different screen shapes, save an inactive copy and
+  review it before showing it on the frame. Older splits stay skipped
+  until you include them in a rich copy.
+- Pick individual photos from subfolders in rich shows. Remove unused
+  Scenes and Widgets separately in Advanced without deleting original media.
+- Check individual layers in Overview when a file fails. Surviving
+  layers can continue playing, and repeated photos or text retain
+  their static protection across Scene changes.
+
 ### Changed
 
 - Start a photo draft with **Browse folders**, compare overlapping choices
@@ -13,6 +25,20 @@ for published builds.
   arrangements from **Saved** with a direct link to **Advanced → Sequences**.
 
 ### Fixed
+
+- Allow managed removal and installation recovery to finish when they
+  interrupt a scheduled backup just as the hourly timer fires. If a new
+  backup starts and fails during cleanup, its failure stays visible.
+
+- Prevent rich Scenes from ending after a few seconds when Chrome has
+  accumulated a long playback history.
+
+- Show numbered regions in empty layout previews and keep the preview
+  steady when the frame uses scrollbars.
+
+- Keep typed bounds when changing Widget or Source with the keyboard.
+  Rich drafts now explain when photo paths exceed the 192 KiB Widget
+  or 512 KiB presentation limit and keep the last saved draft.
 
 - Keep Playback settings visible when the editor cannot start, wrap long
   deletion targets on phones and make form errors easier to find. Improve

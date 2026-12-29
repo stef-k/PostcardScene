@@ -155,7 +155,8 @@ def edit(kind=None, widget_id=None):
 def delete(widget_id):
     try:
         with database().transaction(write=True) as session:
-            managed_widget(session, widget_id)
+            if session.get(d.Widget, widget_id) is None:
+                abort(404)
             d.remove_widget(session, widget_id)
     except d.DomainError:
         flash(

@@ -2,7 +2,7 @@
 
 import random
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -33,6 +33,18 @@ class DisplayStep:
     widget_id: int
     kind: str
     media: tuple[tuple[int, str], ...] = field(default=(), repr=False)
+    layers: tuple["DisplayStep", ...] = field(default=(), repr=False)
+    fingerprint: str = field(default="", repr=False)
+
+    def surviving(self, layers):
+        video = next((layer for layer in layers if layer.kind == "video"), None)
+        return replace(
+            self,
+            layers=tuple(layers),
+            kind="video" if video else "rich",
+            media=video.media if video else (),
+            widget_id=video.widget_id if video else layers[0].widget_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -95,6 +107,7 @@ class DisplayPlanner:
         return (
             sequence.id,
             sequence.mode,
+            sequence.instance,
             tuple((m.id, m.scene_id) for m in sequence.memberships),
         )
 
@@ -162,7 +175,13 @@ class DisplayPlanner:
             self._append(result.step)
         else:
             self._cursor = result.replay_index
+            self._history[self._cursor] = result.step
         return True
+
+    def drop_video(self, original, remaining):
+        """Keep a retired video out of this visit's future replays."""
+        if self._history and self._history[self._cursor] == original:
+            self._history[self._cursor] = remaining
 
     def _append(self, step):
         self._history.append(step)
@@ -224,6 +243,31 @@ class DisplayPlanner:
         ):
             return None
         with self.database.transaction() as session:
+            if config.scene.execution == "rich":
+                layers = []
+                for key in config.scene.widgets:
+                    widget = session.get(Widget, key)
+                    if widget is None:
+                        return None
+                    layers.append(
+                        DisplayStep(
+                            config.sequence.id,
+                            member,
+                            config.scene.id,
+                            key,
+                            widget.kind,
+                        )
+                    )
+                if layers[0].kind != "web_view":
+                    return DisplayStep(
+                        config.sequence.id,
+                        member,
+                        config.scene.id,
+                        layers[0].widget_id,
+                        "rich",
+                        layers=tuple(layers),
+                        fingerprint=config.scene.fingerprint,
+                    )
             widget = session.get(Widget, config.scene.widget_id)
             if widget is None or not widget.enabled:
                 return None
@@ -244,6 +288,21 @@ class DisplayPlanner:
         if step.kind == "web_view":
             resolve_web_target(self.database, step.widget_id)
             return step
+        if step.layers:
+            selected = []
+            for layer in step.layers:
+                try:
+                    choice = (
+                        layer if layer.kind == "text_panel" else self._plan_media(layer)
+                    )
+                except ValueError:
+                    continue
+                if choice:
+                    selected.append(choice)
+            return step.surviving(selected) if selected else None
+        return self._plan_media(step)
+
+    def _plan_media(self, step):
         stream = self._streams.get(step.widget_id)
         if stream is None or stream.kind != step.kind:
             stream = _Stream(step.kind)
@@ -262,13 +321,21 @@ class DisplayPlanner:
         if step.kind == "portrait_image_pair":
             # Draw as though first were consumed; commit consumption only after
             # grouping. A rejected lookahead remains owned by this Widget.
-            lookahead = self._candidate(step, stream, first)
+            lookahead = self._candidate(step, stream, (first,))
             if lookahead is not None and lookahead.identity == first.identity:
                 lookahead = None
             frame, consumed = build_image_frame(step.kind, "contain", first, lookahead)
             selected = frame.images
             if consumed == 1 and lookahead is not None:
                 stream.pending = lookahead.identity
+        if step.kind == "photo_strip":
+            for _ in range(2):
+                candidate = self._candidate(step, stream, selected)
+                if candidate is None or candidate.identity in {
+                    item.identity for item in selected
+                }:
+                    break
+                selected = (*selected, candidate)
         for candidate in selected:
             stream.consume(candidate)
         return DisplayStep(
@@ -280,12 +347,12 @@ class DisplayPlanner:
             tuple(c.identity for c in selected),
         )
 
-    def _candidate(self, step, stream, first=None):
+    def _candidate(self, step, stream, preceding=()):
         recent = tuple(stream.recent)
         after = stream.after
-        if first is not None:
-            after = first.identity
-            recent = (*recent, first.identity)[-32:]
+        for item in preceding:
+            after = item.identity
+            recent = (*recent, after)[-32:]
         shuffled = self._epoch[1] == "shuffle"
         fraction = self.rng.random() if shuffled else None
         return select_candidate(
@@ -295,11 +362,24 @@ class DisplayPlanner:
             after=after,
             recent=recent,
             random_fraction=fraction,
-            wrap_ordered=first is None,
+            wrap_ordered=not preceding,
         )
 
     def _valid_history(self, step):
         current = self._composition(step.membership_id)
+        if step.layers:
+            return (
+                current is not None
+                and current.scene_id == step.scene_id
+                and current.fingerprint == step.fingerprint
+                and all(
+                    any(
+                        layer.widget_id == old.widget_id and layer.kind == old.kind
+                        for layer in current.layers
+                    )
+                    for old in step.layers
+                )
+            )
         if current is None or (
             current.sequence_id,
             current.scene_id,

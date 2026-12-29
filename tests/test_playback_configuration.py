@@ -249,6 +249,9 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
         before["source"] = [(*row, token) for row in before["source"]]
         token = connection.exec_driver_sql("SELECT instance FROM sequence").scalar_one()
         before["sequence"] = [(*row, token) for row in before["sequence"]]
+        from migration_rows import rich_defaults
+
+        rich_defaults(connection, before)
         for table in tables:
             assert (
                 connection.exec_driver_sql(f'SELECT * FROM "{table}"').all()
@@ -326,6 +329,9 @@ def test_sequence_backfill_is_atomic(tmp_path, monkeypatch):
         assert len(set(tokens.values())) == 2
         assert all(len(bytes.fromhex(value)) == 32 for value in tokens.values())
         assert not connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+        before["photo_draft"] = [(*row, "photo") for row in before["photo_draft"]]
+        instance = connection.exec_driver_sql("SELECT instance FROM scene").scalar_one()
+        before["scene"] = [(*row, "legacy", None, instance) for row in before["scene"]]
         for table, rows in before.items():
             assert connection.exec_driver_sql(f"SELECT * FROM {table}").all() == rows
     db.engine.dispose()

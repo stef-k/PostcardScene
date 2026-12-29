@@ -74,6 +74,12 @@ class Browser:
         self.calls.append((self.context, assets))
         assert request(url, "ready", "POST")[0] == 204
 
+    def publish_frame(self, url, publication, *, cancelled):
+        self.check_frame(url, cancelled=cancelled, timeout_seconds=1)
+        publication.authorize(monotonic() + 1)
+        if publication.authorize_resume:
+            publication.authorize_resume()
+
     def check_frame(self, url, *, cancelled, timeout_seconds):
         assert self.url == url
         if cancelled():

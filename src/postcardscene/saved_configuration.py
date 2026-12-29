@@ -60,7 +60,7 @@ def selection_identity(session):
     )
 
 
-def saved_baseline(session, identity):
+def saved_baseline(session, identity, *, full=False):
     """Fingerprint stored configuration in the caller's read or writer snapshot.
 
     Version 1 hashes newline-delimited JSON records. The dependency tables
@@ -109,12 +109,19 @@ def saved_baseline(session, identity):
         )
         _record(digest, "occurrence", key, position, scene, override, inherited)
     scenes = select(member.scene_id).where(member.sequence_id == identity)
-    _record_dependencies(session, digest, scenes)
+    _record_dependencies(
+        session,
+        digest,
+        scenes,
+        legacy=not full and not d.rich_sequence(session, identity),
+    )
     return target.id, target.instance, digest.hexdigest()
 
 
 def scene_fingerprint(session, identity):
     """Cover one candidate and its stored graph, independent of membership."""
+    if d.get_scene(session, identity).execution != "legacy":
+        raise d.DomainError("Edit a copy in Presentations.")
     placements = d.list_scene_placements(session, identity)
     if [(row.position, row.region) for row in placements] != [(0, "main")]:
         raise d.DomainError("Missing or unsupported single Scene placement.")
@@ -128,8 +135,23 @@ def _record(digest, *values):
     digest.update((line + "\n").encode("ascii"))
 
 
-def _record_dependencies(session, digest, scenes):
+def _record_dependencies(session, digest, scenes, *, legacy=False):
     for model, condition, order in _dependencies(session, scenes):
         rows = select(model.__table__).where(condition).order_by(*order)
         for row in session.execute(rows).mappings():
-            _record(digest, model.__tablename__, dict(row))
+            values = dict(row)
+            if legacy and model in (d.Widget, d.Scene, d.ScenePlacement):
+                # Existing #246 Edit baselines use the exact V0 column set.
+                for key in (
+                    "instance",
+                    "execution",
+                    "transition",
+                    "x",
+                    "y",
+                    "width",
+                    "height",
+                    "opacity",
+                    "fit",
+                ):
+                    values.pop(key, None)
+            _record(digest, model.__tablename__, values)

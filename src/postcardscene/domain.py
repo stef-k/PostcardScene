@@ -29,7 +29,9 @@ from postcardscene.persistence import Base
 from postcardscene.photo_picks import MAX_MEMBERS, validate_picks
 
 SOURCE_KINDS = frozenset({"local_directory", "mounted_directory", "web_url"})
-WIDGET_KINDS = frozenset({"image", "portrait_image_pair", "video", "web_view"})
+WIDGET_KINDS = frozenset(
+    {"image", "portrait_image_pair", "video", "web_view", "text_panel", "photo_strip"}
+)
 MAX_NAME_LENGTH = 128
 MAX_CONFIGURATION_BYTES = 16 * 1024
 
@@ -52,6 +54,7 @@ class Source(Base):
 
 class Widget(Base):
     __tablename__ = "widget"
+    instance: Mapped[str] = mapped_column(String(64), unique=True, index=True)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(MAX_NAME_LENGTH))
@@ -78,20 +81,27 @@ class PhotoAuthorityError(DomainError):
     """An edit would redirect exact photo identities."""
 
 
-def set_photo_picks(session, widget_id, paths):
+def set_photo_picks(session, widget_id, paths, *, recursive=False):
     """Replace exact membership. Even zero rows retain explicit mode."""
     widget = get_widget(session, widget_id)
-    if widget.kind not in ("image", "portrait_image_pair") or not widget.source_id:
+    if (
+        widget.kind not in ("image", "portrait_image_pair", "photo_strip")
+        or not widget.source_id
+    ):
         raise DomainError("Choose an image Widget with a Source.")
-    if get_source(session, widget.source_id).kind not in (
+    source = get_source(session, widget.source_id)
+    if source.kind not in (
         "local_directory",
         "mounted_directory",
     ):
         raise DomainError("Choose a filesystem folder.")
     try:
-        paths = validate_picks(paths)
+        paths = validate_picks(
+            paths, recursive=recursive and source.configuration.get("recursive") is True
+        )
     except ValueError as error:
         raise DomainError(str(error)) from error
+    _guard_dependency(session, Widget, widget_id)
     widget.selection_mode = "explicit"
     session.execute(delete(WidgetPhoto).where(WidgetPhoto.widget_id == widget_id))
     session.add_all(
@@ -254,6 +264,8 @@ def create_source(session, *, name, kind, configuration, enabled=True):
 def update_source(session, source_id, *, name, kind, configuration, enabled):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = get_source(session, source_id)
+    if _changes(source, fields):
+        _guard_dependency(session, Source, source_id)
     authority_changed = source.kind != kind or any(
         source.configuration.get(key) != fields["configuration"].get(key)
         for key in ("path", "recursive")
@@ -294,8 +306,11 @@ def update_widget(session, widget_id, *, name, kind, configuration, enabled, sou
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
     _validate_source_id(session, source_id)
     widget = get_widget(session, widget_id)
+    if _changes(widget, dict(fields, source_id=source_id)):
+        _guard_dependency(session, Widget, widget_id)
     if widget.selection_mode == "explicit" and (
-        source_id != widget.source_id or kind not in ("image", "portrait_image_pair")
+        source_id != widget.source_id
+        or kind not in ("image", "portrait_image_pair", "photo_strip")
     ):
         raise PhotoAuthorityError(
             "This Widget has saved photo picks. Create a separate Widget to change Source or media type."
@@ -346,9 +361,12 @@ SCENE_LAYOUTS = {
 
 class Scene(Base):
     __tablename__ = "scene"
+    instance: Mapped[str] = mapped_column(String(64), unique=True, index=True)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(MAX_NAME_LENGTH))
+    execution: Mapped[str] = mapped_column(String(16), server_default="legacy")
+    transition: Mapped[str | None] = mapped_column(String(16))
     layout: Mapped[str] = mapped_column(String(64))
     duration_seconds: Mapped[int | None]
     enabled: Mapped[bool] = mapped_column(Boolean)
@@ -368,6 +386,12 @@ class ScenePlacement(Base):
         ForeignKey("widget.id", ondelete="RESTRICT"), index=True
     )
     position: Mapped[int]
+    x: Mapped[int | None]
+    y: Mapped[int | None]
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    opacity: Mapped[int | None]
+    fit: Mapped[str | None] = mapped_column(String(16))
     region: Mapped[str] = mapped_column(String(64))
 
 
@@ -415,7 +439,8 @@ def _validated_scene(session, name, layout, placements, duration_seconds, enable
             raise DomainError("Widget identity must be a positive integer.")
         if widget_id in by_region.values():
             raise DomainError("A Widget may appear only once within a Scene.")
-        get_widget(session, widget_id)
+        if get_widget(session, widget_id).kind in ("text_panel", "photo_strip"):
+            raise DomainError("Use the rich editor for this Widget.")
         by_region[region] = widget_id
     rows = [
         ScenePlacement(position=position, region=region, widget_id=by_region[region])
@@ -454,6 +479,9 @@ def update_scene(
         session, name, layout, placements, duration_seconds, enabled
     )
     scene = get_scene(session, scene_id)
+    if scene.execution != "legacy":
+        raise DomainError("Edit a rich copy in Presentations.")
+    _guard_dependency(session, Scene, scene_id)
     session.execute(delete(ScenePlacement).where(ScenePlacement.scene_id == scene_id))
     for key, value in fields.items():
         setattr(scene, key, value)
@@ -495,6 +523,8 @@ class Sequence(Base):
 
 
 @event.listens_for(Sequence, "before_insert")
+@event.listens_for(Scene, "before_insert")
+@event.listens_for(Widget, "before_insert")
 @event.listens_for(Source, "before_insert")
 def _assign_instance(mapper, connection, target):
     target.instance = secrets.token_hex(32)
@@ -592,6 +622,28 @@ def update_sequence(session, sequence_id, *, name, mode, memberships, enabled):
     """Replace all configuration atomically; membership identities may change."""
     fields, rows = _validated_sequence(session, name, mode, memberships, enabled)
     sequence = get_sequence(session, sequence_id)
+    if rich_sequence(session, sequence_id) or any(
+        get_scene(session, r.scene_id).execution != "legacy" for r in rows
+    ):
+        from postcardscene.settings import read_playback_settings
+
+        current = [
+            (r.scene_id, r.duration_override_seconds)
+            for r in list_sequence_memberships(session, sequence_id)
+        ]
+        if sequence.mode != mode or current != list(memberships):
+            raise DomainError("Use Edit a copy in Presentations.")
+        if (
+            enabled
+            and not sequence.enabled
+            and read_playback_settings(session).active_sequence_id == sequence_id
+        ):
+            raise DomainError(
+                "Select Idle first, then enable and review Show on frame."
+            )
+        sequence.name, sequence.enabled = fields["name"], enabled
+        session.flush()
+        return sequence
     session.execute(
         delete(SequenceMembership).where(SequenceMembership.sequence_id == sequence_id)
     )
@@ -615,3 +667,45 @@ def remove_sequence(session, sequence_id):
         raise DomainError("Cannot remove the selected Sequence.")
     session.delete(sequence)
     session.flush()
+
+
+def rich_sequence(session, identity):
+    query = (
+        select(Scene.id)
+        .join(SequenceMembership)
+        .where(SequenceMembership.sequence_id == identity, Scene.execution != "legacy")
+    )
+    return session.scalar(query.limit(1)) is not None
+
+
+def _changes(row, fields):
+    return any(
+        getattr(row, key) != value for key, value in fields.items() if key != "name"
+    )
+
+
+def _guard_dependency(session, model, identity):
+    from postcardscene.settings import read_playback_settings
+
+    selected = read_playback_settings(session).active_sequence_id
+    query = select(Scene.id).join(ScenePlacement).join(Widget)
+    if model is Widget:
+        query = query.where(Widget.id == identity)
+        if session.scalar(query.where(Scene.execution != "legacy").limit(1)):
+            raise PhotoAuthorityError("Edit a rich copy in Presentations.")
+    elif model is Source:
+        query = query.where(Widget.source_id == identity)
+    else:
+        query = query.where(Scene.id == identity)
+    if (
+        selected
+        and rich_sequence(session, selected)
+        and session.scalar(
+            query.join(SequenceMembership, SequenceMembership.scene_id == Scene.id)
+            .where(SequenceMembership.sequence_id == selected)
+            .limit(1)
+        )
+    ):
+        raise PhotoAuthorityError(
+            "Switch away from the selected rich show or use a copy with a separate Source."
+        )

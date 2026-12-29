@@ -22,6 +22,16 @@ def read_static_policy(database):
     return duration, timezone
 
 
+def keys(key):
+    if isinstance(key, frozenset):
+        return key
+    if key is None:
+        return frozenset()
+    if key[0] == "image":
+        return frozenset(("photo", identity) for identity in key[1])
+    return frozenset([key])
+
+
 class StaticExposure:
     """Keep the original age through repeats, outages and unsuccessful probes."""
 
@@ -33,8 +43,34 @@ class StaticExposure:
 
     def reset(self):
         self.key = None
-        self.since = None
-        self.expired = False
+        self.starts = {}
+        self.latched = set()
+
+    @property
+    def since(self):
+        return min(self.starts.values(), default=None)
+
+    @property
+    def expired(self):
+        return bool(self.latched)
+
+    def cutoff(self, key):
+        self.check()
+        shared = keys(key).intersection(self.starts)
+        if not shared:
+            return None
+        if self.latched.intersection(shared) or not self.policy:
+            return float("-inf")
+        return min(self.starts[k] for k in shared) + self.policy[0]
+
+    def video(self, media, paused, *, seek=False):
+        retained = {k for k in self.starts if k[0] != "video"}
+        if paused:
+            frame = ("video", media)
+            if seek:
+                self.starts.pop(frame, None)
+            retained.add(frame)
+        self.ready(frozenset(retained) or None)
 
     @property
     def deadline(self):
@@ -54,15 +90,17 @@ class StaticExposure:
         self.check()
 
     def check(self):
-        deadline = self.deadline
-        if deadline is not None and self.clock() >= deadline:
-            self.expired = True
+        if self.policy:
+            now = self.clock()
+            self.latched.update(
+                k for k, t in self.starts.items() if now >= t + self.policy[0]
+            )
         return self.expired
 
-    def ready(self, key, *, renew=False):
-        if key is None:
+    def ready(self, key, *, renew=False, revealed_at=None):
+        if renew:
             self.reset()
-        elif renew or key != self.key:
-            self.key = key
-            self.since = self.clock()
-            self.expired = False
+        now = self.clock() if revealed_at is None else revealed_at
+        self.key = key
+        self.starts = {k: self.starts.get(k, now) for k in keys(key)}
+        self.latched.intersection_update(self.starts)

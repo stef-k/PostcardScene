@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_native_install import IDLE_BACKUP, installer
 from test_native_install import bundle as bundle
-from test_native_install import installer
 from test_update_host import managed as managed
 
 pytestmark = pytest.mark.skipif(os.geteuid() != 0, reason="requires root ownership")
@@ -179,7 +179,9 @@ def installed_layout(managed, monkeypatch, tmp_path, bundle):
     monkeypatch.setattr(installer, "validate_inputs", lambda _: inputs)
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
 
-    def run(args):
+    def run(args, **kw):
+        if args[1] == "show":
+            return IDLE_BACKUP
         if args[0] == "/usr/bin/mv":
             subprocess.run(args, check=True)
 

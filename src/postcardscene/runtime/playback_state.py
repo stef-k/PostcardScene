@@ -80,6 +80,7 @@ class PlaybackState:
         self.paused = False
         self.suppressed = False
         self.remaining = None
+        self.nonvideo = None
         self.updated = clock()
         self.poll_at = 0.0
         self.epoch = planner.epoch
@@ -123,12 +124,15 @@ class PlaybackState:
                 observed_ns=self.observed_ns if self.content else monotonic_ns(),
                 remaining_seconds=self.remaining,
                 video=video,
+                layers=self.content.layers if self.content else (),
             )
         )
 
     def account_time(self):
         now = self.clock()
         if self.content is not None and not self.paused and not self.suppressed:
+            if self.nonvideo is not None:
+                self.nonvideo = max(0, self.nonvideo - (now - self.updated))
             if self.remaining is not None:
                 self.remaining = max(0.0, self.remaining - (now - self.updated))
         self.updated = now
@@ -243,7 +247,7 @@ class PlaybackState:
             and self.current.kind == "video"
             and not self.paused
         )
-        if self.static and not running_video:
+        if self.static and (not running_video or self.current.layers):
             return self.static.advance(self, direction, cancelled, automatic=automatic)
         if direction == "previous":
             return self.previous(cancelled)
@@ -354,20 +358,29 @@ class PlaybackState:
         self.accept_content(presented.content)
         if not self.content.active or self.content.ended:
             raise PresentationError(Outcome.UNAVAILABLE)
+        step = presented.survivors or step
         self.current = step
         self.sequence_instance = (
             None if presented.retired else presented.configuration.sequence.instance
         )
         if not restore:
             self.remaining = dwell_seconds(presented.configuration, step.kind)
+            self.nonvideo = (
+                dwell_seconds(presented.configuration, "rich") if step.layers else None
+            )
         self.updated = self.clock()
+        if presented.revealed_at is not None:
+            self.updated = presented.revealed_at
+            self.account_time()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
         self.failures = 0
         self.retry_at = 0.0
         self.retry_previous = False
         if self.static:
             self.static.interrupted_web = None
-            self.static.exposure.ready(presented.static_key, renew=renew)
+            self.static.exposure.ready(
+                presented.static_key, renew=renew, revealed_at=presented.revealed_at
+            )
         self.report("paused" if self.paused else "playing", "ready")
 
     def accept_content(self, content):
@@ -384,6 +397,15 @@ class PlaybackState:
                 else None
             )
 
+        if content.video_removed and self.current and self.current.layers:
+            original = self.current
+            self.current = original.surviving(
+                [layer for layer in self.current.layers if layer.kind != "video"]
+            )
+            self.planner.drop_video(original, self.current)
+            self.remaining = self.nonvideo
+            if self.static:
+                self.static.exposure.video((), False)
         self.observed_ns = monotonic_ns()
         self.content = replace(
             content,
@@ -508,13 +530,15 @@ class PlaybackState:
         paused = not self.paused if name == "toggle_pause" else name == "pause"
         if paused != self.paused:
             self.paused = paused
-            if self.content and self.current.kind == "video":
+            if self.content and (self.current.kind == "video" or self.current.layers):
                 operation = self.presenter.pause if paused else self.presenter.resume
                 self.accept_content(operation(cancelled=cancelled))
                 if self.static and self.content.active:
                     exposure = self.static.exposure
                     exposure.refresh(boundary=True)
-                    exposure.ready(("video", self.current.media) if paused else None)
+                    exposure.video(
+                        self.current.media, paused and self.current.kind == "video"
+                    )
                     if paused and exposure.policy is None:
                         self.clear()
                         self.backoff()
@@ -568,7 +592,7 @@ class PlaybackState:
             and self.content.frame_seconds is not None
             and self.content.frame_seconds != before
         ):
-            self.static.exposure.ready(("video", self.current.media), renew=True)
+            self.static.exposure.video(self.current.media, True, seek=True)
         self.report()
         return Outcome.OK
 

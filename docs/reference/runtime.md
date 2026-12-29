@@ -468,8 +468,9 @@ after browser retirement and periodically. A cache warning or critical reading
 can trigger cleanup. A durable-state warning or critical reading qualifies only
 when it shares the cache filesystem. Runtime storage alone never triggers it.
 
-The runtime can remove files only inside `Default/Cache` and `Default/Code Cache`
-in the two directories above, while the corresponding browser is inactive.
+While the corresponding browser is inactive, the runtime can remove files
+only in the `Cache` and `Code Cache` subdirectories of `trusted_image/SceneCanvas`,
+`trusted_image/Default` (legacy) and `untrusted_web/Default`.
 It leaves directories, profiles and website data intact. It never interrupts
 playback, resets profiles or deletes original media, application state, backups
 or logs. Busy or uncertain owners and unsafe files can prevent reclamation.

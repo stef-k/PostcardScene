@@ -228,7 +228,7 @@ def test_remote_copy_during_normal_progression(journey, endpoints, monkeypatch):
 
     client, post, db, host, signal, a, b = journey
     replace_operating_schedule(db, False, ())
-    assert "Create your first" in client.get("/presentations").text
+    assert "Create photo show" in client.get("/presentations").text
     url = save(post, draft(a))
     identity = int(url.split("/")[-1])
     with db.transaction() as session:

@@ -128,7 +128,8 @@ from the same snapshot as the stored fields. Bind it to the login and edit
 action. Carry the original proof through ordering and error redisplays.
 Recheck the owner, instance, configuration and selection under the SQLite
 writer before replacing occurrences. A current review permits deliberate
-edits even when selected. Refuse stale edits without renewing authority.
+legacy edits even when selected, subject to [V1.2 selected graph
+protection](rich-scenes.md#selected-graph-protection). Refuse stale edits without renewing authority.
 Use that same verified snapshot to warn about changes to a selected show.
 For creation and editing, sign each offered single Scene and its stored
 placements, Widgets, photo selections and Sources for this login. Recheck
@@ -145,7 +146,8 @@ bind the stored name and canonical baseline from one snapshot to a dedicated
 login-bound proof. Authenticated CSRF POST rechecks owner, target, resolved
 selection and proof under the SQLite writer. Reject selected or changed
 targets and pre-restore authority. Report success only after commit.
-These operations require no live media checks or runtime IPC beyond local
+Except for [rich activation checks](rich-scenes.md#draft-and-activation-limits),
+these operations require no live media checks or runtime IPC beyond local
 visit authorization and ordering (#239).
 
 Issue #103 adds authenticated **Schedule** with weekly enablement/windows,
@@ -213,7 +215,9 @@ candidates, returning up to 32 child folders
 or two JPEG samples at most 320 pixels per side. Use #23 suffix classification,
 pinned regular file size/mtime checks and EXIF orientation. Restrict decoding
 to JPEG, PNG, WebP, AVIF, GIF and BMP up to 64 MiB and 48 megapixels. Deliver only re-encoded samples inline in the
-no-store admin response, with Fit/Fill in a representative 16:9 viewport.
+no-store admin response. Use Fit/Fill in a representative 16:9 viewport
+for guided setup. [Rich preview](../ui-design.md#preview-and-delivery)
+uses the uncropped sample and verified dimensions within the same bounds.
 Distinguish invalid scope, unavailable storage, empty, unsupported, exceeded
 bounds and runtime failure. Whole folders and exact picks share image-open
 error handling. An I/O failure means unavailable storage and a timeout stays
@@ -500,10 +504,14 @@ panel power enabled, RuntimeHost owns a separate sibling socket at
 directory lock, cleanup, permissions and peer checks. Web also requires the
 peer UID to match the non-root runtime directory owner. Keep panel v3 unchanged.
 
-One Linux seqpacket connection takes only the ASCII packet `playback/1`.
+One Linux seqpacket connection takes only the ASCII packet `playback/2`.
 The reply repeats that prefix followed by monotonic nanoseconds, a fixed code
 and, only for `playing` or `paused`, the 64 lowercase hex characters of the
-Sequence instance. Fields use single spaces. Other codes are `idle`, `sleep`,
+Sequence instance. For a trusted rich Scene append the membership ID in
+lowercase hex without leading zeros and one to four ASCII letters in paint
+order. A–Y encode the ordered product of image, portrait pair, strip, text,
+video with ready, partial, unavailable, truncated, covered. Reject other
+versions. Fields use single spaces. Other codes are `idle`, `sleep`,
 `setup`, `loading`, `waiting`, `saver`, `paused_saver` and `unavailable`.
 Allow at most 128 bytes and 100 ms per socket operation, without retries.
 Reject invalid data. No names, media, paths, input authority or commands cross

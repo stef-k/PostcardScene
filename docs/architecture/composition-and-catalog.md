@@ -108,8 +108,10 @@ Migration `0015_photo_picks` defaults existing and new Widgets to
 The Widget supplies Source identity. Catalog deletion has no effect on picks.
 An empty explicit set selects nothing.
 
-Allow up to 768 unique canonical direct-child image names, each at most
-255 UTF-8 bytes. Preserve case and Unicode. Exclude CR and LF because browser
+Allow up to 768 unique canonical image paths. Quick photo groups use
+direct children. Rich still Widgets may also pick Source-relative paths
+up to 16 directories deep when the Source includes subfolders. Bound each
+component to 255 UTF-8 bytes. Preserve case and Unicode. Exclude CR and LF because browser
 forms normalize line breaks. Reject Source kind, path or recursion changes
 while referenced by an explicit Widget. Reject reassigning that Widget or
 converting it to another media type. Name and enable changes retain picks.
@@ -288,7 +290,10 @@ Review the encoding version before changing these configuration tables.
 Both Show on frame and Advanced Settings bind the reviewed configuration
 and selection to the login and action. Recheck under the writer. Advanced
 retains disabled and non-guided options and binds deliberate Idle to the
-current selection identity. Only guided Show requires live media checks.
+current selection identity. Only guided Show requires live media checks
+in V0. For V1.2 enforce [selected graph protection](rich-scenes.md#selected-graph-protection)
+on every dependency write and use the same live checks for rich activation
+through Advanced as through Show.
 
 Compare again under the writer for targeted Save
 and both saved Delete paths using their respective reviewed baselines.
@@ -428,7 +433,8 @@ Duration is `None` (no fixed Scene dwell) or an integer 1–86400; booleans are
 rejected. Runtime/content completion, timers, Sequence overrides (#20), and
 operating hours (#9) remain separate concerns.
 
-The persisted layout vocabulary and canonical region positions are:
+For explicitly authored V1.2 content apply the [rich placement contract](rich-scenes.md#composition).
+The V0 layout vocabulary and canonical region positions are:
 
 | Layout | Regions in position order (starting at 0) |
 | --- | --- |
@@ -457,7 +463,7 @@ Deleting a Scene cascades only to its owned placements; replacement never delete
 Widgets or Sources. Disabling either object preserves the other's state and all
 references. Sequence memberships restrict Scene deletion as defined below.
 
-No generic Scene JSON, coordinates, nested layouts, rendering, selected MediaItem
+V0 persists no generic Scene JSON, coordinates, nested layouts, rendering, selected MediaItem
 IDs, or speculative panel-safety fields are persisted. #8/#10 must establish an
 exact semantic need before adding safety state; never infer it from name/layout.
 

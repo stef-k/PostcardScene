@@ -2,8 +2,8 @@
 
 [User guide](index.md) · [Administration and troubleshooting](operations.md)
 
-Use **Presentations** for a photo show. Use [Advanced](#mix-photos-video-and-web-pages)
-for portrait pairs, videos or websites. Already playing? Jump to
+Open **Presentations** to create a photo show or [arrange a rich show](#arrange-a-rich-show).
+[Advanced](#mix-photos-video-and-web-pages) also supports existing single Scenes. Already playing? Jump to
 [on-screen controls](#local-playback-controls) or [change the active show](#select-active-playback-and-fallback-dwell).
 
 ## Prepare a photo presentation
@@ -13,7 +13,7 @@ If there are no approved folders, ask the installer to
 [allow your media folder](sources.md#before-adding-a-filesystem-source)
 and [enable playback](operations/installation.md#enable-the-frame).
 
-For example, to show a holiday album, choose **Create your first presentation**,
+For example, to show a holiday album, choose **Create photo show**,
 choose **Browse folders** and open your holiday folder under **Local**. Choose **Add folder**,
 name it **Summer**, set 10 seconds per photo and choose **Fit**.
 Choose **Preview photos**, then **Save inactive**. Open **Review**, check
@@ -122,6 +122,54 @@ A confirmed inactive save removes the draft without switching the frame.
 A confirmed draft deletion leaves saved presentations and originals alone.
 If the result is unknown or a draft is unavailable, check **Drafts** and
 **Saved** before trying again. A missing draft cannot tell you which happened.
+
+## Arrange a rich show
+
+Choose **Presentations → Create rich show**. For a photo with a caption,
+preview **Background and panel**, then choose **Apply layout**.
+Select the bottom slot in **Layers**, choose **Photo**, then select a
+saved folder and **Cover**. Select the top slot, choose **Text panel**
+and enter the caption. **Add Source** saves a separate folder or website
+that remains available if you discard the draft.
+
+- Use **Choose photos** to pick individual files. If the Source includes
+  subfolders, open a folder and use **Up** to return. Your picks stay
+  selected as you browse. **Use whole folder** clears them after confirmation.
+- Use **Arrange** to drag a box or resize it by a corner. **Snap** helps
+  align nearby edges. For exact placement, enter X, Y, Width and Height
+  as percentages and choose **Apply**. **Cancel** restores the last box.
+  Select a hidden layer by name, then use **Forward** or **Backward**.
+- A Scene fits four layers, one video and up to four photos. A portrait
+  pair counts as two and a strip as three. A strip spreads its available
+  photos across the longer side. **Contain** shows the entire picture
+  with black bars. **Cover** crops around the center.
+- Choose a preview target to check cropping, text and overlap. Video
+  samples play muted on request. Web pages always occupy a separate
+  full-screen Scene and stay offline during preview.
+- Add Scenes in playback order. **Override seconds** takes priority
+  over Scene seconds. A video ends the entire Scene when it finishes
+  or reaches that limit. With no playable video and no explicit limit,
+  Settings supplies the duration. Previous, Next and Pause affect the
+  whole Scene. Repeated photos and captions keep their static age.
+
+Choose **Review**, check the warnings and **Save inactive**. This creates
+a separate show. Wait for any new folders to finish scanning, check the
+current and proposed selections, then choose **Show on frame**. Sleep
+and local setup still take priority. Check **Overview** for the observed
+layers. If a file disappears, other layers can keep playing. Check the
+Source, refresh its catalog and wait for the next ordinary visit.
+
+Use **Edit a copy** to change a rich show. To bring over older work,
+choose **Review as rich copy** or **Use in new draft** in Scenes.
+Include or remove each previously skipped split. Replace or remove
+empty slots left by disabled or incompatible content. Originals remain
+unchanged. To change the selected show's folder, create a separate Source
+or select another show or Idle first. If you disable a selected rich show,
+switch away, enable it in Advanced and review it again in Presentations.
+
+Deleting an inactive show preserves its Scenes, Widgets and Sources.
+In **Advanced**, delete any unwanted Scenes first, then their Widgets.
+You can remove the Source once no Widget uses it. Original files stay in place.
 
 ## Mix photos, video and web pages
 
@@ -242,8 +290,7 @@ With neither set, images, pairs and pages use the default in Settings
 limit is reached, whichever comes first.
 
 Existing split Scenes remain intact and are
-listed as **Not executable in V0 — reserved for future composition**. There is no
-split editor or automatic conversion. Create a single Scene for V0 instead.
+listed as **Not executable in V0 — reserved for future composition**. They stay skipped until you explicitly include them in a new rich copy.
 
 ## Configure a Sequence
 

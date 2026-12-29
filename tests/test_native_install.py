@@ -545,6 +545,11 @@ def test_preserved_application_checks_only_detached_database_and_existing_key():
     )
 
 
+IDLE_BACKUP = (
+    b"ActiveState=inactive\nResult=success\nMainPID=0\nControlPID=0\nControlGroup=\n"
+)
+
+
 @pytest.mark.parametrize("failure", ["stop", "process", "restore"])
 def test_remove_failure_preserves_payload_and_uncertain_targets(monkeypatch, failure):
     events = []
@@ -566,8 +571,14 @@ def test_remove_failure_preserves_payload_and_uncertain_targets(monkeypatch, fai
     monkeypatch.setattr(
         Path, "unlink", lambda *a: pytest.fail("deleted uncertain authority")
     )
+
+    def run(args, **kw):
+        if args[1] == "show":
+            return IDLE_BACKUP
+        step(args[1])
+
     with pytest.raises(host.InstallError):
-        host.remove_managed("0.1.0.dev0", b"", None, lambda args: step(args[1]))
+        host.remove_managed("0.1.0.dev0", b"", None, run)
     assert events[-1] == failure
     assert all(name in {"stop", "disable", "process", "restore"} for name in events)
 

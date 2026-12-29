@@ -2,11 +2,12 @@
 
 import configparser
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
 from test_install_preflight import FixtureHost, pf
-from test_native_install import ROOT, host, installer, services
+from test_native_install import IDLE_BACKUP, ROOT, host, installer, services
 from test_native_install import bundle as bundle
 
 
@@ -103,6 +104,92 @@ def test_exact_auxiliary_authority_allows_inactive_oneshot(damage):
         host.require_auxiliary_installed(preflight)
 
 
+RUNNING_BACKUP = b"ActiveState=activating\nMainPID=42\nInvocationID=abcdef0123456789abcdef0123456789\nResult=success\n"
+
+
+def terminated_backup(**changes):
+    values = dict(
+        ActiveState="failed",
+        Result="signal",
+        MainPID=0,
+        ControlPID=0,
+        ControlGroup="",
+        ExecMainPID=42,
+        InvocationID="abcdef0123456789abcdef0123456789",
+        ExecMainCode=2,
+        ExecMainStatus=15,
+        ExecMainExitTimestampMonotonic=time.monotonic_ns() // 1000,
+    )
+    values.update(changes)
+    return "\n".join(f"{key}={value}" for key, value in values.items()).encode()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"ExecMainExitTimestampMonotonic": 1},
+        {"InvocationID": "b" * 32},
+        {"Result": "exit-code", "ExecMainCode": 1},
+        {"ExecMainStatus": 9},
+        {"ControlGroup": "/worker"},
+        {"MainPID": 42},
+        {"ControlPID": 43},
+    ],
+)
+def test_unproven_or_incomplete_stop_preserves_failure(change):
+    stopped = False
+
+    def run(args, **kw):
+        nonlocal stopped
+        if args[1] == "show":
+            return terminated_backup(**change) if stopped else RUNNING_BACKUP
+        assert args[1] != "reset-failed" and args[-1] != "ResetFailed"
+        if args[1:] == ("stop", host.AUXILIARY_UNITS[0]):
+            stopped = True
+
+    with pytest.raises(services.InstallError, match="auxiliary_stop_failed"):
+        services.stop_auxiliary(run)
+    assert stopped
+
+
+RESET_INTERRUPTED = (
+    "/usr/bin/busctl",
+    "call",
+    "org.freedesktop.systemd1",
+    "/org/freedesktop/systemd1/unit/abcdef0123456789abcdef0123456789",
+    "org.freedesktop.systemd1.Unit",
+    "ResetFailed",
+)
+
+
+def test_replacement_fails_between_stop_observation_and_reset():
+    state = RUNNING_BACKUP
+    replacement = terminated_backup(
+        InvocationID="b" * 32,
+        ExecMainPID=55,
+        Result="exit-code",
+        ExecMainCode=1,
+        ExecMainStatus=23,
+    )
+
+    def run(args, **kw):
+        nonlocal state
+        if args[1] == "show":
+            return state
+        if args[1:] == ("stop", host.AUXILIARY_UNITS[0]):
+            state = terminated_backup()
+        elif args[1] == "reset-failed" or args[-1] == "ResetFailed":
+            # B has replaced A by the time the manager dispatches this call.
+            state = replacement
+            if args == RESET_INTERRUPTED:
+                raise services.InstallError("command_failed")
+            state = IDLE_BACKUP
+
+    with pytest.raises(services.InstallError, match="auxiliary_stop_failed"):
+        services.stop_auxiliary(run)
+    assert state == replacement
+
+
 @pytest.mark.parametrize("reinstall", [False, True])
 @pytest.mark.parametrize(
     "failure", ["timer_enabled", "timer_started", "later_activation", None]
@@ -162,8 +249,20 @@ def test_install_recovery_retires_auxiliary_work(
     timer = host.AUXILIARY_UNITS[1]
     fired = False
 
-    def run(args):
-        nonlocal fired
+    interrupted = False
+
+    def run(args, **kw):
+        nonlocal fired, interrupted
+        if args[1] == "show":
+            if host.AUXILIARY_UNITS[0] in active:
+                return RUNNING_BACKUP
+            if interrupted:
+                return terminated_backup()
+            return IDLE_BACKUP
+        if args[1:] == ("stop", host.AUXILIARY_UNITS[0]):
+            interrupted = True
+        if args == RESET_INTERRUPTED:
+            interrupted = False
         action = args[1]
         units = args[2:]
         events.append((action, units))
@@ -197,7 +296,7 @@ def test_install_recovery_retires_auxiliary_work(
         with pytest.raises(installer.InstallError):
             operation.install()
         operation.recover()
-        assert not active and not enabled
+        assert not active and not enabled and not interrupted
         stop_timer = events.index(("stop", (timer,)))
         stop_services = events.index(("stop", host.SERVICES))
         assert stop_timer < stop_services
@@ -210,7 +309,9 @@ def test_install_recovery_retires_auxiliary_work(
 def test_auxiliary_recovery_attempts_all_actions_after_stop_failure():
     calls = []
 
-    def run(args):
+    def run(args, **kw):
+        if args[1] == "show":
+            raise services.InstallError("command_failed")
         calls.append(args[1:])
         if len(calls) == 1:
             raise OSError("failure")

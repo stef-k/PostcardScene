@@ -8,14 +8,32 @@ from pathlib import Path
 from time import monotonic_ns
 
 SOCKET_PATH = Path("/run/postcardscene/playback.sock")
-REQUEST = b"playback/1"
+REQUEST = b"playback/2"
 LIMIT = 128
 TIMEOUT = 0.1
 MAX_AGE_NS = 30_000_000_000
 _REPLY = re.compile(
-    rb"playback/1 ([1-9][0-9]{0,18}) "
-    rb"(?:(playing|paused) ([0-9a-f]{64})|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
+    rb"playback/2 ([1-9][0-9]{0,18}) "
+    rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([A-Y]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
 )
+
+
+# One bounded byte per position. Enumeration order belongs to playback/2.
+LAYERS = tuple(
+    (kind, state)
+    for kind in ("image", "portrait_image_pair", "photo_strip", "text_panel", "video")
+    for state in ("ready", "partial", "unavailable", "truncated", "covered")
+)
+
+
+def encode_layers(status):
+    key = status.membership_id
+    if not status.layers:
+        return ""
+    if not 1 <= len(status.layers) <= 4 or type(key) is not int or not 1 <= key < 2**63:
+        raise ValueError("Invalid observed occurrence.")
+    codes = "".join(chr(65 + LAYERS.index(entry)) for entry in status.layers)
+    return f" {key:x} {codes}"
 
 
 @dataclass(frozen=True)
@@ -23,6 +41,8 @@ class Observation:
     code: str
     instance: str | None = None
     age_ns: int | None = None
+    membership: int | None = None
+    layers: tuple = ()
 
     @property
     def remaining_ms(self):
@@ -48,10 +68,16 @@ def read_status():
     match = _REPLY.fullmatch(packet)
     if not match:
         return Observation("missing")
-    timestamp, media, instance, other = match.groups()
+    timestamp, media, instance, occurrence, codes, other = match.groups()
+    if occurrence and occurrence.startswith(b"0"):
+        return Observation("missing")
     age = monotonic_ns() - int(timestamp)
     if not 0 <= age < MAX_AGE_NS:
         return Observation("stale")
     return Observation(
-        (media or other).decode(), instance.decode() if instance else None, age
+        (media or other).decode(),
+        instance.decode() if instance else None,
+        age,
+        int(occurrence, 16) if occurrence else None,
+        tuple(LAYERS[c - 65] for c in codes or b""),
     )

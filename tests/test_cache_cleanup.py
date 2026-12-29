@@ -52,7 +52,7 @@ def put(path):
 
 def test_pressure_and_recheck(managed, monkeypatch, caplog):
     worker, browsers, root = managed
-    target = put(root / "trusted_image/Default/Cache/secret-url")
+    target = put(root / "trusted_image/SceneCanvas/Cache/secret-url")
     free = {"cache": 2 * health.GIB, "durable_state": -1, "runtime": 0}
 
     def inspect(kind, fd):

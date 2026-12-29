@@ -11,7 +11,7 @@ video { display: block; width: 100%; height: 100%; object-fit: contain; }
 body[data-prepared] video { opacity: 0; }
 """
 
-_SCRIPT = """
+VIDEO_CONTROLLER = """
 (() => {
     const video = document.querySelector('video');
     let frames = 0;
@@ -128,7 +128,10 @@ _SCRIPT = """
         video.load();
     }, {once: true});
     window.postcardVideo = command;
-    const readyToPublish = () => !retired && !wantsPlay && frames > 0
+"""
+_SCRIPT = (
+    VIDEO_CONTROLLER
+    + """    const readyToPublish = () => !retired && !wantsPlay && frames > 0
         && video.isConnected && video.paused && video.muted
         && !video.ended && !video.seeking && !video.error && video.readyState >= 2;
     /* PUBLICATION */
@@ -137,6 +140,7 @@ _SCRIPT = """
     video.src = 'media';
 })();
 """
+)
 
 
 def _hash(content):

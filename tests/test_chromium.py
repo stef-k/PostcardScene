@@ -342,6 +342,10 @@ def test_two_launch_specs_share_policy_and_isolate_authority(
             assert argv[: len(controller.spec.command)] == list(controller.spec.command)
             assert not any(arg.startswith("--disk-cache-") for arg in argv)
             assert "--ozone-platform=wayland" in argv
+            assert ("--incognito" in argv) == (controller is browser)
+            assert ("--profile-directory=SceneCanvas" in argv) == (
+                controller is browser
+            )
             assert "--remote-debugging-address=127.0.0.1" in argv
             assert "--remote-debugging-port=0" in argv
             assert f"--user-data-dir={controller._profile.path}" in argv
