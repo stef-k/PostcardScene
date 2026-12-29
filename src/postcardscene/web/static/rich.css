@@ -26,12 +26,18 @@
   background: var(--bs-primary);
   color: white;
 }
-#scroll {
+#previewHeader {
+  display: flow-root;
+}
+#scroll.large {
   overflow: auto;
-  max-height: 70vh;
+  max-height: 70dvh;
+}
+#scroll {
   background: var(--bs-tertiary-bg);
 }
 #view {
+  aspect-ratio: var(--ratio);
   position: relative;
   background: black;
   isolation: isolate;
@@ -39,7 +45,14 @@
 /* A stale canvas scale must not toggle scrollbars during ResizeObserver redraw.
    Arrange mode needs overflow for the handles beyond the edges. */
 #scroll:not(.large) #view {
+  /* Reserve the toolbar, selection readout and Arrange controls. */
+  width: min(
+    100%,
+    max(8rem, 100dvh - var(--header, 7rem) - 10rem) * var(--ratio)
+  );
+  margin-inline: auto;
   overflow: clip;
+  overflow-clip-margin: 4px;
 }
 #canvas .empty-slot {
   display: grid;
@@ -70,12 +83,12 @@
   min-height: 0;
   padding: 0;
   outline: 1px dashed white;
-  outline-offset: -1px;
+  outline-offset: 0;
 }
 #boxes .selected {
   outline: 3px solid #35e0ff;
-  outline-offset: -3px;
-  box-shadow: inset 0 0 0 4px black;
+  /* Keep the selection off the ink even in a scaled minimum panel. */
+  box-shadow: 0 0 0 4px black;
 }
 #boxes .handle {
   position: absolute;
@@ -111,4 +124,31 @@
 }
 #editor section {
   scroll-margin-top: 1rem;
+}
+
+#bounds {
+  margin-bottom: 0;
+}
+#samples,
+#bounds,
+#confirmSave {
+  overflow-wrap: anywhere;
+}
+#inspector label {
+  display: grid;
+  gap: 0.25rem;
+}
+#inspector textarea {
+  width: 100%;
+}
+@media (min-width: 768px) {
+  #inspector {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 2rem);
+  }
+  #properties {
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
 }

@@ -101,6 +101,9 @@ orientation rules. Never expand missing picks to a folder.
   reject remaining controls except LF. Use text nodes, preserve line
   breaks and wrap long tokens. White on black with integer panel opacity
   80–100 percent, default 85. Inset 5% of the shorter region dimension.
+  Measure line boxes before preview scaling. Allow glyph ink into the
+  inset and clip only at the placement boundary. Review samples each
+  literal at the selected target, independently of live playback.
   Start at 4% of viewport short side, shrink in whole CSS pixels to
   fit down to 2% (round both up, minimum 1 px), line height 1.25.
   If still too long, ellipsize at the last fitting grapheme and flag

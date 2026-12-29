@@ -36,6 +36,11 @@ for published builds.
 
 ### Fixed
 
+- See the whole frame while editing a rich Scene, including portrait
+  layouts. Text panels preserve leading accents and descenders. Review
+  shows which layers shorten text at the selected screen size and links
+  back to their fields.
+
 - Allow managed removal and installation recovery to finish when they
   interrupt a scheduled backup just as the hourly timer fires. If a new
   backup starts and fails during cleanup, its failure stays visible.

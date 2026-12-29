@@ -10,7 +10,29 @@ export function ask(question, action) {
   });
 }
 
-export function autosave(state, editor, notify, refresh, blocked) {
+// Sample every literal at the current target, including unvisited Scenes.
+// Never reuse results from a previous target, trial layout or edit.
+function textCheck(layer, target) {
+  const [width, height] = target.split("×").map(Number);
+  const [, , w, h] = SceneLayout.map(layer.box, width, height);
+  const panel = document.createElement("div");
+  panel.style.visibility = "hidden";
+  panel.style.position = "fixed";
+  document.body.append(panel);
+  try {
+    return SceneLayout.text(
+      panel,
+      layer.widget.configuration.body.trim(),
+      w,
+      h,
+      Math.min(width, height),
+    );
+  } finally {
+    panel.remove();
+  }
+}
+
+export function autosave(state, editor, notify, refresh, openScene, blocked) {
   const el = (id) => document.getElementById(id);
   let timer,
     writing,
@@ -121,8 +143,7 @@ export function autosave(state, editor, notify, refresh, blocked) {
   editor.addEventListener("focusout", (e) => {
     if (e.target.matches("input,textarea") && dirty) flush();
   });
-  const $ = el,
-    show = state.show;
+  const $ = el;
   let proof;
   $("review").onclick = async () => {
     if (!(await flush())) return;
@@ -130,50 +151,7 @@ export function autosave(state, editor, notify, refresh, blocked) {
     const data = await request("review");
     if (reviewed !== version) return;
     proof = data.proof;
-    $("confirmSave").hidden = false;
-    $("confirmSave").querySelector("p").textContent =
-      (state.original ? "Copy of " + state.original.join(" ") + " · " : "") +
-      "Save " +
-      show.name +
-      " as a new inactive show with " +
-      show.scenes.length +
-      " Scenes? " +
-      data.pending +
-      " catalogs pending. Missing or offline media may be omitted.";
-    const list = $("confirmSave").querySelector("ol");
-    list.replaceChildren();
-    show.scenes.forEach(({ scene }, i) => {
-      const row = document.createElement("li");
-      const jump = document.createElement("button");
-      jump.className = "btn btn-theme";
-      jump.textContent = scene.name;
-      jump.onclick = () => {
-        $("scenes").children[i].click();
-        $("preview").scrollIntoView();
-      };
-      row.append(
-        jump,
-        " · " +
-          (scene.override || scene.seconds || "Inherited") +
-          " · " +
-          scene.transition,
-      );
-      scene.layers.forEach(({ widget, opacity, fit }, j) => {
-        const entry = document.createElement("div");
-        entry.textContent = [
-          widget.name,
-          widget.kind,
-          fit,
-          opacity + "%",
-          data.summaries[i][j],
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        row.append(entry);
-      });
-      list.append(row);
-    });
-    $("save").focus();
+    showReview(state, data, openScene);
   };
   for (const [id, action] of [
     ["save", "save"],
@@ -200,7 +178,79 @@ export function autosave(state, editor, notify, refresh, blocked) {
     changed,
     flush,
     go,
-
     pending: () => dirty,
   };
+}
+
+function showReview(state, data, openScene) {
+  const $ = (id) => document.getElementById(id);
+  const show = state.show;
+  const target = $("target").value;
+  let checkedText = false;
+  $("confirmSave").querySelector("p").textContent =
+    (state.original ? "Copy of " + state.original.join(" ") + " · " : "") +
+    "Save " +
+    show.name +
+    " as a new inactive show with " +
+    show.scenes.length +
+    (show.scenes.length === 1 ? " Scene? " : " Scenes? ") +
+    data.pending +
+    " catalogs pending. Missing or offline media may be omitted.";
+  const list = $("confirmSave").querySelector("ol");
+  list.replaceChildren();
+  show.scenes.forEach(({ scene }, i) => {
+    const row = document.createElement("li");
+    const jump = document.createElement("button");
+    jump.className = "btn btn-theme";
+    jump.textContent = scene.name;
+    jump.onclick = () => {
+      openScene(i);
+      $("preview").scrollIntoView();
+    };
+    row.append(
+      jump,
+      " · " +
+        (scene.override || scene.seconds || "Inherited") +
+        " · " +
+        scene.transition,
+    );
+    scene.layers.forEach((layer, j) => {
+      const { widget, opacity, fit } = layer;
+      const entry = document.createElement("div");
+      entry.textContent = [
+        widget.name,
+        widget.kind,
+        fit,
+        opacity + "%",
+        data.summaries[i][j],
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      if (widget.kind === "text_panel") {
+        checkedText = true;
+        const result = textCheck(layer, target);
+        const edit = document.createElement("button");
+        edit.className = "btn btn-theme";
+        edit.textContent = "Edit layer " + (j + 1);
+        edit.onclick = () => {
+          openScene(i, j);
+          $("body").focus();
+        };
+        const status = document.createElement("strong");
+        status.textContent =
+          target + " sample · " + (result === "ready" ? "fits" : result);
+        if (result !== "ready") status.className = "text-warning-emphasis";
+        entry.append(document.createElement("br"), status, " ", edit);
+      }
+      row.append(entry);
+    });
+    list.append(row);
+  });
+  if (checkedText)
+    $("confirmSave")
+      .querySelector("p")
+      .append(" Other screen sizes and live playback are unchecked.");
+  $("confirmSave").hidden = false;
+  $("confirmSave").focus();
+  $("confirmSave").scrollIntoView();
 }

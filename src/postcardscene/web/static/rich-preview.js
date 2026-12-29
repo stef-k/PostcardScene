@@ -1,8 +1,13 @@
 const $ = (id) => document.getElementById(id);
+// A wrapping toolbar can change height even when the frame stays width-bound.
+new ResizeObserver(([header]) => {
+  $("preview").style.setProperty("--header", header.contentRect.height + "px");
+}).observe($("previewHeader"));
+
 export function preview(layers, trial, samples, video, pos) {
   const [width, height] = $("target").value.split("×").map(Number);
   const root = $("canvas");
-  $("view").style.aspectRatio = width + "/" + height;
+  $("view").style.setProperty("--ratio", width / height);
   Object.assign(root.style, {
     width: width + "px",
     height: height + "px",
