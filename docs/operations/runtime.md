@@ -63,7 +63,8 @@ if status remains unavailable after startup.
 
 ## Weekly schedule and temporary overrides
 
-Open **Schedule** after logging in. The page shows the saved configuration's
+Open **Schedule** after logging in. On narrow screens, expand **Menu** or
+the current section beside **Presentations**. The page shows the saved configuration’s
 current Active/Sleep decision at page load, evaluated in the application timezone.
 Change that single IANA timezone in **Settings**; Schedule has no separate zone.
 Check **Overview** for playback and **Display** for power status.

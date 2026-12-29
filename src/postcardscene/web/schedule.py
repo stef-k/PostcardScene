@@ -65,7 +65,7 @@ class WindowForm(Form):
         ],
     )
     end = StringField(
-        "End (HH:MM; 00:00 = end of day)",
+        "End (HH:MM)",
         validators=[
             Regexp(
                 TIME_PATTERN,

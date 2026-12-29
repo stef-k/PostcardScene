@@ -93,6 +93,8 @@ a:hover {
   .navbar > .control-links {
     width: 100%;
     gap: 0 .5rem;
+    container-type: inline-size;
+    align-items: flex-start;
   }
 
   #secondary {
@@ -100,11 +102,14 @@ a:hover {
     text-align: end;
   }
 
-  #secondary .control-links {
+  /* Expand under the whole row without displacing the menu trigger. */
+  #secondary > .control-links {
+    width: 100cqi;
+    margin-left: calc(100% - 100cqi);
     text-align: start;
   }
 
-  .control-links details[open] {
+  #secondary details[open] {
     flex-basis: 100%;
   }
 }
@@ -427,7 +432,11 @@ body:has(#inspection[open]) {
 }
 
 .configuration .form-label {
-  margin-bottom: .25rem;
+  margin-bottom: .5rem;
+}
+
+.configuration :is(.form-text, [role="alert"]:not(:empty)) {
+  margin-top: .5rem;
 }
 
 .configuration :is(.card, h2, [tabindex]) {

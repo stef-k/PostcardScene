@@ -20,6 +20,9 @@ for published builds.
 
 ### Changed
 
+- On small screens, open **Menu** or the current section beside **Presentations**.
+  Jump between tasks in Settings, Schedule, Display and Backup. After a
+  rejected change, focus moves to the first problem so you can correct it.
 - Start a photo draft with **Browse folders**, compare overlapping choices
   by scope and skip long photo lists to reach video previews. Find other
   arrangements from **Saved** with a direct link to **Advanced → Sequences**.
