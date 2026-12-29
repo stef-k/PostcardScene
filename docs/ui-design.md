@@ -564,6 +564,8 @@ losing their place.
 
 ### Connection management
 
+For Weather use the proposed [Source and Widget journey](architecture/weather.md#authoring-journey).
+
 Follow the [V1.3 contract](architecture/connections.md) from Sources.
 Use #321's configuration template, compact navigation, task links and
 shared labeled fields. Keep the saved summary separate from draft feedback.
