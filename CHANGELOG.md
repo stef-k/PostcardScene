@@ -27,7 +27,8 @@ for published builds.
 ### Fixed
 
 - Allow managed removal and installation recovery to finish when they
-  interrupt a scheduled backup just as the hourly timer fires.
+  interrupt a scheduled backup just as the hourly timer fires. If a new
+  backup starts and fails during cleanup, its failure stays visible.
 
 - Prevent rich Scenes from ending after a few seconds when Chrome has
   accumulated a long playback history.

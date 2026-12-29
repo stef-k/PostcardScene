@@ -1,6 +1,7 @@
 """Exact managed systemd authority and retirement primitives; authenticated by install.py."""
 
 import os
+import re
 import signal
 import subprocess
 import time
@@ -78,7 +79,7 @@ def _interrupted_by_stop(before, after, started):
         and pid.isdecimal()
         and int(pid) > 0
         and after.get("ExecMainPID") == pid
-        and bool(before.get("InvocationID"))
+        and re.fullmatch(r"[0-9a-f]{32}", before.get("InvocationID", "")) is not None
         and before["InvocationID"] == after.get("InvocationID")
         and after.get("ActiveState") == "failed"
         and after.get("Result") == "signal"
@@ -121,7 +122,19 @@ def stop_auxiliary(run):
             raise InstallError("auxiliary_stop_failed")
         after = _stopped_backup(run)
         if _interrupted_by_stop(before, after, started):
-            run(("/usr/bin/systemctl", "reset-failed", service))
+            # systemd resolves this path at dispatch. A replacement invalidates
+            # the old path, whereas a name-based reset would clear its failure.
+            run(
+                (
+                    "/usr/bin/busctl",
+                    "call",
+                    "org.freedesktop.systemd1",
+                    "/org/freedesktop/systemd1/unit/" + before["InvocationID"],
+                    "org.freedesktop.systemd1.Unit",
+                    "ResetFailed",
+                ),
+                timeout=10,
+            )
             after = _stopped_backup(run)
         if after.get("ActiveState") != "inactive" or after.get("Result") != "success":
             raise InstallError("auxiliary_stop_failed")

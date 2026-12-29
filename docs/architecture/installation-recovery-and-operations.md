@@ -898,7 +898,10 @@ oneshot active. Unknown PostcardScene units remain rejected. Removal retires the
 timer and oneshot before service-UID quiescence, removes auxiliary assets and retains
 archives, policy/history and private state. Failure recovery attempts timer stop,
 disable and oneshot stop before always-on service recovery, preserving uncertain
-assets for diagnosis. Removed-preserved requires absent/inactive auxiliary authority;
+assets for diagnosis. After verifying an intentional SIGTERM and worker retirement,
+the installer uses `busctl` to call `ResetFailed` on that invocation’s systemd
+object path. A stale path or failed call blocks cleanup without a unit-name retry.
+Removed-preserved requires absent/inactive auxiliary authority;
 compatible reinstall restores the timer without changing policy/history.
 
 ## Documentation and release evidence
