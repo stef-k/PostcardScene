@@ -120,6 +120,7 @@ def test_invalid_timezone_leaves_previous_value(app, client, timezone):
     )
     assert response.status_code == 200
     assert 'aria-invalid="true"' in response.text
+    assert "Saved timezone: <strong>Europe/Athens</strong>" in response.text
     assert "Enter an IANA timezone" in response.text
     assert get_timezone(database) == "Europe/Athens"
 

@@ -55,3 +55,24 @@ if (sample) {
     if (event.persisted) expire();
   });
 }
+
+const secondary = document.querySelector("#secondary");
+if (secondary) {
+  const desktop = matchMedia("(min-width: 1200px)");
+  const menu = secondary.querySelector("summary");
+  function adjustNavigation() {
+    // Keep an active keyboard target reachable when the viewport narrows.
+    secondary.open = desktop.matches || secondary.contains(document.activeElement);
+    menu.hidden = desktop.matches;
+  }
+  desktop.addEventListener("change", adjustNavigation);
+  adjustNavigation();
+}
+
+const invalid = document.querySelector(
+  '.configuration [aria-invalid="true"], .configuration [role="alert"][tabindex]',
+);
+if (invalid) {
+  invalid.focus({ preventScroll: true });
+  invalid.scrollIntoView({ block: "center", behavior: "instant" });
+}

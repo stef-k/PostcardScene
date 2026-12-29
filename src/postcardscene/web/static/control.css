@@ -89,15 +89,34 @@ a:hover {
   min-height: 2.75rem;
 }
 
-@media (max-width: 991.98px) {
-  .control-links details[open] {
+@media (max-width: 1199.98px) {
+  .navbar > .control-links {
+    width: 100%;
+    gap: 0 .5rem;
+    container-type: inline-size;
+    align-items: flex-start;
+  }
+
+  #secondary {
+    margin-left: auto;
+    text-align: end;
+  }
+
+  /* Expand under the whole row without displacing the menu trigger. */
+  #secondary > .control-links {
+    width: 100cqi;
+    margin-left: calc(100% - 100cqi);
+    text-align: start;
+  }
+
+  #secondary details[open] {
     flex-basis: 100%;
   }
 }
 
 /* Reserve a second navigation row without moving the disclosure on toggle. */
-@media (min-width: 992px) {
-  .control-header .navbar:has(details[open]) {
+@media (min-width: 1200px) {
+  .control-header .navbar:has(#secondary[open] details[open]) {
     margin-bottom: 3.25rem;
   }
 
@@ -390,4 +409,32 @@ body:has(#inspection[open]) {
   aspect-ratio: 16 / 9;
   max-height: 55vh;
   scroll-margin-top: 12rem;
+}
+
+.configuration {
+  overflow-wrap: anywhere;
+}
+
+.configuration h1 {
+  font-weight: 600;
+}
+
+.configuration .page-actions {
+  gap: 0 1rem;
+}
+
+.configuration .card + .card {
+  margin-top: 1.5rem;
+}
+
+.configuration h2 {
+  margin-bottom: 1rem;
+}
+
+.configuration :is(.form-text, [role="alert"]:not(:empty)) {
+  margin-top: .5rem;
+}
+
+.configuration :is(.card, h2, [tabindex]) {
+  scroll-margin-top: 1rem;
 }
