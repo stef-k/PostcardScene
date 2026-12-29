@@ -74,7 +74,9 @@ export function weatherForm(form, run) {
     };
   el("search").onclick = () => run("search");
   form.addEventListener("input", (e) => {
-    if (e.target === f.query) clear();
+    if (e.target === f.query || e.target === f.permission) clear();
+    if (e.target === f.choice || e.target === f.query)
+      el("choice-error").textContent = "";
     if ([f.primary, f.backup].includes(e.target)) reset();
     if (e.target !== f.review) f.review.checked = false;
     el("sample").textContent = "";
@@ -110,23 +112,23 @@ export function weatherForm(form, run) {
     if (b)
       result.message = [
         b.place,
-        b.supplier,
+        b.supplier === "pirate" ? "Pirate Weather" : "Open-Meteo",
         b.temperature + "°C",
         b.condition || "Conditions unknown",
         b.humidity == null ? "Humidity missing" : b.humidity + "%",
-        b.daily
-          ? Object.entries(b.daily)
-              .map(
-                ([date, d]) =>
-                  date +
-                  " · " +
-                  (d.range ? d.range.join(" to ") + "°C" : "No high/low") +
-                  " " +
-                  (d.condition || ""),
-              )
-              .join("\n")
-          : b.zone_mismatch
-            ? "Daily boundaries differ"
+        b.zone_mismatch
+          ? "Daily boundaries differ"
+          : b.daily
+            ? Object.entries(b.daily)
+                .map(
+                  ([date, d]) =>
+                    date +
+                    " · " +
+                    (d.range ? d.range.join(" to ") + "°C" : "No high/low") +
+                    " " +
+                    (d.condition || ""),
+                )
+                .join("\n")
             : "No forecast",
       ].join(" · ");
   };

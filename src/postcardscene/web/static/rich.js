@@ -132,6 +132,7 @@ function select(i) {
   if (trial || geometryTools.busy()) return;
   stop();
   pos = i;
+  weather.load(weatherKeys(layers()));
   $("properties").scrollTop = 0;
   render();
 }
@@ -462,6 +463,7 @@ $("source").onchange = async () => {
     return;
   }
   widget().source = $("source").value || null;
+  if (widget().kind === "weather") weather.clear();
   widget().picks = null;
   change();
 };

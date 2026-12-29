@@ -12,15 +12,19 @@ from postcardscene.connections import weather as w
 from postcardscene.connections.records import Fault, UtilityWeather
 
 
+def scope(owner, identity):
+    import hashlib
+    import json
+
+    return hashlib.sha256(
+        json.dumps([owner, identity["instance"], identity["revision"]]).encode()
+    ).hexdigest()
+
+
 def signer(owner, identity):
     return URLSafeTimedSerializer(
         current_app.secret_key,
-        salt="weather-v1:"
-        + owner
-        + ":"
-        + identity["instance"]
-        + ":"
-        + identity["revision"],
+        salt="weather-v1:" + scope(owner, identity),
     )
 
 
@@ -93,7 +97,10 @@ def command(op, old, owner, identity):
         except ValueError:
             raise Fault("query") from None
         return ipc.call(
-            "test", owner=owner, config=dict(operation=w.SEARCH, query=q), **identity
+            "test",
+            owner=scope(owner, identity),
+            config=dict(operation=w.SEARCH, query=q),
+            **identity,
         )
     if not raw.get("name", "").strip():
         raise Fault("name")
@@ -106,7 +113,11 @@ def command(op, old, owner, identity):
         if member != w.PIRATE:
             token = b""
         return ipc.call(
-            op, token, config=c | dict(operation=member), owner=owner, **identity
+            op,
+            token,
+            config=c | dict(operation=member),
+            owner=scope(owner, identity),
+            **identity,
         )
     if op != "save":
         raise Fault("configuration")
@@ -140,6 +151,7 @@ def utility(op, database):
             records.weather_source(db, source)
         from datetime import datetime
         from zoneinfo import ZoneInfo
+
         from postcardscene.settings import get_timezone
 
         data = ipc.call("status", instance=key[:64], revision=key[64:])
@@ -151,5 +163,13 @@ def utility(op, database):
     if raw.get("confirm") != "yes":
         raise Fault("review")
     with database.transaction(write=True) as db:
+        from flask_login import current_user
+
+        from postcardscene.accounts import Administrator
+
+        if not db.scalar(
+            select(Administrator.id).where(Administrator.session_id == current_user.id)
+        ):
+            raise Fault("expired")
         records.set_saver(db, raw["revision"], raw["binding"], raw["units"])
     return dict(location=url_for("display.index", _anchor="saver"))

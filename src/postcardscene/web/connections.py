@@ -219,11 +219,14 @@ def execute(op):
     if op in ("sample", "saver"):
         return weather.utility(op, database())
     identity = dict(instance=raw.get("instance", ""), revision=raw.get("revision", ""))
-    owner = authority() + raw.get("nonce", "")
+    form_owner = authority() + raw.get("nonce", "")
+    owner = form_owner
+    if raw.get("nonce"):
+        owner = weather.scope(form_owner, identity)
     if op in ("poll", "cancel"):
         reply = ipc.call(op, owner=owner, handle=raw["handle"])
         if "choices" in reply:
-            sign = weather.signer(owner, identity)
+            sign = weather.signer(form_owner, identity)
             for place in reply["choices"]:
                 place["choice"] = sign.dumps(place)
         return reply
@@ -242,7 +245,7 @@ def execute(op):
     if op == "remove" and old and raw.get("confirm") == old.name:
         return mutate(old, None)
     if raw.get("nonce"):
-        return weather.command(op, old, owner, identity)
+        return weather.command(op, old, form_owner, identity)
     if old and "providers" in old.config:
         raise Fault("configuration")
     if op not in ("save", "test"):

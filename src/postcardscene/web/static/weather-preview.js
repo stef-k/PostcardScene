@@ -14,6 +14,9 @@ export function snapshots(endpoint, csrf, draw) {
     entries.clear();
   }
   window.addEventListener("pagehide", clear);
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) location.reload();
+  });
   async function load(keys, force = false) {
     cancel();
     controller = new AbortController();
@@ -21,6 +24,7 @@ export function snapshots(endpoint, csrf, draw) {
     await Promise.all(
       [...new Set(keys)].filter(Boolean).map(async (key) => {
         if (!force && entries.has(key)) return;
+        entries.get(key)?.read?.(null);
         const e = { pending: true, message: "Checking saved data…" };
         entries.set(key, e);
         const start = performance.now();
@@ -103,8 +107,11 @@ export function reviewCard(entry, scene, j, target, cache) {
   const boxes = scene.layers.map((l) => SceneLayout.map(l.box, width, height));
   const content = document.createElement("div");
   entry.append(content);
+  let previous;
   return () => {
     const { value, message } = cache.get(widget);
+    if (message === previous) return;
+    previous = message;
     const l = { weather: value, configuration: widget.configuration };
     WeatherCard.paint(
       document.createElement("div"),

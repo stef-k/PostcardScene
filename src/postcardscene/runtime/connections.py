@@ -127,10 +127,15 @@ class Connections(PrivateListener):
         if not entry or entry.saved != saved:
             raise Fault("pending")
         try:
-            if "providers" not in saved.config:
+            if "providers" not in saved.config or (
+                getattr(entry, "weather", None)
+                and entry.weather["supplier"] == weather.PIRATE
+            ):
                 saved.secret()
         except Fault:
             entry.discard()
+            if isinstance(entry, WeatherEntry):
+                entry.complete(dict(reason="credential"), time.monotonic(), time.time())
             raise
         with self.database.transaction(nowait=True) as db:
             if current(db, saved.instance, saved.revision)[2] != saved:
@@ -289,15 +294,17 @@ class Connections(PrivateListener):
     def scan(self, now):
         try:
             with self.database.transaction(nowait=True) as db:
-                rows = {
-                    s.instance: snapshot(s, b)
-                    for s, b in db.execute(
-                        select(Source, Binding)
-                        .join(Binding)
-                        .where(Source.kind.in_(("project_issues", "weather")))
-                        .limit(32)
-                    )
-                }
+                rows = {}
+                for s, b in db.execute(
+                    select(Source, Binding)
+                    .join(Binding)
+                    .where(Source.kind.in_(("project_issues", "weather")))
+                    .limit(32)
+                ):
+                    try:
+                        rows[s.instance] = snapshot(s, b)
+                    except Fault:
+                        continue
         except DB_ERRORS:
             return
         for job in self.jobs.values():

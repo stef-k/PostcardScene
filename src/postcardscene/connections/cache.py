@@ -102,7 +102,10 @@ class Placement:
         self.expires = now + data["remaining"] if data else now
         value = None
         if data and self.expires > time.monotonic():
-            value = (data["state"], data["iid"])
+            if "weather" in data:
+                value = (data["state"], data["weather"], data["receipt"])
+            else:
+                value = (data["state"], data["iid"])
         if value != self.value and current() == self.generation:
             self.value = value
             reveal(value)

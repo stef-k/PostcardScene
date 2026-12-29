@@ -13,7 +13,8 @@
 <h2 class="h4">{{ saved.name }} · {{ 'Enabled' if saved.enabled else 'Disabled' }}</h2>
 <p>{{ place(saved.config.place) }} · {{ saved.config.minutes }} min · {% for k in order %}{{ names[k] }}{{ ' → ' if not loop.last }}{% endfor %}</p>
 {% if blocked %}<p>Review and save again before Search, Test or Retry. Re-enter any key. Switch away and detach the saver first.</p>
-{% else %}<p id="health" class="connection-health" role="status">Checking saved settings…</p>{% endif %}
+{% else %}<p id="health" class="connection-health" role="status">Checking saved settings…</p>
+<p>Adapted forecasts · {{ credit('https://open-meteo.com/','Open-Meteo') }} · {{ credit('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0') }}{% if 'pirate' in order %} · {{ credit('https://pirateweather.net/','Pirate Weather') }} · {{ credit('https://docs.pirateweather.net/en/latest/DataSources/','Model sources') }}{% endif %} · Places by Open-Meteo / {{ credit('https://www.geonames.org/export/','GeoNames') }}</p>{% endif %}
 {% for widget,show,selected in links %}<p>Used by <a href="{{ url_for('widgets.index') }}">{{ widget }}</a>{% if show %} in <a href="{{ url_for('presentations.index') }}">{{ show }}</a>{% endif %}{{ ' · Selected' if selected }}</p>{% endfor %}
 {% if used %}<p>Used by <a href="{{ url_for('display.index',_anchor='saver') }}">Utility screensaver</a>.</p>{% endif %}
 <p>Only rename while selected. Detach all uses before removing. Drafts may need repair.</p>

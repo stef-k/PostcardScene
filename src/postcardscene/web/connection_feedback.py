@@ -82,6 +82,15 @@ def summary(data, zone):
                     if b.get("zone_mismatch")
                     else " · No forecast"
                 )
+            else:
+                from zoneinfo import ZoneInfo
+
+                today = datetime.now(ZoneInfo(b["zone"])).date().isoformat()
+                day = b["daily"].get(today, {})
+                if not day.get("range"):
+                    value += " · No high/low"
+                if not day.get("condition"):
+                    value += " · No daily condition"
         for k, m in data["members"].items():
             due = stamp(m["next"]) if m["next"] else "Retry or repair"
             value += f"\n{NAMES[k]} · {MESSAGES[m['reason']]} Eligible {due}"

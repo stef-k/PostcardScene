@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from math import inf
 
 from .cache import TRANSIENT, Entry
+from .records import Fault
 from .weather import PIRATE
 
 
@@ -68,6 +69,8 @@ class WeatherEntry(Entry):
         self.weather = None
 
     def retry(self, now):
+        if self.reason in ("configuration", "credential", "approval", "review"):
+            raise Fault(self.reason)
         if self.tried:
             return
         super().retry(now)
@@ -134,6 +137,9 @@ class WeatherEntry(Entry):
             due = utc + max(0, self.eligible(name, now) - now)
             return due if due < 253402214400 else None
 
+        next_at = max(self.due, min(self.eligible(k, now) for k in self.members))
+        due = utc + max(0, next_at - now)
+        data["next"] = due if due < 253402214400 else None
         return data | dict(
             weather=self.weather,
             receipt=self.observed,

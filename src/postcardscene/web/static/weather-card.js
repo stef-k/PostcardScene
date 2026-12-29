@@ -87,7 +87,8 @@ const WeatherCard = (() => {
           "Forecast · " +
           supplier +
           " · adapted",
-      location: !b.sample && "Place · open-meteo.com / geonames.org/export/",
+      location:
+        !b.sample && "Place · open-meteo.com / GeoNames · geonames.org/export/",
     };
   }
   function planner(ctx, w, h, short, above) {
@@ -187,6 +188,7 @@ const WeatherCard = (() => {
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
+    if (!ctx) return "unavailable";
     const fit = planner(
       ctx,
       w,

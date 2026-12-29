@@ -5,7 +5,14 @@ const group = document.getElementById("group"),
   status = document.getElementById("saver-status");
 const [clock, date, panel] = group.children;
 const cache = snapshots(form.action, f.csrf_token.value, draw);
-const wrapper = group.parentElement;
+const frame = group.parentElement;
+const wrapper = frame.parentElement;
+Object.assign(frame.style, {
+  width: "1920px",
+  height: "1080px",
+  position: "absolute",
+  transformOrigin: "top left",
+});
 Object.assign(wrapper.style, { aspectRatio: "16/9" });
 Object.assign(group.style, {
   position: "absolute",
@@ -17,7 +24,7 @@ Object.assign(group.style, {
 });
 clock.style.fontSize = "43px";
 function resize() {
-  group.style.scale = wrapper.clientWidth / 1920;
+  frame.style.scale = wrapper.clientWidth / 1920;
 }
 new ResizeObserver(resize).observe(wrapper);
 group.animate(
@@ -63,7 +70,11 @@ function refresh() {
   draw();
 }
 refresh();
-f.binding.onchange = f.units.onchange = refresh;
+f.binding.onchange = () => {
+  cache.clear();
+  refresh();
+};
+f.units.onchange = refresh;
 form.onsubmit = async (e) => {
   e.preventDefault();
   try {
@@ -73,8 +84,10 @@ form.onsubmit = async (e) => {
       redirect: "error",
     });
     const result = await reply.json();
-    if (result.location) location.assign(result.location);
-    else status.textContent = result.message;
+    if (result.location) {
+      location.hash = "saver";
+      location.reload();
+    } else status.textContent = result.message;
   } catch {
     status.textContent = "Save uncertain. Reload and verify settings.";
   }

@@ -36,7 +36,9 @@ export function preview(layers, trial, samples, video, pos, weather) {
       configuration: l.widget?.configuration,
       reason:
         l.widget?.kind === "weather"
-          ? weather.get(l.widget).message
+          ? weather.get(l.widget).message +
+            " · °" +
+            l.widget.configuration.units
           : samples[i]?.reason,
       node: document.createElement("div"),
       cells,

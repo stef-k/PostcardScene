@@ -135,7 +135,8 @@ def validate(c, grants):
 
 def snapshot(source, b):
     if (
-        source.kind != ("weather" if "providers" in source.configuration else KIND)
+        not isinstance(source.configuration, dict)
+        or source.kind != ("weather" if "providers" in source.configuration else KIND)
         or b is None
     ):
         raise Fault("configuration")
@@ -299,3 +300,4 @@ def set_saver(session, revision, key, units):
         setting.source_id = None
     setting.revision = secrets.token_hex(16)
     setting.units = units
+    session.flush()

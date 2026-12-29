@@ -9,7 +9,7 @@
 {% for s in saver.options %}<option value="{{ s.key }}" {% if s.id==saver.source %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
 <label>Units<select class="form-select" name="units"><option value="C">°C</option><option value="F" {% if saver.units=='F' %}selected{% endif %}>°F</option></select></label>
 <p class="mt-2">Preview · 1920 × 1080</p>
-<div id="motion" class="bg-black position-relative overflow-hidden"><div id="group"><strong></strong><div></div><div></div></div></div>
+<div id="motion" class="bg-black position-relative overflow-hidden"><div><div id="group"><strong></strong><div></div><div></div></div></div></div>
 <p role="status" id="saver-status"></p>
 <label><input required name="confirm" type="checkbox" value="yes"> Confirm screensaver change</label>
 <button class="btn btn-primary" type="submit">Save screensaver</button>
