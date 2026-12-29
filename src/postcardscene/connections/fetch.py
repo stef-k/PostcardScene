@@ -1,0 +1,90 @@
+"""Single-use helper. No session, ambient credentials or shared pool."""
+import json
+import logging
+import socket
+import sys
+import time
+from contextlib import closing
+from ipaddress import ip_address
+
+import dns.exception
+import requests
+import urllib3
+
+from .destination import Refused, destination, origin
+from .response import Oversize, result
+
+CA = "/etc/ssl/certs/ca-certificates.crt"
+
+
+class Pinned(requests.adapters.HTTPAdapter):
+    def __init__(self, address):
+        super().__init__()
+
+        class Connection(urllib3.connection.HTTPSConnection):
+            def _new_conn(self):
+                family = socket.AF_INET if address.version == 4 else socket.AF_INET6
+                sock = socket.socket(family, socket.SOCK_STREAM)
+                try:
+                    sock.settimeout(self.timeout)
+                    sock.connect((str(address), self.port))
+                    if ip_address(sock.getpeername()[0]) != address:
+                        raise Refused
+                    return sock
+                except BaseException:
+                    sock.close()
+                    raise
+
+        self.connection = Connection
+
+    def get_connection_with_tls_context(self, *args, **kwargs):
+        pool = super().get_connection_with_tls_context(*args, **kwargs)
+        pool.ConnectionCls = self.connection
+        return pool
+
+
+def fetch(config, approved, token, deadline):
+    try:
+        target = origin(config["origin"])
+        address = destination(target, approved)
+        path = f"/api/v4/projects/{config['project']}/issues?state=opened&order_by=created_at&sort=desc&per_page=1"
+        headers = {
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+            "Connection": "close",
+        }
+        if token:
+            headers["PRIVATE-TOKEN"] = token
+        request = requests.Request("GET", target.url + path, headers=headers).prepare()
+        timeout = min(3, deadline - time.monotonic())
+        if timeout <= 0:
+            return dict(reason="timeout")
+        with (
+            closing(Pinned(address)) as adapter,
+            adapter.send(request, stream=True, verify=CA, timeout=timeout) as response,
+        ):
+            return result(response)
+    except Refused:
+        reason = "destination"
+    except dns.exception.Timeout:
+        reason = "timeout"
+    except dns.exception.DNSException:
+        reason = "dns"
+    except requests.exceptions.SSLError:
+        reason = "tls"
+    except (TimeoutError, requests.Timeout, urllib3.exceptions.TimeoutError):
+        reason = "timeout"
+    except Oversize:
+        reason = "size"
+    except (ValueError, urllib3.exceptions.ProtocolError):
+        reason = "invalid"
+    except Exception:
+        reason = "network"
+    return dict(reason=reason)
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    config, approved, deadline = json.loads(sys.stdin.buffer.readline(16384))
+    token = sys.stdin.buffer.read(513)
+    print(json.dumps(fetch(config, approved, token, deadline)))
