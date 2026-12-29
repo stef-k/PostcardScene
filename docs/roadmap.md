@@ -458,7 +458,7 @@ The approved #309 sequence puts #321 before #311 and #322 immediately after it.
 
 ### Weather
 
-See the [proposed V1.4 contract](architecture/weather.md) for provider limits, setup and acceptance.
+See the [proposed V1.4 contract](architecture/weather.md) for worldwide provider choice, ordered fallback, limits, setup and acceptance.
 
 The saver uses the same authorized cached Weather and presentation as the
 Widget. Omit missing or unusably stale data without affecting its offline

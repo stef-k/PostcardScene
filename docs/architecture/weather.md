@@ -213,6 +213,17 @@ records can be tested explicitly. Restore review blocks Search on that
 record, Test, Retry and reads until explicit confirmed Save. If selected,
 switch the show away and detach saver use first, then review and reselect.
 
+Reuse [V1.3 credential handling](connections.md#records-and-mutations)
+including protected POST, token bounds, one sealed envelope, private
+handoff and redaction. For Weather authenticate the canonical compact
+JSON array of instance, "weather", "public", "https://api.pirateweather.net:443",
+"forecast", latitude and longitude as fixed decimal strings, saved zone,
+ordered provider IDs and "apikey" (version 1 envelope). Keep only on
+identical binding, otherwise require re-entry. Removing Pirate clears
+the envelope atomically. Restore and key reset require review and key
+re-entry for affected Sources. Never open or forward a key for Search
+or Open-Meteo. Never put credentials in drafts or Test replies.
+
 - Reuse the 32-connection inventory, two saved slots and
   [runtime owner](connections.md#runtime-ownership). Extend `cache.Entry`
   and `Placement` with the typed value in place of the issue number.
@@ -221,24 +232,76 @@ switch the show away and detach saver use first, then review and reselect.
   immediately, then I after success. Fresh until I or a subsequent failure,
   stale until **exactly 3I** then discard. Age by monotonic receipt time.
   Display last success in application time and the next eligible attempt.
-- Apply [failure policy](connections.md#time-and-publication) including
-  transient parse failures, exponential backoff and manual Retry minimum.
-  HTTP 400 on forecast means rejected location/settings, clear immediately,
-  advise checking the place. Never infer invalid location from a timeout.
-  Hard failures suspend until repair or Retry. Honor 429/503 Retry-After
-  across Weather requests to that host including Test and new revisions.
-- Free limits per IP/application are 600/min, 5,000/h, 10,000/day and
-  300,000/month. Routine maximum here is 3,072/day. In runtime RAM admit
-  at most 60/min and 250/h combined Weather starts in rolling windows,
-  including Search, Test, retries and cancellations. Reserve the last
-  10/min and 50/h for saved work. Refuse interactive excess with wait time,
-  defer due work to eligibility without spinning or extending freshness.
-  No guarantee across restarts, shared addresses or installations.
 - Preserve final DB and awake epoch checks, cancellation and reaping.
   Sleep cancels attempts and closes admission, retains aging cache.
   Wake schedules overdue work once. Restart cold. Pause and setup alone
   allow refresh. Both restores retain settings and references but rotate
-  revisions and require review. No durable samples, new secrets or worker.
+  revisions and require review. No durable samples, additional key store or worker.
+
+### Ordered fallback
+
+1. Save one primary and zero to three distinct enabled backups in preference
+   order, restricted to qualified IDs. Default Open-Meteo alone. Reject
+   duplicates, unknown IDs and missing consent or credentials. Test only
+   the explicitly selected member once. Never fail over Search or Test.
+2. On each due round scan in order, skipping suspended, cooling or
+   quota-blocked members. Attempt each eligible member at most once,
+   sequentially. Stop on first valid observation, including partial
+   optional fields. Release and reap before the next dispatch through
+   the same scheduler. One active round per Source, no hedging, sleeps
+   or nested retries. Recheck authority and budgets before each leg.
+   Bind publication and cancellation also to round, member and attempt.
+3. Apply [V1.3 failures](connections.md#time-and-publication) per member.
+   Timeout, network/DNS loss, 429, 5xx or malformed response advance
+   immediately to the next eligible member. Maintain separate exponential
+   backoff per member, reset only by that member's success. Forecast 400
+   (check place/settings), 401/403 (access refused, check key or terms),
+   redirect, TLS or destination refusal and other hard HTTP failures
+   suspend that member until explicit Retry or edit. Withdraw its data
+   immediately and continue only to independently authorized members.
+   Never infer bad location from outage. Invalid Source authority,
+   configuration, failed decryption or uncertain cleanup stops the whole
+   round, blocks use and requires repair. Cancellation never triggers fallback.
+4. Atomically replace the complete observation, supplier, credit and
+   deadlines on success. Never fill gaps from another read. After backup
+   success hold all higher preferences out for **2I from first takeover**
+   or longer server/backoff delay. Do not slide this hold on routine
+   backup refreshes. At the first due round after the hold try higher
+   preferences in order. Failed probe followed by backup success starts
+   a new hold. A newly lower supplier starts its own hold. If the backup
+   fails during hold, finish the ordered scan, respect existing holds.
+   No background probes. Only successful validated reads renew lifetime,
+   including identical values within the timestamp window.
+5. Without success retain only still-authorized last-good data, stale
+   after failure, with original credit and unchanged 3I cutoff. Otherwise
+   show Unavailable. Schedule at the earliest remaining eligibility,
+   or await repair when all suspended. Manual Retry coalesces, lifts
+   member suspension but respects holds, quota, server delays and the
+   V1.3 minute between manual round starts and prior saved starts.
+   Apply that minimum to starting a manual round, not its distinct legs.
+   Edits including reorder and rename invalidate the entire revision.
+
+### Admission limits
+
+- Retain rolling RAM caps of 60/min and 250/h combined Weather starts,
+  reserving the last 10/min and 50/h for saved work. Count every dispatch
+  including Search, Test, probes and cancellations. Open-Meteo free limits
+  are 600/min, 5,000/h, 10,000/day and 300,000/month. Routine maximum
+  3,072/day. Respect longer valid Retry-After on 429/503 host-wide across
+  all operations and revisions. Apply at least one minute host cooldown
+  on 429. Quota metadata never publishes an obsolete observation.
+- Additionally serialize Pirate starts across the appliance, at most
+  12/rolling hour (8,928 per 31 days), last two reserved for saved work.
+  Warn when configured demand exceeds 12/h even counting backups.
+  On [monthly quota](https://docs.pirateweather.net/en/latest/API/alerts-flags-errors/)
+  exhaustion (429 or RateLimit-Remaining zero) block Pirate appliance-wide
+  through RateLimit-Reset (positive decimal seconds from receipt, otherwise
+  31 days), respecting longer Retry-After. Accept a valid final 200.
+  Use monotonic deadlines, saturate on overflow. Never rotate accounts.
+  Refuse interactive excess with wait time, defer saved work without
+  spinning or extending freshness. Retain oldest-due fairness. Local
+  counts cannot guarantee shared IP/account usage or survive restart.
+  Require the free plan, explain external usage and upstream refusal.
 
 ## Authoring journey
 
@@ -251,7 +314,10 @@ switch the show away and detach saver use first, then review and reselect.
    entry. Show saved state separately from proposals. Keep errors beside
    fields, focus the first invalid input, preserve edits and dirty return.
 2. Name, acknowledge disclosure, find and choose a place, choose interval
-   and enabled state. Update the sample location immediately. **Test**
+   and enabled state. Show **Primary** and **Backup** (Off by default),
+   only the other provider as backup at launch. Show free plan sign-up,
+   protected key field and Keep/Replace when Pirate is selected. Name
+   each destination at consent and Test. Update the sample location immediately. **Test**
    shows progress, Cancel and either test-only Weather or actionable
    failure. **Save connection** persists separately and starts eligible
    refresh even if the draft is discarded. Return with the Source selected
@@ -268,7 +334,11 @@ switch the show away and detach saver use first, then review and reselect.
    Use [whole-frame fitting](../ui-design.md#whole-frame-preview) and
    ordinary draft autosave. One local sample read on saved Source selection,
    resume or **Refresh preview**. No preview polling or upstream read.
-4. Label Fresh, Stale with last success, or Unavailable with reason and
+4. Show actual supplier and **Using backup** when applicable in Sources,
+   preview and Review. Source details show each provider's last result,
+   fixed reason, next eligible time or repair, separately from data age.
+   Use supplier credit plus “Backup” on the card and moving group.
+   Label Fresh, Stale with last success, or Unavailable with reason and
    link to Sources. Never substitute sample for a failed read. Expire the
    page-local snapshot with its remaining lifetime, age to stale at I,
    recompute date at rollover. Distinguish invalid binding from no cache.
@@ -332,7 +402,7 @@ Moving group
   If still too large remove humidity, daily condition, whole daily row,
   icon, place then current condition in order, retrying sizes each time.
   Allow single-line grapheme ellipsis on place before dropping it.
-  Keep temperature with unit, full credit and **Stale** when applicable.
+  Keep temperature with unit, full supplier credit including backup status and **Stale** when applicable.
   If these cannot fit, or a higher configured rectangle intersects credit,
   omit the layer. Explain omissions and offer resize or reorder in preview
   and Review. Never shrink to phone CSS size before measuring.
@@ -402,7 +472,7 @@ Optional public smoke reads cannot replace these cases.
    exact encoded requests, persisted tuple and reuse. Reject forged,
    expired and cross-visit choices, malformed zone and old revision.
    Exercise no matches, cancellation, busy, blocked destination and
-   redirect on both operations through the V1.3 adapter. Check privacy,
+   redirect on all three operations through the V1.3 adapter. Check privacy,
    restored review and deletion guards, including a concurrent saver Save.
 2. With appliance UTC and New York selected, use fixed −04:00 daily rows
    for 31 Oct and 1 Nov 2026. At 03:59 UTC Nov 1 select Oct 31, at
@@ -441,3 +511,32 @@ Optional public smoke reads cannot replace these cases.
    viewing-distance and movement check on the existing Pi/1080p setup
    when available. No repeat codec, panel or 4K campaign or new hardware
    claims for this overlay.
+
+
+### Additional checks for provider choice
+
+Extend the preceding cases with controlled peers and a recorded request
+sequence. Use the original timing cases with backup Off.
+
+- Prove no backup traffic on primary success, missing optional humidity,
+  unchecked consent or primary-only Test. Reverse preference. Inspect
+  actual path, parameters and header isolation, including blocked TLS,
+  redirect, restore, replacement and cancellation. Verify a Pirate key
+  sentinel reaches only its intended header. Before shipping Pirate
+  confirm header-only authentication, response framing, units and free
+  plan limits with an authorized account. Never silently use URL keys.
+- At I=15 let primary time out then Pirate succeed at minute zero.
+  Observe exactly Pirate at +15, primary first at +30. Fail that probe,
+  recover via Pirate, then succeed on primary at +60 without a backup
+  GET. Check both Widgets and moving saver share one sequence. Verify
+  supplier, credit, age, omissions and backup label switch together.
+- Repeat New York rollover with Pirate local midnights, SI 10°C → 50°F,
+  humidity 0.705 → 71%, mismatched zone boundaries and inverted extrema.
+  Inspect identical requested coordinates, no new Search or mixed fields.
+  Hold a superseded result across reorder and Sleep. Reject late status,
+  pixels and deadline renewal. Fail every eligible member transiently
+  through 3I and observe disappearance, offline clock and later recovery.
+- Exercise 401 withdrawal and suspension, 429 reset longer than hold,
+  last allowed 200, manual Retry, Test and a second Source during embargo.
+  Assert exact host counts, admission after reset, and no authority leak
+  or retry loop with no eligible provider.

@@ -253,7 +253,7 @@ no subsystem document is standalone authority detached from this overview.
 | --- | --- |
 | [Composition and catalog](architecture/composition-and-catalog.md) | Composition persistence, filesystem authority, catalog reconciliation and later provider context/cache boundaries. |
 | [Connections](architecture/connections.md) | V1.3 outbound access, provider keys, recovery, runtime refresh and acceptance. |
-| [Weather](architecture/weather.md) | Proposed V1.4 provider, Widget, shared saver data and acceptance. |
+| [Weather](architecture/weather.md) | Proposed V1.4 provider choice, fallback, Widget, shared saver data and acceptance. |
 | [Rich Scenes](architecture/rich-scenes.md) | V1.2 placement, migration, playback, isolation and acceptance changes to the V0 contracts. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |
 | [Runtime and scheduling](architecture/runtime-and-scheduling.md) | Runtime lifecycle, display-step planning, playback execution and operating schedules. |
