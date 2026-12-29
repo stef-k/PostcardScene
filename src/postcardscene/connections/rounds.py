@@ -85,8 +85,10 @@ class WeatherEntry(Entry):
         if self.round_epoch != epoch:
             self.tried.clear()
             self.round_epoch = epoch
-        for name in self.members:
-            if name in self.tried or self.eligible(name, now) > now:
+        order = list(self.members)
+        start = order.index(self.tried[-1]) + 1 if self.tried else 0
+        for name in order[start:]:
+            if self.eligible(name, now) > now:
                 continue
             if name == PIRATE and self.budget.busy:
                 return None

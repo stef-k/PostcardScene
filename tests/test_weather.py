@@ -334,3 +334,39 @@ def test_scoped_search_save_and_restore(sources_ui, monkeypatch):
     for op in ("search", "test", "retry", "status"):
         assert post(op)["error"] == "review"
     assert post("sample", binding=key)["error"] == "conflict"
+
+
+def test_last_allowed_pirate_read_and_refusal(monkeypatch):
+    from types import SimpleNamespace
+
+    from postcardscene.connections import fetch
+
+    monkeypatch.setattr(records.files, "key", lambda: bytes(32))
+    config = w.configuration(PLACE, [w.PIRATE, w.OPEN], 15)
+    saved = records.prepare(None, "Weather", True, config, b"synthetic")
+    entry = WeatherEntry(saved, 0)
+    final = dict(reason="ok", weather=dict(supplier=w.PIRATE))
+    response = SimpleNamespace(
+        status_code=200, headers={"RateLimit-Remaining": "0", "RateLimit-Reset": "7200"}
+    )
+    monkeypatch.setattr(fetch, "result", lambda *args: final.copy())
+    answer = fetch.weather_result(response, dict(operation=w.PIRATE), 0)
+    assert entry.next_leg(0, 0) == w.PIRATE
+    entry.budget.finish(w.PIRATE, answer, 0)
+    entry.complete(answer, 0, 0)
+    assert entry.snapshot(0, 0)["weather"] == final["weather"]
+    assert entry.budget.eligible(w.PIRATE, 900, True) == 7200
+    assert entry.next_leg(900, 0) == w.OPEN
+    entry.complete(dict(reason="auth"), 900, 900)
+    assert not entry.next_leg(900, 0) and entry.due == 7200
+    assert entry.snapshot(900, 900)["state"] == "stale"
+    assert entry.next_leg(7200, 0) == w.PIRATE
+    entry.complete(dict(reason="auth"), 7200, 7200)
+    assert not entry.next_leg(7200, 0) and entry.due == float("inf")
+    entry.retry(7260)
+    assert entry.next_leg(7260, 0) == w.PIRATE
+    entry.complete(final, 7260, 7260)
+    assert entry.next_leg(8160, 0) == w.PIRATE
+    entry.complete(dict(reason="auth"), 8160, 8160)
+    assert not entry.snapshot(8160, 8160)["weather"]
+    assert entry.next_leg(8160, 0) == w.OPEN

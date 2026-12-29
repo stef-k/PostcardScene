@@ -48,7 +48,7 @@ def page(db, saved, links, form, owner):
         except Fault:
             continue
     if saved:
-        choice = signer(owner + nonce, vars(saved)).dumps(saved.config["place"])
+        choice = signer(owner + nonce, vars(saved)).dumps("saved")
     return render_template(
         "weather.html",
         form=form,
@@ -63,9 +63,13 @@ def page(db, saved, links, form, owner):
     )
 
 
-def proposal(raw, owner, identity):
+def proposal(raw, owner, identity, old):
     try:
-        p = signer(owner, identity).loads(raw["choice"], max_age=900)
+        signed = signer(owner, identity)
+        if old and signed.loads(raw["choice"]) == "saved":
+            p = old.config["place"]
+        else:
+            p = signed.loads(raw["choice"], max_age=900)
     except (BadData, KeyError):
         raise Fault("choice") from None
     providers = [raw.get("primary")]
@@ -104,7 +108,7 @@ def command(op, old, owner, identity):
         )
     if not raw.get("name", "").strip():
         raise Fault("name")
-    c = proposal(raw, owner, identity)
+    c = proposal(raw, owner, identity, old)
     token = raw.get("token", "").encode()
     if op == "test":
         member = raw.get("member")

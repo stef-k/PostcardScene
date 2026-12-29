@@ -101,7 +101,11 @@ function stop() {
   if (handle) send("cancel", { handle });
   handle = null;
   test.textContent = "Test connection";
-  if (weather) byId("search").textContent = "Find places";
+  if (weather) {
+    byId("search").textContent = "Find places";
+    if (byId("places").textContent === "Finding places…")
+      byId("places").replaceChildren();
+  }
 }
 function report(result, prefix = "") {
   feedback.textContent = prefix + result.message;
@@ -131,7 +135,8 @@ function report(result, prefix = "") {
     if (control === fields.choice) byId("places").focus();
     else control.focus();
     control.scrollIntoView({ block: "center" });
-  } else feedback.scrollIntoView({ block: "nearest" });
+  } else if (result.choices) byId("places").scrollIntoView({ block: "center" });
+  else feedback.scrollIntoView({ block: "nearest" });
 }
 function clearError(control) {
   control.removeAttribute("aria-invalid");
@@ -166,7 +171,9 @@ async function run(op) {
   const id = ++generation;
   if (op === "search") byId("search").textContent = "Cancel search";
   else test.textContent = "Cancel test";
-  report({ message: "Testing…" }, "Test only · ");
+  if (op === "search") {
+    byId("places").textContent = "Finding places…";
+  } else report({ message: "Testing…" }, "Test only · ");
   let result = await send(op);
   if (id !== generation) {
     if (result.handle) send("cancel", { handle: result.handle });

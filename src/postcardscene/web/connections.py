@@ -229,6 +229,8 @@ def execute(op):
             sign = weather.signer(form_owner, identity)
             for place in reply["choices"]:
                 place["choice"] = sign.dumps(place)
+                # JavaScript numbers cannot represent every signed 64-bit place ID.
+                place["id"] = str(place["id"])
         return reply
     if op == "status":
         data = ipc.call(op, **identity)

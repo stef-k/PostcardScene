@@ -63,14 +63,19 @@ def pair(low, high, pirate=False):
 def units(data, key):
     block = data[key]
     declared = data[key + "_units"]
-    for field, unit in (
+    expected = (
         ("time", "unixtime"),
         ("temperature_2m", "°C"),
         ("relative_humidity_2m", "%"),
         ("temperature_2m_min", "°C"),
         ("temperature_2m_max", "°C"),
         ("weather_code", "wmo code"),
-    ):
+    )
+    for field, unit in expected:
+        if field not in ("time", "weather_code") and (key == "daily") != field.endswith(
+            ("_min", "_max")
+        ):
+            continue
         if block.get(field) is not None and declared[field] != unit:
             raise ValueError
     return block
@@ -182,7 +187,11 @@ def meteo(data, local):
 
 
 def normalize(data, c, start, receipt):
-    if not isinstance(data, dict) or data.get("error") or "errors" in data:
+    if (
+        not isinstance(data, dict)
+        or data.get("error", False) is not False
+        or "errors" in data
+    ):
         raise ValueError
     op = c["operation"]
     if op == SEARCH:

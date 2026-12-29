@@ -106,6 +106,7 @@ export function weatherForm(form, run) {
       result.message = result.choices.length
         ? "Choose a place."
         : "No matches. Try a city and region or country.";
+      if (!result.choices.length) el("places").textContent = result.message;
       el("places").focus();
     }
     const b = result.weather;

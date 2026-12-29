@@ -110,8 +110,9 @@ export function reviewCard(entry, scene, j, target, cache) {
   let previous;
   return () => {
     const { value, message } = cache.get(widget);
-    if (message === previous) return;
-    previous = message;
+    const key = value || message;
+    if (key === previous) return;
+    previous = key;
     const l = { weather: value, configuration: widget.configuration };
     WeatherCard.paint(
       document.createElement("div"),

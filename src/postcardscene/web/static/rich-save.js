@@ -153,19 +153,24 @@ export function autosave(
     if (e.target.matches("input,textarea") && dirty) flush();
   });
   const $ = el;
-  let proof;
+  let proof,
+    reviewId = 0;
   $("review").onclick = async () => {
     if (!(await flush())) return;
+    const id = ++reviewId;
     const reviewed = version;
-    const data = await request("review");
-    if (reviewed !== version) return;
-    proof = data.proof;
     const target = $("target").value;
+    $("confirmSave").hidden = true;
+    const data = await request("review");
+    if (reviewed !== version || id !== reviewId || target !== $("target").value)
+      return;
+    proof = data.proof;
     if (
       !(await weather.load(
         state.show.scenes.flatMap(({ scene }) => weatherKeys(scene.layers)),
         true,
       )) ||
+      id !== reviewId ||
       reviewed !== version ||
       target !== $("target").value
     )
