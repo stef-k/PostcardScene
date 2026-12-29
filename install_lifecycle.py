@@ -335,9 +335,15 @@ ORIGINS = CONFIG.with_name("provider-origins")
 
 
 def provider_files(shared):
+    import grp
     import pwd
 
-    members = {u.pw_name for u in pwd.getpwall() if u.pw_gid == shared}
+    group = grp.getgrnam("postcardscene")
+    if group.gr_gid != shared or not shared:
+        raise InstallError("provider_group_invalid")
+    members = set(group.gr_mem) | {
+        u.pw_name for u in pwd.getpwall() if u.pw_gid == shared
+    }
     if members != {"postcardscene", "postcardscene-web"}:
         raise InstallError("provider_group_invalid")
     host.trusted_parent(CONFIG)

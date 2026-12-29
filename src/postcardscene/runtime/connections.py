@@ -4,6 +4,7 @@ import json
 import secrets
 import threading
 import time
+from contextlib import nullcontext
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -131,6 +132,8 @@ class Connections(PrivateListener):
         try:
             saved = self.saved(dict(instance=instance, revision=revision))
             saved.authorize(self.grants)
+            if self.stop_event.is_set():
+                return None
             return self.read(saved)
         except (Fault, DatabaseError, SQLAlchemyError):
             return None
@@ -153,6 +156,8 @@ class Connections(PrivateListener):
             ):
                 raise Fault("token")
             token = saved.secret()
+        if saved and self.saved(fields) != saved:
+            raise Fault("conflict")
         handle = secrets.token_hex(16)
         self.test = dict(
             handle=handle,
@@ -173,8 +178,13 @@ class Connections(PrivateListener):
         if not self.test or any(self.test[k] != v for k, v in fields.items()):
             raise Fault("expired")
         saved = self.test["saved"]
-        if saved and self.saved(vars(saved)) != saved:
-            raise Fault("conflict")
+        if saved:
+            try:
+                if self.saved(vars(saved)) != saved:
+                    raise Fault("conflict")
+            except Fault:
+                self.cancel_test()
+                raise
         if op == "cancel" or self.test["expires"] <= time.monotonic():
             self.cancel_test()
             raise Fault("expired")
@@ -243,6 +253,10 @@ class Connections(PrivateListener):
                 entry.discard()
             entries[key] = entry
         self.entries = entries
+        if self.test and self.test["saved"]:
+            target = self.test["saved"]
+            if rows.get(target.instance) != target:
+                self.cancel_test()
 
     def dispatch(self, now):
         for key, entry in sorted(
@@ -283,7 +297,21 @@ class Connections(PrivateListener):
                     s = job.saved
                     if s and current(db, s.instance, s.revision)[2] != s:
                         job.cancel.set()
-                    self.publish(key, job)
+                    admission = (
+                        self.schedule.connection_admission()
+                        if self.schedule
+                        else nullcontext(0)
+                    )
+                    with (
+                        admission as epoch,
+                        getattr(self.stop_event, "mailbox", nullcontext()),
+                    ):
+                        if (
+                            not job.cancel.is_set()
+                            and epoch == job.epoch
+                            and not self.stop_event.is_set()
+                        ):
+                            self.publish(key, job)
             except DB_ERRORS:
                 continue
             except Fault:
@@ -293,8 +321,6 @@ class Connections(PrivateListener):
             del self.jobs[key]
 
     def publish(self, key, job):
-        if not job.valid():
-            return
         now = time.monotonic()
         result = job.result if now < job.deadline else dict(reason="timeout")
         if key:

@@ -1,6 +1,7 @@
 """Current-state schedule convergence over one bounded operating target."""
 
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -101,13 +102,21 @@ class ScheduleWorker:
                 if not self._status.desired_active or self._status.state != "ready":
                     self._connection_epoch += 1
 
-    @property
-    def connection_epoch(self):
+    @contextmanager
+    def connection_admission(self):
+        """Serialize only the final in-memory swap with Sleep intent."""
         with self._lock:
             s = self._status
-            if s.state == "ready" and s.desired_active and s.applied_active:
-                return self._connection_epoch
-            return None
+            yield (
+                self._connection_epoch
+                if s.state == "ready" and s.desired_active and s.applied_active
+                else None
+            )
+
+    @property
+    def connection_epoch(self):
+        with self.connection_admission() as epoch:
+            return epoch
 
     def _fatal(self, reason):
         with self._lock:

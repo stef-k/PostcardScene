@@ -2,7 +2,7 @@
 
 import json
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -165,7 +165,11 @@ def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
         config,
         approved,
     )
-    if old and (old.review or old.approved != approved) and not confirmed:
+    if not confirmed and (
+        (old and old.review)
+        or (old and old.approved != approved)
+        or (approved and (not old or old.config["origin"] != config["origin"]))
+    ):
         raise Fault("review")
     if config["auth"] == "anonymous":
         if token or (old and old.config["auth"] == "token" and not clear):
@@ -187,7 +191,6 @@ def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
             )
         except (KeyError, ValueError, OSError):
             raise Fault("credential") from None
-    from dataclasses import replace
 
     return replace(draft, envelope=envelope)
 

@@ -18,6 +18,13 @@ def authority():
     members = set(group.gr_mem) | {
         u.pw_name for u in pwd.getpwall() if u.pw_gid == group.gr_gid
     }
+    accounts = [pwd.getpwnam(name) for name in ("postcardscene", "postcardscene-web")]
+    if (
+        len({a.pw_uid for a in accounts}) != 2
+        or group.gr_gid == 0
+        or any(not a.pw_uid or a.pw_gid != group.gr_gid for a in accounts)
+    ):
+        raise ValueError
     if members != {"postcardscene", "postcardscene-web"}:
         raise ValueError
     for parent in ROOT.parents:
@@ -49,7 +56,10 @@ def read(path, limit):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         check(fd, gid, stat.S_IFREG | 0o640)
-        return os.read(fd, limit + 1)
+        data = os.read(fd, limit + 1)
+        if len(data) > limit or len(data) != os.fstat(fd).st_size:
+            raise ValueError
+        return data
     finally:
         os.close(fd)
 

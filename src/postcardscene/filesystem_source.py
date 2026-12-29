@@ -89,9 +89,13 @@ class PathPolicy:
         # Non-strict resolution also detects escapes through existing ancestors
         # when the final path is missing. Strict availability is checked separately.
         canonical = path.resolve()
+        if canonical.is_relative_to("/etc/postcardscene"):
+            raise InvalidSource("Application configuration cannot be used as media.")
         for root in roots:
             authority = root.resolve()
-            if authority != Path("/") and canonical.is_relative_to(authority):
+            if not Path("/etc/postcardscene").is_relative_to(
+                authority
+            ) and canonical.is_relative_to(authority):
                 return
         raise InvalidSource("Source canonical path escapes allowed authority.")
 

@@ -7,6 +7,7 @@ const grants = JSON.parse(form.dataset.grants);
 const dialog = byId("decision");
 const review = byId("review-label");
 const required = !review.hidden;
+const wasPrivate = fields.network.value === "private";
 const targetFields = ["origin", "project", "network", "auth"];
 const target = () => targetFields.map(name => fields[name].value).join("\n");
 const original = target();
@@ -22,7 +23,7 @@ function update() {
   } catch { /* The server validates enrollment. */ }
   addresses = privateMode ? (grants[origin] || []).join(" ") : "";
   byId("approved").textContent = addresses ? "Approved addresses · " + addresses : "No approved addresses";
-  review.hidden = !required && !(privateMode && (!fields.instance.value || target() !== original));
+  review.hidden = !required && !((privateMode || wasPrivate) && (!fields.instance.value || target() !== original));
   byId("scope").textContent = origin + " · project " + fields.project.value + " · " + (privateMode ? addresses : "Public");
   const anonymous = fields.auth.value === "anonymous";
   if (byId("clear-access")) byId("clear-access").hidden = !anonymous;
@@ -32,6 +33,7 @@ update();
 byId("replace")?.addEventListener("click", () => {
   replacing = true;
   fields.auth.value = "token";
+  fields.auth.dispatchEvent(new Event("input",{bubbles:true}));
   update();
   fields.token.focus();
 });
@@ -115,7 +117,10 @@ async function commit(op) {
   saving = true;
   stop();
   byId("save").disabled = true;
-  const result = await send(op,{confirm:form.dataset.name});
+  const pending = send(op,{confirm:form.dataset.name});
+  form.inert = true;
+  const result = await pending;
+  form.inert = false;
   if (result.location) {
     dirty = false;
     fields.token.value = "";
@@ -124,6 +129,7 @@ async function commit(op) {
   }
   saving = false;
   byId("save").disabled = result.error === "storage";
+  if (result.error === "storage" && byId("remove")) byId("remove").disabled=true;
   report(result);
 }
 form.onsubmit = e => { e.preventDefault(); commit("save"); };

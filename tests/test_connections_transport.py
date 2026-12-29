@@ -83,12 +83,12 @@ def test_pinned_request(tmp_path, monkeypatch, address):
     ) as server:
         server.settimeout(4)
 
+        content = b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n[{"iid":42}]'
+
         def record():
             with context.wrap_socket(server.accept()[0], server_side=True) as conn:
                 seen.append(conn.recv(4096))
-                conn.sendall(
-                    b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n[{"iid":42}]'
-                )
+                conn.sendall(content)
 
         thread = threading.Thread(target=record)
         thread.start()
@@ -101,7 +101,37 @@ def test_pinned_request(tmp_path, monkeypatch, address):
         assert fetch.fetch(*args) == dict(reason="ok", iid=42)
         thread.join()
         assert fetch.fetch(*args) == dict(reason="destination")
-    assert names == ["git.example"]
+        assert names == ["git.example"]
+        if address == "8.8.8.8":
+            monkeypatch.setattr(destination, "answers", lambda name: {ip})
+            for location in ("https://git.example/next", "https://elsewhere.example"):
+                content = f"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 3000000\r\n\r\n".encode()
+                thread = threading.Thread(target=record)
+                thread.start()
+                assert fetch.fetch(*args) == dict(reason="redirect")
+                thread.join()
+            assert len(seen) == 3
+
+            def reject():
+                try:
+                    with context.wrap_socket(
+                        server.accept()[0], server_side=True
+                    ) as conn:
+                        assert not conn.recv(4096)
+                except ssl.SSLError:
+                    pass
+
+            for host in ("wrong.example", "git.example"):
+                if host == "git.example":
+                    monkeypatch.setattr(
+                        fetch, "CA", "/etc/ssl/certs/ca-certificates.crt"
+                    )
+                thread = threading.Thread(target=reject)
+                thread.start()
+                assert fetch.fetch(
+                    dict(origin=f"https://{host}", project=9), *args[1:]
+                ) == dict(reason="tls")
+                thread.join()
     assert seen[0].startswith(
         b"GET /api/v4/projects/9/issues?state=opened&order_by=created_at&sort=desc&per_page=1 HTTP/1.1"
     )
@@ -109,3 +139,33 @@ def test_pinned_request(tmp_path, monkeypatch, address):
     assert (
         b"Host: git.example:8443\r\n" if private else b"Host: git.example\r\n"
     ) in seen[0]
+
+
+def test_address_gate(monkeypatch):
+    allowed = "project_issues https://git.example:8443 10.1.1.1\n"
+    target = destination.origin("https://git.example:8443")
+    grant = destination.grants(allowed.encode())[target.url]
+    with pytest.raises(ValueError):
+        destination.grants((allowed * 2).encode())
+    for answers in (
+        ["8.8.8.8", "169.254.169.254"],
+        ["::ffff:8.8.8.8"],
+        ["10.1.1.2"],
+        ["127.0.0.1"],
+        ["100.64.1.1"],
+    ):
+        monkeypatch.setattr(
+            destination,
+            "answers",
+            lambda name: set(map(destination.ip_address, answers)),
+        )
+        with pytest.raises(destination.Refused):
+            destination.destination(target, grant)
+        with pytest.raises(destination.Refused):
+            destination.destination(destination.origin("https://git.example"), [])
+    monkeypatch.setattr(
+        destination, "answers", lambda name: {destination.ip_address("10.1.1.1")}
+    )
+    with pytest.raises(destination.Refused):
+        destination.destination(target, [])
+    assert str(destination.destination(target, grant)) == "10.1.1.1"

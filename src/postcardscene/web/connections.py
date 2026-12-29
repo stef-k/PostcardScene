@@ -222,6 +222,7 @@ def execute(op):
     ):
         raise Fault("clear")
     if op == "test":
+        records.validate(config, files.available())
         if old:
             old.authorize(files.available())
         return ipc.call(op, token, config=config, owner=owner, **identity)
