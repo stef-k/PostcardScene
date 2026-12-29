@@ -434,6 +434,28 @@ foundation. Each integration needs both and delivers its own working setup,
 editing and preview. Follow the [shared workflow](ui-design.md#rich-scenes-workflow)
 from the first unit onward.
 
+### Design work across V1
+
+Advance the research portion of [#315](https://github.com/stef-k/PostcardScene/issues/315)
+to the merged V1.2 baseline. Use the [walkthrough](evidence/315-ui-journeys.md)
+and [task layout](ui-design.md#task-layout) now. Keep #310 complete.
+Proposed sequencing for #309, subject to owner approval, follows.
+
+- Before provider screens proliferate, align the shared form layout,
+  scoped actions and invalid-field focus. Apply these patterns from
+  #311 onward. Keep the existing connection and credential boundaries.
+- Before Weather or other text Widgets, correct glyph clipping in shared
+  paint and expose truncation at review. Fit the [whole frame](ui-design.md#whole-frame-preview)
+  before adding provider inspectors. Deliver these as focused corrections
+  using existing geometry and draft semantics. Backend work remains independent.
+- #312–#314 own each provider's usable setup and preview. #209 integrates
+  the workspace, layer controls, return from Source selection, richer
+  filesystem picks and mixed preview versus playback. Reuse the early fixes.
+- #315 still implements and accepts the final navigation, legacy settings
+  alignment, administration, recovery paths and projected refinements after
+  #209. Compare first show, editing and Source repair against the baseline
+  on desktop, phone and local setup. Research alone cannot close #315.
+
 ### Weather
 
 The saver uses the same authorized cached Weather and presentation as the

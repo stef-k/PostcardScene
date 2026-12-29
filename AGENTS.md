@@ -280,6 +280,13 @@ Control UI changes should preserve the project's responsive/accessibility baseli
 
 Do not create a large frontend framework or browser-test matrix merely for these basics.
 
+For meaningful UI changes, follow the [UI contract](docs/ui-design.md) and
+[rendered journey checks](docs/development.md#rendered-journey-checks).
+Implementers must exercise the actual journey, capture and visually inspect
+representative screens, watch relevant interactions and fix defects before
+claiming completion. Independent reviewers verify affected visual outcomes
+in proportion to risk.
+
 ## Reliability and observability
 
 The display is intended to run unattended for long periods. Design for process crashes/restarts, host reboot/power loss, display hotplug, temporary NAS outages/hangs, malformed media, Chromium failure, renderer stalls, background/catalog interruption, future provider outages, and low disk space/cache/log growth.
