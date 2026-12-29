@@ -60,8 +60,11 @@ class Form(FlaskForm):
 
 def secure():
     config = current_app.config
-    if config.get("WEB_TRANSPORT_MODE") == "reverse_proxy_https":
+    mode = config.get("WEB_TRANSPORT_MODE", "direct_http")
+    if mode == "reverse_proxy_https":
         return request.is_secure and config.get("SESSION_COOKIE_SECURE")
+    if mode != "direct_http" or request.is_secure:
+        return False
     host = ipaddress.ip_address(config.get("WEB_BIND_HOST", "127.0.0.1"))
     literal = f"[{host}]" if host.version == 6 else str(host)
     return (
@@ -203,12 +206,15 @@ def execute(op):
     if op == "status":
         data = ipc.call(op, **identity)
         return dict(message=summary(data, ZoneInfo(get_timezone(database()))))
-    if op == "retry":
-        return ipc.call(op, **identity)
     old = None
     if identity["instance"]:
         with database().transaction() as db:
             old = records.current(db, **identity)[2]
+    if op == "retry":
+        if not old:
+            raise Fault("conflict")
+        old.authorize(files.available())
+        return ipc.call(op, **identity)
     if op == "remove" and old and raw.get("confirm") == old.name:
         return mutate(old, None)
     if op not in ("save", "test"):

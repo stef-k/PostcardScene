@@ -1,6 +1,7 @@
 """Runtime-owned polling, draft tests and local-only delivery."""
 
 import json
+import logging
 import secrets
 import threading
 import time
@@ -43,8 +44,13 @@ class Connections(PrivateListener):
         self.grants = files.available()
         try:
             super().start()
-        except (OSError, ValueError, AttributeError):
+        except FileNotFoundError:
+            # Catalog-only development hosts may lack the managed directory.
             pass
+        except (OSError, ValueError, TypeError):
+            logging.getLogger(__name__).warning(
+                "Connection control unavailable. Check runtime directory."
+            )
         self.poller.start()
 
     def join(self):
@@ -127,7 +133,7 @@ class Connections(PrivateListener):
 
     def local(self, instance, revision):
         """One local snapshot for the current trusted placement. Fail closed on contention."""
-        if not self.lock.acquire(False):
+        if self.stop_event.is_set() or not self.lock.acquire(False):
             return None
         try:
             saved = self.saved(dict(instance=instance, revision=revision))

@@ -62,7 +62,7 @@ def test_transport_csrf_revision_and_restore(sources_ui, monkeypatch):
         revision = session.scalar(select(records.Binding.revision))
     assert post("save").json["error"] == "conflict"
     fields["revision"] = revision
-    for op in ("test", "save"):
+    for op in ("test", "retry", "save"):
         assert post(op).json["error"] == "review"
     assert post("save", review="yes").status_code == 200
     app.config["WEB_BIND_HOST"] = "0.0.0.0"

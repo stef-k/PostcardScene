@@ -63,7 +63,7 @@ function stop() {
 function report(result, prefix="") {
   feedback.textContent = prefix + result.message;
   byId("reload").hidden = !["storage","conflict"].includes(result.error);
-  const control = fields[result.error];
+  const control = ["name","origin","project","token","minutes"].includes(result.error) && fields[result.error];
   if (control && byId(result.error+"-error")) {
     if (control === fields.token) byId("credential").hidden = false;
     control.setAttribute("aria-invalid","true");
@@ -129,7 +129,10 @@ async function commit(op) {
   }
   saving = false;
   byId("save").disabled = result.error === "storage";
-  if (result.error === "storage" && byId("remove")) byId("remove").disabled=true;
+  if (result.error === "storage") {
+    if (byId("remove")) byId("remove").disabled=true;
+    test.disabled = true;
+  }
   report(result);
 }
 form.onsubmit = e => { e.preventDefault(); commit("save"); };
@@ -152,7 +155,9 @@ window.addEventListener("pagehide",()=>{ stop(); fields.token.value = ""; });
 if (fields.instance.value) {
   byId("remove").onclick = () => confirmAction("Remove “"+form.dataset.name+"”? Stored access, cached results and unsaved edits will be lost. Revoke tokens separately in GitLab. Drafts may need repair.","Remove",()=>commit("remove"));
   byId("retry").onclick = async () => {
+    byId("retry").disabled = true;
     byId("retry-result").textContent = (await send("retry")).message;
+    byId("retry").disabled = false;
   };
   async function refresh() {
     if (!document.hidden) {
@@ -161,5 +166,5 @@ if (fields.instance.value) {
     }
     setTimeout(refresh,1000);
   }
-  refresh();
+  if (byId("health")) refresh();
 }
