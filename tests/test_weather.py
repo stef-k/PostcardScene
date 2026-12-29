@@ -439,7 +439,12 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     from types import SimpleNamespace
 
     from postcardscene.connections.attempt import Attempt
+    from postcardscene.runtime import connections
 
+    # Keep quota arithmetic exact while the subprocess uses real timeouts.
+    now = 0.0
+    clock = SimpleNamespace(monotonic=lambda: now, time=time.time)
+    monkeypatch.setattr(connections, "time", clock)
     schedule = SimpleNamespace(connection_epoch=0)
     schedule.connection_admission = lambda: nullcontext(schedule.connection_epoch)
     owner = Connections(catalog[0], threading.Event(), schedule)
@@ -489,8 +494,7 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
             job.retire(process)
 
     assert not job.failed and job.receipt is None
-    now = time.monotonic()
-    monkeypatch.setattr(time, "monotonic", lambda: now)
+    now = 1.0
     owner.collect()
     assert owner.test is None or owner.test["result"] == "timeout"
     monkeypatch.setattr(owner, "start_test", lambda *_: "started")
