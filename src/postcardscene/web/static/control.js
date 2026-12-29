@@ -69,7 +69,9 @@ if (secondary) {
   adjustNavigation();
 }
 
-const invalid = document.querySelector('.configuration [aria-invalid="true"], .configuration [role="alert"][tabindex]');
+const invalid = document.querySelector(
+  '.configuration [aria-invalid="true"], .configuration [role="alert"][tabindex]',
+);
 if (invalid) {
   invalid.focus({ preventScroll: true });
   invalid.scrollIntoView({ block: "center", behavior: "instant" });

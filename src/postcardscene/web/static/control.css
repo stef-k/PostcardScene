@@ -431,10 +431,6 @@ body:has(#inspection[open]) {
   margin-bottom: 1rem;
 }
 
-.configuration .form-label {
-  margin-bottom: .5rem;
-}
-
 .configuration :is(.form-text, [role="alert"]:not(:empty)) {
   margin-top: .5rem;
 }

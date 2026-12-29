@@ -31,7 +31,7 @@
       </div>
       {% if local_setup %}See remote administration for display compatibility and wake troubleshooting.{% else %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/display.md#troubleshoot-panel-status" rel="noreferrer">Check display compatibility and troubleshoot wake</a>{% endif %}
     </fieldset>
-    {{ field(form.display_wake_delay_seconds, hint="The delay applies only after an actual wake transition, before playback resumes. The player checks saved settings periodically.") }}
+    {{ field(form.display_wake_delay_seconds, hint="Choose 0–30 seconds. The delay applies only after an actual wake transition, before playback resumes. The player checks saved settings periodically.") }}
     {{ field(form.maximum_static_dwell_seconds, hint="Choose 300–14400 seconds. Playback uses it to limit unchanged photos, web pages and paused video. This protection is separate from Scene duration and cannot be disabled.") }}
     <button class="btn btn-primary" type="submit">Save display policy</button>
   </form>
