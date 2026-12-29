@@ -177,3 +177,197 @@ record, Test, Retry and reads until explicit confirmed Save.
   Wake schedules overdue work once. Restart cold. Pause and setup alone
   allow refresh. Both restores retain settings and references but rotate
   revisions and require review. No durable samples, new secrets or worker.
+
+## Authoring journey
+
+1. **Sources → Add connection → Weather** or **Add Widget → Weather**.
+   Immediately show a clearly fictional **Sample** card on Widget choice.
+   Offer saved enabled reviewed Weather Sources and **Add Weather Source**.
+   Acknowledge the draft before leaving, return to its Scene and slot by
+   identity, never overwrite a concurrent change. Use the same scoped
+   [connection form](../ui-design.md#connection-management) from either
+   entry. Show saved state separately from proposals. Keep errors beside
+   fields, focus the first invalid input, preserve edits and dirty return.
+2. Name, acknowledge disclosure, find and choose a place, choose interval
+   and enabled state. Update the sample location immediately. **Test**
+   shows progress, Cancel and either test-only Weather or actionable
+   failure. **Save connection** persists separately and starts eligible
+   refresh even if the draft is discarded. Return with the Source selected
+   if eligible. Editing shared settings lists affected shows and saver,
+   requires confirmation of changes and invalidates earlier reviews.
+   Selected show or saver permits rename only. Switch away or create a
+   separate Source to change target. Block deletion with links to detach
+   Widgets and saver. Draft-only references warn and require repair.
+3. Store Source instance and revision in draft bindings. Save an ordinary
+   Weather Widget referencing the Source, with °C/°F, **Place**, **Icon**,
+   **Today** (all on) and **Humidity** (off). Always request current
+   temperature and condition. No fit control. Use text panel opacity.
+   Choices repaint locally without changing the Source or other Widgets.
+   Use [whole-frame fitting](../ui-design.md#whole-frame-preview) and
+   ordinary draft autosave. One local sample read on saved Source selection,
+   resume or **Refresh preview**. No preview polling or upstream read.
+4. Label Fresh, Stale with last success, or Unavailable with reason and
+   link to Sources. Never substitute sample for a failed read. Expire the
+   page-local snapshot with its remaining lifetime, age to stale at I,
+   recompute date at rollover. Distinguish invalid binding from no cache.
+   Cancel and increment a generation on every change including fields,
+   target, selection, draft, visit and exit. Accept only the latest request
+   for that generation and exact binding, even A → B → A. Repaint retained
+   eligible data, replace a still-needed pending local read. Clear obsolete
+   warnings, choices and test samples on invalidation.
+5. **Review** the acknowledged graph. Sample every Weather layer at the
+   target with the same local-only rule. Show place, units, missing fields,
+   stale or unavailable state and fit warnings beside Scene and layer,
+   link back and mark other sizes unchecked. **Save inactive** consumes
+   the draft. Require enabled reviewed bindings at Save and separate
+   signed **Show on frame** confirmation, with current → proposed summary.
+   Reject changed bindings. Allow cache outages with explicit warning,
+   including possible saver for Weather alone. Keep every other activation
+   check, setup hold, Sleep and observed playback distinct.
+
+## Shared Weather card
+
+Take the current-first hierarchy and optional daily row from
+[Home Assistant](https://www.home-assistant.io/dashboards/weather-forecast/),
+the glanceable high/low from [Screenly](https://www.screenly.io/apps/weather/)
+and optional ambient information from
+[Nest Photo Frame](https://support.google.com/googlehome/answer/9136992?hl=en).
+Follow [TV typography guidance](https://developer.android.com/design/ui/tv/guides/styles/typography)
+with strong digits and short labels. Use no charts, scrolling or animated
+icons. These illustrative wireframes share the credit block marked *.
+
+```text
+Wide                                      Narrow
+Berlin, DE            Today · 29 Dec      Berlin, DE
+[cloud] 8°C           Rain                8°C
+Overcast              H 9°C  L 6°C        Overcast
+Humidity 70%                              Stale
+*                                         *
+
+* open-meteo.com · GeoNames · adapted
+  creativecommons.org/licenses/by/4.0/
+
+Moving group
+       17:08
+ Tuesday 29 December 2026
+ Berlin, DE   8°C   Overcast
+ Today · 29 Dec   H 9°C  L 6°C
+ *
+```
+
+- Extend `SceneLayout.paint` and shared text measurement for preview and
+  trusted output. One trusted layer, no still slots. Use #322 inset,
+  line height, ink containment, contrast and grapheme rules. At mapped
+  width ≥ twice height use two columns (equal halves, current left,
+  forecast right) when forecast present. Otherwise stack. Credit spans
+  full width below. Use place name and country, current icon beside
+  temperature, condition below, then humidity. Today shows Source-local
+  day and English short month, daily condition and paired high/low.
+- Start temperature at 6% of target short side and secondary text at 3%.
+  Shrink together one CSS pixel per step down to 4% and 2% respectively
+  (round up). Measure actual ink, allow credit breaks at URL separators.
+  If still too large remove humidity, daily condition, whole daily row,
+  icon, place then current condition in order, retrying sizes each time.
+  Allow single-line grapheme ellipsis on place before dropping it.
+  Keep temperature with unit, full credit and **Stale** when applicable.
+  If these cannot fit, or a higher configured rectangle intersects credit,
+  omit the layer. Explain omissions and offer resize or reorder in preview
+  and Review. Never shrink to phone CSS size before measuring.
+- Use the existing trusted controller to apply bounded, data-only changes
+  to the exact document and placement. No provider authority in Canvas.
+  Poll the local reader every second while visible, including absent
+  Weather slots in surviving Scenes. Check authority again before paint.
+  Pass conservative remaining freshness and expiry, deduct delivery time,
+  hide locally on deadline or lost authority. Update on state, value,
+  date or layout change only. Preserve controller acknowledgment,
+  cancellation, video coverage checks **before** reveal and verified
+  retirement. No media reload, dwell restart, history write or new draw.
+- Missing Weather is a failed layer. With no visible survivor follow
+  [bounded progression](rich-scenes.md#degradation-and-exposure).
+  For static protection use one conservative Weather key across places
+  and values. Start at first publication, carry through refresh, temporary
+  loss and reappearance until successful Scene replacement without it
+  or ordinary #115 reset. Include it in guarded comparison, even covered.
+  History retains configuration identity only for Weather. Exact held
+  restore requires any previously painted Weather to be eligible again,
+  using current data. Never replay expired observations.
+
+## Utility presentation
+
+**Display → Utility screensaver → Weather** defaults to Off. Select one
+enabled reviewed Weather Source and °C or °F. Preview the moving group
+with a local snapshot. Confirm and **Save screensaver** separately from
+power policy. Explain immediate effect on a visible saver and that Off
+leaves clock/date and Source refresh intact. Bind by Source identity
+with a restrictive reference, revision-check settings and Source under
+the writer. Turning off or switching detaches the old dependency.
+Apply [selected graph protection](rich-scenes.md#selected-graph-protection)
+to saver use too. Rename refreshes the binding and invalidates old data.
+On removal races, restore review, disable or invalid configuration fail
+closed to clock/date. No automatic substitution.
+
+Extend the bundled `graphics/chromium/_utility.py` document through its
+existing controller with the same local reader, formatter and fit logic.
+Keep its hash CSP, no external loads. Stack Weather below the unchanged
+application-zone clock and date. Use default fields, muted like the clock.
+Reserve at most 60% of viewport width and 40% of height for Weather,
+reduce to remaining space inside the 7% inset. Keep at least 10% of each
+viewport axis free for travel inside that inset. Drop Weather first if
+necessary. Keep the 256-second loop and phase through updates, moving
+credit too. Missing or expired clears only Weather. Eligible stale shows
+Stale. Recovery or settings changes update in place by next local poll.
+Never wait on Weather for readiness or change the saver generation for it.
+
+Preserve [#115 transitions](runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115).
+Idle stays black. Static expiry, Pause, deliberate Activity, navigation
+and unavailable playback recovery keep existing semantics. Weather
+arrival alone never simulates Activity. Retire presentation and silence
+audio before panel sleep. On authorized wake re-evaluate selection and
+cache. No late paint from the old document, power action or second timer
+for static protection.
+
+## Implementation acceptance
+
+Use controlled responses, injected clocks and barriers at existing seams.
+Optional public smoke reads cannot replace these cases.
+
+1. Return Berlin DE and US. Verify no preselection, choose US, inspect
+   exact encoded requests, persisted tuple and reuse. Reject forged,
+   expired and cross-visit choices, malformed zone and old revision.
+   Exercise no matches, cancellation, busy, blocked destination and
+   redirect on both operations through the V1.3 adapter. Check privacy,
+   restored review and deletion guards, including a concurrent saver Save.
+2. With appliance UTC and New York selected, use fixed −04:00 daily rows
+   for 31 Oct and 1 Nov 2026. At 03:59 UTC Nov 1 select Oct 31, at
+   04:00 select Nov 1, keep Nov 1 through the repeated hour. Use a
+   fresh fixture near each boundary. Verify −2.5°C → −3°C and 28°F,
+   high/low, unknown code, omitted humidity and missing daily data.
+   Reject swapped extremes, wrong units and mismatched arrays.
+3. At I=15 min inject malformed JSON then 429 with Retry-After. Check
+   exact attempt times, stale immediately, expiry at 45 min even through
+   Sleep, one overdue wake attempt after embargo and automatic recovery.
+   Contrast refusal clearing immediately. Verify quota admission and
+   cancellation on edit, restore, shutdown and scheduled Sleep.
+4. In real software Chromium show photo + Weather. Delay A across B and
+   A again, change units and target, reject late success and failure.
+   Compare preview and output at 1920×1080, portrait and a minimum box
+   over light and dark imagery. Inspect credit, long accented names,
+   omission warnings and contrast. Refresh, expire and recover in place.
+   Assert same photo, dwell, history and original static cutoff. Exercise
+   last-layer loss and late update after retirement.
+5. Share one Source across two Widgets and saver. Count one scheduled
+   GET per due interval across transitions. Observe missing, stale,
+   expired, recovered and Off during movement. Check extrema and reflow,
+   offline clock rollover, paused expiry, Activity, Sleep silence and
+   wake. Verify no panel requests from the saver or playback resurrection.
+6. Run [rendered journeys](../development.md#rendered-journey-checks)
+   at 1366×768 desktop, 320×680 phone and 1920×1080 local setup.
+   Exercise both entries, keyboard correction, touch, themes, dirty
+   return, Test without persistence, conflict, inactive Save, Show and
+   local Return. Inspect captures and interactions against stored and
+   observed state. Include migration from existing shows with saver Off,
+   both restore paths, operator guidance and Unreleased notes.
+   Distinguish simulated setup from physical evidence. Target a short
+   viewing-distance and movement check on the existing Pi/1080p setup
+   when available. No repeat codec, panel or 4K campaign or new hardware
+   claims for this overlay.
