@@ -438,3 +438,12 @@ body:has(#inspection[open]) {
 .configuration :is(.card, h2, [tabindex]) {
   scroll-margin-top: 1rem;
 }
+
+.connection-health {
+  white-space: pre-line;
+}
+
+#decision {
+  max-width: min(32rem, 94vw);
+  overflow-wrap: anywhere;
+}

@@ -95,7 +95,23 @@ def index():
                 select(Source).where(Source.kind.in_(MANAGED_KINDS)).order_by(Source.id)
             )
         ]
-    return render_template("sources.html", sources=rows)
+        from .connections import secure
+
+        allowed = secure()
+        connections = (
+            list(
+                session.execute(
+                    select(Source.instance, Source.name, Source.enabled)
+                    .where(Source.kind == "project_issues")
+                    .order_by(Source.id)
+                )
+            )
+            if allowed
+            else []
+        )
+    return render_template(
+        "sources.html", sources=rows, connections=connections, allowed=allowed
+    )
 
 
 def queue_refresh(source_id):

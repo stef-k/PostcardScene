@@ -1,0 +1,65 @@
+{% extends "configuration.html" %}
+{% from "composition_fields.html" import field,checkbox %}
+{% block title %}Project issues (JSON){% endblock %}
+{% set tasks = ([('saved','Saved connection')] if saved else []) + [('service','Service'),('access','Access'),('refresh','Refresh'),('actions','Test and save')] %}
+{% block configuration %}
+{% set configured = saved and saved.envelope[0] %}
+{% set back=url_for('sources.index',_anchor='connection-' ~ saved.instance if saved else 'connections') %}
+{% if saved %}
+<section class="card mb-4" id="saved"><div class="card-body">
+<h2 class="h4">{{ saved.name }} · {{ 'Enabled' if saved.enabled else 'Disabled' }}</h2>
+<p id="health" class="connection-health" role="status">Checking saved settings…</p>
+{% if blocked %}<p class="alert alert-warning">Review the destination and current host approvals. Enter a new token if needed and save before testing or retrying.</p>{% endif %}
+{% for widget,show,selected in links %}
+<p>Used by <a href="{{ url_for('widgets.index') }}">{{ widget }}</a>{% if show %} in <a href="{{ url_for('sequences.index') }}">{{ show }}</a>{% endif %}{% if selected %} · Selected. Switch away before changing anything except the name.{% endif %}</p>
+{% endfor %}
+{% if links %}<p>Detach the Widgets before removing. Saved drafts may need repair.</p>{% endif %}
+<div class="d-flex flex-wrap gap-2">
+<button class="btn btn-outline-primary" id="retry" {% if blocked or not saved.enabled %}disabled{% endif %}>Retry saved connection</button>
+<button class="btn btn-outline-danger" id="remove" {% if links %}disabled{% endif %}>Remove</button>
+</div>
+<p role="status" id="retry-result" class="mt-2 mb-0"></p>
+</div></section>
+{% endif %}
+<form id="connection" method="post" autocomplete="off" action="{{ url_for('connections.command') }}" data-grants='{{ grants|tojson }}' data-name="{{ saved.name if saved else '' }}">
+{{ form.hidden_tag() }}
+<input type="hidden" name="instance" value="{{ saved.instance if saved else '' }}">
+<input type="hidden" name="revision" value="{{ saved.revision if saved else '' }}">
+<section class="card" id="service"><div class="card-body">
+<h2 class="h4">Service</h2>
+<p>Read the latest visible open issue number from GitLab. Testing and enabled refresh share the project number and frame’s network address with this server.</p>
+<div class="row"><div class="col-md-6">{{ field(form.name) }}</div><div class="col-md-6">{{ field(form.network) }}</div></div>
+<div class="row"><div class="col-md-8">{{ field(form.origin,hint='Use HTTPS without a path. Public services use port 443.') }}</div><div class="col-md-4">{{ field(form.project) }}</div></div>
+<div id="private" hidden><p>Ask the host administrator to verify each address independently and approve the service in provider-origins. Example entry</p>
+<code>project_issues https://git.example.org:443 10.1.1.5</code>
+<p id="approved" class="mt-2"></p></div>
+</div></section>
+<section class="card" id="access"><div class="card-body">
+<h2 class="h4">Access</h2>
+{% if configured %}<p>Token configured · Revoke old tokens in GitLab after replacing or clearing them.</p>
+<button type="button" class="btn btn-outline-primary mb-3" id="replace">Replace token</button>{% endif %}
+{{ field(form.auth) }}
+<div id="credential">
+<p>Only this GitLab server receives the token during Test or refresh. Use an expiring read_api token limited to this project.</p>
+{{ field(form.token,hint='Enter a new token when the service or project changes.') }}
+</div>
+{% if saved and saved.config.auth=='token' %}<label id="clear-access" hidden><input type="checkbox" name="clear" value="yes"> Clear token and switch to anonymous access. Private issues may become unavailable.</label>{% endif %}
+</div></section>
+<section class="card" id="refresh"><div class="card-body">
+<h2 class="h4">Refresh</h2>
+{{ field(form.minutes,hint='5–1440 minutes. During outages, results expire after three intervals.') }}
+{{ checkbox(form.enabled) }}
+<p>Test makes one read, even when disabled. It may use quota. You can save without testing.</p>
+<label id="review-label" {% if not blocked %}hidden{% endif %}><input type="checkbox" name="review" value="yes"> I reviewed the destination and current approvals for <strong id="scope"></strong>.</label>
+<div id="actions" class="d-flex gap-2 flex-wrap mt-3">
+<button class="btn btn-outline-primary" type="button" id="test" {% if blocked %}disabled{% endif %}>Test connection</button>
+<button class="btn btn-primary" type="submit" id="save">Save connection</button>
+<a class="btn btn-secondary" href="{{ back }}">Cancel</a>
+</div>
+<p id="feedback" role="status" tabindex="-1" class="mt-3 mb-0"></p>
+<a href="{{ request.path if not local_setup else url_for('connections.edit',instance=saved.instance if saved else 'new') }}" id="reload" hidden>Reload saved settings</a>
+</div></section>
+</form>
+<dialog id="decision" class="bg-body text-body border rounded p-4"><p></p><button class="btn btn-secondary" autofocus>Keep editing</button> <button class="btn btn-danger">Discard</button></dialog>
+<script type="module" src="{{ url_for('static',filename='connection.js') }}"></script>
+{% endblock %}
