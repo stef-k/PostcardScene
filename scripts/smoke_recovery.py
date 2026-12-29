@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from smoke_restore import DATABASE, KEY, PYTHON, restore_archive
+from smoke_restore import DATABASE, KEY, PYTHON, diagnose_units, restore_archive
 from smoke_scheduled_backup import scheduled_lifecycle, web_python
 
 CONFIG = Path("/etc/postcardscene/config.py")
@@ -99,7 +99,8 @@ def lost_host(entrypoint, bundle, host, preflight, version, wheel):
     # Normal removal first retires units, validates/deletes exact packaged assets,
     # discards the release and restores conflicts. Only disposable durable roots
     # remain for this test-only host-loss step.
-    entrypoint.Installation(bundle).remove()
+    with diagnose_units():
+        entrypoint.Installation(bundle).remove()
     assert host.classify(version, wheel, preflight) == "removed_preserved"
     for root in (
         Path("/opt/postcardscene"),

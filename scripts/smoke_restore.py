@@ -3,6 +3,8 @@
 import json
 import pwd
 import subprocess
+import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 PYTHON = "/opt/postcardscene/venv/bin/python"
@@ -24,6 +26,9 @@ def systemctl(*args):
         active = True
         return ""
     result = original(*args)
+    if args == ("start", host.SERVICES[1]):
+        # Runtime Wants=graphics bypasses the simulated start on this headless host.
+        original("stop", host.SERVICES[0])
     if active and args == ("show", host.SERVICES[0], "--property=LoadState,ActiveState,UnitFileState"):
         return result.replace("ActiveState=inactive", "ActiveState=active")
     return result
@@ -32,6 +37,37 @@ raise SystemExit(cli.main(["restore", sys.argv[1]]))
 """
 
 
+RESTORED_STATES = {
+    "postcardscene-graphics.service": "inactive",
+    "postcardscene-runtime.service": "active",
+    "postcardscene-web.service": "active",
+    "postcardscene-backup.timer": "active",
+}
+
+
+@contextmanager
+def diagnose_units():
+    try:
+        yield
+    except Exception:
+        try:
+            subprocess.run(
+                (
+                    "/usr/bin/systemctl",
+                    "show",
+                    "--property=Id,ActiveState,SubState,UnitFileState,Result,MainPID,ExecMainCode,ExecMainStatus",
+                    *RESTORED_STATES,
+                    "postcardscene-backup.service",
+                ),
+                timeout=15,
+                stdout=sys.stderr,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"Unit diagnostics unavailable: {error}", file=sys.stderr)
+        raise
+
+
+@diagnose_units()
 def restore_archive(archive):
     completed = subprocess.run(
         (PYTHON, "-I", "-B", "-c", RESTORE, str(archive)),
@@ -42,14 +78,10 @@ def restore_archive(archive):
     assert json.loads(completed.stdout) == {"result": "restore_complete"}
     assert DATABASE.stat().st_uid == pwd.getpwnam("postcardscene").pw_uid
     assert KEY.stat().st_uid == pwd.getpwnam("postcardscene-web").pw_uid
-    subprocess.run(
-        (
-            "/usr/bin/systemctl",
-            "is-active",
-            "--quiet",
-            "postcardscene-backup.timer",
-            "postcardscene-runtime.service",
-            "postcardscene-web.service",
-        ),
-        check=True,
-    )
+    for unit, expected in RESTORED_STATES.items():
+        state = subprocess.check_output(
+            ("/usr/bin/systemctl", "show", unit, "--property=ActiveState", "--value"),
+            text=True,
+            timeout=15,
+        ).strip()
+        assert state == expected, (unit, state, expected)
