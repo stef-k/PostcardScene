@@ -48,6 +48,19 @@ def meteo(now=START):
     )
 
 
+def pirate_sample():
+    return dict(
+        flags=dict(units="si"),
+        latitude=40.7128,
+        longitude=-74.0060,
+        timezone=PLACE["timezone"],
+        currently=dict(time=START, temperature=10, humidity=0.705, icon="clear-day"),
+        daily=dict(
+            data=[dict(time=START + i * 86400, temperatureMin=-999) for i in range(2)]
+        ),
+    )
+
+
 def observation():
     return forecast.normalize(meteo(), CONFIG | dict(operation=w.OPEN), START, START)[
         "weather"
@@ -81,16 +94,7 @@ def test_forecast_contract():
         path
         == "/forecast/placeholder/40.71283,-74.00602?units=si&blocks=currently%2Cdaily%2Cflags&daily_indices=0%2C1"
     )
-    data = dict(
-        flags=dict(units="si"),
-        latitude=40.7128,
-        longitude=-74.0060,
-        timezone=PLACE["timezone"],
-        currently=dict(time=START, temperature=10, humidity=0.705, icon="clear-day"),
-        daily=dict(
-            data=[dict(time=START + i * 86400, temperatureMin=-999) for i in range(2)]
-        ),
-    )
+    data = pirate_sample()
     b = forecast.normalize(data, c, START, START)["weather"]
     assert b["backup"] and b["humidity"] == 71 and b["condition"] == "Clear"
     assert b["daily"]["2026-11-01"]["range"] is None
@@ -101,36 +105,44 @@ def test_forecast_contract():
     assert forecast.normalize(data, c, START, START)["weather"]["zone_mismatch"]
 
 
-def test_ordered_recovery_and_quotas(monkeypatch):
+@pytest.mark.parametrize("recovery", [45, 60])
+def test_ordered_recovery(monkeypatch, recovery):
     monkeypatch.setattr(records.files, "key", lambda: bytes(32))
     c = w.configuration(PLACE, [w.OPEN, w.PIRATE], 15)
     saved = records.prepare(None, "Weather", True, c, b"synthetic")
     entry = WeatherEntry(saved, 0)
     seen = []
-    for minute in [0, 15, 30, 45, 60]:
+    for minute in range(0, recovery + 1, 15):
         now = minute * 60
         assert entry.due == now
         while entry.due <= now:
             member = entry.next_leg(now, 0)
+            assert member
             seen.append((minute, member))
-            if member == w.OPEN and minute < 60:
-                entry.complete(dict(reason="timeout"), now, now)
-            else:
-                entry.complete(
-                    dict(reason="ok", weather=dict(supplier=member)), now, now
+            entry.budget.charge(member, now)
+            if member == w.OPEN and minute < recovery:
+                result = (
+                    dict(reason="limit", delay=2100)
+                    if recovery == 45
+                    else dict(reason="timeout")
                 )
+            else:
+                result = dict(reason="ok", weather=dict(supplier=member))
+            entry.budget.finish(member, result, now)
+            entry.complete(result, now, now)
         assert entry.snapshot(now, now)["weather"]["supplier"] == member
-    assert seen == [
-        (0, w.OPEN),
-        (0, w.PIRATE),
-        (15, w.PIRATE),
-        (30, w.OPEN),
-        (30, w.PIRATE),
-        (45, w.PIRATE),
-        (60, w.OPEN),
-    ]
+    expected = [(0, w.OPEN), (0, w.PIRATE), (15, w.PIRATE)]
+    if recovery == 45:
+        # The primary is blocked until +35. Skipping it at +30 cannot renew the hold.
+        expected += [(30, w.PIRATE), (45, w.OPEN)]
+    else:
+        expected += [(30, w.OPEN), (30, w.PIRATE), (45, w.PIRATE), (60, w.OPEN)]
+    assert seen == expected
     assert entry.snapshot(now + 2699, now)["state"] == "stale"
     assert not entry.snapshot(now + 2700, now)["weather"]
+
+
+def test_weather_quotas():
     budget = Budget()
     for i in range(12):
         budget.charge(w.PIRATE, i)
@@ -370,3 +382,102 @@ def test_last_allowed_pirate_read_and_refusal(monkeypatch):
     entry.complete(dict(reason="auth"), 8160, 8160)
     assert not entry.snapshot(8160, 8160)["weather"]
     assert entry.next_leg(8160, 0) == w.OPEN
+
+
+@pytest.mark.parametrize("timeout", [True, False])
+def test_exhausted_pirate_headers(monkeypatch, timeout):
+    import json
+    from unittest.mock import MagicMock
+
+    import urllib3
+
+    from postcardscene.connections import fetch
+
+    config = w.configuration(PLACE, [w.PIRATE], 15) | dict(operation=w.PIRATE)
+    data = json.dumps(pirate_sample()).encode()
+    response = MagicMock(status_code=200)
+    response.headers = {
+        "Content-Type": "application/json",
+        "RateLimit-Remaining": "0",
+        "RateLimit-Reset": "600",
+        "Retry-After": "7200",
+    }
+    response.raw.headers = {"Content-Length": str(len(data))}
+    response.raw.read.return_value = data
+    if timeout:
+        response.raw.read.side_effect = urllib3.exceptions.ReadTimeoutError(
+            None, "", ""
+        )
+    observed = []
+
+    def report(seconds):
+        response.raw.read.assert_not_called()
+        observed.append(seconds)
+
+    monkeypatch.setattr(time, "time", lambda: START)
+    budget = Budget()
+    budget.charge(w.PIRATE, 0)
+    answer = fetch.weather_result(response, config, START, report)
+    assert observed == [7200]
+    budget.finish(w.PIRATE, answer, 1)
+    assert answer["reason"] == ("timeout" if timeout else "ok")
+    if not timeout:
+        assert answer["weather"]["supplier"] == w.PIRATE
+    assert [budget.eligible(w.PIRATE, 1, test) for test in (False, True)] == [
+        7201,
+        7201,
+    ]
+
+
+@pytest.mark.parametrize("refusal", [False, True])
+def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
+    from postcardscene.runtime import connections
+
+    db = catalog[0]
+    saved = records.prepare(None, "Weather", True, CONFIG, b"")
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    owner.scan(0)
+    entry = owner.entries[saved.instance]
+    success = dict(reason="ok", weather=observation())
+    if refusal:
+        assert entry.next_leg(0, 0) == w.OPEN
+        entry.complete(success, 1, START + 1)
+
+    def completed(job, packet):
+        import json
+        from unittest.mock import Mock
+
+        nonlocal now
+        now = 901 if refusal else 1
+        result = dict(reason="auth") if refusal else success
+        process = Mock()
+        process.communicate.return_value = (json.dumps(result).encode(), None)
+        job.receive(process, packet)
+
+    monkeypatch.setattr(connections.Attempt, "run", completed)
+    now = 900 if refusal else 0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    monkeypatch.setattr(time, "time", lambda: START + now)
+    owner.dispatch(entry.due)
+    owner.jobs[saved.instance].thread.join()
+    with db.transaction(write=True):
+        owner.collect()
+        assert saved.instance in owner.jobs
+    now = 911 if refusal else 8
+    owner.collect()
+    assert not owner.jobs
+    if refusal:
+        owner.dispatch(now)
+        status = entry.snapshot(now, START + now)
+        assert (status["reason"], status["state"], status["next"]) == (
+            "auth",
+            "unavailable",
+            None,
+        )
+    else:
+        status = entry.snapshot(2701, START + 2701)
+        assert status["remaining"] == 0
+        assert status["success"] == START + 1 and entry.due == 901

@@ -121,7 +121,9 @@ class WeatherEntry(Entry):
             self.due = now + self.interval
             m.failures = m.retry_at = 0
             primary = next(iter(self.members))
-            if name != primary and self.members[primary].hold <= now:
+            if name == primary:
+                m.hold = 0
+            elif not self.members[primary].hold or primary in self.tried:
                 self.members[primary].hold = now + 2 * self.interval
             self.tried.clear()
         elif self.reason in TRANSIENT:

@@ -382,8 +382,10 @@ class Connections(PrivateListener):
         for key, job in list(self.jobs.items()):
             if job.thread.is_alive():
                 continue
+            if job.receipt is None:
+                job.receipt = time.monotonic(), time.time()
             if getattr(job, "member", None):
-                self.budget.finish(job.member, job.result, time.monotonic())
+                self.budget.finish(job.member, job.result, job.receipt[0])
                 job.member = None
             if job.failed:
                 raise RuntimeError("Worker retirement failed.")
@@ -417,13 +419,13 @@ class Connections(PrivateListener):
             del self.jobs[key]
 
     def publish(self, key, job):
-        now = time.monotonic()
-        result = job.result if now < job.deadline else dict(reason="timeout")
+        result = job.result
         if key:
             entry = self.entries.get(key)
             if entry and entry.saved == job.saved:
-                entry.complete(result, now, time.time())
+                entry.complete(result, *job.receipt)
         elif self.test:
+            now = time.monotonic()
             reason = result["reason"]
             if "weather" in result or "choices" in result:
                 self.test["result"] = result

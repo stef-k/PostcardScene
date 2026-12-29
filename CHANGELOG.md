@@ -42,6 +42,11 @@ for published builds.
 
 ### Fixed
 
+- Weather respects Pirate Weather quota limits even if a read times out.
+  It retries the primary provider at the first eligible refresh. A busy
+  database no longer extends forecast lifetime or turns a provider access
+  refusal into an automatic retry.
+
 - See the whole frame while editing a rich Scene, including portrait
   layouts. Text panels preserve leading accents and descenders. Review
   shows which layers shorten text at the selected screen size and links

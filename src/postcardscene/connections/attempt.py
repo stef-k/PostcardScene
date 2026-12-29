@@ -15,6 +15,7 @@ class Attempt:
         self.admitted = admitted
         self.cancel = threading.Event()
         self.result = None
+        self.receipt = None
         self.failed = False
         packet = (
             json.dumps(
@@ -49,20 +50,31 @@ class Attempt:
             return
 
     def receive(self, process, packet):
+        data = b""
         while self.valid():
             left = self.deadline - time.monotonic()
             if left <= 0:
                 break
             try:
                 data, _ = process.communicate(packet, timeout=min(left, 0.05))
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as error:
+                data = error.output or b""
                 packet = None
                 continue
-            if time.monotonic() < self.deadline:
-                self.result = json.loads(data)
-                return
+            now = time.monotonic()
+            if now < self.deadline:
+                self.receipt = now, time.time()
             break
-        self.result = dict(reason="timeout")
+
+        # An exhausted Pirate response flushes a delay before the final JSON.
+        # communicate retains partial stdout on timeout and cancellation.
+        first, newline, tail = data.partition(b"\n")
+        self.result = dict(reason="timeout" if self.receipt is None else "network")
+        if newline and not first.startswith(b"{"):
+            self.result["delay"] = json.loads(first)
+            data = tail
+        if self.receipt is not None:
+            self.result.update(json.loads(data))
 
     def retire(self, process):
         try:

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import socket
 import sys
 import time
@@ -14,7 +15,7 @@ import urllib3
 
 from . import weather
 from .destination import Refused, destination, origin
-from .response import Oversize, result
+from .response import MAX, Oversize, delay, result
 
 CA = "/etc/ssl/certs/ca-certificates.crt"
 
@@ -45,7 +46,7 @@ class Pinned(requests.adapters.HTTPAdapter):
         return pool
 
 
-def fetch(config, approved, token, deadline):
+def fetch(config, approved, token, deadline, report_delay=None):
     try:
         start = time.time()
 
@@ -75,7 +76,7 @@ def fetch(config, approved, token, deadline):
         ):
             if "operation" not in config:
                 return result(response)
-            return weather_result(response, config, start)
+            return weather_result(response, config, start, report_delay)
     except Refused:
         reason = "destination"
     except dns.exception.Timeout:
@@ -95,9 +96,26 @@ def fetch(config, approved, token, deadline):
     return dict(reason=reason)
 
 
-def weather_result(response, c, start):
+def pirate_delay(response):
+    headers = response.headers
+    if response.status_code != 429 and not re.fullmatch(
+        "0+", headers.get("RateLimit-Remaining", "")
+    ):
+        return 0
+    reset = headers.get("RateLimit-Reset", "")
+    seconds = int(reset.lstrip("0")[:20] or "0") if re.fullmatch("[0-9]+", reset) else 0
+    return max(min(MAX, seconds or 31 * 86400), delay(headers.get("Retry-After", "")))
+
+
+def weather_result(response, c, start, report_delay=None):
+    cooldown = pirate_delay(response) if c["operation"] == weather.PIRATE else 0
+    if cooldown and report_delay:
+        # The watchdog can retire this process during a stalled body read.
+        report_delay(cooldown)
     try:
         reply = result(response, c, start)
+    except (TimeoutError, requests.Timeout, urllib3.exceptions.TimeoutError):
+        reply = dict(reason="timeout")
     except Oversize:
         reply = dict(reason="size")
     except (
@@ -109,19 +127,10 @@ def weather_result(response, c, start):
         urllib3.exceptions.ProtocolError,
     ):
         reply = dict(reason="invalid")
-    if c["operation"] == weather.PIRATE and (
-        response.status_code == 429
-        or response.headers.get("RateLimit-Remaining") == "0"
-    ):
-        reset = response.headers.get("RateLimit-Reset", "")
-        seconds = (
-            int(reset.lstrip("0")[:20] or "0")
-            if reset.isascii() and reset.isdecimal()
-            else 0
-        )
-        reply["delay"] = max(
-            reply.get("delay", 0), min(2**63 - 1, seconds or 31 * 86400)
-        )
+    except Exception:
+        reply = dict(reason="network")
+    if cooldown:
+        reply["delay"] = cooldown
     return reply
 
 
@@ -129,4 +138,5 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     config, approved, deadline = json.loads(sys.stdin.buffer.readline(16384))
     token = sys.stdin.buffer.read(513)
-    print(json.dumps(fetch(config, approved, token, deadline)))
+    reply = fetch(config, approved, token, deadline, lambda n: print(n, flush=True))
+    print(json.dumps(reply))
