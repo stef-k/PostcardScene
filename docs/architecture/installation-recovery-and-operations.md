@@ -609,6 +609,9 @@ state, the signing file as durable sensitive authority for faithful signing
 continuity, and third-party provider credentials as none in V0. This classification
 preserves the existing matching database/key restore and archive mechanics.
 
+[V1.3 provider recovery](connections.md#recovery-and-removal) extends staged
+invalidation and installation inventories while retaining the archive format.
+
 The flat gzip/ustar v1 recovery set is exactly `postcardscene.sqlite3`, `config.py`,
 `session.key`, and `backup-manifest.json`. Capture validates the managed canonical
 config, runtime-owned DB, web-owned key and their parent metadata without following

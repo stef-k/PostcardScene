@@ -337,3 +337,78 @@ the next poll at latest. Update only that placement on recovery. Preserve
 timing, playback, history, static exposure and all unrelated layers under
 [Rich Scenes](rich-scenes.md#integration-boundaries). No credential, privileged
 URL or direct provider access in Canvas.
+
+## Control and disclosure
+
+Use authenticated #131/#239 forms with login, CSRF on every command
+(including Test and Cancel), same-origin checks, private no-store responses
+and existing local visit isolation. Require verified proxy HTTPS or direct
+HTTP bound only to loopback with literal loopback Host and matching port
+for all connection management. Disable this surface on insecure LAN binds
+with setup guidance. Do not rely on a forwarded header alone. Only render
+credential controls on allowed transports. Accept secrets solely via a
+dedicated POST form field, never query or JSON. Bound form bodies at
+16 KiB before parsing. Disable proxy body logging and disk buffering
+for these requests. No caching by service workers or browser storage.
+Keep operator-entered names and endpoints nonsecret by contract.
+
+Never echo secrets or upstream text in HTML, validation, redirects, cookies,
+flashes, ordinary JSON, drafts, previews, exports, logs, status, diagnostic
+reports, captures or manifests. Suppress request/header dumps, SQL parameters,
+tracebacks and error bodies. Return only fixed reasons and typed fields.
+A saved connection's authorized settings page can show its origin. General
+status exposes no host, path, raw value or secret-derived identifier.
+
+## Implementation acceptance
+
+Use disposable services, synthetic tokens, controlled clocks and explicit
+barriers. Record observations at the affected seams, including failures.
+No live customer endpoint, production archive or physical display needed.
+
+1. Through the shipped client use controlled DNS, local TLS and isolated
+   routing. Check actual peer, SNI, Host, path and header receipt for public
+   A and AAAA and explicitly granted private service. Change the answer
+   between validation and connect, then repeat as a new attempt. Require
+   the original peer first and fresh refusal next. Exercise mixed answers,
+   missing grant, wrong port, loopback, link-local, mapped and own IP.
+   Observe no HTTP to denied targets. Reject wrong-name and untrusted
+   certificates before sending the token. Observe one request only for
+   same-origin and foreign redirects with a second recording listener.
+2. Install and upgrade populated state with existing drafts and selection.
+   Verify schema checks, preserved rows, failed upgrade rollback, two UIDs,
+   signing isolation, unsafe file refusal and group exclusions. Replace a
+   token and observe only the replacement next. Swap envelopes, corrupt a
+   tag and remove the key. Verify blocked reads, explicit repair, reset
+   interruption, clear and deletion. Inspect DB, archive members and all
+   disclosure surfaces with distinct sentinels. Restore in place and clean
+   host. Observe no outbound work before review and re-entry, then successful
+   refresh. Verify preserved remove, reinstall and deliberate purge.
+3. With saved playback running, test an edited draft, cancel mid-read and
+   change target. Compare durable rows, saved cache, playback generation
+   and upstream headers. Reject stale revisions, missing CSRF, expired visit
+   and insecure control transport. Race removal with a new Widget reference.
+   Confirm refusal without partial changes. Check selected graph protection.
+4. At I = 15 minutes publish issue 42 at minute zero, timeout at 15,
+   retry at 16 then 18 after another failure. Verify stale at 15,
+   unavailable at 45 with continued failures, recovery to empty then a
+   value. Repeat with early 403 and immediate withdrawal. Exercise invalid
+   JSON, wrong shape, declared and streamed oversize, hung DNS, trickle and
+   outage. Verify deadline, no worker leak and no invalid replacement.
+5. Hold a result across edit, token replacement, deletion and ID reuse,
+   Sleep and shutdown. Release it and check both status and consumer for
+   obsolete publication. Check wake, restart, server delay and manual Retry.
+   While one fetch hangs and Test is busy, complete a second due Source
+   before timeout, advance playback and admit Sleep without waiting on I/O.
+   Feed a trusted disposable layer local data through outage and recovery.
+   Verify expiry, restored value and unchanged photo, dwell and history.
+6. Run the [Sources journey](../ui-design.md#connection-management) under
+   [rendered checks](../development.md#rendered-journey-checks) at 1366×768,
+   320×680 and local 1920×1080. Inspect both themes, keyboard correction,
+   touch scroll, pending cancellation, stale feedback, dirty return,
+   dependency refusal and confirmation. Verify actual saved state,
+   local hold and Return and remote playback isolation. Retain safe
+   representative captures and distinguish virtual from physical evidence.
+
+Implementation includes dependency locks, native install and update inputs,
+operator instructions for grants, secure transport, reset and recovery,
+and Unreleased notes. This design change ships no behavior.

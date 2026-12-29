@@ -422,7 +422,7 @@ Their numbers describe the preferred implementation order within V1.
 | --- | --- |
 | [V1.1 · UI foundation](https://github.com/stef-k/PostcardScene/issues/299) | Find the right editor, start a draft, resolve overlapping picks and reach videos on small screens or by keyboard. Fix shared contrast, focus and navigation. Reduce routine CI duplication while retaining supported Python versions and full release coverage. |
 | [V1.2 · Rich composition](https://github.com/stef-k/PostcardScene/issues/310) | Create, edit, preview and play trusted Widgets in [customizable responsive regions](architecture/rich-scenes.md). Arrange layers, opacity, photo or video backgrounds, text, photo strips and transitions. |
-| [V1.3 · External data](https://github.com/stef-k/PostcardScene/issues/311) | Test and manage secure connections, control refresh and understand stale data and outages. |
+| [V1.3 · External data](https://github.com/stef-k/PostcardScene/issues/311) | [Test and manage secure connections](architecture/connections.md), control refresh and understand stale data and outages. |
 | [V1.4 · Weather](https://github.com/stef-k/PostcardScene/issues/312) | Preview conditions, temperature and daily forecast for a chosen location and units. Reuse Weather on the utility screensaver. |
 | [V1.5 · Immich](https://github.com/stef-k/PostcardScene/issues/313) | Browse albums, preview and select assets, then play photos, strips and videos in ordinary Scenes. |
 | [V1.6 · Feeds and data](https://github.com/stef-k/PostcardScene/issues/314) | Set RSS/Atom headline and age limits or map a sample HTTP/JSON response to an existing Widget without writing code. |
@@ -439,7 +439,7 @@ from the first unit onward.
 Advance the research portion of [#315](https://github.com/stef-k/PostcardScene/issues/315)
 to the merged V1.2 baseline. Use the [walkthrough](evidence/315-ui-journeys.md)
 and [task layout](ui-design.md#task-layout) now. Keep #310 complete.
-Proposed sequencing for #309, subject to owner approval, follows.
+The approved #309 sequence puts #321 before #311 and #322 immediately after it.
 
 - Before provider screens proliferate, align the shared form layout,
   scoped actions and invalid-field focus. Apply these patterns from

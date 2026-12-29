@@ -252,6 +252,7 @@ no subsystem document is standalone authority detached from this overview.
 | Subsystem contract | Detailed responsibilities |
 | --- | --- |
 | [Composition and catalog](architecture/composition-and-catalog.md) | Composition persistence, filesystem authority, catalog reconciliation and later provider context/cache boundaries. |
+| [Connections](architecture/connections.md) | V1.3 outbound access, provider keys, recovery, runtime refresh and acceptance. |
 | [Rich Scenes](architecture/rich-scenes.md) | V1.2 placement, migration, playback, isolation and acceptance changes to the V0 contracts. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |
 | [Runtime and scheduling](architecture/runtime-and-scheduling.md) | Runtime lifecycle, display-step planning, playback execution and operating schedules. |
@@ -297,8 +298,9 @@ static exposure. [V1.2](architecture/rich-scenes.md) owns trusted composition an
 path into playback so an upgrade cannot unexpectedly show skipped content.
 
 [Built-in connections](architecture/composition-and-catalog.md#data-collection-and-caching)
-are read-only upstream. V1.3 owns cache policy and the credential decision
-below, including recovery, before a credentialed integration persists secrets.
+are read-only upstream. [V1.3](architecture/connections.md) specifies runtime
+memory caching and a separate installation key with re-entry on restore.
+Independent review and owner approval must precede implementation.
 Configured web navigation grants no server-side fetch authority.
 
 ## Open architectural decisions
@@ -306,8 +308,6 @@ Configured web navigation grants no server-side fetch authority.
 The following are intentionally unresolved until the owning issue has enough evidence:
 
 1. **General control-plane/runtime IPC** — Unix socket, localhost HTTP, another narrow local protocol, or a combination. #52 freezes only catalog refresh requests as coalescing SQLite tokens; general live status/playback transport remains open. #113 freezes only the panel-specific AF_UNIX status seam.
-3. **General cached-provider storage** — exact V1 cache implementation/invalidation strategy.
-4. **Credential-at-rest mechanism** — exact protection/master-key approach and recovery behavior.
 5. **Wayfarer native integration** — API endpoints/authentication and whether Wayfarer provides a dedicated display-oriented page.
 6. **Provider/plugin registration** — whether a formal plugin mechanism ever becomes worthwhile.
 7. **Frontend enhancement** — whether HTMX or another small enhancement is justified after the basic Flask/Jinja UI exists.

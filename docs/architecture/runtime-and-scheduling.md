@@ -7,6 +7,8 @@ the overview and linked subsystem documents form the architecture authority.
 
 Catalog refresh is in [Composition and catalog](composition-and-catalog.md#manual-catalog-refresh-requests-52); rendering and panel targets are in [Rendering](rendering.md) and [Graphics and panel](graphics-and-panel.md).
 
+For V1.3 see [provider work and cancellation](connections.md#runtime-ownership).
+
 ## RuntimeHost lifecycle and cancellation
 
 Issue #17 provides the packaged `postcardscene-runtime` executable and ordinary
