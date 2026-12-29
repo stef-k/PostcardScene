@@ -33,11 +33,13 @@ DEVICE = Path("/run/postcardscene-device-smoke")
 def worker(action):
     from sqlalchemy import select
 
+    from postcardscene.connections import files
     from postcardscene.persistence import Database
     from postcardscene.runtime.panel_control import PanelControl
     from postcardscene.session_secret import read_secret
     from postcardscene.settings import ApplicationSettings, set_timezone
 
+    assert len(files.key()) == 32
     database = STATE / "postcardscene.sqlite3"
     if action == "doctor":
         doctor_layout()
@@ -221,6 +223,9 @@ def doctor_layout():
         "catalog",
         "web_config",
     }
+    from postcardscene.connections import files
+
+    assert len(files.key()) == 32
     database = STATE / "postcardscene.sqlite3"
     before = database.read_bytes()
     key_info = KEY.stat()
@@ -434,6 +439,7 @@ def lifecycle_smoke(entrypoint, installer, runtime, web, shared, *, before_remov
         for p in (
             STATE / "postcardscene.sqlite3",
             KEY,
+            Path("/etc/postcardscene/provider.key"),
             Path("/etc/postcardscene/config.py"),
         )
     }
@@ -599,6 +605,7 @@ def main():
         0o640,
         shared,
     )
+    sys.modules["postcardscene_install_lifecycle"].provision(shared)
     installer.directory(STATE, runtime, shared, 0o2770)
     installer.directory(KEY.parent, web, private, 0o700)
     installer.directory(Path("/var/cache/postcardscene"), runtime, shared, 0o700)

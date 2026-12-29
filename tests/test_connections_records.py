@@ -1,9 +1,11 @@
 import os
 from dataclasses import replace
+
 import pytest
+
 from postcardscene.connections import records as r
-from postcardscene.schema import upgrade_database
 from postcardscene.persistence import Database
+from postcardscene.schema import upgrade_database
 
 CONFIG = dict(
     version=1,

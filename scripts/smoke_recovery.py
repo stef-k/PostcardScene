@@ -207,7 +207,9 @@ def recovery_smoke(entrypoint, host, preflight):
                 b"MEDIA_ALLOWED_ROOTS = ()", b'MEDIA_ALLOWED_ROOTS = ("/private",)'
             )
         )
-        expected = state("seed")
+        expected = state("seed_connections")
+        provider = CONFIG.with_name("provider.key")
+        original = provider.read_bytes()
         exact = {p: p.read_bytes() for p in (CONFIG, KEY)}
         created = backup_cli("create", "--destination", str(destination))
         archive = destination / created["archive_filename"]
@@ -228,6 +230,10 @@ def recovery_smoke(entrypoint, host, preflight):
                 "session.key",
                 "backup-manifest.json",
             }
+            assert (
+                b"disposable-recovery-marker"
+                not in content.extractfile("postcardscene.sqlite3").read()
+            )
             assert content.extractfile("config.py").read() == exact[CONFIG]
             assert content.extractfile("session.key").read() == exact[KEY]
         immutable = {p: p.read_bytes() for p in host.asset_bytes(wheel)}
@@ -236,6 +242,7 @@ def recovery_smoke(entrypoint, host, preflight):
         for path in (DATABASE, CONFIG, KEY):
             path.write_bytes(b"distinct damaged current content")
         restore_archive(archive)
+        assert provider.read_bytes() == original
         verify_restored(expected)
         assert all(
             p.read_bytes() == value for p, value in {**exact, **immutable}.items()
@@ -281,7 +288,10 @@ def recovery_smoke(entrypoint, host, preflight):
         installed_lock = fresh_host.metadata(lock, fresh_web, fresh_shared, 0o600)
         # Replacement UIDs need not match the lost host. Root restore can read the
         # untouched pair; strict API rechecks also run as root from this point.
+        replacement = provider.read_bytes()
+        assert replacement != original
         restore_archive(archive)
+        assert provider.read_bytes() == replacement
         assert os.path.samestat(installed_lock, lock.lstat())
         verify_restored(expected)
         assert all(p.read_bytes() == value for p, value in exact.items())
