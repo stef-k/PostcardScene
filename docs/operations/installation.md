@@ -309,6 +309,58 @@ sudo journalctl -u postcardscene-backup.service -n 50
 
 For `operation_busy`, wait for the other operation to finish and retry.
 
+## Connection keys and private services
+
+The installer creates a separate random key on first installation or the
+first update supporting connections. Keep `/etc/postcardscene/provider.key`
+on this host. Both service accounts can read it. Keep every other account
+out of their shared group and do not grant extra file access through ACLs.
+Never use the configuration directory as media storage.
+
+For a private GitLab server, verify its addresses with the service operator.
+Install a valid certificate trusted by the host. Stop the runtime, then
+replace `/etc/postcardscene/provider-origins` atomically. Use a regular
+file owned by root, group postcardscene, mode 0640, like the provider key.
+For example, prepare a file called `approved` containing this line with
+your own server and address.
+
+```text
+project_issues https://git.example.org:443 10.1.1.5
+```
+
+Use one exact address per line, single spaces and a final newline. Include
+the port, even for 443. Use up to 32 distinct lines. Approve every IPv4
+or IPv6 answer, using RFC1918 or fd00::/8 only. Use brackets around IPv6
+in an origin and omit them in the address column. Avoid mixed public and
+private DNS answers. The frame itself cannot be the destination.
+
+```bash
+sudo systemctl stop postcardscene-runtime
+sudo install -o root -g postcardscene -m 0640 approved /etc/postcardscene/provider-origins.new
+sudo mv -T /etc/postcardscene/provider-origins.new /etc/postcardscene/provider-origins
+sudo systemctl start postcardscene-runtime
+```
+
+To withdraw approval, stop the runtime, remove the entry and restart it.
+Reinstating identical grants reauthorizes unchanged settings. For permanent
+revocation, clear the token in Sources and revoke it in GitLab. Use host
+egress controls where network routing can redirect public addresses.
+
+For a lost key or planned rotation, use the matching verified bundle
+from the host console. Resolve unsafe ownership or links first.
+
+```bash
+sudo python3 install.py reset-provider-key
+```
+
+Confirm only if ready to re-enter **every** connection token. The reset
+stops services, clears token access before replacing the key, and leaves
+anonymous settings and administrator sign-in intact. If interrupted, leave
+services stopped, correct the reported problem and repeat before re-entry.
+Normal removal and reinstall preserve the key. Purge removes it with the
+database and keeps operator approvals. Revoke old tokens separately.
+Historical backups and SQLite free space may retain encrypted records.
+
 <a id="managed-same-version-restore-170"></a>
 
 <a id="replacement-host-recovery-checklist-161"></a>
@@ -330,6 +382,13 @@ archive=/mounted/backups/postcardscene-backup-20260910T120000000000Z-v0.1.0.tar.
 sudo /opt/postcardscene/venv/bin/postcardscene-backup verify "$archive" &&
 sudo /opt/postcardscene/venv/bin/postcardscene-backup restore "$archive"
 ```
+
+The archive contains encrypted records. Provider keys, private approvals
+and cached values stay off the archive. An in-place restore keeps local
+files. A clean installation supplies a new key and no private approvals.
+Both paths clear token access and pause **all** connections. Open each
+connection in Sources, verify the destination and current approvals,
+re-enter any token and confirm the review before saving.
 
 After `restore_complete`, sign in with the **backed-up account**. Review
 network settings, drafts, schedule and backup destination. Reconnect media

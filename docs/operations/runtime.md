@@ -197,6 +197,31 @@ certificate. With multiple names or a nonstandard port, set
 `WEB_LOCAL_ORIGIN = "https://display.example.com:8443"` to the actual origin.
 Restart the web and runtime services and test both sign-in routes.
 
+## Read GitLab project issues
+
+Use **Advanced → Sources → Add connection** on the configured HTTPS
+site or a loopback-only listener using its literal address and port.
+For an SSH tunnel, keep the same port at both ends. At a reverse proxy,
+disable body logging, caching and disk buffering for connection requests,
+including the `/local` routes. Keep form submissions under 16 KiB.
+
+Enter the server origin without a path and the numeric project ID.
+For a LAN server, arrange [host approval](installation.md#connection-keys-and-private-services)
+first. Start with Anonymous. If necessary use an expiring read_api token
+restricted to that project. Only choose servers you trust with the token.
+
+**Test connection** makes one read without saving. **Save connection**
+can work offline. An empty result means no open issues were visible.
+Check access and the project number before assuming there are none.
+Use **Retry saved connection** after correcting a problem. It leaves edits
+alone and respects server delays and a one-minute minimum between reads.
+
+Refresh runs every 15 minutes by default. During temporary outages a stale
+value lasts at most three intervals from the last success. Access refusal
+withdraws the value immediately. Sleep pauses requests while data ages.
+Restart starts with an empty cache. This release shows results in Sources
+and does not add a GitLab Widget.
+
 <a id="local-administrator-recovery-133"></a>
 
 ## Recover administrator access
