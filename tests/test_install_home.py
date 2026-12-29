@@ -128,6 +128,14 @@ def installed_layout(managed, monkeypatch, tmp_path, bundle):
     monkeypatch.setattr(host, "KEY", tmp_path / "web/session.key")
     monkeypatch.setattr(host, "DATABASE", tmp_path / "state/postcardscene.sqlite3")
     monkeypatch.setattr(lifecycle, "CONFIG", tmp_path / "etc/config.py")
+    monkeypatch.setattr(
+        lifecycle, "PROVIDER", lifecycle.CONFIG.with_name("provider.key")
+    )
+    monkeypatch.setattr(
+        lifecycle, "ORIGINS", lifecycle.CONFIG.with_name("provider-origins")
+    )
+    # The disposable accounts all map to root, with no system provider group.
+    monkeypatch.setattr(lifecycle, "provider_files", lambda shared: None)
     monkeypatch.setattr(host, "preserved_identities", host.preserved_authority)
     for name in (
         "require_no_processes",
@@ -142,6 +150,7 @@ def installed_layout(managed, monkeypatch, tmp_path, bundle):
         path.mkdir(mode=0o700)
     lifecycle.CONFIG.parent.mkdir(mode=0o750)
     lifecycle.CONFIG.write_bytes(host.CONFIG)
+    lifecycle.provision(0)
     approval = lifecycle.CONFIG.with_name("cec-playback")
     approval.write_bytes(b"HDMI-A-2\n")
     approval.chmod(0o640)
@@ -281,6 +290,7 @@ def test_complete_removal_and_fresh_install_keep_external_data(
             host.DATABASE.parent,
             host.KEY.parent,
             lifecycle.CONFIG,
+            lifecycle.PROVIDER,
             home.HOME / home.COMMON,
             legacy,
             host.RELEASES,
@@ -297,5 +307,6 @@ def test_complete_removal_and_fresh_install_keep_external_data(
     operation.install()
     assert operation.phase == "complete"
     assert lifecycle.CONFIG.read_bytes() == host.CONFIG
+    assert lifecycle.PROVIDER.stat().st_size == 32
     assert (home.HOME / home.COMMON).is_dir() and not legacy.exists()
     assert not (host.ROOT / "retained-accounts").exists()
