@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="configuration col-lg-10 col-xl-9 mx-auto">
+  <header class="page-heading" id="tasks" tabindex="-1">
+    <h1 class="h2">{{ self.title() }}</h1>
+    <nav class="page-actions" aria-label="On this page">
+      {% for target, label in tasks %}
+      <a class="py-2" href="#{{ target }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </header>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <p class="alert alert-{{ 'success' if category == 'message' else category }}" role="status">{{ message }}</p>
+  {% endfor %}
+  {% block configuration %}{% endblock %}
+  <a class="d-inline-block py-2 mt-2" href="#tasks">Back to top</a>
+</div>
+{% endblock %}

@@ -55,6 +55,7 @@ class ActiveSequenceForm(FlaskForm):
 
     def populate_choices(self, book, session, active):
         field = self.active_sequence_id
+        self.saved_selection = "Current selection unavailable"
         field.choices = []
         field.data = ""
         sequences = d.list_sequences(session)
@@ -79,6 +80,7 @@ class ActiveSequenceForm(FlaskForm):
             )
             field.choices.append((option, label))
             if identity == active:
+                self.saved_selection = label
                 field.data = option
         if not field.data:
             field.choices.insert(
@@ -103,6 +105,8 @@ def index():
     active_form = ActiveSequenceForm()
     dwell_form = DwellForm()
     error = None
+    saved_timezone = None
+    playback = None
     try:
         book = drafts()
         if (
@@ -131,8 +135,9 @@ def index():
             set_timezone(database, form.timezone.data)
             flash("Settings saved.")
             return redirect(url_for("settings.index"))
+        saved_timezone = get_timezone(database)
         if request.endpoint != "settings.index" or request.method == "GET":
-            form.timezone.data = get_timezone(database)
+            form.timezone.data = saved_timezone
         with database.transaction() as session:
             playback = read_playback_settings(session)
             active_form.populate_choices(book, session, playback.active_sequence_id)
@@ -144,6 +149,8 @@ def index():
         error = "Settings could not be loaded or saved. Check database health and try again."
     return render_template(
         "settings.html",
+        saved_timezone=saved_timezone,
+        playback=playback,
         form=form,
         active_form=active_form,
         dwell_form=dwell_form,

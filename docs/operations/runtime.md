@@ -105,7 +105,7 @@ Pause survives sleep and wake, though a video may restart. A blank screen
 does not confirm that the TV is off.
 
 For example, set **Settings → Application timezone** to `Europe/Athens`,
-choose **Save settings**, then add a Saturday window from `08:00` to
+choose **Save timezone**, then add a Saturday window from `08:00` to
 `20:00`. If this is the only window and you enable the schedule, the frame
 sleeps the rest of the week. For guests on Saturday evening, choose
 **Keep active** for 120 minutes at 20:00.
