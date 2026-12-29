@@ -562,6 +562,62 @@ editor, provider flows and projected presentation together. Check that a
 user can trace a playback problem to its source, fix it and return without
 losing their place.
 
+### Connection management
+
+Follow the [V1.3 contract](architecture/connections.md) from Sources.
+Use #321's configuration template, compact navigation, task links and
+shared labeled fields. Keep the saved summary separate from draft feedback.
+[Grafana](https://grafana.com/developers/plugin-tools/how-to-guides/data-source-plugins/add-authentication-for-data-source-plugins)
+shows why saved secrets need a configured indicator and explicit replacement.
+[Home Assistant](https://contributors.home-assistant.io/core/integrations/config-flow/)
+separates reauthentication from setup. Keep references intact during repair.
+
+1. Choose **Add connection** or open a saved row. Show saved enabled state,
+   latest value or empty, freshness, last success (or Never), last attempt,
+   failure and next retry or reason paused. Mark unknown runtime status
+   unavailable. Group Service (name, network, origin, project), Access,
+   Refresh (minutes, enabled), then **Test connection**, **Save connection**
+   and secondary Cancel. Use one save scope. Separate saved Retry and Remove.
+   Keep the private approval prerequisite and affected uses visible.
+2. Show **Token configured**, **Replace token** and **Clear token** as
+   applicable. Use a blank masked input with autocomplete off, no spellcheck
+   or autofill by the app. Explain where the token goes before Test or Save.
+   Require deliberate entry after a target change. Confirm clearing with
+   the consequence that access becomes anonymous. Never reveal a saved value.
+3. Edit in page memory only. Test validates exactly those inputs, even if
+   disabled, except where review is required or saved grants mismatch.
+   There, disable Test and Retry and explain the required reviewed Save.
+   Require explicit confirmation of the displayed destination and approval
+   scope on that Save. An admitted Test makes one read without saving,
+   activating, changing saved health or populating cache. It may consume upstream quota.
+   Show Testing and **Cancel test**. On edit, cancel or navigation invalidate
+   the attempt and ignore late replies. Announce **Test only** with success,
+   empty, timeout or specific correction. A successful test is optional.
+   Keep entered token only in the live input for unchanged-target Save.
+   Clear on target change, form cancellation, successful save, page exit,
+   login loss or local visit end. On server redisplay leave it blank with
+   a re-entry hint. Never serialize it into an autosave or return link.
+4. Save validates configuration, grant and credential availability locally.
+   Reject unapproved targets. DNS, TLS and provider acceptance are observed
+   during Test or refresh. Allow offline save with **Unverified** pending
+   status. Disable duplicate submissions. On lost acknowledgment reread
+   saved state before another attempt. Preserve nonsecret proposed fields
+   on rejection and offer reload on conflict with discard confirmation.
+   Focus the first invalid field or linked summary and associate its error.
+   Preserve input and focus on polling. Announce changes without repeated
+   alerts. Retry acts only on saved settings and leaves edits intact.
+   Offer Replace for refused access, host approval for denied destinations,
+   certificate repair for TLS, Retry for timeout and project checks for empty.
+5. On dirty Cancel or navigation offer **Keep editing** or **Discard**.
+   Never obstruct forced visit expiry or Return. Restore focus to the
+   invoking control on dismissal, saved row after Save or Cancel, and list
+   heading after deletion. List dependent Widgets and shows, selected use
+   and later saver bindings. Block removal while referenced with links to
+   detach first. Warn that saved drafts will require repair. For an unused
+   Source confirm by name, explaining loss of stored access and cache and
+   the need to revoke upstream separately. Default focus to Cancel. Recheck
+   dependencies on submit. No cascading edits or playback commands.
+
 ## Viewport editor
 
 For [#310](architecture/rich-scenes.md), keep **Create photo show** and

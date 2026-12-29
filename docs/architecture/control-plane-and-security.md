@@ -622,6 +622,9 @@ in URL paths, queries or fragments either. No feature may use these surfaces as 
 credential store. There is no encrypted credential table, vault, keyring, KMS or
 master-key hierarchy in V0.
 
+[V1.3](connections.md#authority-and-persistence) proposes the first exception
+for built-in provider tokens only. See its [outbound policy](connections.md#outbound-authority).
+
 The first credentialed V1/V2 integration must introduce a separately reviewed
 credential-at-rest design under #29 security authority **before persistence**.
 It must define authenticated/encrypted storage, key authority, backup/recovery and

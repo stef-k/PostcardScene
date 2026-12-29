@@ -877,7 +877,7 @@ the authorized Source. A missing selection never expands to the library.
 External reads use a bounded requests client, including feed retrieval
 before parsing with feedparser. Keep provider-specific validation local.
 
-V1.3 defines freshness, expiry, storage limits and invalidation on connection
+[V1.3](connections.md#runtime-ownership) defines freshness, expiry, storage limits and invalidation on connection
 or permission changes. Keep derived state regenerable and separate from
 durable choices. Preview and playback share access rules. Fetch media on
 bounded demand without exposing upstream credentials to the renderer.
