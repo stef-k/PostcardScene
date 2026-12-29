@@ -31,6 +31,7 @@ def test_packaged_web_service_contract_and_independent_lifetimes():
         },
         "Service": {
             "Type": "exec",
+            "LimitCORE": "0",
             "User": "postcardscene-web",
             "Group": "postcardscene",
             "Environment": "POSTCARDSCENE_CONFIG=/etc/postcardscene/config.py",

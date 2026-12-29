@@ -74,6 +74,7 @@ class ScheduleWorker:
         self._elapsed = elapsed
         self._lock = Lock()
         self._status = ScheduleStatus()
+        self._connection_epoch = 0
         self._failure = None
         self._target_unsettled = False
         self._expired_override = None
@@ -96,6 +97,17 @@ class ScheduleWorker:
                 self._status = replace(
                     self._status, observed_ns=monotonic_ns(), **changes
                 )
+
+                if not self._status.desired_active or self._status.state != "ready":
+                    self._connection_epoch += 1
+
+    @property
+    def connection_epoch(self):
+        with self._lock:
+            s = self._status
+            if s.state == "ready" and s.desired_active and s.applied_active:
+                return self._connection_epoch
+            return None
 
     def _fatal(self, reason):
         with self._lock:
