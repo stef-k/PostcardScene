@@ -38,13 +38,15 @@ def failure(error):
 @editor.post("")
 @login_required
 def create():
+    guided = request.form.get("guided") == "immich" and not request.form.get("kind")
     key = drafts.create(
         book_for_request(),
         request.form.get("kind"),
         request.form.get("key", type=int),
         instance=request.form.get("instance"),
+        guided=guided,
     )
-    return redirect(url_for(".edit", key=key))
+    return redirect(url_for(".edit", key=key, guided="immich" if guided else None))
 
 
 def options(session):

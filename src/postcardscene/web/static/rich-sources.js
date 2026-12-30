@@ -68,7 +68,22 @@ export function sourceControls(
           scene: index(),
           layer: pos(),
           revision: state.revision,
+          guided: $("simple").hidden ? "" : "immich",
         }),
     );
   }
+}
+
+export function guided(show, query) {
+  const scene = show.scenes[0].scene;
+  if (query.get("guided") !== "immich" || show.scenes.length !== 1 ||
+      scene.layout !== "single" || scene.layers[0].widget?.kind !== "image") return;
+  const panel=$("simple");
+  panel.hidden=false;
+  $("editor").classList.add("guided");
+  $("advanced").onclick=()=>{
+    $("editor").classList.remove("guided");
+    panel.hidden=true;
+    $("kind").focus();
+  };
 }

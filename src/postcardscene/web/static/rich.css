@@ -172,3 +172,9 @@
   margin: 0.25rem;
   overflow-wrap: anywhere;
 }
+#editor.guided :is(#scenes, h2:has(+ #scenes), .tools:has(#addScene),
+  .tools:has(#preset), .tools:has(#arrange), #layers, #stack,
+  .tools:has(#add), .tools:has(#add) + p, .tools:has(#kind), #geometry,
+  #alpha, #newSource, #inspector > div:has(> a[href="#layers"])) {
+  display: none;
+}

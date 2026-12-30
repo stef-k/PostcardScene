@@ -1,4 +1,4 @@
-import { sourceControls } from "./rich-sources.js";
+import { guided, sourceControls } from "./rich-sources.js";
 import { showFolder } from "./rich-picker.js";
 import { snapshots, weatherKeys } from "./weather-preview.js";
 import { preview } from "./rich-preview.js";
@@ -551,6 +551,7 @@ window.addEventListener("unhandledrejection", (e) =>
 for (const b of document.querySelectorAll("button:not([class])"))
   b.className = "btn btn-theme";
 render();
+guided(show,query);
 editor.disabled = false;
 notify("Draft loaded");
 const returned = query.get("weather");

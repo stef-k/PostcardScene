@@ -285,5 +285,6 @@ def return_to_editor():
             scene=request.args.get("scene", 0, type=int),
             layer=request.args.get("layer", 0, type=int),
             revision=request.args.get("revision"),
+            guided="immich" if request.args.get("guided") == "immich" else None,
         )
     return url_for("sources.index")

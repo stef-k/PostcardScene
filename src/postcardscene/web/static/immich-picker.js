@@ -12,6 +12,70 @@ function line(text) {
   p.textContent = text;
   return p;
 }
+function folder(row, list, message, select) {
+  const [library, absolute, components] = row.directory;
+  const prefix = document.createElement("select");
+  const label = document.createElement("label");
+  label.textContent = "Server folder";
+  label.append(prefix);
+  for (let i = 0; i <= components.length; i++) {
+    prefix.add(
+      new Option(
+        (absolute ? "/" : "") + components.slice(0, i).join("/") ||
+          "Library root",
+        i,
+      ),
+    );
+  }
+  prefix.value = components.length;
+  const scope = () => ({
+    library,
+    absolute,
+    prefix: components.slice(0, Number(prefix.value)),
+  });
+  list.replaceChildren(
+    label,
+    action("Direct files", () =>
+      select("folder", { ...scope(), recursive: false }),
+    ),
+    action("Include subfolders", () =>
+      select("folder", { ...scope(), recursive: true }),
+    ),
+  );
+  const names = document.createElement("textarea");
+  const prompt = document.createElement("label");
+  prompt.textContent =
+    "Named subfolders · one literal name per line, case sensitive";
+  prompt.append(names);
+  list.append(
+    prompt,
+    line(
+      "Match any of these names below the chosen folder, including all their descendants.",
+    ),
+    action("Use named subfolders", () => {
+      const values = [...new Set(names.value.split("\n"))];
+      if (
+        values.length > 16 ||
+        values.some(
+          (n) =>
+            !n ||
+            n === "." ||
+            n === ".." ||
+            /[\/\\\p{Cc}]/u.test(n) ||
+            new TextEncoder().encode(n).length > 255,
+        )
+      ) {
+        message.textContent =
+          "Enter 1–16 directory names without slashes or empty lines.";
+        names.focus();
+        return;
+      }
+      select("named", { ...scope(), names: values });
+    }),
+  );
+  prefix.focus();
+}
+
 export function chooseImmich(widget, apply) {
   const dialog = el("immichPicker");
   const list = el("immichItems");
@@ -71,7 +135,9 @@ export function chooseImmich(widget, apply) {
     });
     return response.json();
   }
+  let thumbnails;
   function stop() {
+    thumbnails?.disconnect();
     generation++;
     if (handle) send("cancel", { handle }).catch(() => {});
     handle = null;
@@ -80,73 +146,17 @@ export function chooseImmich(widget, apply) {
     stop();
     list.replaceChildren();
   };
-  function folder(row) {
-    const [library, absolute, components] = row.directory;
-    const prefix = document.createElement("select");
-    const label = document.createElement("label");
-    label.textContent = "Server folder";
-    label.append(prefix);
-    for (let i = 0; i <= components.length; i++) {
-      prefix.add(
-        new Option(
-          (absolute ? "/" : "") + components.slice(0, i).join("/") ||
-            "Library root",
-          i,
-        ),
-      );
-    }
-    prefix.value = components.length;
-    const scope = () => ({
-      library,
-      absolute,
-      prefix: components.slice(0, Number(prefix.value)),
-    });
-    list.replaceChildren(
-      label,
-      action("Direct files", () =>
-        select("folder", { ...scope(), recursive: false }),
-      ),
-      action("Include subfolders", () =>
-        select("folder", { ...scope(), recursive: true }),
-      ),
-    );
-    const names = document.createElement("textarea");
-    const prompt = document.createElement("label");
-    prompt.textContent =
-      "Named subfolders · one literal name per line, case sensitive";
-    prompt.append(names);
-    list.append(
-      prompt,
-      line(
-        "Match any of these names below the chosen folder, including all their descendants.",
-      ),
-      action("Use named subfolders", () => {
-        const values = [...new Set(names.value.split("\n"))];
-        if (
-          values.length > 16 ||
-          values.some(
-            (n) =>
-              !n ||
-              n === "." ||
-              n === ".." ||
-              /[\/\\\p{Cc}]/u.test(n) ||
-              new TextEncoder().encode(n).length > 255,
-          )
-        ) {
-          message.textContent =
-            "Enter 1–16 directory names without slashes or empty lines.";
-          names.focus();
-          return;
-        }
-        select("named", { ...scope(), names: values });
-      }),
-    );
-    prefix.focus();
-  }
   function assetRow(row) {
     const item = line(
       row.name + " · " + row.kind + " · " + row.width + " × " + row.height,
     );
+    if (row.thumbnail) {
+      const img = new Image();
+      img.width = 80;
+      img.alt = "Sample";
+      img.dataset.handle = row.thumbnail;
+      item.prepend(img);
+    }
     if (!row.available || row.kind !== kind)
       item.append(" · Unavailable or incompatible type");
     else
@@ -161,11 +171,15 @@ export function chooseImmich(widget, apply) {
           selected();
         }),
       );
-    if (row.directory) item.append(action("Choose folder", () => folder(row)));
+    if (row.directory)
+      item.append(
+        action("Choose folder", () => folder(row, list, message, select)),
+      );
     else if (!album) item.append(" · No suitable path. Try an album.");
     return item;
   }
   function render(reply) {
+    const id = generation;
     session = reply.session;
     list.replaceChildren();
     message.textContent = reply.items.length
@@ -188,6 +202,12 @@ export function chooseImmich(widget, apply) {
           : assetRow(row),
       );
     }
+    thumbnails = observeSamples(
+      list,
+      session,
+      send,
+      () => dialog.open && generation === id,
+    );
     if (reply.back) list.append(action("Back", () => load("back")));
     if (reply.more) list.append(action("Continue", () => load("next")));
     if (reply.limited)
@@ -234,4 +254,63 @@ export function chooseImmich(widget, apply) {
   selected();
   dialog.showModal();
   open("albums");
+}
+
+function observeSamples(list, session, send, current) {
+  const pending = new Set(),
+    loaded = [];
+  let running = false;
+  async function load() {
+    if (running) return;
+    running = true;
+    try {
+      for (const img of pending) {
+        pending.delete(img);
+        if (!current() || !img.isConnected) break;
+        const started = performance.now();
+        let reply = await send("browse", {
+          direction: "thumbnail",
+          album: img.dataset.handle,
+          session,
+          view: "assets",
+        });
+        const handle = reply.handle;
+        while (handle && current()) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          reply = await send("poll", { handle });
+          if (reply.reason !== "testing") break;
+        }
+        if (!current()) {
+          if (handle) await send("cancel", { handle });
+          break;
+        }
+        if (!reply.photo) {
+          img.alt = "No sample";
+          continue;
+        }
+        const remaining =
+          1000 * reply.remaining - (performance.now() - started);
+        if (remaining <= 0) continue;
+        if (loaded.length >= 8) loaded.shift().removeAttribute("src");
+        img.src = "data:image/jpeg;base64," + reply.photo;
+        loaded.push(img);
+        setTimeout(() => img.removeAttribute("src"), remaining);
+      }
+    } catch {
+      /* Missing samples do not alter selection. */
+    } finally {
+      running = false;
+    }
+  }
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) {
+        pending.add(target);
+        observer.unobserve(target);
+      }
+    }
+    load();
+  });
+  for (const img of list.querySelectorAll("img")) observer.observe(img);
+  return observer;
 }

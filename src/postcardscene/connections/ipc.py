@@ -13,6 +13,7 @@ from .response import unique
 PATH = Path("/run/postcardscene/connections.sock")
 LIMIT = 16384
 FIELDS = {
+    "chunk": {"owner", "handle", "offset"},
     "show": {"action", "owner", "handle", "digest", "show", "login"},
     "browse": {
         "instance",

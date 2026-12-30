@@ -97,7 +97,7 @@ def baseline(session, original):
     return rich.digest([digest.hexdigest(), selection_identity(session)])
 
 
-def create(book, kind, key, *, instance=None):
+def create(book, kind, key, *, instance=None, guided=False):
     with book.writer() as (session, owner, _):
         if kind is not None:
             if kind not in ("sequence", "scene") or not rich.number(key, 1, 2**63 - 1):
@@ -142,6 +142,14 @@ def create(book, kind, key, *, instance=None):
             scenes.append(dict(key=str(i), scene=scene))
         if not scenes:
             scenes = [dict(key="0", scene=blank())]
+            if guided:
+                scenes[0]["scene"]["layers"][0]["widget"] = dict(
+                    kind="image",
+                    name="Photos",
+                    source=None,
+                    configuration={},
+                    picks=None,
+                )
         data = dict(
             version=1,
             original=original,

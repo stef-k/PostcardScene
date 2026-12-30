@@ -154,3 +154,35 @@ def show_command(book, identity):
     if response.get("state") == "saved":
         response["location"] = url_for("presentations.index")
     return response
+
+
+def assemble(reply, owner):
+    import base64
+    from time import monotonic
+
+    deadline = monotonic() + 3
+    total = reply["total"]
+    if not 0 < total <= 1 << 20:
+        raise Fault("size")
+    data = bytearray()
+    while True:
+        part = base64.b64decode(reply["part"], validate=True)
+        if (
+            monotonic() >= deadline
+            or reply["total"] != total
+            or reply["offset"] != len(data)
+            or not 0 < len(part) <= 12288
+            or len(data) + len(part) > total
+        ):
+            raise Fault("invalid")
+        data.extend(part)
+        if not reply["handle"]:
+            if len(data) != total or reply["remaining"] <= 0:
+                raise Fault("expired")
+            return dict(
+                photo=base64.b64encode(data).decode("ascii"),
+                remaining=reply["remaining"],
+            )
+        reply = ipc.call(
+            "chunk", owner=owner, handle=reply["handle"], offset=str(len(data))
+        )

@@ -245,6 +245,8 @@ def execute(op):
         owner = weather.scope(form_owner, identity)
     if op in ("poll", "cancel"):
         reply = ipc.call(op, owner=owner, handle=raw["handle"])
+        if "part" in reply:
+            return immich.assemble(reply, owner)
         if "saved" in reply or "albums" in reply:
             return immich.feedback(reply)
         if "choices" in reply:

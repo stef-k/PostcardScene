@@ -104,6 +104,10 @@ class Connections(PrivateListener):
             return current(db, fields["instance"], fields["revision"])[2]
 
     def command(self, op, fields, token):
+        if op == "chunk":
+            from postcardscene.immich.samples import chunk
+
+            return chunk(self, fields)
         if op == "show":
             return activation.command(self, fields)
         if op in ("poll", "cancel"):
@@ -282,6 +286,12 @@ class Connections(PrivateListener):
             self.cancel_test()
             raise Fault("expired")
         if self.test["result"]:
+            if "sample" in self.test:
+                from postcardscene.immich.samples import first
+
+                if "offset" in self.test:
+                    raise Fault("expired")
+                return first(self)
             if "discovery" in self.test:
                 test, self.test = self.test, None
                 if test["result"]["reason"] != "ok":
@@ -524,7 +534,8 @@ class Connections(PrivateListener):
             now = time.monotonic()
             reason = result["reason"]
             if (
-                "discovery" in self.test
+                "sample" in self.test
+                or "discovery" in self.test
                 or "enroll" in self.test
                 or "weather" in result
                 or "choices" in result

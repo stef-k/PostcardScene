@@ -65,6 +65,8 @@ class Browse:
         self.expires = 0
         self.rows = []
         self.next = None
+        self.start = 0
+        self.cursors = [None]
 
     def move(self, op):
         if op == "next" and self.offset < len(self.rows):
@@ -87,9 +89,6 @@ class Browse:
         return None
 
     def receive(self, result):
-        if not hasattr(self, "cursors"):
-            self.cursors = [None]
-            self.start = 0
         self.rows = result["items"]
         self.next = result["cursor"]
         if self.next is not None and self.next in self.cursors:
@@ -101,8 +100,13 @@ class Browse:
         self.start = start
         self.offset = start
         items = []
+        self.handles = {}
         size = 512
         for row in self.rows[start : start + 24]:
+            if row.get("available") and row["kind"] in ("VIDEO", "IMAGE"):
+                handle = secrets.token_hex(16)
+                self.handles[handle] = row
+                row = row | dict(thumbnail=handle)
             length = len(json.dumps(row, ensure_ascii=False).encode()) + 2
             if length > 15872:
                 raise Fault("size")
@@ -141,6 +145,10 @@ def begin(runtime, saved, fields, epoch):
             != (fields["owner"], saved, epoch)
         ):
             raise Fault("expired")
+        if action == "thumbnail":
+            from .samples import begin as start_thumbnail
+
+            return start_thumbnail(runtime, saved, fields, state, token)
         reply = state.move(action)
         if reply:
             return reply
