@@ -178,10 +178,11 @@ class Schedule:
             return None
         # Leave it queued in case the initiating graph is cancelled.
         walk.withdrawn = set()
-        return walk
+        return walk, walk.query()
 
-    def consume(self, walk, now):
-        if not self.queue or self.queue[0][1] is not walk:
+    def consume(self, reservation, now):
+        walk, query = reservation
+        if not self.queue or self.queue[0][1] is not walk or walk.query() != query:
             return False
         losses = walk.withdrawn
         if not self.turn(now):
@@ -285,6 +286,9 @@ def finish_turn(runtime, key, entry, result, now, utc):
             if job := runtime.jobs.get(name):
                 job.cancel.set()
             if name.startswith("@"):
+                runtime.review.failed_position = runtime.review.positions.get(
+                    affected.items[0]
+                )
                 runtime.review.state = "unavailable"
                 runtime.review.pins.clear()
         return

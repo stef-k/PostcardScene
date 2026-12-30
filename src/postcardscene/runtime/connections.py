@@ -504,8 +504,8 @@ class Connections(PrivateListener):
         entry.attempted = time.time()
         self.launch(key, saved, config, approved, token, epoch)
         if isinstance(peer, Schedule) and peer.saved == saved and peer.due <= now:
-            if walk := peer.join(config, now):
-                self.jobs[key].joined = (peer, walk)
+            if reservation := peer.join(config, now):
+                self.jobs[key].joined = (peer, reservation)
 
     def collect(self):
         for key, job in list(self.jobs.items()):
@@ -575,8 +575,8 @@ class Connections(PrivateListener):
                 entry = self.review.entries.get(key[1:])
             if entry and entry.saved == job.saved:
                 if joined := getattr(job, "joined", None):
-                    peer, walk = joined
-                    if peer.consume(walk, entry.started):
+                    peer, reservation = joined
+                    if peer.consume(reservation, entry.started):
                         self.finish(
                             ("@" if not key.startswith("@") else "")
                             + job.saved.instance,

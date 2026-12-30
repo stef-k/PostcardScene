@@ -165,6 +165,7 @@ class Traversal:
             return
         try:
             assets, cursor = page(data)
+            self.observe(assets, peers)
             if cursor is not None:
                 if self.cursors is None:
                     self.cursors = Cursors(self.owner.pages)
@@ -174,7 +175,7 @@ class Traversal:
                     self.observations = Observations(self.owner.pages)
                 for asset in assets:
                     self.observations.remember(asset)
-            self.stage(assets, peers)
+            self.stage(assets)
             self.withdrawn = None
         except Capacity:
             self.abort("capacity")
@@ -200,16 +201,17 @@ class Traversal:
         if self.position >= len(self.picks):
             self.publish(now)
 
-    def stage(self, assets, peers):
-        expected, album = (
-            self.picks[self.position] if self.picks else (None, self.album)
-        )
+    def observe(self, assets, peers):
+        expected = self.picks[self.position][0] if self.picks else None
         if expected and any(a.id != expected for a in assets):
             raise ValueError("Wrong asset")
         for asset in assets:
             if not asset.visible:
                 for membership in (self.owner, *peers):
                     membership.withdraw(asset.id)
+
+    def stage(self, assets):
+        album = self.picks[self.position][1] if self.picks else self.album
         for item, index in list(self.staging.items()):
             try:
                 for asset in assets:

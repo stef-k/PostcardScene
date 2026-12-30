@@ -80,27 +80,26 @@ class Review:
                 scene, ids = rich_scenes.read_scene(
                     db, domain.get_scene(db, member.scene_id)
                 )
+                media = []
                 for position, (k, layer) in enumerate(
                     zip(ids, scene["layers"], strict=True), 1
                 ):
-                    self.positions[k] = (len(scenes) + 1, position)
+                    location = (len(scenes) + 1, position)
                     if k in widgets:
-                        self.positions.setdefault(widgets[k], self.positions[k])
+                        self.positions.setdefault(widgets[k], location)
                     w = layer["widget"]
                     if k not in widgets and w["kind"] in (*rich_scenes.STILLS, "video"):
                         self.local[k] = (w, local_choices(db, k, w))
-                scenes.append(
-                    [
-                        (k, layer["widget"]["kind"])
-                        for k, layer in zip(ids, scene["layers"], strict=True)
-                        if k in widgets or k in self.local
-                    ]
-                )
+                    if k in widgets or k in self.local:
+                        media.append((k, w["kind"], location))
+                scenes.append(media)
             sources = {}
             for key in widgets:
                 source = domain.get_source(db, domain.get_widget(db, key).source_id)
                 saved = snapshot(source, db.get(Binding, source.id))
+                self.failed_position = self.positions[widgets[key]]
                 saved.authorize(self.runtime.grants)
+                self.failed_position = None
                 sources[saved.instance] = saved
         with self.runtime.lock:
             if not self.alive():
@@ -149,7 +148,7 @@ class Review:
                 break
             after = key
 
-    def reserve_local(self, admission, key, kind):
+    def reserve_local(self, admission, key, kind, location):
         if kind == "video":
             return
         cells = self.local[key][1]
@@ -158,7 +157,7 @@ class Review:
         )
         if not positions:
             raise Fault("capacity")
-        scene, layer = self.positions[key]
+        scene, layer = location
         self.admitted[f"{scene}/{layer}"] = [
             rich_review.cell_id(cells[i]) for i in positions
         ]
@@ -168,10 +167,10 @@ class Review:
         admission = Admission(self.runtime, deadline)
         try:
             videos = []
-            for key, kind in scene:
-                self.failed_position = self.positions[key]
+            for key, kind, location in scene:
+                self.failed_position = location
                 if key in self.local:
-                    self.reserve_local(admission, key, kind)
+                    self.reserve_local(admission, key, kind, location)
                     continue
                 with self.runtime.lock:
                     deadline.check()
@@ -180,14 +179,14 @@ class Review:
                     raise Fault("missing")
                 self.end = min(self.end, time.monotonic() + 60)
                 if kind == "video":
-                    videos.append((key, admission.launch(grants[0], deadline.end)))
+                    videos.append((location, admission.launch(grants[0], deadline.end)))
                     continue
                 groups = [[g] for g in grants] if kind == "photo_strip" else [grants]
                 accepted = [admission.receive(group) for group in groups]
                 if not any(accepted):
                     raise Fault("unavailable")
-            for key, job in videos:
-                self.failed_position = self.positions[key]
+            for location, job in videos:
+                self.failed_position = location
                 if not job.result(deadline, self.runtime):
                     raise Fault("unavailable")
             self.failed_position = None
