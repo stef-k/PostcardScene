@@ -86,7 +86,13 @@ def fetch(client, request, account):
         (walk,) = membership.start([item], account, 300, monotonic())
         walk.requests = 3
         while walk.staging:
-            data = client._read("search/metadata", walk.request(monotonic()))
+            try:
+                data = client._read("search/metadata", walk.request(monotonic()))
+            except Denied as error:
+                if error.result["reason"] == "query":
+                    album = walk.picks[walk.position][1] if walk.picks else walk.album
+                    error.result["exact"] = (None, album)
+                raise
             walk.accept(data, monotonic())
         if walk.failed:
             raise Denied("size")
@@ -101,10 +107,10 @@ def fetch(client, request, account):
         membership.cancel()
     asset = client.member(item, after, account)
     image = photo(client, asset, size="preview")
-    if client.member(item, after, account) != asset or selection(request) != (
-        item,
-        kind,
-    ):
+    if client.member(item, after, account) != asset:
+        raise Denied("changed")
+    client.exact = None
+    if selection(request) != (item, kind):
         raise Denied("changed")
     return dict(
         reason="ok",

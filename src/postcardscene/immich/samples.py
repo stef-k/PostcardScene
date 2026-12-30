@@ -6,6 +6,7 @@ from time import monotonic
 
 from postcardscene.connections.records import Fault
 
+from .api import Denied
 from .media import photo
 from .selection import Selection
 
@@ -16,7 +17,7 @@ def fetch(client, query, account):
     asset = client.member(scope, asset_id, account)
     image = photo(client, asset, size="thumbnail")
     if client.member(scope, asset_id, account) != asset:
-        raise Fault("changed")
+        raise Denied("changed")
     return dict(reason="ok", jpeg=base64.b64encode(image.data).decode("ascii"))
 
 

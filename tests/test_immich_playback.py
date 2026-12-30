@@ -8,13 +8,13 @@ from unittest.mock import Mock
 
 import pytest
 from test_canvas_video_browser import browser as browser
-from postcardscene.immich.selection import Asset, Selection
 from test_immich import ALBUM, OTHER, OWNER, row, selection
 
 from postcardscene.display_planner import DisplayStep
 from postcardscene.immich import admission
 from postcardscene.immich.activation import Review
 from postcardscene.immich.schedule import Schedule
+from postcardscene.immich.selection import Asset, Selection
 from postcardscene.runtime import rich_canvas
 from postcardscene.runtime.connections import Connections
 
@@ -114,14 +114,49 @@ def test_denied_album_does_not_cancel_an_independent_pending_pick():
 
 
 @pytest.mark.parametrize("reason", ["query", "membership", "missing"])
-def test_album_denial_vs_asset_disappearance(reason):
+def test_thumbnail_denial_vs_asset_disappearance(monkeypatch, reason):
+    from postcardscene.immich.api import Client, check
+
+    def response(self, path, *args):
+        if path.startswith("assets/") or reason == "query":
+            return nullcontext(SimpleNamespace(status_code=404))
+        import json
+        from io import BytesIO
+
+        from urllib3 import HTTPResponse
+
+        rows = [] if reason == "membership" else [row()]
+        data = json.dumps(dict(assets=dict(items=rows, nextCursor=None))).encode()
+        raw = HTTPResponse(
+            body=BytesIO(data),
+            headers={"Content-Length": str(len(data))},
+            preload_content=False,
+        )
+        return nullcontext(
+            SimpleNamespace(
+                status_code=200, headers={"Content-Type": "application/json"}, raw=raw
+            )
+        )
+
+    monkeypatch.setattr(Client, "verify", lambda *a: (OWNER, False))
+    monkeypatch.setattr(Client, "_response", response)
     a, b = [selection("album", album=k) for k in (ALBUM, OTHER)]
     owner, entry = active(a, b)
     identity = (a.instance, row()["id"])
     grant, other = [admission.pin(owner, i, identity) for i in range(2)]
     (walk,) = entry.membership.start([b], OWNER, 300, monotonic())
     walk.request(monotonic())
-    admission.withdraw(owner, grant, reason)
+    result = check(
+        dict(
+            origin="https://photos.example:443", thumbnail=(identity[1], ALBUM, "IMAGE")
+        ),
+        [],
+        b"",
+        monotonic() + 3,
+    )
+    owner.test = dict(sample=True)
+    owner.publish("", SimpleNamespace(saved=entry.saved, result=result))
+    assert owner.test["result"] == dict(reason=reason, delay=0)
     plan = admission.Admission(owner, None)
     assert not plan.valid(grant)
     assert bool(plan.valid(other)) == (reason != "missing")
@@ -130,7 +165,7 @@ def test_album_denial_vs_asset_disappearance(reason):
     entry.discard()
 
 
-@pytest.mark.parametrize("remote", ["absent", "timeout", "cancelled"])
+@pytest.mark.parametrize("remote", ["absent", "timeout", "cancelled", "superseded"])
 def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     local = DisplayStep(1, 1, 1, 1, "photo_strip", tuple((1, str(i)) for i in range(3)))
     video = DisplayStep(1, 1, 1, 2, "video", (("a", "remote"),))
@@ -150,6 +185,7 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
                 dict(box=[], opacity=1, fit="fit"),
                 choice if choice in step.layers else None,
             )
+        target.fade = remote == "superseded" and cancelled.is_set()
         return config, target
 
     monkeypatch.setattr(
@@ -168,7 +204,7 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
 
     def transfer(g, end, verify=False, **kwargs):
         job = Mock()
-        if verify and remote == "cancelled":
+        if verify and remote in ("cancelled", "superseded"):
             job.result.side_effect = lambda *args: cancelled.set()
         job.result.return_value = (
             None if verify else (SimpleNamespace(kind="VIDEO"), None)
@@ -194,6 +230,10 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     canvas = rich_canvas.RichCanvas(
         SimpleNamespace(operation=lambda *a, **kw: nullcontext(browser))
     )
+    if remote == "superseded":
+        with pytest.raises(rich_canvas.PresentationError):
+            canvas.show_scene(step, read, None, False, lambda: False, None)
+        return
     if remote == "cancelled":
         with pytest.raises(rich_canvas.VideoError) as error:
             canvas.show_scene(step, read, None, False, cancelled.is_set, None)
@@ -214,11 +254,13 @@ def silent(channel, *args):
     channel.poll(15)
 
 
-def test_local_photo_published_while_video_probe_stalls(browser, catalog, monkeypatch):
+@pytest.mark.parametrize("probe", ["stall", "success", "missing", "cancel"])
+def test_local_photo_and_video_publication(browser, catalog, monkeypatch, probe):
     from PIL import Image
     from test_static_canvas import evaluate
-    from postcardscene.image_selection import SelectedImage
+
     from postcardscene.image_frame_context import ImageSource
+    from postcardscene.image_selection import SelectedImage
 
     controller, surfaces, _ = browser
     _, source, root, policy = catalog
@@ -246,6 +288,7 @@ def test_local_photo_published_while_video_probe_stalls(browser, catalog, monkey
             dict(layer, kind="video", assets=[]),
             dict(
                 layer,
+                box=[0, 0, 5000, 5000],
                 kind="image",
                 assets=[dict(path="asset/0", width=100, height=100)],
             ),
@@ -255,12 +298,38 @@ def test_local_photo_published_while_video_probe_stalls(browser, catalog, monkey
         }
         return config, rich_canvas.Target(layers, assets, False, remote={0: video})
 
-    monkeypatch.setattr(admission, "prepare", silent)
+    grant = RangeGrant(**vars(admission.pin(owner, 0, video.media[0])))
+    monkeypatch.setattr(admission, "pin", lambda *a: grant)
+    if probe in ("stall", "cancel"):
+        monkeypatch.setattr(admission, "prepare", silent)
+    elif probe == "success":
+        from test_canvas_video_browser import media_fixture
+
+        movie = root / "movie.webm"
+        media_fixture(movie, audio=False)
+        entry.saved.movie = movie
     canvas = rich_canvas.RichCanvas(surfaces)
     canvas.connections = owner
     try:
+        if probe == "cancel":
+            cancelled = Event()
+            navigate = controller.navigate_frame
+
+            def cancel_after_navigation(*args, **kwargs):
+                navigate(*args, **kwargs)
+                cancelled.set()
+
+            monkeypatch.setattr(controller, "navigate_frame", cancel_after_navigation)
+            with pytest.raises(rich_canvas.VideoError) as error:
+                canvas.show_scene(step, read, policy, False, cancelled.is_set, None)
+            assert error.value.reason == rich_canvas.VideoFailure.CANCELLED
+            assert canvas._delivery is None and canvas.remote.valid(grant)
+            return
         shown = canvas.show_scene(step, read, policy, False, lambda: False, None)
-        assert shown.survivors.layers == (local,)
+        assert shown.survivors.layers == (
+            (video, local) if probe == "success" else (local,)
+        )
+        assert canvas.remote.valid(grant) == (probe != "missing")
         assert evaluate(controller, "document.images[0].naturalWidth") == 100
         assert not shown.content.audio_available
     finally:
@@ -269,21 +338,56 @@ def test_local_photo_published_while_video_probe_stalls(browser, catalog, monkey
 
 class RangeGrant(admission.Grant):
     def open(self, end, connected=None):
+        from io import BytesIO
+
+        from urllib3 import HTTPResponse
+
         from postcardscene.immich.api import Client, Denied
 
         client = Client.__new__(Client)
+        client.deadline = end
+        mode = getattr(self.saved, "mode", "detail")
+
+        def response(path, extra):
+            if mode == "playback":
+                return nullcontext(SimpleNamespace(status_code=404))
+            data = self.saved.movie.read_bytes()
+            start, last = map(int, extra["Range"][6:].split("-"))
+            body = data[start : last + 1]
+            headers = {
+                "Content-Type": "video/webm",
+                "Content-Length": str(len(body)),
+                "Content-Range": f"bytes {start}-{last}/{len(data)}",
+            }
+            return nullcontext(
+                SimpleNamespace(
+                    status_code=206,
+                    headers=headers,
+                    raw=HTTPResponse(body=BytesIO(body), preload_content=False),
+                )
+            )
+
+        client._response = response
 
         def read(path, *args):
             if path.startswith("assets/"):
-                raise Denied("missing")
+                if mode == "detail" and not hasattr(self.saved, "movie"):
+                    raise Denied("missing")
+                return row(type="VIDEO")
+            if mode == "album":
+                raise Denied("query")
             return dict(assets=dict(items=[row(type="VIDEO")], nextCursor=None))
 
         client._read = read
         return client, client.member(self.item, self.asset_id, OWNER)
 
 
-def test_range_loss_withdraws_replay(monkeypatch):
+@pytest.mark.parametrize(
+    "mode", ["detail", "playback", "album", "sleep", "replacement"]
+)
+def test_range_loss_withdraws_replay(monkeypatch, mode):
     import requests
+
     from postcardscene.immich.media import Video
     from postcardscene.immich.schedule import candidate
     from postcardscene.rich_delivery import RichDelivery
@@ -292,6 +396,7 @@ def test_range_loss_withdraws_replay(monkeypatch):
     owner, entry = active(*items)
     identity = (items[0].instance, row()["id"])
     grants = [admission.pin(owner, i, identity) for i in range(2)]
+    entry.saved.mode = mode if mode in ("playback", "album") else "detail"
     grant = RangeGrant(**vars(grants[0]))
     monkeypatch.setattr(admission, "pin", lambda *a: grant)
     deadline = rich_canvas.Deadline(10)
@@ -317,10 +422,25 @@ def test_range_loss_withdraws_replay(monkeypatch):
             requests.get(
                 server.url + "media", headers={"Range": "bytes=0-1"}, timeout=2
             )
+        if mode == "sleep":
+            owner.schedule = SimpleNamespace(connection_epoch=None)
+        if mode == "replacement":
+            for walk in entry.membership.start(items, OWNER, 300, monotonic()):
+                walk.accept(
+                    dict(assets=dict(items=[row(type="VIDEO")], nextCursor=None)),
+                    monotonic(),
+                )
         plan.update(Mock(), server.url, lambda: False)
         assert not plan.movie.lease.value
-        assert not any(map(plan.valid, grants))
-        assert not any(candidate(owner, i, exact=identity) for i in range(2))
+        if mode == "sleep":
+            owner.schedule.connection_epoch = 1
+        assert list(map(plan.valid, grants)) == [False, mode == "album"]
+        expected = (
+            [True, True]
+            if mode in ("sleep", "replacement")
+            else [False, mode == "album"]
+        )
+        assert [bool(candidate(owner, i, exact=identity)) for i in range(2)] == expected
     finally:
         server.close()
         plan.close()

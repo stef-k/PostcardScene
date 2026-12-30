@@ -44,7 +44,12 @@ def discover(client, query, account):
                 date=asset.captured.isoformat() if asset.captured else None,
             )
         )
-    return dict(reason="ok", items=items, cursor=cursor, withdrawn=[a.id for a in assets if not a.visible])
+    return dict(
+        reason="ok",
+        items=items,
+        cursor=cursor,
+        withdrawn=[a.id for a in assets if not a.visible],
+    )
 
 
 class Browse:

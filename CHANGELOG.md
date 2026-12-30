@@ -14,6 +14,9 @@ for published builds.
   frame sleeps during verification, retry after wake. Re-enter any new
   key and confirm the show again. If Immich access changes, the frame
   removes affected layers and keeps available local content on screen.
+  Local photos can load while an Immich video starts. A missing video
+  drops out of every selection, while loss of access to one album leaves
+  other authorized albums available.
 
 - Choose a place and show Weather beside photos or under the moving
   screensaver clock. Widgets and the saver share one forecast. Choose

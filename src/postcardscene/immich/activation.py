@@ -133,7 +133,9 @@ class Review:
             key, w, h = row
             if kind == "portrait_image_pair" and after and w >= h:
                 break
-            yield Grant(entry.saved, item, key, value.generation, value.expires, self.epoch)
+            yield Grant(
+                entry.saved, item, key, value.generation, value.expires, self.epoch
+            )
             if kind == "portrait_image_pair" and w >= h:
                 break
             after = key

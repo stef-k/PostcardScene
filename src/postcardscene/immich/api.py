@@ -101,6 +101,7 @@ class Client:
         self.approved = approved
         self.deadline = deadline
         self.connected = None
+        self.exact = None
         self.headers = {
             "Accept-Encoding": "identity",
             "Connection": "close",
@@ -234,8 +235,8 @@ def check(config, approved, token, deadline):
             result["more"] = cursor is not None
         return result
     except Denied as error:
-        if exact := getattr(client, "exact", None):
-            error.result["exact"] = exact
+        if client.exact:
+            error.result["exact"] = client.exact
         return error.result
     except (TypeError, KeyError, AttributeError, OverflowError):
         return dict(reason="invalid")

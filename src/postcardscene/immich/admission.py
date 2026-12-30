@@ -27,7 +27,9 @@ def pin(owner, widget, identity):
             or not value.index.resolve(identity[1])
         ):
             return None
-        return Grant(entry.saved, item, identity[1], value.generation, value.expires, epoch)
+        return Grant(
+            entry.saved, item, identity[1], value.generation, value.expires, epoch
+        )
     finally:
         owner.lock.release()
 
@@ -52,7 +54,9 @@ def observe(owner, saved, reason, asset_id=None, album=None, item=None):
             if not entry.current and key in owner.jobs:
                 owner.jobs[key].cancel.set()
         elif asset_id and reason in ("membership", "missing", "changed"):
-            entry.membership.withdraw(asset_id, album if reason == "membership" else ...)
+            entry.membership.withdraw(
+                asset_id, album if reason == "membership" else ...
+            )
 
 
 def current(owner, grant, include_review):
@@ -63,7 +67,10 @@ def current(owner, grant, include_review):
             continue
         value = entry.membership.current.get(grant.item)
         if value and value.generation == grant.generation:
-            return value.expires > monotonic() and value.index.resolve(grant.asset_id) is not None
+            return (
+                value.expires > monotonic()
+                and value.index.resolve(grant.asset_id) is not None
+            )
     return False
 
 
@@ -91,7 +98,7 @@ class Transfer:
     def result(self, deadline, owner=None):
         try:
             while monotonic() < self.end:
-                if not self.pipe.poll(deadline.check()):
+                if not self.pipe.poll(min(deadline.check(), self.end - monotonic())):
                     if owner and not authorized(owner, self.grant, include_review=True):
                         break
                     continue
@@ -191,7 +198,11 @@ class Admission:
         i, job, sender = self.probe
         result = job.result(self.deadline, self.owner)
         self.deadline.check()
-        if result and self.valid(self.movie.grant) and monotonic() < self.deadline.end - 2:
+        if (
+            result
+            and self.valid(self.movie.grant)
+            and monotonic() < self.deadline.end - 2
+        ):
             self.pins[i] = [(self.movie.grant, result[0])]
             sender.send(result)
         else:
@@ -272,7 +283,9 @@ class Admission:
         """Fence local withdrawal between the remote check and Chromium reveal."""
         self.check_movie()
         return all(
-            (asset.kind != "VIDEO" or self.movie.expires > monotonic()) and self.leases[i] > monotonic() and self.valid(grant)
+            (asset.kind != "VIDEO" or self.movie.expires > monotonic())
+            and self.leases[i] > monotonic()
+            and self.valid(grant)
             for i, group in self.pins.items()
             if self.leases[i]
             for grant, asset in group

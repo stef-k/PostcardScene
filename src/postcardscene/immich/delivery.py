@@ -20,7 +20,15 @@ from .media import photo, probe
 from .schedule import SOURCE_FAILURES
 
 # One terminal observation per route. Only the server writes this byte.
-FAILURES = (None, "delivery", "missing", "changed", "query", "membership", *SOURCE_FAILURES)
+FAILURES = (
+    None,
+    "delivery",
+    "missing",
+    "changed",
+    "query",
+    "membership",
+    *SOURCE_FAILURES,
+)
 
 
 def failure(error):
@@ -114,13 +122,16 @@ class Movie:
         if self.video is not None:
             return True
         with server.video_lock:
-            if self.video is None and not self.receiver.closed:
-                with self.receiver:
-                    if self.receiver.poll(max(0, server.end - monotonic())):
-                        result = self.receiver.recv()
-                        if result and monotonic() < server.end:
-                            self.asset, self.video = result
-            return self.video is not None
+            if self.receiver.closed:
+                return self.video is not None
+            with self.receiver:
+                if not self.receiver.poll(max(0, server.end - monotonic())):
+                    return False
+                result = self.receiver.recv()
+                if not result or monotonic() >= server.end:
+                    return False
+                self.asset, self.video = result
+                return True
 
     def serve(self, request):
         if not self.ready(request.server):
@@ -157,9 +168,14 @@ class Movie:
                 return
             except Exception as error:
                 with request.server.seeks.lock:
-                    if request.server.seeks.current is request and monotonic() < self.expires:
+                    if (
+                        request.server.seeks.current is request
+                        and monotonic() < self.expires
+                    ):
                         reason = failure(error)
-                        self.outcome.value = FAILURES.index(reason) if reason in FAILURES else 1
+                        self.outcome.value = (
+                            FAILURES.index(reason) if reason in FAILURES else 1
+                        )
                 raise
 
     def transfer(self, request, register, start, end, extra):
