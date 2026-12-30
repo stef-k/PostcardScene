@@ -98,7 +98,7 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     config = SimpleNamespace(scene=SimpleNamespace(widgets=(1, 2)))
 
     def read():
-        target = rich_canvas.Target([], {}, False, mixed=True)
+        target = rich_canvas.Target([], {}, False)
         for choice, settings in [
             (local, {}),
             (video, {"immich": {}, "audio_enabled": True}),

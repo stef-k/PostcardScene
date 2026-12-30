@@ -215,25 +215,26 @@ class Admission:
             self.owner.lock.release()
 
     def recheck(self, deadline):
-        from postcardscene.runtime.presentation import Outcome, PresentationError
-
+        # Leave time for Chromium to remove failed placements and publish survivors.
+        end = deadline.end - 1
         self.leases = {}
         self.next_check = {i: self.start + 30 for i in self.pins}
         for i, group in self.pins.items():
+            self.leases[i] = 0
             for grant, asset in group:
-                if not self.valid(grant):
-                    raise PresentationError(Outcome.UNAVAILABLE)
-                job = Transfer(grant, deadline.end, True)
+                deadline.check()
+                if monotonic() >= end or not self.valid(grant):
+                    break
+                job = Transfer(grant, end, True)
                 try:
-                    if job.result(deadline, self.owner) != asset or not self.valid(
-                        grant
-                    ):
-                        raise PresentationError(Outcome.UNAVAILABLE)
+                    if job.result(deadline, self.owner) != asset:
+                        break
                 finally:
                     job.close()
-            self.leases[i] = min(
-                self.start + 60, *(grant.expires for grant, _ in group)
-            )
+            else:
+                self.leases[i] = min(
+                    self.start + 60, *(grant.expires for grant, _ in group)
+                )
 
     def update(self, browser, url, cancelled):
         if not self.pins:

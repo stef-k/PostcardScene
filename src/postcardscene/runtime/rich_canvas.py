@@ -20,7 +20,6 @@ from postcardscene.image_selection import (
 from postcardscene.persistence import DatabaseError
 from postcardscene.playback_configuration import Eligibility, read_active_sequence
 from postcardscene.rich_delivery import RichDelivery
-from postcardscene.rich_review import reserve
 from postcardscene.runtime.canvas_video import (
     _CANVAS,
     CanvasVideo,
@@ -55,11 +54,8 @@ class Target:
     fade: bool
     video: tuple | None = None
     volume: int | None = None
-    remaining: int = 24000000
     bindings: dict = field(default_factory=dict)
     remote: dict = field(default_factory=dict)
-
-    mixed: bool = False
 
     def stills(self, session, choice, layer):
         selected = [
@@ -76,10 +72,9 @@ class Target:
                 return
             groups = [frame.images]
         for group in groups:
-            budget = reserve(group, 24000000 if self.mixed else self.remaining)
-            if budget is None:
+            # Pixel admission waits for verified remote headers in paint order.
+            if any(image.size_bytes > 32 << 20 for image in group):
                 continue
-            self.remaining = budget
             source = capture_image_source(
                 session, ImageFrame(tuple(group), layer["fit"])
             )
@@ -150,10 +145,6 @@ def read_target(database, step, observe):
                 raise PresentationError(Outcome.UNAVAILABLE)
             scene, ids = rich.read_scene(session, d.get_scene(session, step.scene_id))
             target = Target([], {}, scene["transition"] == "fade")
-            target.mixed = any(
-                "immich" in layer["widget"]["configuration"]
-                for layer in scene["layers"]
-            )
             choices = {c.widget_id: c for c in step.layers}
             for key, layer in zip(ids, scene["layers"], strict=True):
                 target.add(session, d.get_widget(session, key), layer, choices.get(key))
@@ -221,7 +212,7 @@ class RichCanvas(CanvasVideo):
         from postcardscene.immich.admission import Admission
 
         config, target = read()
-        expected = (config, deepcopy(target) if target.remote else target)
+        expected = (config, deepcopy(target))
         admission = Admission(self.connections, deadline)
         if self.remote:
             self.remote.retire()
@@ -233,8 +224,7 @@ class RichCanvas(CanvasVideo):
             with self._surfaces.operation(
                 _CANVAS, retire_delivery=self._close
             ) as browser:
-                if target.remote:
-                    admission.apply(target)
+                admission.apply(target)
                 self._delivery = RichDelivery()
                 fade = (
                     target.fade
@@ -257,6 +247,11 @@ class RichCanvas(CanvasVideo):
                     status = browser.scene_state(
                         self.url, "status", cancelled=cancelled
                     )
+                if admission.pins:
+                    admission.recheck(deadline)
+                    admission.update(browser, self.url, cancelled)
+                    # Lease withdrawal can uncover local layers or detach the movie.
+                    status = self._settle(browser, deadline)
                 self._layers = tuple(
                     (layer["kind"], layer["enabled"]) for layer in target.layers
                 )
@@ -333,10 +328,6 @@ class RichCanvas(CanvasVideo):
         limit = attempt.limit(key) if attempt else None
         clock = attempt.clock if attempt else monotonic
         end = clock() + _remaining(deadline)
-
-        if self.remote.pins:
-            self.remote.recheck(deadline)
-            self.remote.update(browser, self.url, deadline.cancelled)
 
         def authorize(reveal):
             self.weather.update(browser, self.url, deadline.cancelled, force=True)
