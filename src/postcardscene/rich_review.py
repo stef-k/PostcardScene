@@ -62,7 +62,7 @@ def plan(book, session, scene, *, mixed=False):
             continue
         source = sources.get(widget["source"])
         if source and source.kind == "immich":
-            result.append(("Immich membership pending", None, []))
+            result.append(("Immich · Check availability before Show", None, []))
             continue
         if not source or not ready(session.get(MediaCatalogState, source.id)):
             result.append(("missing or catalog pending", None, []))

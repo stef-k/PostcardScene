@@ -1,7 +1,8 @@
-import { selectionSummary } from "./immich-selection.js";
+import { selectionSummary, availability } from "./immich-selection.js";
 const layers = document.querySelectorAll("[data-immich]");
 for (const layer of layers)
-  layer.textContent = " · " + selectionSummary(JSON.parse(layer.dataset.immich));
+  layer.textContent =
+    " · " + selectionSummary(JSON.parse(layer.dataset.immich));
 const check = document.getElementById("checkShow");
 const confirm = document.getElementById("confirmShow");
 const cancel = document.getElementById("cancelShow");
@@ -36,9 +37,49 @@ async function poll(id) {
     const reply = await send(handle ? "poll" : "start");
     if (id !== generation) return;
     if (reply.handle) handle = reply.handle;
+    if (reply.state === "failed") {
+      const position = reply.position.join("/");
+      const layer = document.querySelector(
+        '[data-position="' + position + '"]',
+      );
+      const detail =
+        layer && availability(JSON.parse(layer.dataset.immich), reply);
+      reset(
+        (detail
+          ? "Scene " +
+            reply.position[0] +
+            " · Layer " +
+            reply.position[1] +
+            " · " +
+            detail
+          : reply.message) + " Playback unchanged.",
+      );
+      return;
+    }
     if (reply.state === "ready") {
+      const warnings = [];
+      for (const layer of layers) {
+        const position = layer.dataset.position;
+        const missing = reply.missing[position];
+        if (missing) {
+          const [scene, number] = position.split("/");
+          warnings.push(
+            "Scene " +
+              scene +
+              " · Layer " +
+              number +
+              " · " +
+              availability(JSON.parse(layer.dataset.immich), { missing }),
+          );
+        }
+      }
       status.textContent =
-        "Media verified. Confirm within " + reply.remaining + " seconds.";
+        (warnings.length
+          ? warnings.join(" ") + " Show will use the available items."
+          : "All selections available. Representative media verified.") +
+        " Confirm within " +
+        reply.remaining +
+        " seconds.";
       confirm.hidden = false;
     }
     setTimeout(() => poll(id), 700);

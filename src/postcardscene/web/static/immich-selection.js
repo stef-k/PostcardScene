@@ -87,3 +87,28 @@ export function action(label, run) {
   b.onclick = run;
   return b;
 }
+
+export function availability(selection, { reason, missing }) {
+  const { mode, values } = selection;
+  if (reason === "no_matches") {
+    if (mode === "named")
+      return "No matches. Check the scope and exact, case-sensitive folder names. Only folders below the selected folder match.";
+    if (mode === "folder")
+      return "No matching media. Check the folder, media type and Include subfolders setting.";
+    if (mode === "album")
+      return "No matching media. Check the album contents and media type.";
+    missing = "1".repeat(values.picks.length);
+  }
+  if (!missing) return "";
+  const names = values.picks.map(pickName).filter((_, i) => missing[i] === "1");
+  const count = values.picks.length;
+  return (
+    count -
+    names.length +
+    " of " +
+    count +
+    " available. Missing · " +
+    names.join(" / ") +
+    ". Restore access or edit the selection to remove or replace missing items."
+  );
+}

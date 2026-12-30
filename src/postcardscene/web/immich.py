@@ -182,9 +182,13 @@ def show_command(book, identity):
         response = ipc.call("show", action=action, **fields)
         if response.get("state") == "failed":
             scene, layer = response["position"]
-            return dict(
-                error=f"Scene {scene} · Layer {layer} could not be verified. Check access, narrow the selection or use fewer Scenes, then review again."
-            )
+            from .connection_feedback import MESSAGES
+
+            reason = response["reason"]
+            detail = MESSAGES.get(reason, "Check the media or narrow the selection.")
+            if reason == "query":
+                detail = "Check album access or change the selection."
+            response["message"] = f"Scene {scene} · Layer {layer} · {detail}"
     except Fault as error:
         if visit and action == "confirm":
             if str(error) in ("offline", "storage"):
@@ -205,6 +209,7 @@ def assemble(reply, owner):
 
     deadline = monotonic() + 3
     total = reply["total"]
+    missing = reply.get("missing", "")
     if not 0 < total <= 1 << 20:
         raise Fault("size")
     data = bytearray()
@@ -227,6 +232,7 @@ def assemble(reply, owner):
                 width=reply["width"],
                 height=reply["height"],
                 remaining=reply["remaining"],
+                missing=missing,
             )
         reply = ipc.call(
             "chunk", owner=owner, handle=reply["handle"], offset=str(len(data))

@@ -57,6 +57,8 @@ class Review:
         self.readers = {}
         self.admitted = {}
         self.positions = {}
+        self.missing = {}
+        self.failure = None
         self.failed_position = None
         self.thread = threading.Thread(target=self.run, daemon=True)
 
@@ -134,7 +136,13 @@ class Review:
                 value = entry.membership.current.get(item)
                 if timer.reason != "ok" or not value or not value.index.count:
                     self.failed_position = self.positions.get(item)
+                    self.failure = timer.reason
+                    if timer.reason == "ok":
+                        self.failure = "no_matches" if value else "unavailable"
                     raise Fault("unavailable")
+                if item not in self.pins and value.index.count < len(item.picks):
+                    scene, layer = self.positions[item]
+                    self.missing[f"{scene}/{layer}"] = value.index.missing_picks()
                 self.end = min(self.end, value.expires)
                 if self.pins.setdefault(item, value.proof) != value.proof:
                     raise Fault("conflict")
@@ -314,11 +322,17 @@ def command(runtime, fields):
     if review.state not in ("checking", "ready"):
         review.expires = 0
         if review.failed_position:
-            return dict(state="failed", position=review.failed_position)
+            return dict(
+                state="failed",
+                position=review.failed_position,
+                reason=review.failure or review.state,
+            )
         raise Fault(review.state)
     review.expires = time.monotonic() + 3
     return dict(
-        state=review.state, remaining=max(0, int(review.end - time.monotonic()))
+        state=review.state,
+        missing=review.missing.copy() if review.state == "ready" else {},
+        remaining=max(0, int(review.end - time.monotonic())),
     )
 
 

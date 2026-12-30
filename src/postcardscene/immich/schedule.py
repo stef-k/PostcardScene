@@ -300,6 +300,7 @@ def withdraw_source(runtime, saved, result, now, utc, *, interactive=False):
             runtime.review.failed_position = runtime.review.positions.get(
                 affected.items[0]
             )
+            runtime.review.failure = result["reason"]
             runtime.review.state = "unavailable"
             runtime.review.pins.clear()
 

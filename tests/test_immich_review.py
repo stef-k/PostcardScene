@@ -67,6 +67,7 @@ def test_preview_loss_survives_successful_second_sample(monkeypatch, global_loss
         "", SimpleNamespace(saved=entry.saved, started=monotonic(), result=result)
     )
     assert result["reason"] == "ok" and not admission.authorized(owner, grant)
+    assert result["missing"] == "10"
     for schedule in entry, review:
         assert schedule.choose(item, monotonic()).identity[1] == row(n=6)["id"]
         assert bool(schedule.choose(other, monotonic())) != global_loss
@@ -152,6 +153,27 @@ def test_show_probes_only_cells_admitted_after_remote(monkeypatch):
         local_plan(scene, [None, ("", Mock(), cells[:1])], 1, review.admitted)
 
 
+def test_show_reports_missing_positions_without_rejecting_survivors():
+    item = selection(
+        "individual", picks=[dict(asset=row(n=n)["id"], album=ALBUM) for n in (5, 6, 7)]
+    )
+    owner, entry = active(item)
+    schedule = reviewing(owner, entry)
+    review = owner.review
+    review.positions[item] = (1, 2)
+    (walk,) = schedule.membership.start([item], OWNER, 300, monotonic())
+    for items in ([row()], [], [row(n=7)]):
+        walk.accept(dict(assets=dict(items=items, nextCursor=None)), monotonic())
+    schedule.timers[item].reason = "ok"
+    assert review.complete() and review.missing == {"1/2": "010"}
+    assert next(review.samples(item, "image")).asset_id == row()["id"]
+    for n in (5, 7):
+        schedule.membership.withdraw(row(n=n)["id"])
+    with pytest.raises(ValueError, match="unavailable"):
+        review.complete()
+    assert review.failure == "no_matches"
+
+
 def test_failed_show_membership_identifies_scene_and_layer():
     from postcardscene.immich.activation import command
 
@@ -175,7 +197,7 @@ def test_failed_show_membership_identifies_scene_and_layer():
             show="1",
         ),
     )
-    assert reply == dict(state="failed", position=(2, 3))
+    assert reply == dict(state="failed", position=(2, 3), reason="invalid")
 
 
 class PhotoGrant(admission.Grant):

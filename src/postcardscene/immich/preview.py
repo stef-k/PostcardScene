@@ -107,6 +107,9 @@ def sample(client, request, account, item, kind):
         if walk.failed:
             raise Denied("size")
         index = membership.current[item].index
+        if not index.count:
+            raise Denied("no_matches")
+        missing = index.missing_picks()
         after = None
         for _ in range(cell + 1):
             row = index.choose(after=after, wrap=False)
@@ -126,4 +129,5 @@ def sample(client, request, account, item, kind):
         jpeg=base64.b64encode(image.data).decode("ascii"),
         width=image.width,
         height=image.height,
+        missing=missing,
     )

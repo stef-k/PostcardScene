@@ -78,6 +78,7 @@ def chunk(runtime, fields):
         part=base64.b64encode(part).decode("ascii"),
         width=test["result"].get("width"),
         height=test["result"].get("height"),
+        missing=test["result"].get("missing", "") if not start else "",
         offset=start,
         total=len(data),
         handle=test["handle"] if runtime.test else "",

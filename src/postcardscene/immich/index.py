@@ -157,6 +157,16 @@ class Index(Store):
         ).rowcount
         self.count -= removed
 
+    def missing_picks(self):
+        """One flag per ordered pick, bounded to fit beside a sample chunk."""
+        picks = self.selection.picks
+        if not picks or self.count == len(picks):
+            return ""
+        present = {key[2:] for (key,) in self.db.execute("select k from members")}
+        return "".join(
+            "0" if UUID(asset).bytes in present else "1" for asset, _ in picks
+        )
+
     def resolve(self, asset_id):
         row = self.db.execute(
             "select w,h from members where k=?", (self.key(asset_id),)

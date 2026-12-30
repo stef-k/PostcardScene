@@ -3,6 +3,7 @@
 from datetime import datetime
 
 MESSAGES = {
+    "no_matches": "No matching media.",
     "missing": "Media missing or access withdrawn. Check the selection.",
     "changed": "Media changed. Refresh and retry.",
     "unavailable": "Check the selected media and retry.",
@@ -75,7 +76,10 @@ def selection_status(selection, stamp):
     if count is not None:
         lines.append(f"{count} matches" if count else "No matches")
     if selection["missing"]:
-        lines.append(f"{selection['missing']} picks missing")
+        missing = selection["missing"]
+        lines.append(
+            f"{missing} pick missing" if missing == 1 else f"{missing} picks missing"
+        )
     if selection["stale"]:
         lines.append("Stale")
     lines.append("Last completed " + stamp(selection["last"]))

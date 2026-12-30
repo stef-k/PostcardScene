@@ -1,3 +1,4 @@
+import { availability } from "./immich-selection.js";
 const counts = { image: 1, portrait_image_pair: 2, photo_strip: 3 };
 async function sample(editor, fields, current, end) {
   async function send(op, data) {
@@ -81,11 +82,18 @@ export async function remoteSamples(
           (result.samples.length ? "Partial sample · " : "") +
           (performance.now() >= end
             ? "Sample timed out"
-            : reply.message || "Immich sample unavailable");
+            : availability(widget.configuration.immich, reply) ||
+              reply.message ||
+              "Immich sample unavailable");
         break;
       }
       result.samples.push(reply);
-      result.reason = "Immich sample · reduced detail";
+      result.reason = [
+        availability(widget.configuration.immich, reply),
+        "Immich sample · reduced detail",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       setTimeout(
         () => {
           if (samples[position] !== result || !result.samples.length) return;
