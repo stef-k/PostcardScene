@@ -32,13 +32,15 @@ def pin(owner, widget, identity):
 
 
 class Transfer:
-    def __init__(self, grant, end, verify=False):
+    def __init__(self, grant, end, verify=False, capacity=32 << 20):
         self.grant = grant
         self.end = end
         ctx = multiprocessing.get_context("spawn")
         self.pipe, peer = ctx.Pipe()
         with peer:
-            self.process = ctx.Process(target=prepare, args=(peer, grant, end, verify))
+            self.process = ctx.Process(
+                target=prepare, args=(peer, grant, end, verify, capacity)
+            )
             self.process.start()
 
     def result(self, deadline):
@@ -68,13 +70,14 @@ class Admission:
         self.movie = None
         self.pins = {}
         self.remaining = 24000000
+        self.slots = [32 << 20, 32 << 20]
 
     def close(self):
         while self.pending:
             self.pending.pop().close()
 
-    def launch(self, grant, end):
-        job = Transfer(grant, end)
+    def launch(self, grant, end, capacity=32 << 20):
+        job = Transfer(grant, end, capacity=capacity)
         self.pending.append(job)
         return job
 
@@ -128,26 +131,35 @@ class Admission:
         target.video = Movie(grant, asset, video, self.movie)
         self.pins[i] = [(grant, asset)]
 
-    def photos(self, i, layer, grants, target):
+    def receive(self, grants):
         end = self.start + 3
-        if (
-            monotonic() >= end
-            or len(grants)
-            + sum(len(v) for v in self.pins.values() if v[0][1].kind == "IMAGE")
-            > 2
-        ):
-            return
-        jobs = [self.launch(g, end) for g in grants]
+        if monotonic() >= end or not grants:
+            return []
+        # Each transfer can use only the uncommitted suffix of its slot.
+        # Small strip cells can share a slot without growing the Scene budget.
+        self.slots.sort(reverse=True)
+        jobs = [self.launch(g, end, self.slots[j]) for j, g in enumerate(grants)]
         results = [job.result(self.deadline) for job in jobs]
-        if not all(results):
-            return
+        if all(results) and self.reserve(results):
+            return list(zip(jobs, results, strict=True))
+        for job in jobs:
+            self.pending.remove(job)
+            job.close()
+        return []
+
+    def reserve(self, results):
         if len(results) == 2 and any(w >= h for _, w, h, _, _ in results):
-            return
+            return False
         cost = sum(w * h for _, w, h, _, _ in results)
         if cost > self.remaining:
-            return
+            return False
         self.remaining -= cost
-        for job, (asset, w, h, mime, length) in zip(jobs, results, strict=True):
+        for j, result in enumerate(results):
+            self.slots[j] -= result[-1]
+        return True
+
+    def photos(self, i, layer, grants, target):
+        for job, (asset, w, h, mime, length) in self.receive(grants):
             path = f"remote/{len(target.assets)}"
             target.assets[path] = (
                 PhotoRoute(job.grant.identity, mime, length, w, h),

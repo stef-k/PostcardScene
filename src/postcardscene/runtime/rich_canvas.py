@@ -59,6 +59,8 @@ class Target:
     bindings: dict = field(default_factory=dict)
     remote: dict = field(default_factory=dict)
 
+    mixed: bool = False
+
     def stills(self, session, choice, layer):
         selected = [
             get_selected_image(session, choice.widget_id, *identity)
@@ -74,7 +76,7 @@ class Target:
                 return
             groups = [frame.images]
         for group in groups:
-            budget = reserve(group, self.remaining)
+            budget = reserve(group, 24000000 if self.mixed else self.remaining)
             if budget is None:
                 continue
             self.remaining = budget
@@ -148,6 +150,10 @@ def read_target(database, step, observe):
                 raise PresentationError(Outcome.UNAVAILABLE)
             scene, ids = rich.read_scene(session, d.get_scene(session, step.scene_id))
             target = Target([], {}, scene["transition"] == "fade")
+            target.mixed = any(
+                "immich" in layer["widget"]["configuration"]
+                for layer in scene["layers"]
+            )
             choices = {c.widget_id: c for c in step.layers}
             for key, layer in zip(ids, scene["layers"], strict=True):
                 target.add(session, d.get_widget(session, key), layer, choices.get(key))

@@ -448,3 +448,47 @@ def test_saved_turns_verify_before_search_and_suspend_denied_album():
     assert schedule.choose(b, 6).identity == (b.instance, row()["id"])
     assert schedule.due == 304
     schedule.discard()
+
+
+def test_scene_admits_strip_and_charges_verified_pixels_in_paint_order(monkeypatch):
+    from types import SimpleNamespace
+    from postcardscene.immich import admission
+
+    class Transfer:
+        def __init__(self, grant, end, verify=False, capacity=0):
+            self.grant = grant
+            self.pipe = None
+            assert capacity >= 100
+
+        def result(self, deadline):
+            return (
+                self.grant,
+                4000,
+                4000 if self.grant.identity == 1 else 500,
+                "image/jpeg",
+                100,
+            )
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(admission, "Transfer", Transfer)
+    monkeypatch.setattr(
+        admission,
+        "pin",
+        lambda owner, widget, identity: SimpleNamespace(identity=identity),
+    )
+    local = dict(path="local", width=4000, height=3000)
+    target = SimpleNamespace(
+        remote={0: SimpleNamespace(kind="photo_strip", widget_id=1, media=[1, 2, 3])},
+        layers=[
+            dict(kind="photo_strip", assets=[]),
+            dict(kind="image", assets=[local]),
+        ],
+        assets={"local": None},
+    )
+    plan = admission.Admission(None, None)
+    plan.apply(target)
+    assert [a.identity for a, _ in target.assets.values()] == [1, 2, 3]
+    assert not target.layers[1]["assets"] and plan.remaining == 4000000
+    plan.close()

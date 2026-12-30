@@ -8,7 +8,7 @@ from contextlib import nullcontext
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from postcardscene import domain, rich_scenes
+from postcardscene import domain, rich_review, rich_scenes
 from postcardscene.accounts import Administrator
 from postcardscene.connections.records import Binding, Fault, snapshot
 from postcardscene.graphics._capability import Deadline
@@ -16,9 +16,17 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.saved_configuration import saved_baseline
 from postcardscene.settings import select_sequence
 
-from .admission import Transfer
+from .admission import Admission, Transfer
 from .delivery import Grant
 from .schedule import Schedule, graph
+
+
+def local_choices(db, key, widget):
+    source = domain.get_source(db, domain.get_widget(db, key).source_id)
+    return tuple(
+        (i.relative_path, i.mtime_ns, i.size_bytes, i.display_width, i.display_height)
+        for i in rich_review.choices(db, source, widget)
+    )
 
 
 class Review:
@@ -35,6 +43,7 @@ class Review:
         self.state = "checking"
         self.entries = {}
         self.pins = {}
+        self.local = {}
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def alive(self):
@@ -65,11 +74,15 @@ class Review:
                 scene, ids = rich_scenes.read_scene(
                     db, domain.get_scene(db, member.scene_id)
                 )
+                for k, layer in zip(ids, scene["layers"], strict=True):
+                    w = layer["widget"]
+                    if k not in widgets and w["kind"] in (*rich_scenes.STILLS, "video"):
+                        self.local[k] = (w, local_choices(db, k, w))
                 scenes.append(
                     [
                         (k, layer["widget"]["kind"])
                         for k, layer in zip(ids, scene["layers"], strict=True)
-                        if k in widgets
+                        if k in widgets or k in self.local
                     ]
                 )
             sources = {}
@@ -123,25 +136,45 @@ class Review:
 
     def check_scene(self, scene, widgets):
         deadline = Deadline(8, lambda: not self.alive())
-        remaining = 24000000
-        for key, kind in scene:
-            item = widgets[key]
-            for grant in self.samples(item, kind):
-                now = time.monotonic()
-                self.end = min(self.end, now + 60)
-                job = Transfer(
-                    grant, min(deadline.end, now + (8 if kind == "video" else 3))
-                )
-                try:
-                    result = job.result(deadline)
-                    if not result:
-                        raise Fault("unavailable")
+        admission = Admission(self.runtime, deadline)
+        try:
+            for key, kind in scene:
+                if key in self.local:
                     if kind != "video":
-                        remaining -= result[1] * result[2]
-                        if remaining < 0:
+                        cells = self.local[key][1]
+                        groups = (
+                            [[c] for c in cells] if kind == "photo_strip" else [cells]
+                        )
+                        if not any(
+                            [
+                                admission.reserve(
+                                    [(None, w, h, None, 0) for _, _, _, w, h in group]
+                                )
+                                for group in groups
+                            ]
+                        ):
                             raise Fault("capacity")
-                finally:
-                    job.close()
+                    continue
+                grants = list(self.samples(widgets[key], kind))
+                if not grants:
+                    raise Fault("missing")
+                self.end = min(self.end, time.monotonic() + 60)
+                if kind == "video":
+                    job = Transfer(grants[0], deadline.end)
+                    try:
+                        if not job.result(deadline):
+                            raise Fault("unavailable")
+                    finally:
+                        job.close()
+                else:
+                    groups = (
+                        [[g] for g in grants] if kind == "photo_strip" else [grants]
+                    )
+                    accepted = [admission.receive(group) for group in groups]
+                    if not any(accepted):
+                        raise Fault("unavailable")
+        finally:
+            admission.close()
 
     def run(self):
         try:
@@ -187,6 +220,9 @@ class Review:
                     raise Fault("expired")
                 if self.digest != saved_baseline(db, self.identity, full=True)[2]:
                     raise Fault("conflict")
+                for key, (widget, expected) in self.local.items():
+                    if local_choices(db, key, widget) != expected:
+                        raise Fault("conflict")
                 for item, generation in self.pins.items():
                     entry = self.entries[item.instance]
                     entry.saved.authorize(runtime.grants)
@@ -226,6 +262,8 @@ def command(runtime, fields):
     if op == "cancel":
         review.expires = 0
         return dict(state="cancelled")
+    if int(fields["show"]) != review.identity:
+        raise Fault("conflict")
     if op == "confirm":
         review.commit()
         review.expires = 0

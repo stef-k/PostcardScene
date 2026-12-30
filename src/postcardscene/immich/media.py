@@ -22,9 +22,9 @@ class Still:
     data: bytes = field(repr=False)
 
 
-def still(response, size):
+def still(response, size, capacity=32 << 20):
     limit, pixels = {"thumbnail": (1, 1), "preview": (8, 4), "display": (32, 24)}[size]
-    raw = body(response.raw, limit << 20)
+    raw = body(response.raw, min(limit << 20, capacity))
     mime = response.headers.get("Content-Type", "").lower()
     try:
         with Image.open(BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as image:
@@ -52,7 +52,7 @@ def still(response, size):
         raise Oversize from None
 
 
-def photo(client, asset, originals=False, *, size="display"):
+def photo(client, asset, originals=False, *, size="display", capacity=32 << 20):
     base = "assets/" + identity(asset.id)
     if size == "display" and asset.kind != "IMAGE":
         raise Denied("type")
@@ -76,7 +76,7 @@ def photo(client, asset, originals=False, *, size="display"):
             if response.status_code != 200:
                 raise Denied("missing" if response.status_code == 404 else "http")
             try:
-                result = still(response, size)
+                result = still(response, size, capacity)
             except Oversize:
                 if size != "display" or rendition == "preview":
                     raise

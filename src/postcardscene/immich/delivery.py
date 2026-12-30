@@ -88,7 +88,7 @@ class Movie:
             stream.close()
 
 
-def prepare(channel, grant, end, verify_only):
+def prepare(channel, grant, end, verify_only, capacity=32 << 20):
     """Run in a disposable process, with playback bytes retained here until claimed."""
     logging.disable(logging.CRITICAL)
     with channel:
@@ -100,7 +100,9 @@ def prepare(channel, grant, end, verify_only):
             if asset.kind == "VIDEO":
                 channel.send((asset, probe(client, asset)))
                 return
-            image = photo(client, asset, grant.saved.config["originals"])
+            image = photo(
+                client, asset, grant.saved.config["originals"], capacity=capacity
+            )
             if (
                 client.member(grant.item, grant.asset_id, grant.saved.config["account"])
                 != asset
