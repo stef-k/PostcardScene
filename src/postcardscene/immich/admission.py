@@ -235,9 +235,9 @@ class Admission:
         return []
 
     def reserve(self, results):
-        if len(results) == 2 and any(w >= h for _, w, h, _, _ in results):
+        if len(results) == 2 and any(w >= h for _, w, h, _, _, _ in results):
             return False
-        cost = sum(w * h for _, w, h, _, _ in results)
+        cost = sum(w * h for _, w, h, _, _, _ in results)
         if cost > self.remaining:
             return False
         self.remaining -= cost
@@ -246,13 +246,15 @@ class Admission:
         return True
 
     def photos(self, i, layer, grants, target):
-        for job, (asset, w, h, mime, length) in self.receive(grants):
+        for job, (asset, w, h, mime, rendition, length) in self.receive(grants):
             path = f"remote/{len(target.assets)}"
             target.assets[path] = (
                 PhotoRoute(job.grant.identity, mime, length, w, h),
                 job.pipe,
             )
-            layer["assets"].append(dict(path=path, width=w, height=h))
+            layer["assets"].append(
+                dict(path=path, width=w, height=h, rendition=rendition)
+            )
             self.pins.setdefault(i, []).append((job.grant, asset))
 
     def valid(self, grant):

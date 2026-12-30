@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from test_canvas_video_browser import browser as browser
 from test_immich import ALBUM, OTHER, OWNER, row, selection
 from test_immich_playback import active
 
@@ -174,3 +175,82 @@ def test_failed_show_membership_identifies_scene_and_layer():
         ),
     )
     assert reply == dict(state="failed", position=(2, 3))
+
+
+class PhotoGrant(admission.Grant):
+    def open(self, end, connected=None):
+        from contextlib import nullcontext
+        from io import BytesIO
+
+        from urllib3 import HTTPResponse
+
+        asset = api.Asset.read(row())
+
+        def response(path, extra):
+            if self.saved.fallback and "fullsize" in path:
+                return nullcontext(SimpleNamespace(status_code=302))
+            data = self.saved.photo.read_bytes()
+            return nullcontext(
+                SimpleNamespace(
+                    status_code=200,
+                    headers={"Content-Type": "image/png"},
+                    raw=HTTPResponse(
+                        body=BytesIO(data),
+                        headers={"Content-Length": str(len(data))},
+                        preload_content=False,
+                    ),
+                )
+            )
+
+        return SimpleNamespace(
+            _response=response, member=lambda *a: asset, deadline=end
+        ), asset
+
+
+def test_playback_reports_actual_fallback_and_layout_scale(
+    browser, tmp_path, monkeypatch
+):
+    from PIL import Image
+
+    from postcardscene.display_planner import DisplayStep
+    from postcardscene.playback_client import encode_layers
+    from postcardscene.runtime.rich_canvas import RichCanvas, Target
+
+    _, surfaces, _ = browser
+    item = selection("album", album=ALBUM)
+    owner, entry = active(item)
+    entry.saved.config["originals"] = False
+    entry.saved.photo = tmp_path / "image.png"
+    step = DisplayStep(1, 1, 1, 0, "image", ((item.instance, row()["id"]),))
+    grant = PhotoGrant(**vars(admission.pin(owner, 0, step.media[0])))
+    monkeypatch.setattr(admission, "pin", lambda *a: grant)
+    canvas = RichCanvas(surfaces)
+    canvas.connections = owner
+
+    def read():
+        layer = dict(
+            box=[0, 0, 10000, 10000],
+            enabled=True,
+            opacity=100,
+            fit="contain",
+            kind="image",
+            assets=[],
+        )
+        return SimpleNamespace(scene=SimpleNamespace(widgets=(0,))), Target(
+            [layer], {}, False, remote={0: step}
+        )
+
+    for fallback, side, quality in [
+        (False, 2048, "fullsize"),
+        (False, 32, "fullsize_upscaled"),
+        (True, 32, "preview_upscaled"),
+    ]:
+        entry.saved.fallback = fallback
+        Image.new("RGB", (side, side), "red").save(entry.saved.photo)
+        shown = canvas.show_scene(
+            step.surviving([step]), read, None, False, lambda: False, None
+        )
+        assert shown.content.layers == (("image", quality),)
+        assert encode_layers(
+            SimpleNamespace(layers=shown.content.layers, membership_id=1)
+        )

@@ -18,6 +18,7 @@ from postcardscene.image_selection import (
     get_selected_image,
 )
 from postcardscene.persistence import DatabaseError
+from postcardscene.playback_client import PHOTO_QUALITY
 from postcardscene.playback_configuration import Eligibility, read_active_sequence
 from postcardscene.rich_delivery import RichDelivery
 from postcardscene.runtime.canvas_video import (
@@ -153,6 +154,15 @@ def read_target(database, step, observe):
         raise PresentationError(Outcome.UNAVAILABLE) from None
 
 
+VISIBLE = (
+    "ready",
+    "partial",
+    "truncated",
+    *PHOTO_QUALITY,
+    *("partial_" + q for q in PHOTO_QUALITY),
+)
+
+
 def observations(layers, status):
     """Report Canvas visibility without reselecting media or resetting exposure."""
     for i, (kind, enabled) in enumerate(layers):
@@ -163,6 +173,10 @@ def observations(layers, status):
             state = "unavailable"
         elif kind == "photo_strip" and state == "ready" and len(status["ids"][i]) < 3:
             state = "partial"
+        if state in ("ready", "partial") and status.get("quality"):
+            quality = status["quality"][i]
+            if quality in PHOTO_QUALITY:
+                state = ("partial_" if state == "partial" else "") + quality
         yield kind, state
 
 
@@ -191,9 +205,7 @@ def survivors(config, target, step, status, paused, observed):
             keys.update(("photo", identity) for identity in media)
             choice = replace(choice, media=media)
         accepted.append(choice)
-    if not accepted or not any(
-        state in ("ready", "partial", "truncated") for _, state in observed
-    ):
+    if not accepted or not any(state in VISIBLE for _, state in observed):
         raise PresentationError(Outcome.UNAVAILABLE)
     return step.surviving(accepted), frozenset(keys) or None
 
@@ -388,9 +400,7 @@ class RichCanvas(CanvasVideo):
                 state = browser.scene_state(self.url, action, cancelled=cancelled)
                 self.layers = tuple(observations(self._layers, state))
                 if self._delivery is None:
-                    if not any(
-                        s in ("ready", "partial", "truncated") for _, s in self.layers
-                    ):
+                    if not any(s in VISIBLE for _, s in self.layers):
                         raise VideoError(VideoFailure.DECODE)
                     return ContentSnapshot(layers=self.layers)
                 if state["retired"]:
@@ -433,7 +443,7 @@ class RichCanvas(CanvasVideo):
             sleep(deadline.check())
         self.layers = tuple(observations(self._layers, status))
         if not any(
-            kind != "video" and state in ("ready", "partial", "truncated", "covered")
+            kind != "video" and state in (*VISIBLE, "covered")
             for kind, state in self.layers
         ):
             raise VideoError(VideoFailure.DECODE)

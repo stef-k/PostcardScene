@@ -12,7 +12,7 @@ REQUEST = b"playback/2"
 LIMIT = 128
 TIMEOUT = 0.1
 MAX_AGE_NS = 30_000_000_000
-_CODES = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"
+_CODES = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 _REPLY = re.compile(
     rb"playback/2 ([1-9][0-9]{0,18}) "
     rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([%s]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
@@ -33,6 +33,18 @@ LAYERS = tuple(
     )
     for state in ("ready", "partial", "unavailable", "truncated", "covered")
 )
+
+# Append without changing the existing playback/2 codes.
+PHOTO_QUALITY = tuple(
+    source + suffix
+    for source in ("fullsize", "original", "preview", "mixed")
+    for suffix in ("", "_upscaled")
+)
+LAYERS += tuple(
+    (kind, quality)
+    for kind in ("image", "portrait_image_pair", "photo_strip")
+    for quality in PHOTO_QUALITY
+) + tuple(("photo_strip", "partial_" + quality) for quality in PHOTO_QUALITY)
 
 
 def encode_layers(status):

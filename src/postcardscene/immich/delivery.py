@@ -255,7 +255,14 @@ def prepare(channel, grant, end, verify_only, capacity=32 << 20):
             ):
                 raise Denied("changed")
             channel.send(
-                (asset, image.width, image.height, image.mime, len(image.data))
+                (
+                    asset,
+                    image.width,
+                    image.height,
+                    image.mime,
+                    image.rendition,
+                    len(image.data),
+                )
             )
             if channel.recv_bytes(4) == b"read":
                 view = memoryview(image.data)

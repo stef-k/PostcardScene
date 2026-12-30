@@ -153,6 +153,14 @@ if (movie && movie.enabled) {
 }
 if (!jobs) settle();
 setTimeout(settle, plan.ms);
+function quality(layer) {
+  if (!layer.cells[0]?.rendition) return null;
+  const kinds = new Set(layer.cells.map((cell) => cell.rendition));
+  const source = kinds.has("preview")
+    ? "preview"
+    : kinds.size === 1 ? layer.cells[0].rendition : "mixed";
+  return source + (layer.cells.some((cell) => cell.upscaled) ? "_upscaled" : "");
+}
 window.postcardScene = (action) => {
   if (action === "settle") settle();
   if (action === "detach" && !retired) {
@@ -167,6 +175,7 @@ window.postcardScene = (action) => {
     retired,
     states,
     visible,
+    quality: layers.map(quality),
     ids: layers.map((l) => l.cells.map((c) => c.path || "video")),
   };
 };

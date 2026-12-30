@@ -380,6 +380,10 @@ folder. A named directory selection matches exact directory components
 under the selected prefix. Use Advanced for strips, video or mixed Scenes.
 Save keeps the show inactive. Review its media and confirm Show while
 the checks are current. After Sleep, retry checks when the frame wakes.
+If a check fails, review the indicated Scene and layer. For a strip, at
+least one photo must fit the remaining Scene budget and open successfully.
+Overview reports reduced detail when the frame uses an Immich preview
+or scales a photo up. Editor thumbnails do not predict display quality.
 
 Switch away from the show before disabling the Source or removing its
 key. Revoke compromised keys in Immich too. For repair or after restore,

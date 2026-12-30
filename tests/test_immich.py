@@ -371,6 +371,8 @@ def test_fullsize_redirect_never_follows_location_or_downloads_edits(edited, exp
     ]
     assert (result.width, result.height) == (20, 30)
     assert result.data == buf.getvalue()
+    assert result.rendition == ("original" if edited is False else "preview")
+    assert result.reduced == (edited is not False)
 
 
 def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
@@ -477,6 +479,7 @@ def test_scene_admits_strip_and_charges_verified_pixels_in_paint_order(monkeypat
                 4000,
                 4000 if self.grant.identity == 1 else 500,
                 "image/jpeg",
+                "fullsize",
                 100,
             )
 

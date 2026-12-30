@@ -18,11 +18,15 @@ class Still:
     mime: str
     width: int
     height: int
-    reduced: bool
+    rendition: str
     data: bytes = field(repr=False)
 
+    @property
+    def reduced(self):
+        return self.rendition in ("thumbnail", "preview")
 
-def still(response, size, capacity=32 << 20):
+
+def still(response, size, capacity, rendition):
     limit, pixels = {"thumbnail": (1, 1), "preview": (8, 4), "display": (32, 24)}[size]
     raw = body(response.raw, min(limit << 20, capacity))
     mime = response.headers.get("Content-Type", "").lower()
@@ -35,11 +39,12 @@ def still(response, size, capacity=32 << 20):
             if image.width * image.height > pixels * 1000000:
                 raise Oversize
             w, h = image.size
-            if image.getexif().get(274) in (5, 6, 7, 8):
+            # PNG plugin getexif loads pixels and invalidates verify().
+            if Image.Image.getexif(image).get(274) in (5, 6, 7, 8):
                 w, h = h, w
             if size == "display":
                 image.verify()
-                return Still(mime, w, h, False, raw)
+                return Still(mime, w, h, rendition, raw)
             image.thumbnail((320, 320))
             oriented = ImageOps.exif_transpose(image).convert("RGB")
             out = BytesIO()
@@ -47,7 +52,7 @@ def still(response, size, capacity=32 << 20):
             oriented.save(out, "JPEG", quality=85)
             if out.tell() > 1 << 20:
                 raise Oversize
-            return Still("image/jpeg", *oriented.size, True, out.getvalue())
+            return Still("image/jpeg", *oriented.size, rendition, out.getvalue())
     except (UnidentifiedImageError, Image.DecompressionBombError):
         raise Oversize from None
 
@@ -76,7 +81,7 @@ def photo(client, asset, originals=False, *, size="display", capacity=32 << 20):
             if response.status_code != 200:
                 raise Denied("missing" if response.status_code == 404 else "http")
             try:
-                result = still(response, size, capacity)
+                result = still(response, size, capacity, rendition)
             except Oversize:
                 if size != "display" or rendition == "preview":
                     raise
@@ -84,10 +89,6 @@ def photo(client, asset, originals=False, *, size="display", capacity=32 << 20):
                 continue
             if time.monotonic() >= client.deadline:
                 raise TimeoutError
-            if size == "display" and rendition == "preview":
-                return Still(
-                    result.mime, result.width, result.height, True, result.data
-                )
             return result
 
 
