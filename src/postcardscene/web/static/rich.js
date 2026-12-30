@@ -1,3 +1,4 @@
+import { selectionSummary } from "./immich-selection.js";
 import { remoteSamples } from "./immich-preview.js";
 import { guided, sourceControls } from "./rich-sources.js";
 import { showFolder } from "./rich-picker.js";
@@ -212,7 +213,7 @@ function render() {
     $("remoteMedia").hidden = !remote;
     $("video").hidden = remote;
     $("remoteSummary").textContent =
-      w.configuration.immich?.mode || "Choose media";
+      selectionSummary(w.configuration.immich);
     $("photos").hidden = remote || forecast || web || w.kind === "video";
     $("body").value = w.configuration.body || "";
     $("chosen").textContent = w.picks

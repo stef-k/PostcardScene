@@ -1,3 +1,7 @@
+import { selectionSummary } from "./immich-selection.js";
+const layers = document.querySelectorAll("[data-immich]");
+for (const layer of layers)
+  layer.textContent = " · " + selectionSummary(JSON.parse(layer.dataset.immich));
 const check = document.getElementById("checkShow");
 const confirm = document.getElementById("confirmShow");
 const cancel = document.getElementById("cancelShow");

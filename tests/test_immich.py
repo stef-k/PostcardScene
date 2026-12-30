@@ -66,6 +66,11 @@ def test_shared_pick_cannot_borrow_library_or_other_album_access():
         "individual",
         picks=[dict(asset=asset.id, album=a) for a in (ALBUM, OTHER, None)],
     )
+    assert picks == selection(
+        "individual", picks=[dict(asset=asset.id, album=ALBUM, label="Sunset.jpg")]
+    )
+    with pytest.raises(ValueError):
+        selection("album", album=ALBUM, label="Bad\nname")
     assert picks.matches(asset, OWNER, ALBUM)
     assert not picks.matches(asset, OWNER, OTHER)
     assert not picks.matches(asset, OWNER)
@@ -408,7 +413,7 @@ def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
         instance=saved.instance,
         kind="IMAGE",
         mode="album",
-        values=dict(album=ALBUM),
+        values=dict(album=ALBUM, label="Summer trips"),
     )
     scene["layers"][0].update(
         fit="contain",

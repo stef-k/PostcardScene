@@ -1,12 +1,5 @@
+import { action, caption, renderPicks } from "./immich-selection.js";
 const el = (id) => document.getElementById(id);
-function action(label, run) {
-  const b = document.createElement("button");
-  b.className = "btn btn-theme";
-  b.textContent = label;
-  b.type = "button";
-  b.onclick = run;
-  return b;
-}
 function line(text) {
   const p = document.createElement("p");
   p.textContent = text;
@@ -137,31 +130,10 @@ export function chooseImmich(widget, apply) {
     apply({ version: 1, instance: key.slice(0, 64), kind, mode, values });
     dialog.close();
   }
-  function selected() {
-    const target = el("immichPicks");
-    target.replaceChildren(line(picks.length + " selected"));
-    picks.forEach((pick, i) => {
-      const row = line(i + 1 + " · " + pick.asset.slice(0, 8));
-      if (i)
-        row.append(
-          action("Move earlier", () => {
-            picks.splice(i - 1, 0, ...picks.splice(i, 1));
-            selected();
-          }),
-        );
-      row.append(
-        action("Remove", () => {
-          picks.splice(i, 1);
-          selected();
-        }),
-      );
-      target.append(row);
-    });
-    if (picks.length)
-      target.append(
-        action("Use selected items", () => select("individual", { picks })),
-      );
-  }
+  let albumName = "";
+  const selection = renderPicks(el("immichPicks"), list, picks, old, () =>
+    select("individual", { picks }),
+  );
   async function send(op, extra) {
     const response = await fetch(editor.dataset.weather, {
       method: "POST",
@@ -209,18 +181,33 @@ export function chooseImmich(widget, apply) {
     }
     if (!row.available || row.kind !== kind)
       item.append(" · Unavailable or incompatible type");
-    else
-      item.append(
-        action("Add", () => {
-          if (picks.some((p) => p.asset === row.id)) return;
-          if (picks.length >= 768) {
-            message.textContent = "Choose at most 768 items.";
-            return;
-          }
-          picks.push({ asset: row.id, album: album || null });
-          selected();
-        }),
-      );
+    else {
+      const add = action("Add", () => {
+        const index = picks.findIndex((p) => p.asset === row.id);
+        if (index >= 0) {
+          message.textContent =
+            "Already selected at position " +
+            (index + 1) +
+            ". Each item can only be added once.";
+          selection.locate(index);
+          return;
+        }
+        if (picks.length >= 768) {
+          message.textContent = "Choose at most 768 items.";
+          return;
+        }
+        picks.push({
+          asset: row.id,
+          album: album || null,
+          label: caption(row.name),
+        });
+        selection.update();
+        message.textContent =
+          "Added " + row.name + " · " + picks.length + " selected";
+      });
+      add.dataset.asset = row.id;
+      item.append(add);
+    }
     if (row.directory)
       item.append(
         action("Choose folder", () => folder(row, list, message, select)),
@@ -248,7 +235,10 @@ export function chooseImmich(widget, apply) {
         (r) => !r.available || r.kind !== kind,
       ).length;
       list.append(
-        action("Use whole album", () => select("album", { album })),
+        line(albumName),
+        action("Use whole album", () =>
+          select("album", { album, label: caption(albumName) }),
+        ),
         line(
           excluded +
             " excluded on this page · only available " +
@@ -260,12 +250,16 @@ export function chooseImmich(widget, apply) {
     for (const row of reply.items) {
       list.append(
         view === "albums"
-          ? action(row.name + (row.shared ? " · Shared" : ""), () =>
-              open("assets", row.id),
+          ? action(
+              row.name +
+                (row.shared ? " · Shared" : "") +
+                (old?.values.album === row.id ? " · Selected" : ""),
+              () => open("assets", row.id, row.name),
             )
           : assetRow(row),
       );
     }
+    selection.update();
     thumbnails = observeSamples(
       list,
       session,
@@ -307,7 +301,8 @@ export function chooseImmich(widget, apply) {
     if (generation === id && !list.childElementCount)
       list.append(action("Retry", () => load("start")));
   }
-  function open(type, id = "") {
+  function open(type, id = "", name = "") {
+    albumName = name;
     view = type;
     album = id;
     load("start");
@@ -315,9 +310,16 @@ export function chooseImmich(widget, apply) {
   el("immichAlbums").onclick = () => open("albums");
   el("immichLibrary").onclick = () => open("assets");
   el("immichCancel").onclick = () => dialog.close();
-  selected();
   dialog.showModal();
-  open("albums");
+  if (old?.mode === "album" && old.values.label)
+    open("assets", old.values.album, old.values.label);
+  else if (old && old.mode !== "album")
+    open(
+      "assets",
+      picks[0]?.album || "",
+      picks[0]?.album ? "Selected album" : "",
+    );
+  else open("albums");
 }
 
 function observeSamples(list, session, send, current) {

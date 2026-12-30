@@ -84,7 +84,11 @@ and schedules unchanged. No backfill into new modes. Unknown versions
 remain unplayable and untouched. Treat selected paths and IDs as private
 durable configuration in the protected backup. Apply V1.3 restore review,
 key re-entry and account check before any request with restored selections.
-Exclude all discovery, media, proofs and playback state from backup.
+An album or individual pick may include its chosen display label (up to
+255 printable characters) as private selection text. It describes the choice
+at selection time, even if later renamed or missing. Never use labels for
+lookup, authorization or membership. Older choices without labels remain
+valid. Exclude discovery results, media, proofs and playback state from backup.
 
 ## Bounded upstream operations
 

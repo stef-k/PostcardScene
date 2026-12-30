@@ -105,6 +105,20 @@ def fields(data, *names):
         raise ValueError("fields")
 
 
+def labelled_fields(data, *names):
+    """A private selection caption is never part of membership or authorization."""
+    if isinstance(data, dict) and "label" in data:
+        label = data["label"]
+        if (
+            not isinstance(label, str)
+            or not 1 <= len(label) <= 255
+            or not label.isprintable()
+        ):
+            raise ValueError("label")
+        names = (*names, "label")
+    fields(data, *names)
+
+
 @dataclass(frozen=True)
 class Selection:
     instance: str
@@ -131,7 +145,7 @@ class Selection:
         ):
             raise ValueError("selection")
         if mode == "album":
-            fields(v, "album")
+            labelled_fields(v, "album")
             return cls(instance, kind, mode, album=identity(v["album"]))
         if mode == "individual":
             fields(v, "picks")
@@ -139,7 +153,7 @@ class Selection:
                 raise ValueError("picks")
             picks = {}
             for pick in v["picks"]:
-                fields(pick, "asset", "album")
+                labelled_fields(pick, "asset", "album")
                 album = pick["album"]
                 picks.setdefault(
                     identity(pick["asset"]), None if album is None else identity(album)

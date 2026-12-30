@@ -1,3 +1,4 @@
+import { selectionSummary } from "./immich-selection.js";
 import { weatherKeys, reviewCard } from "./weather-preview.js";
 export function ask(question, action) {
   const dialog = document.getElementById("decision");
@@ -246,6 +247,7 @@ function showReview(state, data, openScene, weather) {
         widget.kind,
         fit,
         opacity + "%",
+        widget.configuration.immich && selectionSummary(widget.configuration.immich),
         data.summaries[i][j],
       ]
         .filter(Boolean)

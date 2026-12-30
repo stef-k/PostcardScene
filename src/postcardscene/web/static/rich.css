@@ -178,3 +178,8 @@
   #alpha, #newSource, #inspector > div:has(> a[href="#layers"])) {
   display: none;
 }
+
+#remoteSummary, #confirmSave, #immichPicks, #samples, [data-immich] {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
