@@ -89,10 +89,24 @@ class Schedule:
         states = []
         for item, timer in self.timers.items():
             value = self.membership.current.get(item)
+            walk = self.membership.pending.get(item)
+            due = max(self.embargo, timer.due)
             states.append(
                 dict(
                     reason=timer.reason,
-                    refreshing=item in self.membership.pending,
+                    requests=walk.requests if walk else None,
+                    last=int(timer.succeeded) if timer.succeeded else None,
+                    retry=max(0, int(due - now)) if due < float("inf") else None,
+                    stale=bool(
+                        value
+                        and (
+                            timer.reason != "ok"
+                            or now >= value.completed + timer.interval
+                        )
+                    ),
+                    missing=len(item.picks) - value.index.count
+                    if value and item.picks
+                    else 0,
                     matches=value.index.count if value else None,
                 )
             )

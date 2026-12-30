@@ -57,36 +57,45 @@ MESSAGES = {
 }
 
 
-def selection_status(selection):
+def selection_status(selection, stamp):
     count = selection["matches"]
     reason = selection["reason"]
     status = (
-        "Refreshing"
-        if selection["refreshing"]
+        f"Refreshing · {selection['requests']} requests"
+        if selection["requests"] is not None
         else {
             "capacity": "Index full. Narrow the selection.",
+            "incomplete": "Refresh limit reached. Try an album or individual picks.",
             "query": "Check album access or change the selection.",
             "ok": "Current" if count is not None else "Expired",
             "pending": "Waiting for first refresh",
         }.get(reason, MESSAGES.get(reason, "Check access and retry."))
     )
-    if count is None:
-        return status
-    return f"{status} · {count} matches"
+    lines = [status]
+    if count is not None:
+        lines.append(f"{count} matches" if count else "No matches")
+    if selection["missing"]:
+        lines.append(f"{selection['missing']} picks missing")
+    if selection["stale"]:
+        lines.append("Stale")
+    lines.append("Last completed " + stamp(selection["last"]))
+    if selection["retry"] is not None:
+        lines.append(f"Next check in {selection['retry']} s")
+    return " · ".join(lines)
 
 
 def summary(data, zone):
-    if "selections" in data:
-        return " / ".join(
-            f"{i}. {selection_status(item)}"
-            for i, item in enumerate(data["selections"], 1)
-        )
-
     def stamp(value):
         return (
             datetime.fromtimestamp(value, zone).strftime("%d %b %Y %H:%M:%S %Z")
             if value
             else "Never"
+        )
+
+    if "selections" in data:
+        return " / ".join(
+            f"{i}. {selection_status(item, stamp)}"
+            for i, item in enumerate(data["selections"], 1)
         )
 
     state = data["state"]

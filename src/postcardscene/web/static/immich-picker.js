@@ -12,7 +12,41 @@ function line(text) {
   p.textContent = text;
   return p;
 }
-function folder(row, list, message, select) {
+function matchFolder(rows, typed) {
+  for (const row of rows) {
+    if (!row.directory) continue;
+    const [, absolute, components] = row.directory;
+    const prefix =
+      typed === "/" || typed === "" ? [] : typed.replace(/^\//, "").split("/");
+    if (
+      typed.startsWith("/") === absolute &&
+      prefix.every((part, i) => part === components[i])
+    )
+      return [row, prefix.length];
+  }
+}
+
+function findFolder(rows, list, message, select, input) {
+  const label = document.createElement("label");
+  label.className = "d-block";
+  label.textContent = "Server folder prefix";
+  label.append(input);
+  list.append(
+    label,
+    action("Find on page", () => {
+      const match = matchFolder(rows, input.value);
+      if (!match) {
+        message.textContent =
+          "No matching folder on this page. Continue to search later pages or choose a listed example.";
+        input.focus();
+        return;
+      }
+      folder(match[0], list, message, select, match[1]);
+    }),
+  );
+}
+
+function folder(row, list, message, select, depth) {
   const [library, absolute, components] = row.directory;
   const prefix = document.createElement("select");
   const label = document.createElement("label");
@@ -27,7 +61,9 @@ function folder(row, list, message, select) {
       ),
     );
   }
-  prefix.value = components.length;
+  prefix.value = depth ?? components.length;
+  message.textContent =
+    "Select an ancestor of this example. Other matches are checked during refresh.";
   const scope = () => ({
     library,
     absolute,
@@ -83,6 +119,9 @@ export function chooseImmich(widget, apply) {
   const editor = el("editor");
   const kind = widget.kind === "video" ? "VIDEO" : "IMAGE";
   const key = widget.source;
+  const typed = document.createElement("input");
+  typed.className = "form-control";
+  typed.autocomplete = "off";
   const old = widget.configuration.immich;
   const picks = structuredClone(old?.values.picks || []);
   let album = "",
@@ -148,7 +187,14 @@ export function chooseImmich(widget, apply) {
   };
   function assetRow(row) {
     const item = line(
-      row.name + " · " + row.kind + " · " + row.width + " × " + row.height,
+      row.name +
+        " · " +
+        row.kind +
+        " · " +
+        row.width +
+        " × " +
+        row.height +
+        (row.date ? " · " + row.date : ""),
     );
     if (row.thumbnail) {
       const img = new Image();
@@ -191,8 +237,22 @@ export function chooseImmich(widget, apply) {
           : view === "albums"
             ? "No visible albums"
             : "No visible library items";
-    if (album)
-      list.append(action("Use whole album", () => select("album", { album })));
+    if (view === "assets" && !album)
+      findFolder(reply.items, list, message, select, typed);
+    if (album) {
+      const excluded = reply.items.filter(
+        (r) => !r.available || r.kind !== kind,
+      ).length;
+      list.append(
+        action("Use whole album", () => select("album", { album })),
+        line(
+          excluded +
+            " excluded on this page · only available " +
+            (kind === "IMAGE" ? "photos" : "videos") +
+            " will play.",
+        ),
+      );
+    }
     for (const row of reply.items) {
       list.append(
         view === "albums"
@@ -260,6 +320,7 @@ function observeSamples(list, session, send, current) {
   const pending = new Set(),
     loaded = [];
   let running = false;
+  let active;
   async function load() {
     if (running) return;
     running = true;
@@ -274,7 +335,7 @@ function observeSamples(list, session, send, current) {
           session,
           view: "assets",
         });
-        const handle = reply.handle;
+        const handle = (active = reply.handle);
         while (handle && current()) {
           await new Promise((resolve) => setTimeout(resolve, 200));
           reply = await send("poll", { handle });
@@ -284,6 +345,7 @@ function observeSamples(list, session, send, current) {
           if (handle) await send("cancel", { handle });
           break;
         }
+        active = null;
         if (!reply.photo) {
           img.alt = "No sample";
           continue;
@@ -312,5 +374,11 @@ function observeSamples(list, session, send, current) {
     load();
   });
   for (const img of list.querySelectorAll("img")) observer.observe(img);
-  return observer;
+  return {
+    disconnect() {
+      observer.disconnect();
+      pending.clear();
+      if (active) send("cancel", { handle: active }).catch(() => {});
+    },
+  };
 }
