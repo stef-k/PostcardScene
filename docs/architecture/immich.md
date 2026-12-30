@@ -198,27 +198,59 @@ include `May/Frame/Day/a.jpg` and `Family (Selected)/b.jpg`. Exclude
 
 ### Filesystem publication in #209
 
-For conventions gate new use on #52 ready presence with
-`scan_generation == completed_generation` for the same Source. Pin that
-generation and scope through preview, activation, ordered and shuffle
-selection, replay and reveal. Recheck between batches and before use.
-On scan start discard unfinished reads and invalidate samples and proofs.
-While unequal or failed report pending or unavailable and skip this rule.
-Never reconstruct an older set from mutated rows. Already revealed,
-safely pinned local media follows existing retirement and failure rules.
-After successful cleanup restart against the completed generation, even
-if empty. Missing mounts remain unavailable regardless of catalog state.
+For filesystem conventions only, add a nullable last successful presence
+generation to derived catalog state via migration. Start unknown on upgrade,
+Source replacement, authority invalidation or restore. Never backfill from
+rows, timestamps or status. Only #30's successful presence writer may set it,
+in the short transaction committing `ready` after normal enumeration exhaustion,
+all observations and bounded cleanup confirming no obsolete rows remain.
+Recheck enabled Source instance and scan ownership
+at commit. A crash before commit leaves no proof for that attempt.
+
+Require this proof to equal both current scan and completed generations with
+`ready` on the same enabled Source. Scan start and disable advance the scan
+generation, immediately fencing prior results. Disable can advance both
+counters while retaining `ready` and mixed rows. Neither supersession,
+re-enable, request handling nor failure advances the proof. Preserve #52
+inventory, health and ordinary pick behavior. While unproven, report pending
+or unavailable and skip the rule. Never report an empty set on failure.
+Offer #52 Refresh when proof is missing and no scan is pending. Only a fresh successful pass can
+restore proof. Missing mounts remain unavailable even with proof. Preserve
+unseen rows on outage and never use a local namesake.
+
+Rebuild active rules automatically on successful presence completion.
+Bind each build to that proof, Source instance, authorized scope and selection
+revision. Only the latest build attempt may publish.
+Presence completes before independent image metadata.
+For images also pin a catalog eligibility revision incremented transactionally
+on eligibility or presentation changes. Coalesce rebuilds after metadata
+work settles, including failure. Only eligible images enter the set.
+Check the binding in the same short read transaction as each page or row.
+Discard invalidated work, samples and activation proofs. Retire the prior
+index from new use immediately on mismatch. Never patch it or reconstruct
+it from mutable rows. Already revealed, safely pinned media follows existing
+retirement and failure rules.
 
 Walk the authorized prefix by indexed relative-path keyset in batches
 of at most 500 outside the playback thread. Apply component, kind and
-eligibility checks before counting or assigning ranks. Keep only matching
-catalog row IDs in path order, under the same per-selection and shared
-index limits below. Yield between batches, cap a build at one million
-examined rows or 60 minutes including waits. Publish only at exhaustion
-with current generation. Retry on next completion or explicit Retry.
-Report limits with narrower-scope advice. Sparse matches past empty
-batches count. Recheck row identity, current eligibility and safe-open
-at use. Never walk the mount again to build the set.
+eligibility checks before ranking. Stage a private immutable result in
+path order using compact row IDs as generation-local locators only.
+Charge staging and published indexes to the match and shared byte limits
+below. Yield between batches, cap a build at one million examined rows
+or 60 minutes including waits. Never hold a transaction across batches
+or walk the mount again. On interruption or excess discard staging.
+Report limits with narrower-scope advice. Retry on next completion or
+explicit Retry against valid proof.
+
+Only at exhaustion, including sparse and empty results, recheck the binding
+in a short #52 writer transaction to exclude concurrent catalog edits.
+Swap the complete index atomically while that check holds.
+Preview, match count, activation, ordered traversal, shuffle ranks and replay
+must pin one published index per operation. Reject stale continuations and
+late results. Revalidate history by Source instance and relative path against
+current membership. Recheck binding before returning results and at reveal,
+and require current identity, eligibility, freshness and safe-open for media.
+A failed open can skip a member but cannot establish or rewrite membership.
 
 ## Refresh and fair playback
 
@@ -572,6 +604,12 @@ captures. Update operator instructions, compatibility and Unreleased notes.
    cursor and over-cap input. Compare actual ordered pass and shuffle rank
    endpoints with expected IDs. Verify yield to another Source, unchanged
    history on refresh, no partial replacement and cancellation at Sleep.
+   For #209 replace a matching old.mp4 with new.mp4 on an unselected Source.
+   Disable after insertion before cleanup, then re-enable with delayed or
+   failed queueing. Verify retained `ready 3/3` after scans 1 and 2 admits
+   neither row, even across restart. Fail the next refresh, then complete
+   one. Check all consumers see unavailable until recovery, then only
+   new.mp4. Also interrupt between deletion batches and reject late builds.
 3. Inspect real derivative dimensions, edits pending and complete, EXIF
    rotations, tagged colors, redirects, opt-in and disabled original reads,
    oversized headers, corrupt bytes and aggregate mixed reservations.
