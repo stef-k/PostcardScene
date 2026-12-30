@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from test_canvas_video_browser import browser as browser
+from postcardscene.immich.selection import Asset, Selection
 from test_immich import ALBUM, OTHER, OWNER, row, selection
 
 from postcardscene.display_planner import DisplayStep
@@ -29,7 +31,10 @@ def active(*items):
     for walk in entry.membership.start(items, OWNER, 300, monotonic()):
         for n in range(5, 5 + (len(walk.picks) or 1)):
             walk.accept(
-                dict(assets=dict(items=[row(n=n)], nextCursor=None)), monotonic()
+                dict(
+                    assets=dict(items=[row(n=n, type=items[0].kind)], nextCursor=None)
+                ),
+                monotonic(),
             )
     return owner, entry
 
@@ -203,3 +208,119 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     )
     assert not result.content.audio_available and state["detached"]
     browser.publish_frame.assert_called_once()
+
+
+def silent(channel, *args):
+    channel.poll(15)
+
+
+def test_local_photo_published_while_video_probe_stalls(browser, catalog, monkeypatch):
+    from PIL import Image
+    from test_static_canvas import evaluate
+    from postcardscene.image_selection import SelectedImage
+    from postcardscene.image_frame_context import ImageSource
+
+    controller, surfaces, _ = browser
+    _, source, root, policy = catalog
+    file = root / "photo.png"
+    Image.new("RGB", (100, 100), "red").save(file)
+    image = SelectedImage(
+        source,
+        file.name,
+        file.stat().st_size,
+        file.stat().st_mtime_ns,
+        100,
+        100,
+        "square",
+    )
+    item = Selection("a" * 64, "VIDEO", "album", album=ALBUM)
+    owner, entry = active(item)
+    video = DisplayStep(1, 1, 1, 0, "video", ((item.instance, row()["id"]),))
+    local = DisplayStep(1, 1, 1, 1, "image", (image.identity,))
+    step = local.surviving([video, local])
+    config = SimpleNamespace(scene=SimpleNamespace(widgets=(0, 1)))
+
+    def read():
+        layer = dict(box=[0, 0, 10000, 10000], enabled=True, opacity=100, fit="cover")
+        layers = [
+            dict(layer, kind="video", assets=[]),
+            dict(
+                layer,
+                kind="image",
+                assets=[dict(path="asset/0", width=100, height=100)],
+            ),
+        ]
+        assets = {
+            "asset/0": (image, ImageSource(source, "local_directory", str(root), True))
+        }
+        return config, rich_canvas.Target(layers, assets, False, remote={0: video})
+
+    monkeypatch.setattr(admission, "prepare", silent)
+    canvas = rich_canvas.RichCanvas(surfaces)
+    canvas.connections = owner
+    try:
+        shown = canvas.show_scene(step, read, policy, False, lambda: False, None)
+        assert shown.survivors.layers == (local,)
+        assert evaluate(controller, "document.images[0].naturalWidth") == 100
+        assert not shown.content.audio_available
+    finally:
+        entry.discard()
+
+
+class RangeGrant(admission.Grant):
+    def open(self, end, connected=None):
+        from postcardscene.immich.api import Client, Denied
+
+        client = Client.__new__(Client)
+
+        def read(path, *args):
+            if path.startswith("assets/"):
+                raise Denied("missing")
+            return dict(assets=dict(items=[row(type="VIDEO")], nextCursor=None))
+
+        client._read = read
+        return client, client.member(self.item, self.asset_id, OWNER)
+
+
+def test_range_loss_withdraws_replay(monkeypatch):
+    import requests
+    from postcardscene.immich.media import Video
+    from postcardscene.immich.schedule import candidate
+    from postcardscene.rich_delivery import RichDelivery
+
+    items = [Selection("a" * 64, "VIDEO", "album", album=k) for k in (ALBUM, OTHER)]
+    owner, entry = active(*items)
+    identity = (items[0].instance, row()["id"])
+    grants = [admission.pin(owner, i, identity) for i in range(2)]
+    grant = RangeGrant(**vars(grants[0]))
+    monkeypatch.setattr(admission, "pin", lambda *a: grant)
+    deadline = rich_canvas.Deadline(10)
+    plan = admission.Admission(owner, deadline)
+    target = rich_canvas.Target(
+        [dict(kind="video", enabled=True, assets=[])],
+        {},
+        False,
+        remote={0: SimpleNamespace(kind="video", media=[identity], widget_id=0)},
+    )
+    asset = Asset.read(row(type="VIDEO"))
+    job = Mock()
+    job.result.return_value = (asset, Video(10, "video/mp4", None, None))
+    monkeypatch.setattr(plan, "launch", lambda *a: job)
+    server = RichDelivery()
+    try:
+        plan.apply(target)
+        server.launch(None, target.layers, {}, target.video, False, deadline)
+        plan.leases = {0: deadline.end}
+        plan.next_check = {0: deadline.end}
+        with pytest.raises(requests.ConnectionError):
+            requests.get(
+                server.url + "media", headers={"Range": "bytes=0-1"}, timeout=2
+            )
+        plan.update(Mock(), server.url, lambda: False)
+        assert not plan.movie.value
+        assert not any(map(plan.valid, grants))
+        assert not any(candidate(owner, i, exact=identity) for i in range(2))
+    finally:
+        server.close()
+        plan.close()
+        entry.discard()
