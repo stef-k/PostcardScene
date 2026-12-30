@@ -194,13 +194,29 @@ class Movie:
                 Accept_Ranges="bytes",
                 **extra,
             )
-            request.wfile.write(first)
+            request.connection.settimeout(0.25)
+            self.write_body(request.connection, first)
             for data in stream:
                 if monotonic() >= self.expires:
                     raise TimeoutError
-                request.wfile.write(data)
+                self.write_body(request.connection, data)
         finally:
             stream.close()
+
+    def write_body(self, connection, data):
+        # Buffered or paused Chrome can stop reading for longer than the
+        # upstream read timeout. Keep one chunk and recheck the live lease.
+        remaining = memoryview(data)
+        while remaining:
+            if monotonic() >= self.expires:
+                raise TimeoutError
+            try:
+                sent = connection.send(remaining)
+            except TimeoutError:
+                continue
+            if not sent:
+                raise BrokenPipeError
+            remaining = remaining[sent:]
 
 
 def prepare(channel, grant, end, verify_only, capacity=32 << 20):

@@ -523,3 +523,38 @@ def test_range_loss_withdraws_replay(monkeypatch, mode):
         server.close()
         plan.close()
         entry.discard()
+
+
+def test_buffered_video_resumes_same_range_after_browser_stops_reading(tmp_path):
+    from time import sleep
+
+    import requests
+
+    from postcardscene.immich.delivery import Movie
+    from postcardscene.immich.media import Video
+    from postcardscene.rich_delivery import RichDelivery
+
+    data = bytes(range(251)) * 16000
+    path = tmp_path / "movie.webm"
+    path.write_bytes(data)
+    item = Selection("a" * 64, "VIDEO", "album", album=ALBUM)
+    deadline = rich_canvas.Deadline(12)
+    asset = Asset.read(row(type="VIDEO"))
+    grant = RangeGrant(SimpleNamespace(movie=path), item, asset.id, 0, deadline.end, 0)
+    movie = Movie(
+        grant,
+        None,
+        SimpleNamespace(value=deadline.end),
+        asset,
+        Video(len(data), "video/webm", None, None),
+    )
+    server = RichDelivery()
+    try:
+        server.launch(None, [], {}, movie, False, deadline)
+        with requests.get(server.url + "media", stream=True, timeout=5) as response:
+            # Chrome can buffer enough to stop reading beyond the upstream timeout.
+            sleep(3.5)
+            assert movie.reason is None
+            assert response.content == data
+    finally:
+        server.close()
