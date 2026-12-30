@@ -131,7 +131,7 @@ class Schedule:
         self.queue.clear()
         self.current = None
 
-    def turn(self, now):
+    def enqueue(self, now):
         due = [item for item, t in self.timers.items() if t.due <= now]
         for item in due:
             self.timers[item].started = now
@@ -142,6 +142,11 @@ class Schedule:
             if walk.staging:
                 self.queue.append((now, walk))
             self.failures(walk, now, 0)
+
+    def turn(self, now):
+        if now < self.embargo:
+            return None
+        self.enqueue(now)
         if not self.queue:
             return None
         _, walk = self.queue.popleft()
@@ -156,6 +161,33 @@ class Schedule:
             self.current = None
             return None
         return self.saved.config | dict(continuation=payload)
+
+    def join(self, config, now):
+        """Reserve only identical due requests. The peer owns its own traversal."""
+        self.enqueue(now)
+        if not self.queue:
+            return None
+        walk = self.queue[0][1]
+        if walk.requests:
+            if (
+                "continuation" not in config
+                or json.loads(walk.query()) != config["continuation"]
+            ):
+                return None
+        elif "browse" not in config:
+            return None
+        # Leave it queued in case the initiating graph is cancelled.
+        walk.withdrawn = set()
+        return walk
+
+    def consume(self, walk, now):
+        if not self.queue or self.queue[0][1] is not walk:
+            return False
+        losses = walk.withdrawn
+        if not self.turn(now):
+            return False
+        walk.withdrawn = losses
+        return True
 
     def failures(self, walk, now, utc):
         for item, reason in walk.failed.items():
@@ -236,6 +268,35 @@ class Schedule:
         if row:
             return Candidate((item.instance, row[0]), row[1], row[2])
         return None
+
+
+def finish_turn(runtime, key, entry, result, now, utc):
+    """Apply Source-wide observations even when only one graph was due."""
+    instance = key.removeprefix("@")
+    if delay := result.get("delay"):
+        end = runtime.embargoes[instance] = max(
+            runtime.embargoes.get(instance, 0), now + delay
+        )
+        for _, affected in runtime.schedules(instance, entry.saved):
+            affected.embargo = end
+    if result["reason"] in SOURCE_FAILURES:
+        for name, affected in runtime.schedules(instance, entry.saved):
+            affected.complete(result, now, utc)
+            if job := runtime.jobs.get(name):
+                job.cancel.set()
+            if name.startswith("@"):
+                runtime.review.state = "unavailable"
+                runtime.review.pins.clear()
+        return
+    peers = {
+        name: other
+        for name, other in runtime.schedules(instance, entry.saved)
+        if other is not entry
+    }
+    entry.complete(result, now, utc, peers.values())
+    for name, other in peers.items():
+        if other.current is None and name in runtime.jobs:
+            runtime.jobs[name].cancel.set()
 
 
 def candidate(

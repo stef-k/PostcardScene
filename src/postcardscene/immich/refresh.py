@@ -151,6 +151,9 @@ class Traversal:
         # Only a response already in flight can predate a withdrawal.
         self.withdrawn = set()
         self.requests += 1
+        return self.query()
+
+    def query(self):
         asset, album = self.picks[self.position] if self.picks else (None, self.album)
         return search(album, asset, self.cursor, library=self.library)
 

@@ -67,3 +67,52 @@ def test_preview_loss_survives_successful_second_sample(monkeypatch, global_loss
     for schedule in entry, review:
         assert schedule.choose(item, monotonic()).identity[1] == row(n=6)["id"]
         assert bool(schedule.choose(other, monotonic())) != global_loss
+
+
+def test_one_source_turn_fans_out_fresh_proofs_and_embargo():
+    from threading import Event
+
+    item = selection("album", album=ALBUM)
+    owner, entry = active(item)
+    prior = entry.membership.current[item].proof
+    review = reviewing(owner, entry)
+    saved = entry.saved
+    saved.authorize = Mock()
+    saved.secret = Mock()
+    saved.approved = []
+    owner.grants = None
+    owner.saved = lambda fields: saved
+
+    def launch(key, *args):
+        owner.jobs[key] = SimpleNamespace(saved=saved, epoch=0, cancel=Event())
+
+    owner.launch = launch
+    now = monotonic()
+
+    def turn(t, **result):
+        owner.dispatch(t)
+        assert len(owner.jobs) == 1
+        key, job = owner.jobs.popitem()
+        job.receipt = (t, 0)
+        job.result = result
+        owner.publish(key, job)
+
+    turn(now, reason="ok", account=OWNER)
+    turn(now + 1, reason="ok", assets=dict(items=[row()], nextCursor=None))
+    assert (
+        len(
+            {
+                prior,
+                entry.membership.current[item].proof,
+                review.membership.current[item].proof,
+            }
+        )
+        == 3
+    )
+    owner.review = None
+    turn(now + 302, reason="limit", delay=600)
+    reviewing(owner, entry)
+    owner.dispatch(now + 303)
+    assert not owner.jobs
+    owner.dispatch(now + 902)
+    assert len(owner.jobs) == 1

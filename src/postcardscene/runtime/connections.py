@@ -28,7 +28,7 @@ from postcardscene.domain import Source
 from postcardscene.immich import activation
 from postcardscene.immich.admission import observe
 from postcardscene.immich.index import Pages
-from postcardscene.immich.schedule import SOURCE_FAILURES, Schedule, graph
+from postcardscene.immich.schedule import Schedule, finish_turn, graph
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
@@ -44,6 +44,7 @@ class Connections(PrivateListener):
         self.lock = threading.Lock()
         self.budget = Budget()
         self.pages = Pages()
+        self.embargoes = {}
         self.review = None
         self.widgets = {}
         self.entries = {}
@@ -387,6 +388,9 @@ class Connections(PrivateListener):
                     widgets = {}
         except DB_ERRORS:
             return
+        self.embargoes = {
+            k: v for k, v in self.embargoes.items() if k in rows and v > now
+        }
         self.widgets = widgets
         for job in self.jobs.values():
             if job.saved and rows.get(job.saved.instance) != job.saved:
@@ -454,11 +458,17 @@ class Connections(PrivateListener):
         ):
             if len(self.jobs.keys() - {""}) >= 2 or entry.due > now:
                 return
-            if key in self.jobs:
+            instance = key.removeprefix("@")
+            if (
+                instance in self.jobs
+                or "@" + instance in self.jobs
+                or self.embargoes.get(instance, 0) > now
+            ):
                 continue
-            self.dispatch_one(key, entry, now)
+            peer = entries.get(instance if key.startswith("@") else "@" + instance)
+            self.dispatch_one(key, entry, now, peer)
 
-    def dispatch_one(self, key, entry, now):
+    def dispatch_one(self, key, entry, now, peer):
         saved = entry.saved
         epoch = self.epoch()
         if epoch is None:
@@ -493,6 +503,9 @@ class Connections(PrivateListener):
         entry.started = now
         entry.attempted = time.time()
         self.launch(key, saved, config, approved, token, epoch)
+        if isinstance(peer, Schedule) and peer.saved == saved and peer.due <= now:
+            if walk := peer.join(config, now):
+                self.jobs[key].joined = (peer, walk)
 
     def collect(self):
         for key, job in list(self.jobs.items()):
@@ -551,25 +564,7 @@ class Connections(PrivateListener):
         if not isinstance(entry, Schedule):
             entry.complete(result, now, utc)
             return
-        instance = key.removeprefix("@")
-        if result["reason"] in SOURCE_FAILURES:
-            for name, affected in self.schedules(instance, entry.saved):
-                affected.complete(result, now, utc)
-                if job := self.jobs.get(name):
-                    job.cancel.set()
-                if name.startswith("@"):
-                    self.review.state = "unavailable"
-                    self.review.pins.clear()
-            return
-        peers = {
-            name: other
-            for name, other in self.schedules(instance, entry.saved)
-            if other is not entry
-        }
-        entry.complete(result, now, utc, peers.values())
-        for name, other in peers.items():
-            if other.current is None and name in self.jobs:
-                self.jobs[name].cancel.set()
+        finish_turn(self, key, entry, result, now, utc)
 
     def publish(self, key, job):
         result = job.result
@@ -579,6 +574,16 @@ class Connections(PrivateListener):
             if key.startswith("@") and self.review and self.review.accepts(job.epoch):
                 entry = self.review.entries.get(key[1:])
             if entry and entry.saved == job.saved:
+                if joined := getattr(job, "joined", None):
+                    peer, walk = joined
+                    if peer.consume(walk, entry.started):
+                        self.finish(
+                            ("@" if not key.startswith("@") else "")
+                            + job.saved.instance,
+                            peer,
+                            result,
+                            *job.receipt,
+                        )
                 self.finish(key, entry, result, *job.receipt)
         elif self.test:
             now = time.monotonic()
