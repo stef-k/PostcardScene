@@ -170,3 +170,150 @@ a dynamic rule currently includes it. Explain overlap at review.
 Under scope `/Trips/Frame`, names `Frame` and `Family (Selected)`,
 include `May/Frame/Day/a.jpg` and `Family (Selected)/b.jpg`. Exclude
 `a.jpg`, `May/Frame` as a file, `frame/c.jpg` and sibling `Frame2`.
+
+## Refresh and fair playback
+
+Use the V1.3 two saved slots and separate interactive Test slot. Interactive
+work includes browsing and preview. Return Busy with Retry, never queue
+behind an unbounded operation. Coalesce identical current queries. Refresh
+enabled selections in the active graph, and prepare others on explicit
+Review. Share one library traversal across folder rules per Source and one
+per distinct selected album. Resolve exact picks directly by ID with their
+saved scope checks. No full-library read just to play an album or exact pick.
+
+1. Traverse at most three pages or 10 s per turn, then yield to the back
+   of the due queue, round robin among unfinished queries and Sources.
+   Resume from the last completely validated page. A failed request ends
+   that pass. Preserve V1.3 cadence, Retry-After, backoff and manual Retry
+   across passes. Charge continuation to the pass, not as a new refresh.
+   Limit a pass to 10,000 pages or 60 minutes elapsed. On limit report
+   incomplete and suggest a smaller album. Never restart on every tick.
+2. Stage only matching UUIDs, type and dimensions per distinct selection
+   in runtime memory. Bound to 100,000 unique matches per selection and
+   32 MiB total compact indexes including cursor history, staging and
+   published sets. Reserve space before growth, release abandoned passes.
+   No persistent SQLite mirror. Keep ordinary connection status within
+   16 KiB. Limit excess affects the new observation only. Show capacity
+   and repair advice. Never present the retained prefix as the selection.
+3. Publish each completed query atomically under V1.3 authority plus
+   current selection, generation and attempt. Empty replaces prior results.
+   A cursor walk is no snapshot guarantee under mutation. Reconcile from
+   the beginning next pass, recheck each actual use and converge after
+   stable traversal. A changed path or ID can enter a rule, never repair
+   an explicit ID. Filesystem rules use completed #52 reconciliation and
+   existing indexed catalog queries, with no second discovery loop.
+4. Sort dynamic Immich sets by UUID bytes, exact picks by saved order.
+   Filesystem retains canonical relative paths. Advance ordered streams
+   by last consumed key, wrapping once. Shuffle across the entire eligible
+   rank range with #88 recent exclusions and relaxation. No first-page
+   sampling for playback. Stable ordered passes cover every member.
+   Shuffle retains its existing statistical guarantee. Refresh alone
+   cannot reset progression. Retain Widget streams, pair lookahead,
+   strip no-wrap, 32-step history and replay revalidation. Changed intent
+   resets affected streams. Never persist playback position.
+
+Keep eligible indexes stale only within V1.3 age <3I on transient failure.
+An index is never delivery authority. Before every preview, preparation,
+replay and reveal recheck local binding and generation. Obtain fresh exact
+membership and eligibility before each fetch, including album containment,
+owner, scope and path rule. Recheck after still transfer before publication.
+Reject changed updatedAt, edit state, type or identity and refresh. Recheck
+visible media every 30 s including paused frames. Each successful check
+grants at most 60 s from check start, capped at index expiry for playback.
+Expire locally even on runtime or IPC loss. A transient outage permits only
+an already visible frame within that lease. No new use without validation.
+
+On confirmed removal, empty membership, visibility change or asset 404
+invalidate affected picks immediately, even during incomplete refresh.
+Album loss invalidates all its dependent choices. Keep saved intent.
+401/403, changed account, version, credential, grants, disable, destination
+or TLS refusal block the Source and drop data per V1.3. Never interpret
+denial as empty. Cancel work and revoke routes on invalidation. Remove
+visible pixels and silence affected media on the next local status tick
+(≤1 s), escalating failed cleanup under rendering rules. Keep other
+layers running where safe. Retry after repair, recover automatically on
+transient success at the next ordinary playback opportunity. Report last
+success, state, fixed reason, next retry and affected placement separately.
+
+## Delivery within the existing Scene
+
+The runtime owns upstream bytes. Extend the trusted local routes with a
+generation and placement bound Immich reader. Keep Host, origin, private
+unguessable token, no-store, log suppression and isolated web restrictions.
+No credentials, provider IDs as capabilities, privileged URLs, arbitrary
+proxy or remote browser fetch. Use the existing killable work boundary
+and V1.3 cancellation deadlines. Reserve independent media capacity for
+two stills and one video, separate from discovery. Bound active membership
+checks to one per media slot, batch visible renewals in paint order.
+No next-Scene preload. On navigation, replacement, cancellation, Sleep,
+shutdown or authority loss close sockets and pipes, revoke grants and
+release buffers. Gate both success and failure by current epoch. Sleep
+stops all provider work and audio. Wake rechecks before use.
+
+### Photo quality
+
+Show this at setup even with original downloads off. **Immich may show
+the unedited photo while edits are processing or missing. A crop cannot
+be relied on to hide private details.** Request edited=true for edited
+assets on all thumbnail sizes. Accept the server's best available rendition.
+The [repository](https://github.com/immich-app/immich/blob/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/server/src/repositories/asset.repository.ts)
+orders by edit preference without requiring an edited file. Never explicitly
+request an original for edited or unknown state.
+
+Use thumbnail for grids and preview for editor detail. For display request
+fullsize first. On a fullsize redirect discard Location. For freshly
+confirmed unedited IMAGE with opt-in and download grant only, try the fixed
+original route on this redirect. Otherwise request preview independently.
+On size, pixel or unsupported format refusal try preview once. At most
+three requests within the **same three-second** still deadline. Never
+downgrade after authorization, TLS, framing or destination failure.
+Report reduced detail when using preview or upscaling. No guarantee of
+native 4K detail. Server [generation settings](https://github.com/immich-app/immich/blob/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/server/src/services/media.service.ts)
+determine available dimensions.
+
+Require identity-coded 200, single still JPEG, PNG or WebP with matching
+signature, type and verified header. Reject animation, unsafe dimensions
+and decode errors. Bound encoded bytes before and during read. Use one
+immutable RAM buffer per transfer, at most 32 MiB each, release on decode
+acknowledgment or retirement. Reserve **24 million decoded pixels across
+the Scene** in paint and cell order including filesystem stills. Charge
+actual representation dimensions before decode, pair together. Preserve
+embedded profile and bytes for Chromium color management. Account for
+EXIF swaps in layout, apply orientation once in the decoder. Never rotate
+a derivative again from original metadata. Reject inconsistent portrait
+classification for pairs. No routine recompression, HDR or calibrated color
+promise. Keep legacy local limits.
+
+### Video
+
+Use [playback](https://github.com/immich-app/immich/blob/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/server/src/services/asset-media.service.ts)
+even with original photos disabled. Explain that Immich can serve original
+video when no encode exists. Require browser-supported video/mp4 or
+video/webm. Preserve the existing single-range parser and local HEAD/GET
+semantics. Reject multi-range and unsatisfiable requests before forwarding.
+Probe bytes 0–0 to establish total length and type. Require exact 206,
+Content-Range and Content-Length, positive signed 64-bit total and identity
+coding. Translate a whole local read to the corresponding upstream range.
+Check every interval against the pinned total, type, current asset revision
+and any supplied ETag and Last-Modified. Use If-Range for a strong ETag.
+Without strong validation compare available validators and metadata before
+each request and acknowledge same-metadata replacement cannot be excluded.
+
+One active upstream video body. Cancel superseded seeks first. Stream with
+backpressure in ≤64 KiB reads and ≤256 KiB queued. Three seconds for
+connect, headers and each demanded read without progress, ten seconds total
+to first byte clamped by Scene readiness. Stop at the requested length.
+Reject ignored ranges, redirects, short or changed responses. Abort the
+layer on interruption, never splice a retry or signal successful EOF.
+Close on client disconnect. Stall, pause, seek, progress, EOF, mute,
+volume and retirement remain under the existing player and watchdog.
+
+### Presentation and control
+
+Keep hidden silent preparation, eight-second cutoff and ten-second shared
+deadline including rechecks. Preserve stricter local deadlines. Never
+stall local planning for network work. Require actual decode and paused
+video frame before reveal. Publish surviving layers together, no late
+insertions. Preserve pair atomicity, strip redistribution, visible-area
+audio arbitration, dwell, transitions, static exposure, Previous/Next,
+failure pacing and safe idle. No local transcoder or persistent media cache.
