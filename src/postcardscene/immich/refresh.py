@@ -5,7 +5,7 @@ from itertools import count
 from weakref import WeakValueDictionary
 
 from .api import page, search
-from .index import Capacity, Cursors, Index
+from .index import Capacity, Cursors, Index, Observations
 
 # Rebuilding a schedule after Sleep must never revive an old grant.
 generations = count(1)
@@ -94,6 +94,7 @@ class Traversal:
         self.requests = 0
         self.cursor = None
         self.cursors = None
+        self.observations = None
         self.failed = {}
         self.staging = {}
         self.withdrawn = None
@@ -116,6 +117,12 @@ class Traversal:
             self.failed[item] = reason
             self.owner.pending.pop(item)
         self.staging.clear()
+        self.release_page_history()
+
+    def release_page_history(self):
+        if self.observations:
+            self.observations.close()
+            self.observations = None
         if self.cursors:
             self.cursors.close()
             self.cursors = None
@@ -130,9 +137,7 @@ class Traversal:
         if remaining[0][1] != album:
             return False
         self.cursor = None
-        if self.cursors:
-            self.cursors.close()
-            self.cursors = None
+        self.release_page_history()
         if not self.picks:
             self.publish(now)
         return True
@@ -161,6 +166,11 @@ class Traversal:
                 if self.cursors is None:
                     self.cursors = Cursors(self.owner.pages)
                 self.cursors.remember(cursor)
+            if cursor is not None or self.observations:
+                if not self.observations:
+                    self.observations = Observations(self.owner.pages)
+                for asset in assets:
+                    self.observations.remember(asset)
             self.stage(assets, peers)
             self.withdrawn = None
         except Capacity:
@@ -176,9 +186,7 @@ class Traversal:
             self.advance(now, peers)
 
     def advance(self, now, peers):
-        if self.cursors:
-            self.cursors.close()
-            self.cursors = None
+        self.release_page_history()
         if self.picks:
             asset_id, album = self.picks[self.position]
             index = next(iter(self.staging.values()))

@@ -503,3 +503,40 @@ def test_scene_admits_strip_and_charges_verified_pixels_in_paint_order(monkeypat
     assert [a.identity for a, _ in target.assets.values()] == [1, 2, 3]
     assert not target.layers[1]["assets"] and plan.remaining == 4000000
     plan.close()
+
+
+def test_conflicting_nonmatch_on_later_page_keeps_authorized_generation():
+    from postcardscene.immich.index import Pages
+    from postcardscene.immich.refresh import Membership
+
+    item = selection(
+        "folder", library=None, absolute=True, prefix=["Trips"], recursive=True
+    )
+    owner = Membership(Pages())
+    (initial,) = owner.start([item], OWNER, 300, 0)
+    initial.accept(dict(assets=dict(items=[row()], nextCursor=None)), 1)
+    prior = owner.current[item]
+    free = owner.pages.free
+    (walk,) = owner.start([item], OWNER, 300, 2)
+    for path, cursor in [("/Trips/a", "a"), ("/Trips/a", "b"), ("/Other/a", None)]:
+        walk.request(3)
+        walk.accept(dict(assets=dict(items=[row(path)], nextCursor=cursor)), 4)
+    assert walk.failed == {item: "invalid"}
+    assert owner.current[item] is prior and owner.pages.free == free
+
+
+def test_entire_album_index_is_reachable_in_bounded_pages():
+    from postcardscene.immich.discovery import Browse
+
+    browse = Browse(None, None, 0, "albums", None)
+    rows = [dict(name=f"A{i:04}", id=str(UUID(int=i))) for i in range(1, 4097)]
+    page = browse.receive(dict(items=rows, cursor=None))
+    seen = []
+    while True:
+        assert 0 < len(page["items"]) <= 24 and not page["limited"]
+        seen.extend(page["items"])
+        if not page["more"]:
+            break
+        page = browse.move("next")
+    assert seen == rows
+    assert browse.move("back")["items"] == rows[4056:4080]

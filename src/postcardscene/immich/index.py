@@ -1,6 +1,7 @@
 """Runtime-only ordered indexes. One writer owns staging and publication."""
 
 import sqlite3
+from hashlib import sha256
 from uuid import UUID
 
 
@@ -63,6 +64,24 @@ class Cursors(Store):
             self.write("insert into seen values(?)", (cursor.encode(),))
         except sqlite3.IntegrityError:
             raise ValueError("Repeated cursor") from None
+
+
+class Observations(Store):
+    """Charge one normalized metadata fingerprint per ID, including nonmatches."""
+
+    def __init__(self, pages):
+        super().__init__(
+            pages, "create table seen(id blob primary key, digest blob) without rowid"
+        )
+
+    def remember(self, asset):
+        key = UUID(asset.id).bytes
+        digest = sha256(repr(asset).encode()).digest()
+        old = self.db.execute("select digest from seen where id=?", (key,)).fetchone()
+        if old is None:
+            self.write("insert into seen values(?,?)", (key, digest))
+        elif old[0] != digest:
+            raise ValueError("Conflicting asset")
 
 
 class Index(Store):

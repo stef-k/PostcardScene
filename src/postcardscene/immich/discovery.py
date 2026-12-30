@@ -121,12 +121,13 @@ class Browse:
             items.append(row)
             self.offset += 1
         more = self.offset < len(self.rows) or self.next is not None
+        limited = not self.query["albums"] and len(self.history) >= 31
         return dict(
             items=items,
             session=self.token,
             back=bool(self.history),
-            more=more and len(self.history) < 31,
-            limited=more and len(self.history) >= 31,
+            more=more and not limited,
+            limited=more and limited,
         )
 
 
