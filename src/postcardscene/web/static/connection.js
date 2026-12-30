@@ -10,7 +10,8 @@ const review = byId("review-label");
 const required = !review.hidden;
 const weather = fields.nonce && weatherForm(form, run);
 const wasPrivate = fields.network?.value === "private";
-const targetFields = ["origin", "project", "network", "auth"];
+const immich = fields.provider?.value === "immich";
+const targetFields = immich ? ["origin", "network"] : ["origin", "project", "network", "auth"];
 const target = () => targetFields.map((name) => fields[name].value).join("\n");
 const original = weather ? "" : target();
 let dirty = false,
@@ -41,11 +42,10 @@ function update() {
     );
   byId("scope").textContent =
     origin +
-    " · project " +
-    fields.project.value +
+    (immich ? "" : " · project " + fields.project.value) +
     " · " +
     (privateMode ? addresses : "Public");
-  const anonymous = fields.auth.value === "anonymous";
+  const anonymous = fields.auth?.value === "anonymous";
   if (byId("clear-access")) byId("clear-access").hidden = !anonymous;
   byId("credential").hidden =
     anonymous ||
@@ -55,8 +55,8 @@ if (!weather) update();
 if (!weather)
   byId("replace")?.addEventListener("click", () => {
     replacing = true;
-    fields.auth.value = "token";
-    fields.auth.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!immich) fields.auth.value = "token";
+    (immich ? fields.token : fields.auth).dispatchEvent(new Event("input", { bubbles: true }));
     update();
     fields.token.focus();
   });
@@ -173,7 +173,8 @@ async function run(op) {
   else test.textContent = "Cancel test";
   if (op === "search") {
     byId("places").textContent = "Finding places…";
-  } else report({ message: "Testing…" }, "Test only · ");
+  } else if (op === "save") report({ message: "Verifying and saving…" });
+  else report({ message: "Testing…" }, "Test only · ");
   let result = await send(op);
   if (id !== generation) {
     if (result.handle) send("cancel", { handle: result.handle });
@@ -189,8 +190,15 @@ async function run(op) {
   if (id !== generation) return;
   handle = null;
   stop();
+  if (op === "save" && result.location) {
+    dirty = false;
+    fields.token.value = "";
+    location.assign(result.location);
+    return;
+  }
+  if (result.error === "sleep" || result.error === "expired") fields.token.value = "";
   if (weather) weather(result);
-  report(result, op === "search" ? "Search · " : "Test only · ");
+  report(result, op === "save" ? "Save · " : op === "search" ? "Search · " : "Test only · ");
 }
 async function commit(op) {
   if (saving) return;
@@ -221,7 +229,8 @@ async function commit(op) {
 }
 form.onsubmit = (e) => {
   e.preventDefault();
-  commit("save");
+  if (immich) run("save");
+  else commit("save");
 };
 function confirmAction(message, action, accept) {
   dialog.querySelector("p").textContent = message;
@@ -262,7 +271,9 @@ if (fields.instance.value) {
       "Remove",
       () => commit("remove"),
     );
-  byId("retry").onclick = async () => {
+  if (byId("withdraw")) byId("withdraw").onclick = () =>
+    confirmAction("Disable this Source and delete its stored key? Saved selections remain. Revoke the key separately in Immich.", "Remove key", () => commit("withdraw"));
+  if (byId("retry")) byId("retry").onclick = async () => {
     byId("retry").disabled = true;
     byId("retry-result").textContent = (await send("retry")).message;
     byId("retry").disabled = false;

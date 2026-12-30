@@ -1,6 +1,6 @@
 {% extends "configuration.html" %}
 {% from "composition_fields.html" import field,checkbox %}
-{% block title %}Project issues (JSON){% endblock %}
+{% block title %}{{ 'Immich' if immich else 'Project issues (JSON)' }}{% endblock %}
 {% set tasks = ([('saved','Saved connection')] if saved else []) + [('service','Service'),('access','Access'),('refresh','Refresh'),('actions','Test and save')] %}
 {% block configuration %}
 {% set configured = saved and saved.envelope[0] %}
@@ -10,7 +10,7 @@
 <h2 class="h4">{{ saved.name }} · {{ 'Enabled' if saved.enabled else 'Disabled' }}</h2>
 {% if blocked %}
 <p class="alert alert-warning">Refresh paused. Check the destination and approved addresses, re-enter any token and confirm the review under <a href="#refresh">Refresh</a>. Save before testing or retrying.</p>
-{% else %}
+{% elif not immich %}
 <p id="health" class="connection-health" role="status">Checking saved settings…</p>
 {% endif %}
 {% for widget,show,selected in links %}
@@ -18,7 +18,8 @@
 {% endfor %}
 {% if links %}<p>Detach the Widgets before removing. Saved drafts may need repair.</p>{% endif %}
 <div class="d-flex flex-wrap gap-2">
-<button class="btn btn-outline-primary" id="retry" {% if blocked or not saved.enabled %}disabled{% endif %}>Retry saved connection</button>
+{% if immich %}{% if configured %}<button class="btn btn-outline-danger" id="withdraw">Remove key</button>{% endif %}{% else %}
+<button class="btn btn-outline-primary" id="retry" {% if blocked or not saved.enabled %}disabled{% endif %}>Retry saved connection</button>{% endif %}
 <button class="btn btn-outline-danger" id="remove" {% if links %}disabled{% endif %}>Remove</button>
 </div>
 <p role="status" id="retry-result" class="mt-2 mb-0"></p>
@@ -30,16 +31,31 @@
 <input type="hidden" name="revision" value="{{ saved.revision if saved else '' }}">
 <section class="card" id="service"><div class="card-body">
 <h2 class="h4">Service</h2>
+{% if immich %}
+<input type="hidden" name="provider" value="immich">
+<p>Connect to Immich 4.0.1. The server sees the frame’s network address and requested assets. Server paths may be shown in the picker and saved in protected backups. Use a new Source for another server or account.</p>
+<div class="row"><div class="col-md-6">{{ field(form.name) }}</div><div class="col-md-6">{{ field(form.network) }}</div></div>
+{{ field(form.origin,hint='Use HTTPS without a path. Public services use port 443.') }}
+{% else %}
 {% if not saved %}<p>Project issues (JSON) · <a href="{{ url_for('connections.edit',instance='weather') }}">Weather</a></p>{% endif %}
 <p>Read the latest visible open issue number from GitLab. Testing and enabled refresh share the project number and frame’s network address with this server.</p>
 <div class="row"><div class="col-md-6">{{ field(form.name) }}</div><div class="col-md-6">{{ field(form.network) }}</div></div>
 <div class="row"><div class="col-md-8">{{ field(form.origin,hint='Use HTTPS without a path. Public services use port 443.') }}</div><div class="col-md-4">{{ field(form.project) }}</div></div>
+{% endif %}
 <div id="private" hidden><p>Ask the host administrator to verify each address independently and approve the service in provider-origins. Example entry</p>
-<code>project_issues https://git.example.org:443 10.1.1.5</code>
+<code>{{ 'immich https://photos.example.org:443' if immich else 'project_issues https://git.example.org:443' }} 10.1.1.5</code>
 <p id="approved" class="mt-2"></p></div>
 </div></section>
 <section class="card" id="access"><div class="card-body">
 <h2 class="h4">Access</h2>
+{% if immich %}
+<p>Use a dedicated key with user.read, album.read, asset.read and asset.view. Extra permissions increase risk. Add asset.download only for original photos. Immich may serve an original video without an encode.</p>
+{% if configured %}<p>Key configured. Revoke replaced or removed keys in Immich.</p><button type="button" class="btn btn-outline-primary mb-3" id="replace">Replace key</button>{% endif %}
+<div id="credential">{{ field(form.token,hint='Only the verified server receives this key.') }}</div>
+{{ checkbox(form.originals) }}
+<p>Originals can use more bandwidth.</p>
+<p class="alert alert-warning">Immich may show the unedited photo while edits are processing or missing. A crop cannot be relied on to hide private details.</p>
+{% else %}
 {% if configured %}<p>Token configured · Revoke old tokens in GitLab after replacing or clearing them.</p>
 <button type="button" class="btn btn-outline-primary mb-3" id="replace">Replace token</button>{% endif %}
 {{ field(form.auth) }}
@@ -53,12 +69,13 @@
 <div id="clear-error" class="text-danger-emphasis" role="alert"></div>
 </div>
 {% endif %}
+{% endif %}
 </div></section>
 <section class="card" id="refresh"><div class="card-body">
 <h2 class="h4">Refresh</h2>
 {{ field(form.minutes,hint='5–1440 minutes. During outages, results expire after three intervals.') }}
 {{ checkbox(form.enabled) }}
-<p>Test makes one read, even when disabled. It may use quota. You can save without testing.</p>
+{% if immich %}<p>Test checks the account, permissions, albums and first library page. Save verifies access again. Rename or disable without a network connection.</p>{% else %}<p>Test makes one read, even when disabled. It may use quota. You can save without testing.</p>{% endif %}
 <label id="review-label" {% if not blocked %}hidden{% endif %}><input type="checkbox" name="review" value="yes"> I reviewed the destination and current approvals for <strong id="scope"></strong>.</label>
 <div id="actions" class="d-flex gap-2 flex-wrap mt-3">
 <button class="btn btn-outline-primary" type="button" id="test" {% if blocked %}disabled{% endif %}>Test connection</button>
@@ -66,7 +83,7 @@
 <a class="btn btn-secondary" href="{{ back }}">Cancel</a>
 </div>
 <p id="feedback" role="status" tabindex="-1" class="mt-3 mb-0"></p>
-<a href="{{ url_for('connections.edit',instance=saved.instance if saved else 'new') }}" id="reload" hidden>Reload saved settings</a>
+<a href="{{ url_for('connections.edit',instance=saved.instance if saved else 'immich' if immich else 'new') }}" id="reload" hidden>Reload saved settings</a>
 </div></section>
 </form>
 <dialog id="decision" class="bg-body text-body border rounded p-4"><p></p><button class="btn btn-secondary" autofocus>Keep editing</button> <button class="btn btn-danger">Discard</button></dialog>
