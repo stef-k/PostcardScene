@@ -114,3 +114,43 @@ def feedback(reply):
     return dict(
         message=f"Immich 4.0.1 · Account and permissions verified. {albums} {library}{excess}"
     )
+
+
+def show_command(book, identity):
+    from contextlib import closing
+    from time import monotonic
+
+    from postcardscene import rich_review
+    from postcardscene.photo_client import PhotoClient
+    from postcardscene.saved_configuration import saved_baseline
+
+    from .connections import authority, secure
+
+    if not secure() or request.headers.get("Origin") != request.host_url.rstrip("/"):
+        raise ValueError("Use the secure control address.")
+    action = request.form["action"]
+    with book.database.transaction() as db:
+        proof, plans = rich_review.activation(book, db, identity)
+        digest = saved_baseline(db, identity, full=True)[2]
+    if not rich_review._matches(proof, request.form.get("proof")):
+        raise ValueError("Show changed. Review again.")
+    if action == "confirm":
+        with closing(PhotoClient()) as client:
+            for scene, plan in plans:
+                local = [
+                    None if "immich" in layer["widget"]["configuration"] else entry
+                    for layer, entry in zip(scene["layers"], plan, strict=True)
+                ]
+                rich_review.probe(scene, local, monotonic() + 5, client=client)
+    response = ipc.call(
+        "show",
+        owner=authority(),
+        login=current_user.id,
+        action=action,
+        show=str(identity),
+        handle=request.form.get("handle", ""),
+        digest=digest,
+    )
+    if response.get("state") == "saved":
+        response["location"] = url_for("presentations.index")
+    return response

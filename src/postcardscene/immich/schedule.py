@@ -83,6 +83,9 @@ class Schedule:
         for timer in self.timers.values():
             timer.retry(now)
 
+    def failures_present(self):
+        return any(t.reason not in ("pending", "ok") for t in self.timers.values())
+
     def discard(self):
         self.membership.cancel()
         self.queue.clear()

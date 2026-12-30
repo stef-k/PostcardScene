@@ -25,6 +25,7 @@ from postcardscene.connections.records import (
 )
 from postcardscene.connections.rounds import Budget, WeatherEntry
 from postcardscene.domain import Source
+from postcardscene.immich import activation
 from postcardscene.immich.index import Pages
 from postcardscene.immich.schedule import Schedule, graph
 from postcardscene.persistence import DatabaseError
@@ -42,6 +43,7 @@ class Connections(PrivateListener):
         self.lock = threading.Lock()
         self.budget = Budget()
         self.pages = Pages()
+        self.review = None
         self.widgets = {}
         self.entries = {}
         self.jobs = {}
@@ -102,6 +104,8 @@ class Connections(PrivateListener):
             return current(db, fields["instance"], fields["revision"])[2]
 
     def command(self, op, fields, token):
+        if op == "show":
+            return activation.command(self, fields)
         if op in ("poll", "cancel"):
             return self.poll(op, fields)
         saved = self.saved(fields) if fields["instance"] else None
@@ -320,6 +324,7 @@ class Connections(PrivateListener):
                             if isinstance(entry, Schedule):
                                 entry.discard()
                                 del self.entries[key]
+                    activation.maintain(self)
                     self.collect()
                     if self.epoch() is not None:
                         self.dispatch(now)
@@ -413,8 +418,17 @@ class Connections(PrivateListener):
                 self.cancel_test()
 
     def dispatch(self, now):
+        entries = dict(self.entries)
+        if self.review and self.review.alive() and self.review.state == "checking":
+            entries.update(
+                {
+                    "@" + k: v
+                    for k, v in self.review.entries.items()
+                    if not v.failures_present()
+                }
+            )
         for key, entry in sorted(
-            self.entries.items(), key=lambda item: (item[1].due, item[0])
+            entries.items(), key=lambda item: (item[1].due, item[0])
         ):
             if len(self.jobs.keys() - {""}) >= 2 or entry.due > now:
                 return
@@ -502,6 +516,8 @@ class Connections(PrivateListener):
         result = job.result
         if key:
             entry = self.entries.get(key)
+            if key.startswith("@") and self.review and self.review.alive():
+                entry = self.review.entries.get(key[1:])
             if entry and entry.saved == job.saved:
                 entry.complete(result, *job.receipt)
         elif self.test:
