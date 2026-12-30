@@ -178,18 +178,25 @@ class Admission:
             if i in self.pins:
                 layer["remote"] = True
 
-    def local(self, layer, target):
-        assets = layer["assets"]
-        total = sum(a["width"] * a["height"] for a in assets)
-        if layer["kind"] == "portrait_image_pair" and total > self.remaining:
-            for a in assets:
-                target.assets.pop(a["path"])
-            assets.clear()
-        for a in list(assets):
-            cost = a["width"] * a["height"]
+    def admit_local(self, kind, sizes):
+        """Return the admitted cell positions in paint order, reserving pairs together."""
+        costs = [w * h if size <= 32 << 20 else 24000001 for size, w, h in sizes]
+        if kind == "portrait_image_pair" and sum(costs) > self.remaining:
+            return []
+        accepted = []
+        for i, cost in enumerate(costs):
             if cost <= self.remaining:
                 self.remaining -= cost
-            else:
+                accepted.append(i)
+        return accepted
+
+    def local(self, layer, target):
+        assets = layer["assets"]
+        admitted = self.admit_local(
+            layer["kind"], [(0, a["width"], a["height"]) for a in assets]
+        )
+        for i, a in enumerate(list(assets)):
+            if i not in admitted:
                 assets.remove(a)
                 target.assets.pop(a["path"])
 

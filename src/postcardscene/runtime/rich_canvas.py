@@ -232,8 +232,9 @@ class RichCanvas(CanvasVideo):
             with self._surfaces.operation(
                 _CANVAS, retire_delivery=self._close
             ) as browser:
-                admission.apply(target)
                 self._delivery = RichDelivery()
+                self._delivery.prepare_local(policy, target.assets, deadline)
+                admission.apply(target)
                 fade = (
                     target.fade
                     and not paused

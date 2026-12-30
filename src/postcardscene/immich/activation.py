@@ -24,7 +24,7 @@ from .schedule import Schedule, graph
 def local_choices(db, key, widget):
     source = domain.get_source(db, domain.get_widget(db, key).source_id)
     return tuple(
-        (i.relative_path, i.mtime_ns, i.size_bytes, i.display_width, i.display_height)
+        (i.relative_path, i.size_bytes, i.mtime_ns, i.display_width, i.display_height)
         for i in rich_review.choices(db, source, widget)
     )
 
@@ -44,6 +44,9 @@ class Review:
         self.entries = {}
         self.pins = {}
         self.local = {}
+        self.admitted = {}
+        self.positions = {}
+        self.failed_position = None
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def alive(self):
@@ -77,7 +80,12 @@ class Review:
                 scene, ids = rich_scenes.read_scene(
                     db, domain.get_scene(db, member.scene_id)
                 )
-                for k, layer in zip(ids, scene["layers"], strict=True):
+                for position, (k, layer) in enumerate(
+                    zip(ids, scene["layers"], strict=True), 1
+                ):
+                    self.positions[k] = (len(scenes) + 1, position)
+                    if k in widgets:
+                        self.positions.setdefault(widgets[k], self.positions[k])
                     w = layer["widget"]
                     if k not in widgets and w["kind"] in (*rich_scenes.STILLS, "video"):
                         self.local[k] = (w, local_choices(db, k, w))
@@ -115,6 +123,7 @@ class Review:
                     continue
                 value = entry.membership.current.get(item)
                 if timer.reason != "ok" or not value or not value.index.count:
+                    self.failed_position = self.positions.get(item)
                     raise Fault("unavailable")
                 self.end = min(self.end, value.expires)
                 if self.pins.setdefault(item, value.proof) != value.proof:
@@ -144,14 +153,15 @@ class Review:
         if kind == "video":
             return
         cells = self.local[key][1]
-        groups = [[c] for c in cells] if kind == "photo_strip" else [cells]
-        accepted = False
-        for group in groups:
-            values = [(None, w, h, None, 0) for _, _, _, w, h in group]
-            if values and admission.reserve(values):
-                accepted = True
-        if not accepted:
+        positions = admission.admit_local(
+            kind, [(size, w, h) for _, size, _, w, h in cells]
+        )
+        if not positions:
             raise Fault("capacity")
+        scene, layer = self.positions[key]
+        self.admitted[f"{scene}/{layer}"] = [
+            rich_review.cell_id(cells[i]) for i in positions
+        ]
 
     def check_scene(self, scene, widgets):
         deadline = Deadline(8, lambda: self.state != "checking" or not self.alive())
@@ -159,6 +169,7 @@ class Review:
         try:
             videos = []
             for key, kind in scene:
+                self.failed_position = self.positions[key]
                 if key in self.local:
                     self.reserve_local(admission, key, kind)
                     continue
@@ -169,14 +180,17 @@ class Review:
                     raise Fault("missing")
                 self.end = min(self.end, time.monotonic() + 60)
                 if kind == "video":
-                    videos.append(admission.launch(grants[0], deadline.end))
+                    videos.append((key, admission.launch(grants[0], deadline.end)))
                     continue
                 groups = [[g] for g in grants] if kind == "photo_strip" else [grants]
                 accepted = [admission.receive(group) for group in groups]
                 if not any(accepted):
                     raise Fault("unavailable")
-            if not all(job.result(deadline, self.runtime) for job in videos):
-                raise Fault("unavailable")
+            for key, job in videos:
+                self.failed_position = self.positions[key]
+                if not job.result(deadline, self.runtime):
+                    raise Fault("unavailable")
+            self.failed_position = None
         finally:
             admission.close()
 
@@ -268,12 +282,19 @@ def command(runtime, fields):
         return dict(state="cancelled")
     if int(fields["show"]) != review.identity:
         raise Fault("conflict")
+    if op == "plan":
+        if review.state != "ready":
+            raise Fault("expired")
+        review.expires = time.monotonic() + 6
+        return dict(admitted=review.admitted)
     if op == "confirm":
         review.commit()
         review.expires = 0
         return dict(state="saved")
     if review.state not in ("checking", "ready"):
         review.expires = 0
+        if review.failed_position:
+            return dict(state="failed", position=review.failed_position)
         raise Fault(review.state)
     review.expires = time.monotonic() + 3
     return dict(

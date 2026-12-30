@@ -116,6 +116,28 @@ def feedback(reply):
     )
 
 
+def local_plan(scene, plan, number, admitted):
+    from postcardscene.rich_review import cell_id
+
+    local = []
+    for position, (layer, entry) in enumerate(
+        zip(scene["layers"], plan, strict=True), 1
+    ):
+        widget = layer["widget"]
+        if not entry or "immich" in widget["configuration"]:
+            local.append(None)
+        elif widget["kind"] == "video":
+            local.append(entry)
+        else:
+            reason, folder, cells = entry
+            expected = admitted.get(f"{number}/{position}")
+            selected = [c for c in cells if cell_id(c) in (expected or ())]
+            if not selected or [cell_id(c) for c in selected] != expected:
+                raise Fault("conflict")
+            local.append((reason, folder, selected))
+    return local
+
+
 def show_command(book, identity):
     from contextlib import closing
     from time import monotonic
@@ -130,33 +152,39 @@ def show_command(book, identity):
         raise ValueError("Use the secure control address.")
     action = request.form["action"]
     with book.database.transaction() as db:
-        proof, plans = rich_review.activation(book, db, identity)
+        proof, plans = rich_review.activation(book, db, identity, mixed=True)
         digest = saved_baseline(db, identity, full=True)[2]
     if not rich_review._matches(proof, request.form.get("proof")):
         raise ValueError("Show changed. Review again.")
+    fields = dict(
+        owner=authority(),
+        login=current_user.id,
+        show=str(identity),
+        handle=request.form.get("handle", ""),
+        digest=digest,
+    )
     if action == "confirm":
+        admitted = ipc.call("show", action="plan", **fields)["admitted"]
+        deadline = monotonic() + 5
         with closing(PhotoClient()) as client:
-            for scene, plan in plans:
-                local = [
-                    None if "immich" in layer["widget"]["configuration"] else entry
-                    for layer, entry in zip(scene["layers"], plan, strict=True)
-                ]
-                rich_review.probe(scene, local, monotonic() + 5, client=client)
+            for number, (scene, plan) in enumerate(plans, 1):
+                local = local_plan(scene, plan, number, admitted)
+                try:
+                    rich_review.probe(scene, local, deadline, client=client)
+                except ValueError as error:
+                    return dict(error=f"Scene {number} · {error}")
     visit = request.environ.get("postcardscene.visit")
     if visit:
         visit.check()
         if action == "confirm":
             visit.report(b"show")
     try:
-        response = ipc.call(
-            "show",
-            owner=authority(),
-            login=current_user.id,
-            action=action,
-            show=str(identity),
-            handle=request.form.get("handle", ""),
-            digest=digest,
-        )
+        response = ipc.call("show", action=action, **fields)
+        if response.get("state") == "failed":
+            scene, layer = response["position"]
+            return dict(
+                error=f"Scene {scene} · Layer {layer} could not be verified. Check access, narrow the selection or use fewer Scenes, then review again."
+            )
     except Fault as error:
         if visit and action == "confirm":
             if str(error) in ("offline", "storage"):

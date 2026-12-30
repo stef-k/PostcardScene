@@ -134,9 +134,6 @@ def _read_still(channel, image, source, policy, end):
     # failed transfer cannot leave bytes for another request.
     with channel:
         try:
-            if channel.recv_bytes(4) != b"read":
-                return
-            end = min(end, monotonic() + 3)
             with open_image_item(
                 source.kind,
                 source.configuration,
@@ -153,6 +150,10 @@ def _read_still(channel, image, source, policy, end):
                         w, h = h, w
                 if (w, h) != (image.display_width, image.display_height):
                     return
+                # Pin the validated file while remote admission is still pending.
+                if channel.recv_bytes(4) != b"read":
+                    return
+                end = min(end, monotonic() + 3)
                 stream.seek(0)
                 remaining = image.size_bytes
                 while remaining and monotonic() < end:
@@ -210,6 +211,12 @@ class RichDelivery(VideoDelivery):
     def __init__(self):
         super().__init__()
         self._reader = None
+        self._pipes = ExitStack()
+        self._routes = {}
+
+    def prepare_local(self, policy, assets, deadline):
+        ctx = multiprocessing.get_context("spawn")
+        self._routes = self._stills(self._pipes, ctx, policy, assets, deadline.end - 2)
 
     def _stills(self, stack, ctx, policy, assets, end):
         routes = {}
@@ -240,6 +247,7 @@ class RichDelivery(VideoDelivery):
         try:
             super().close()
         finally:
+            self._pipes.close()
             self.finish_stills()
 
     def launch(self, policy, layers, assets, video, fade, deadline):
@@ -247,8 +255,13 @@ class RichDelivery(VideoDelivery):
         ctx = multiprocessing.get_context("spawn")
         self._channel, sender = ctx.Pipe(duplex=False)
         try:
-            with sender, ExitStack() as stack:
-                routes = self._stills(stack, ctx, policy, assets, deadline.end - 2)
+            with sender, self._pipes:
+                if not self._routes:
+                    self.prepare_local(policy, assets, deadline)
+                routes = {
+                    path: self._routes.get(path, asset)
+                    for path, asset in assets.items()
+                }
                 self._process = ctx.Process(
                     target=serve,
                     args=(

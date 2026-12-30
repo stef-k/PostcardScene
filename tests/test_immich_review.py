@@ -116,3 +116,61 @@ def test_one_source_turn_fans_out_fresh_proofs_and_embargo():
     assert not owner.jobs
     owner.dispatch(now + 902)
     assert len(owner.jobs) == 1
+
+
+def test_show_probes_only_cells_admitted_after_remote(monkeypatch):
+    from postcardscene import rich_review
+    from postcardscene.web.immich import local_plan
+
+    owner, entry = active(selection("album", album=ALBUM))
+    reviewing(owner, entry)
+    review = owner.review
+    cells = [("big", 1, 1, 4000, 3000), ("small", 1, 1, 4000, 2000)]
+    review.local[7] = (None, cells)
+    review.positions[7] = (1, 2)
+    admission_plan = admission.Admission(owner, None)
+    admission_plan.remaining = 8000000
+    review.reserve_local(admission_plan, 7, "photo_strip")
+    scene = dict(
+        layers=[
+            dict(widget=dict(kind="image", configuration={"immich": {}})),
+            dict(widget=dict(kind="photo_strip", configuration={})),
+        ]
+    )
+    local = local_plan(scene, [None, ("", Mock(), cells)], 1, review.admitted)
+
+    def check(action, path, recursive, files, **kwargs):
+        return dict(verified=files[0][0] == "big", width=4000, height=3000)
+
+    monkeypatch.setattr(rich_review, "photos", check)
+    with pytest.raises(ValueError, match="Layer 2"):
+        rich_review.probe(scene, local, monotonic() + 5, client=Mock())
+    assert local[1][2] == cells[1:]
+    with pytest.raises(ValueError, match="conflict"):
+        local_plan(scene, [None, ("", Mock(), cells[:1])], 1, review.admitted)
+
+
+def test_failed_show_membership_identifies_scene_and_layer():
+    from postcardscene.immich.activation import command
+
+    item = selection("album", album=ALBUM)
+    owner, entry = active(item)
+    schedule = reviewing(owner, entry)
+    review = owner.review
+    review.positions[item] = (2, 3)
+    schedule.timers[item].reason = "invalid"
+    with pytest.raises(ValueError, match="unavailable"):
+        review.complete()
+    review.state = "unavailable"
+    reply = command(
+        owner,
+        dict(
+            action="poll",
+            owner=review.owner,
+            handle=review.handle,
+            login=review.login,
+            digest=review.digest,
+            show="1",
+        ),
+    )
+    assert reply == dict(state="failed", position=(2, 3))
