@@ -560,16 +560,20 @@ def test_buffered_video_resumes_same_range_after_browser_stops_reading(tmp_path)
         server.close()
 
 
-def test_visible_video_survives_refresh_only_while_continuously_authorized():
+@pytest.mark.parametrize(
+    "kind,failure", [("VIDEO", None), ("VIDEO", "server"), ("IMAGE", "missing")]
+)
+def test_refresh_preserves_only_continuously_authorized_layers(kind, failure):
     from postcardscene.immich.delivery import Movie
 
-    item = Selection("a" * 64, "VIDEO", "album", album=ALBUM)
+    item = Selection("a" * 64, kind, "album", album=ALBUM)
     owner, entry = active(item)
-    asset = Asset.read(row(type="VIDEO"))
+    asset = Asset.read(row(type=kind))
     grant = admission.pin(owner, 0, (item.instance, asset.id))
     plan = admission.Admission(owner, None)
     expiry = monotonic() + 40
-    plan.movie = Movie(grant, None, SimpleNamespace(value=expiry))
+    if kind == "VIDEO":
+        plan.movie = Movie(grant, None, SimpleNamespace(value=expiry))
     plan.pins = {0: [(grant, asset)]}
     plan.leases = {0: expiry}
     plan.next_check = {0: expiry}
@@ -577,17 +581,24 @@ def test_visible_video_survives_refresh_only_while_continuously_authorized():
     def refresh():
         (walk,) = entry.membership.start([item], OWNER, 300, monotonic())
         walk.accept(
-            dict(assets=dict(items=[row(type="VIDEO")], nextCursor=None)), monotonic()
+            dict(assets=dict(items=[row(type=kind)], nextCursor=None)), monotonic()
         )
         plan.update(Mock(), "scene", lambda: False)
 
     try:
         plan.update(Mock(), "scene", lambda: False)
+        job = Mock(grant=grant, end=expiry)
+        job.pipe.recv.return_value = failure or asset
+        plan.renewals[0] = (monotonic(), 0, job)
         refresh()
-        assert plan.movie.lease.value == expiry
+        assert plan.leases[0] == (0 if failure else expiry)
+        if plan.movie:
+            assert plan.movie.lease.value == plan.leases[0]
         assert not plan.valid(grant)
         admission.withdraw(owner, grant, "missing")
         assert plan.valid(plan.pins[0][0][0])
+        if failure:
+            return
         entry.membership.withdraw(asset.id)
         refresh()
         assert not plan.movie.lease.value

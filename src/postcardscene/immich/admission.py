@@ -391,15 +391,17 @@ class Admission:
             job.close()
             del self.renewals[i]
         grant, expected = group[pos]
-        if grant.generation != job.grant.generation:
-            self.next_check[i] = now
-            return
         self.next_check[i] = start + 30
         if result != expected:
             if isinstance(result, str):
-                withdraw(self.owner, grant, result)
+                withdraw(self.owner, job.grant, result)
             if expected.kind == "VIDEO" or result not in (None, "server", "limit"):
                 self.leases[i] = 0
+            return
+        # A failed check still retires its live use. A stale success cannot
+        # extend the lease or authorize the rest of the replacement group.
+        if grant.generation != job.grant.generation:
+            self.next_check[i] = now
             return
         if pos + 1 < len(group):
             self.next_check[i] = now
