@@ -413,7 +413,7 @@ Preview it before it reaches the frame. If a service goes offline, keep
 useful content visible and show the administrator what needs attention.
 
 The [V1 tracker](https://github.com/stef-k/PostcardScene/issues/309) owns
-progress and dependencies. The eight core units and [isolated web regions](https://github.com/stef-k/PostcardScene/issues/318) share [one milestone](https://github.com/stef-k/PostcardScene/milestone/2).
+progress and dependencies. The eight core units, [isolated web regions](https://github.com/stef-k/PostcardScene/issues/318) and [configurable utility screensaver](https://github.com/stef-k/PostcardScene/issues/329) share [one milestone](https://github.com/stef-k/PostcardScene/milestone/2).
 Their numbers describe the preferred implementation order within V1.
 
 ### Implementation order
@@ -463,6 +463,24 @@ See the [proposed V1.4 contract](architecture/weather.md) for worldwide provider
 The saver uses the same authorized cached Weather and presentation as the
 Widget. Omit missing or unusably stale data without affecting its offline
 clock and date. Calendar remains unassigned.
+
+### Configurable utility screensaver
+
+[#329](https://github.com/stef-k/PostcardScene/issues/329) is a separate V1
+work unit after Weather (#312), before or alongside feeds and mapped data (#314).
+From Display settings, add, remove and reorder eligible information components,
+choose configured Sources, adjust supported presentation options and preview
+before saving. Use automatic bounded layout and movement rather than a second
+Scene editor.
+
+Keep the system-owned utility presentation, offline clock/date fallback,
+static-content protection and scheduled Sleep behavior. Reuse authorized
+Widgets and shared cached data without additional polling per consumer.
+Start with Weather and coordinate eligible headline and mapped-data components
+with #314. Preserve existing saver configuration on upgrade; omit unavailable
+or expired optional data gracefully. New provider types and Calendar do not
+become requirements of this unit. Define and approve the detailed design
+contract before implementation.
 
 ### V1 completion criteria
 
