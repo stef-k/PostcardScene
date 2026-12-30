@@ -1,7 +1,6 @@
 # Direct Immich media and V1 selection
 
-**Proposed for independent review and owner approval.** No implementation
-authorization. Read with the [architecture map](../architecture.md#architecture-map),
+**Approved V1.5 design.** Implementation qualification is tracked in #313. Read with the [architecture map](../architecture.md#architecture-map),
 [connections](connections.md), [composition](composition-and-catalog.md),
 [rich Scenes](rich-scenes.md), [rendering](rendering.md) and
 [runtime](runtime-and-scheduling.md). Preserve their limits unless explicitly
@@ -17,7 +16,7 @@ Source families before V1 acceptance.
   filesystem conventions with picker, video and overlap work and integrates
   cross-provider editing and preview.
 - [#309](https://github.com/stef-k/PostcardScene/issues/309) requires both
-  and verifies parity for final V1 acceptance. Design still requires review.
+  and verifies parity for final V1 acceptance.
 
 ## Connection and data ownership
 

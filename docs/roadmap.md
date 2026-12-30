@@ -520,7 +520,7 @@ No general-purpose query language or plugin framework.
 
 #313 delivers direct Immich including directory conventions. #209 delivers
 filesystem conventions and integrated cross-provider editing. #309 verifies
-both before final V1 acceptance. The [design proposal](architecture/immich.md)
+both before final V1 acceptance. The [approved design](architecture/immich.md)
 covers discovery, bounded refresh, playback and access changes.
 
 ### V1 completion criteria

@@ -8,6 +8,10 @@ for published builds.
 
 ### Added
 
+- Connect directly to Immich 4.0.1 with a read-only key. Choose albums,
+  individual assets, folders or named directories for photo and video
+  layers. Review the saved show before putting it on the frame.
+
 - Choose a place and show Weather beside photos or under the moving
   screensaver clock. Widgets and the saver share one forecast. Choose
   Open-Meteo or Pirate Weather and optionally authorize the other for
