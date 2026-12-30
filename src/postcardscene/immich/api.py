@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 import requests
 
@@ -106,10 +106,11 @@ class Client:
             "Accept": "application/json",
         }
 
-    def _read(self, path, payload=None):
+    @contextmanager
+    def _response(self, path, payload=None, extra=None):
         from postcardscene.connections.fetch import CA, Pinned
 
-        headers = self.headers.copy()
+        headers = self.headers | (extra or {})
         if payload is not None:
             headers["Content-Type"] = "application/json"
         request = requests.Request(
@@ -134,6 +135,15 @@ class Client:
                     "limit" if status == 429 else "server",
                     delay(response.headers.get("Retry-After", "")),
                 )
+            yield response
+
+    def _read(self, path, payload=None):
+        with self._response(path, payload) as response:
+            status = response.status_code
+            if status == 400 and path == "search/metadata":
+                raise Denied("query")
+            if status == 404:
+                raise Denied("missing")
             if status != 200:
                 raise Denied("redirect" if 300 <= status < 400 else "server")
             if not re.fullmatch(
@@ -143,6 +153,19 @@ class Client:
             ):
                 raise Denied("type")
             return parse(body(response.raw, 4194304 if path == "albums" else 1048576))
+
+    def member(self, selection, asset_id, account):
+        if selection.picks:
+            album = dict(selection.picks)[asset_id]
+        else:
+            album = selection.album
+        rows, cursor = page(self._read("search/metadata", search(album, asset_id)))
+        if cursor is not None or len(rows) != 1 or rows[0].id != asset_id:
+            raise Denied("missing")
+        asset = Asset.read(self._read("assets/" + identity(asset_id)))
+        if asset != rows[0] or not selection.matches(asset, account, album):
+            raise Denied("changed")
+        return asset
 
     def verify(self, token, config):
         require_version(self._read("server/version"))

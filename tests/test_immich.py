@@ -267,3 +267,100 @@ def test_cursor_replay_discards_partial_and_exact_order():
     assert index.choose(after=OTHER)[0] == PARTNER
     assert index.choose(after=PARTNER, wrap=False) is None
     owner.cancel()
+
+
+def test_video_rejects_changed_length_and_truncated_body():
+    from contextlib import contextmanager
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from urllib3.response import HTTPResponse
+
+    from postcardscene.immich.api import Denied
+    from postcardscene.immich.media import Video
+
+    video = Video(500, "video/mp4", '"fixed"', None)
+    response = SimpleNamespace(
+        status_code=206,
+        headers={
+            "Content-Type": video.mime,
+            "Content-Range": "bytes 1-3/500",
+            "Content-Length": "3",
+            "ETag": video.etag,
+        },
+        raw=HTTPResponse(body=BytesIO(b"ab"), preload_content=False),
+    )
+
+    @contextmanager
+    def read(path, extra):
+        assert extra["Range"] == "bytes=1-3" and extra["If-Range"] == video.etag
+        yield response
+
+    client = SimpleNamespace(_response=read)
+    asset = Asset.read(row(type="VIDEO"))
+    stream = video.stream(client, asset, 1, 3)
+    assert next(stream) == b"ab"
+    with pytest.raises(Denied) as error:
+        next(stream)
+    assert error.value.result["reason"] == "interrupted"
+    response.headers["Content-Range"] = "bytes 1-3/501"
+    with pytest.raises(Denied):
+        next(video.stream(client, asset, 1, 3))
+    response.status_code = 200
+    with pytest.raises(Denied):
+        Video.inspect(response, 1, 3)
+
+
+@pytest.mark.parametrize(
+    "edited,expected",
+    [
+        (True, "thumbnail?size=preview&edited=true"),
+        (False, "original"),
+        (None, "thumbnail?size=preview&edited=true"),
+    ],
+)
+def test_fullsize_redirect_never_follows_location_or_downloads_edits(edited, expected):
+    import time
+    from contextlib import contextmanager
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from PIL import Image
+    from urllib3.response import HTTPResponse
+
+    from postcardscene.immich.media import photo
+
+    buf = BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (30, 20)).save(buf, "JPEG", exif=exif)
+    headers = {"Content-Type": "image/jpeg", "Content-Length": str(buf.tell())}
+    calls = []
+
+    @contextmanager
+    def read(path, extra):
+        calls.append(path)
+        if len(calls) == 1:
+            yield SimpleNamespace(
+                status_code=302, headers={"Location": "https://other.invalid"}
+            )
+        else:
+            yield SimpleNamespace(
+                status_code=200,
+                headers=headers,
+                raw=HTTPResponse(
+                    body=BytesIO(buf.getvalue()), headers=headers, preload_content=False
+                ),
+            )
+
+    asset = Asset.read(row(isEdited=edited))
+    result = photo(
+        SimpleNamespace(_response=read, deadline=time.monotonic() + 3), asset, True
+    )
+    base = "assets/" + asset.id + "/"
+    assert calls == [
+        base + "thumbnail?size=fullsize" + ("" if edited is False else "&edited=true"),
+        base + expected,
+    ]
+    assert (result.width, result.height) == (20, 30)
+    assert result.data == buf.getvalue()
