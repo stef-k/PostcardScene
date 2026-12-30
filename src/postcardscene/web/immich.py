@@ -1,0 +1,115 @@
+"""Authenticated Immich enrollment and offline recovery."""
+
+import secrets
+from dataclasses import replace
+
+from flask import request, url_for
+from flask_login import current_user
+
+from postcardscene.connections import ipc, records
+from postcardscene.connections.destination import origin
+from postcardscene.connections.records import Fault
+
+
+def submit(op, old, owner, identity, mutate):
+    raw = request.form
+    if old and records.provider(old.config) != "immich":
+        raise Fault("configuration")
+    if old and op == "withdraw" and raw.get("confirm") == old.name:
+        return mutate(
+            old,
+            replace(
+                old,
+                enabled=False,
+                review=True,
+                approved=[],
+                envelope=(None, None, None),
+                revision=secrets.token_hex(16),
+            ),
+        )
+    if op not in ("test", "save"):
+        raise Fault("configuration")
+    name = raw.get("name", "").strip()
+    if not 1 <= len(name) <= 128:
+        raise Fault("name")
+    try:
+        url = origin(raw.get("origin", "")).url
+    except ValueError:
+        raise Fault("origin") from None
+    if old and old.config["origin"] != url:
+        raise Fault("account")
+    minutes = raw.get("minutes", "")
+    if not minutes.isdecimal() or len(minutes) > 4:
+        raise Fault("minutes")
+    settings = dict(
+        version=1,
+        kind="immich",
+        account=old.config["account"] if old else None,
+        auth="token",
+        origin=url,
+        minutes=int(minutes),
+        network=raw.get("network"),
+        originals="originals" in raw,
+    )
+    enabled = "enabled" in raw
+    token = raw.get("token", "").encode()
+    confirmed = raw.get("review") == "yes"
+    if (
+        old
+        and op == "save"
+        and not token
+        and settings == old.config
+        and not confirmed
+        and (enabled == old.enabled or not enabled)
+    ):
+        return mutate(
+            old,
+            replace(old, name=name, enabled=enabled, revision=secrets.token_hex(16)),
+        )
+    approved = records.validate(settings, records.files.available(), enrolling=True)
+    if approved != raw.get("addresses", "").split():
+        raise Fault("approval")
+    if not confirmed and (
+        (old and (old.review or old.approved != approved)) or (approved and not old)
+    ):
+        raise Fault("review")
+    config = dict(
+        settings=settings,
+        approved=approved,
+        name=name,
+        enabled=enabled,
+        save=op == "save",
+        confirmed=confirmed,
+        login=current_user.id,
+    )
+    return ipc.call("immich", token, owner=owner, config=config, **identity)
+
+
+def feedback(reply):
+    if "saved" in reply:
+        return dict(
+            location=url_for("sources.index", _anchor="connection-" + reply["saved"])
+        )
+    count = reply["albums"]
+    albums = (
+        f"{count} visible albums."
+        if count is not None
+        else "Album index too large. Use the library."
+    )
+    library = (
+        "Media visible."
+        if reply["library"]
+        else (
+            "No owned media on this page."
+            if reply["more"]
+            else "No owned media visible."
+        )
+    )
+    excess = (
+        " This key has extra permissions. Use a dedicated read-only key."
+        if reply["excess"]
+        else ""
+    )
+    return dict(
+        message=f"Immich 4.0.1 · Account and permissions verified. {albums} {library}{excess}"
+    )

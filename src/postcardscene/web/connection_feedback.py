@@ -3,6 +3,9 @@
 from datetime import datetime
 
 MESSAGES = {
+    "version": "Immich 4.0.1 is required. No key was sent.",
+    "account": "Use the same server and account or create a new Source.",
+    "permissions": "Grant the listed read permissions and try again.",
     "place": "Check the saved place and settings.",
     "query": "Enter a place or postal code of 2 to 80 characters.",
     "permission": "Acknowledge Search before finding places.",

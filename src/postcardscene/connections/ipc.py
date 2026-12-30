@@ -18,6 +18,7 @@ FIELDS = {
     "status": {"instance", "revision"},
     "retry": {"instance", "revision"},
     "test": {"instance", "revision", "config", "owner"},
+    "immich": {"instance", "revision", "config", "owner"},
 }
 
 
@@ -43,7 +44,7 @@ def unpack(packet):
     ):
         raise ValueError
     op = message.pop("op")
-    if set(message) != FIELDS[op] or (token and op != "test"):
+    if set(message) != FIELDS[op] or (token and op not in ("test", "immich")):
         raise ValueError
     if any(type(value) is not str for key, value in message.items() if key != "config"):
         raise ValueError

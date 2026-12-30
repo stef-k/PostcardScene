@@ -28,7 +28,7 @@ from postcardscene.connections.records import Fault
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import get_timezone, read_playback_settings
 
-from . import weather
+from . import immich, weather
 from .connection_feedback import MESSAGES, summary
 from .sources import database
 
@@ -56,6 +56,7 @@ class Form(FlaskForm):
     minutes = StringField(
         "Refresh every (minutes)", default="15", render_kw={"inputmode": "numeric"}
     )
+    originals = BooleanField("Allow original photos")
     enabled = BooleanField("Enabled", default=True)
 
 
@@ -118,18 +119,20 @@ def edit(instance):
     if instance == "weather":
         with database().transaction() as db:
             return weather.page(db, None, [], Form(), authority())
-    if instance != "new":
+    is_immich = instance == "immich"
+    if instance not in ("new", "immich"):
         with database().transaction() as db:
             source = db.scalar(
                 select(d.Source).where(
                     d.Source.instance == instance,
-                    d.Source.kind.in_(("project_issues", "weather")),
+                    d.Source.kind.in_(("project_issues", "weather", "immich")),
                 )
             )
             if not source:
                 abort(404)
             saved = records.snapshot(source, db.get(records.Binding, source.id))
             links = uses(db, source)
+            is_immich = source.kind == "immich"
             if source.kind == "weather":
                 return weather.page(
                     db,
@@ -143,9 +146,23 @@ def edit(instance):
         except Fault:
             blocked = True
     data = dict(saved.config, name=saved.name, enabled=saved.enabled) if saved else {}
+    form = Form(data=data)
+    if is_immich:
+        form.token.label.text = "API key"
+        form.origin.render_kw = {
+            "placeholder": "https://photos.example.org",
+            "autocomplete": "off",
+        }
+    prefix = "immich " if is_immich else ""
+    grants = {
+        k.removeprefix(prefix): v
+        for k, v in grants.items()
+        if k.startswith("immich ") == is_immich
+    }
     return render_template(
         "connection.html",
-        form=Form(data=data),
+        immich=is_immich,
+        form=form,
         saved=saved,
         links=links,
         blocked=blocked,
@@ -225,6 +242,8 @@ def execute(op):
         owner = weather.scope(form_owner, identity)
     if op in ("poll", "cancel"):
         reply = ipc.call(op, owner=owner, handle=raw["handle"])
+        if "saved" in reply or "albums" in reply:
+            return immich.feedback(reply)
         if "choices" in reply:
             sign = weather.signer(form_owner, identity)
             for place in reply["choices"]:
@@ -246,6 +265,10 @@ def execute(op):
         return ipc.call(op, **identity)
     if op == "remove" and old and raw.get("confirm") == old.name:
         return mutate(old, None)
+    if raw.get("provider") == "immich" or (
+        old and records.provider(old.config) == "immich"
+    ):
+        return immich.submit(op, old, owner, identity, mutate)
     if raw.get("nonce"):
         return weather.command(op, old, form_owner, identity)
     if old and "providers" in old.config:

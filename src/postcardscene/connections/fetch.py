@@ -49,6 +49,10 @@ class Pinned(requests.adapters.HTTPAdapter):
 def fetch(config, approved, token, deadline, report_delay=None):
     try:
         start = time.time()
+        if config.get("kind") == "immich":
+            from postcardscene.immich.api import check
+
+            return check(config, approved, token, deadline)
 
         headers = {
             "Accept": "application/json",

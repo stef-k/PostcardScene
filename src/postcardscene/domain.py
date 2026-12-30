@@ -273,7 +273,7 @@ def create_source(session, *, name, kind, configuration, enabled=True):
 def update_source(session, source_id, *, name, kind, configuration, enabled):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = get_source(session, source_id)
-    if source.kind in ("project_issues", "weather"):
+    if source.kind in ("project_issues", "weather", "immich"):
         raise DomainError("Edit connections in Sources.")
     if _changes(source, fields):
         guard_dependency(session, Source, source_id)
@@ -545,7 +545,7 @@ class Sequence(Base):
 def _assign_instance(mapper, connection, target):
     if (
         isinstance(target, Source)
-        and target.kind in ("project_issues", "weather")
+        and target.kind in ("project_issues", "weather", "immich")
         and target.instance
     ):
         return

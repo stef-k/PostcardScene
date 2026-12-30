@@ -100,6 +100,15 @@ class Connections(PrivateListener):
         if op in ("poll", "cancel"):
             return self.poll(op, fields)
         saved = self.saved(fields) if fields["instance"] else None
+        if op == "immich":
+            from postcardscene.immich.enrollment import begin
+
+            epoch = self.epoch()
+            if epoch is None:
+                raise Fault("sleep")
+            return begin(self, saved, fields, token, epoch)
+        if saved and saved.config.get("kind") == "immich":
+            raise Fault("configuration")
         if saved:
             saved.authorize(self.grants)
         if op == "status":
@@ -163,6 +172,8 @@ class Connections(PrivateListener):
         if self.test or "" in self.jobs:
             raise Fault("busy")
         config = dict(fields["config"])
+        if config.get("kind") == "immich":
+            raise Fault("configuration")
         member = config.pop("operation", None)
         if member:
             return self.weather_test(saved, fields, config, member, token, epoch)
@@ -255,6 +266,11 @@ class Connections(PrivateListener):
             self.cancel_test()
             raise Fault("expired")
         if self.test["result"]:
+            if "enroll" in self.test:
+                from postcardscene.immich.enrollment import consume
+
+                test, self.test = self.test, None
+                return consume(self, test)
             reason = self.test["result"]
             self.test = None
             return reason if isinstance(reason, dict) else dict(reason=reason)
@@ -298,7 +314,7 @@ class Connections(PrivateListener):
                 for s, b in db.execute(
                     select(Source, Binding)
                     .join(Binding)
-                    .where(Source.kind.in_(("project_issues", "weather")))
+                    .where(Source.kind.in_(("project_issues", "weather", "immich")))
                     .limit(32)
                 ):
                     try:
@@ -312,7 +328,11 @@ class Connections(PrivateListener):
                 job.cancel.set()
         entries = {}
         for key, saved in rows.items():
-            if not saved.enabled or saved.review:
+            if (
+                not saved.enabled
+                or saved.review
+                or saved.config.get("kind") == "immich"
+            ):
                 continue
             entry = self.entries.get(key)
             if not entry or entry.saved != saved:
@@ -427,7 +447,7 @@ class Connections(PrivateListener):
         elif self.test:
             now = time.monotonic()
             reason = result["reason"]
-            if "weather" in result or "choices" in result:
+            if "enroll" in self.test or "weather" in result or "choices" in result:
                 self.test["result"] = result
                 self.test["expires"] = now + 30
                 return
