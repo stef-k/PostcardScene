@@ -25,11 +25,11 @@ def component(value):
     return value
 
 
-def directories(path):
+def source_path(path):
     if not isinstance(path, str) or len(path.encode()) > 4096:
         raise ValueError("path")
     parts = path.removeprefix("/").split("/")
-    return path.startswith("/"), tuple(component(p) for p in parts)[:-1]
+    return path.startswith("/"), tuple(component(p) for p in parts)
 
 
 def timestamp(value):
@@ -53,8 +53,15 @@ class Asset:
     updated: datetime
     edited: bool | None
     captured: datetime | None
-    directory: tuple | None
+    path: tuple | None
     visible: bool
+
+    @property
+    def directory(self):
+        if self.path:
+            library, absolute, parts = self.path
+            return library, absolute, parts[:-1]
+        return None
 
     @classmethod
     def read(cls, row):
@@ -76,9 +83,9 @@ class Asset:
             library = row["libraryId"]
             if library is not None:
                 identity(library)
-            directory = (library, *directories(row["originalPath"]))
+            path = (library, *source_path(row["originalPath"]))
         except (ValueError, KeyError):
-            directory = None
+            path = None
         return cls(
             identity(row["id"]),
             identity(row["ownerId"]),
@@ -88,7 +95,7 @@ class Asset:
             updated,
             edited,
             timestamp(row.get("fileCreatedAt")),
-            directory,
+            path,
             visibility == "timeline" and not any(flags),
         )
 

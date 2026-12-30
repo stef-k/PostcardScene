@@ -86,7 +86,7 @@ def fetch(client, request, account):
 
 
 def sample(client, request, account, item, kind):
-    from .api import Denied
+    from .api import Denied, require_unchanged
 
     cell = int(request["cell"])
     if not 0 <= cell < STILLS.get(kind, 1):
@@ -117,8 +117,7 @@ def sample(client, request, account, item, kind):
         membership.cancel()
     asset = client.member(item, after, account)
     image = photo(client, asset, size="preview")
-    if client.member(item, after, account) != asset:
-        raise Denied("changed")
+    require_unchanged(asset, client.member(item, after, account))
     client.exact = None
     if selection(request) != (item, kind):
         raise Denied("changed")

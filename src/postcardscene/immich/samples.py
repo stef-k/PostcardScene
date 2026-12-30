@@ -6,7 +6,7 @@ from time import monotonic
 
 from postcardscene.connections.records import Fault
 
-from .api import Denied
+from .api import require_unchanged
 from .media import photo
 from .selection import Selection
 
@@ -16,8 +16,7 @@ def fetch(client, query, account):
     scope = Selection("", kind, "individual", picks=((asset_id, album),))
     asset = client.member(scope, asset_id, account)
     image = photo(client, asset, size="thumbnail")
-    if client.member(scope, asset_id, account) != asset:
-        raise Denied("changed")
+    require_unchanged(asset, client.member(scope, asset_id, account))
     return dict(reason="ok", jpeg=base64.b64encode(image.data).decode("ascii"))
 
 

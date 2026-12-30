@@ -4,6 +4,7 @@ import json
 import re
 import time
 from contextlib import closing, contextmanager
+from dataclasses import replace
 
 import requests
 
@@ -16,6 +17,14 @@ from .selection import Asset, identity
 class Denied(ValueError):
     def __init__(self, reason, wait=0):
         self.result = dict(reason=reason, delay=wait)
+
+
+def require_unchanged(before, after):
+    """Reject inconsistent reads without treating a move as global revocation."""
+    if before != after:
+        if replace(before, path=after.path) == after:
+            raise Denied("invalid")
+        raise Denied("changed")
 
 
 def search(album=None, asset=None, cursor=None, *, library=...):
@@ -171,20 +180,33 @@ class Client:
             album = selection.album
         self.exact = (asset_id, album)
         rows, cursor = page(self._read("search/metadata", search(album, asset_id)))
-        if cursor is not None or len(rows) != 1 or rows[0].id != asset_id:
+        if not rows and cursor is None:
             raise Denied("membership")
+        if cursor is not None or len(rows) != 1 or rows[0].id != asset_id:
+            raise Denied("invalid")
+        found = rows[0]
+        if not found.visible:
+            raise Denied("missing")
         asset = Asset.read(self._read("assets/" + identity(asset_id)))
-        if (
-            asset != rows[0]
-            or not asset.visible
-            or asset.kind != selection.kind
-            or not asset.width
-        ):
-            raise Denied("changed")
+        if asset.id != asset_id:
+            raise Denied("invalid")
+        if not asset.visible:
+            raise Denied("missing")
         if album is None and asset.owner != account:
             raise Denied("membership")
+        if asset.kind != selection.kind or not asset.width:
+            raise Denied("changed")
         if not selection.matches(asset, account, album):
             raise Denied("scope" if selection.scope else "membership")
+        # A conflicting search row cannot prove loss across other grants.
+        if found != asset:
+            if (
+                selection.scope
+                and found.path != asset.path
+                and not selection.matches(found, account)
+            ):
+                raise Denied("scope")
+            raise Denied("invalid")
         return asset
 
     def verify(self, token, config):

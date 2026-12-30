@@ -15,7 +15,7 @@ from postcardscene.connections.destination import Refused
 from postcardscene.connections.records import Fault
 from postcardscene.video_frame_server import _byte_range
 
-from .api import Client, Denied
+from .api import Client, Denied, require_unchanged
 from .media import photo, probe
 from .schedule import SOURCE_FAILURES
 
@@ -196,8 +196,7 @@ class Movie:
     def transfer(self, request, register, start, end, extra):
         grant = replace(self.grant, expires=self.expires)
         client, asset = grant.open(min(grant.expires, monotonic() + 10), register)
-        if asset != self.asset:
-            raise Denied("changed")
+        require_unchanged(self.asset, asset)
         stream = self.video.stream(client, asset, start, end)
         try:
             first = next(stream)
@@ -250,11 +249,12 @@ def prepare(channel, grant, end, verify_only, capacity=32 << 20):
             image = photo(
                 client, asset, grant.saved.config["originals"], capacity=capacity
             )
-            if (
-                client.member(grant.item, grant.asset_id, grant.saved.config["account"])
-                != asset
-            ):
-                raise Denied("changed")
+            require_unchanged(
+                asset,
+                client.member(
+                    grant.item, grant.asset_id, grant.saved.config["account"]
+                ),
+            )
             channel.send(
                 (
                     asset,
