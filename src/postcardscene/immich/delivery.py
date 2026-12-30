@@ -42,6 +42,7 @@ class Grant:
     asset_id: str
     generation: int
     expires: float
+    epoch: int
 
     @property
     def identity(self):
@@ -95,9 +96,10 @@ class Seeks:
 @dataclass(repr=False)
 class Movie:
     grant: Grant
-    asset: object
-    video: object
+    receiver: object
     lease: object
+    asset: object = None
+    video: object = None
     outcome: object = field(default_factory=lambda: multiprocessing.RawValue("B", 0))
 
     @property
@@ -108,7 +110,22 @@ class Movie:
     def expires(self):
         return 0 if self.reason else min(self.grant.expires, self.lease.value)
 
+    def ready(self, server):
+        if self.video is not None:
+            return True
+        with server.video_lock:
+            if self.video is None and not self.receiver.closed:
+                with self.receiver:
+                    if self.receiver.poll(max(0, server.end - monotonic())):
+                        result = self.receiver.recv()
+                        if result and monotonic() < server.end:
+                            self.asset, self.video = result
+            return self.video is not None
+
     def serve(self, request):
+        if not self.ready(request.server):
+            request._headers(404)
+            return
         size = self.video.total
         ranges = request.headers.get_all("Range", [])
         try:

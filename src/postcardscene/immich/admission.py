@@ -14,7 +14,8 @@ def pin(owner, widget, identity):
         return None
     try:
         item = owner.widgets.get(widget)
-        if not item or owner.epoch() is None or item.instance != identity[0]:
+        epoch = owner.epoch()
+        if not item or epoch is None or item.instance != identity[0]:
             return None
         entry = owner.entries.get(item.instance)
         if not isinstance(entry, Schedule):
@@ -26,7 +27,7 @@ def pin(owner, widget, identity):
             or not value.index.resolve(identity[1])
         ):
             return None
-        return Grant(entry.saved, item, identity[1], value.generation, value.expires)
+        return Grant(entry.saved, item, identity[1], value.generation, value.expires, epoch)
     finally:
         owner.lock.release()
 
@@ -55,7 +56,7 @@ def observe(owner, saved, reason, asset_id=None, album=None, item=None):
 
 
 def current(owner, grant, include_review):
-    if owner.epoch() is None:
+    if owner.epoch() != grant.epoch:
         return False
     for key, entry in owner.schedules(grant.item.instance, grant.saved):
         if key.startswith("@") and not include_review:
@@ -101,6 +102,8 @@ class Transfer:
                 if isinstance(result, str):
                     withdraw(owner, self.grant, result)
                     break
+                if owner and not authorized(owner, self.grant, include_review=True):
+                    break
                 return result
         except (EOFError, OSError):
             pass
@@ -119,11 +122,16 @@ class Admission:
         self.pending = []
         self.renewals = {}
         self.movie = None
+        self.probe = None
         self.pins = {}
         self.remaining = 24000000
         self.slots = [32 << 20, 32 << 20]
 
     def close(self):
+        if self.probe:
+            self.probe[2].close()
+            self.movie.receiver.close()
+            self.probe = None
         while self.pending:
             self.pending.pop().close()
 
@@ -133,7 +141,6 @@ class Admission:
         return job
 
     def apply(self, target):
-        movies = []
         for i, layer in enumerate(target.layers):
             choice = target.remote.get(i)
             if not choice:
@@ -146,19 +153,19 @@ class Admission:
                 layer["enabled"] = False
                 continue
             if choice.kind == "video":
-                movies.append(
-                    (i, layer, grants[0], self.launch(grants[0], self.deadline.end - 2))
-                )
+                grant = grants[0]
+                job = self.launch(grant, self.deadline.end - 2)
+                ctx = multiprocessing.get_context("spawn")
+                receiver, sender = ctx.Pipe()
+                self.probe = i, job, sender
+                lease = ctx.RawValue("d", min(grant.expires, self.start + 60))
+                self.movie = target.video = Movie(grant, receiver, lease)
+                layer["remote"] = True
             elif choice.kind == "photo_strip":
                 for grant in grants:
                     self.photos(i, layer, [grant], target)
             else:
                 self.photos(i, layer, grants, target)
-            if i in self.pins:
-                layer["remote"] = True
-
-        for i, layer, grant, job in movies:
-            self.video(i, layer, grant, target, job)
             if i in self.pins:
                 layer["remote"] = True
 
@@ -177,17 +184,19 @@ class Admission:
                 assets.remove(a)
                 target.assets.pop(a["path"])
 
-    def video(self, i, layer, grant, target, job):
-        result = job.result(self.deadline, self.owner)
-        if not result:
-            layer["enabled"] = False
+    def finish_probe(self):
+        """Only the movie route waits for this result during local decode."""
+        if not self.probe:
             return
-        asset, video = result
-        lease = multiprocessing.get_context("spawn").RawValue(
-            "d", min(grant.expires, self.start + 60)
-        )
-        self.movie = target.video = Movie(grant, asset, video, lease)
-        self.pins[i] = [(grant, asset)]
+        i, job, sender = self.probe
+        result = job.result(self.deadline, self.owner)
+        self.deadline.check()
+        if result and self.valid(self.movie.grant) and monotonic() < self.deadline.end - 2:
+            self.pins[i] = [(self.movie.grant, result[0])]
+            sender.send(result)
+        else:
+            self.movie.lease.value = 0
+            sender.send(None)
 
     def receive(self, grants):
         end = self.start + 3
@@ -229,7 +238,7 @@ class Admission:
     def valid(self, grant):
         return authorized(self.owner, grant)
 
-    def recheck(self, deadline):
+    def recheck(self, deadline, detached=False):
         # Leave time for Chromium to remove failed placements and publish survivors.
         end = deadline.end - 2
         self.check_movie()
@@ -237,6 +246,8 @@ class Admission:
         self.next_check = {i: self.start + 30 for i in self.pins}
         for i, group in self.pins.items():
             self.leases[i] = 0
+            if group[0][1].kind == "VIDEO" and (detached or not self.movie.lease.value):
+                continue
             for grant, asset in group:
                 deadline.check()
                 if monotonic() >= end or not self.valid(grant):
@@ -315,7 +326,9 @@ class Admission:
         if not job.pipe.poll() and now < job.end:
             return
         try:
-            result = job.pipe.recv() if now < job.end else None
+            result = job.pipe.recv() if monotonic() < job.end else None
+            if monotonic() >= job.end:
+                result = None
         except (EOFError, OSError):
             result = None
         finally:

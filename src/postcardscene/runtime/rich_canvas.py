@@ -238,6 +238,7 @@ class RichCanvas(CanvasVideo):
                 browser.navigate_frame(
                     self.url, cancelled=cancelled, timeout_seconds=_remaining(deadline)
                 )
+                admission.finish_probe()
                 status = self._prepare_layers(browser, target, deadline)
                 actual, key = survivors(
                     config, target, step, status, paused, self.layers
@@ -291,7 +292,7 @@ class RichCanvas(CanvasVideo):
         if target.bindings:
             self.weather.update(browser, self.url, deadline.cancelled)
         if self.remote.pins:
-            self.remote.recheck(deadline)
+            self.remote.recheck(deadline, status["detached"])
             self.remote.update(browser, self.url, deadline.cancelled)
         if target.bindings or self.remote.pins:
             # Lease withdrawal can uncover local layers or detach the movie.

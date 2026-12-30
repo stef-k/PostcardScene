@@ -310,6 +310,7 @@ def test_range_loss_withdraws_replay(monkeypatch):
     try:
         plan.apply(target)
         server.launch(None, target.layers, {}, target.video, False, deadline)
+        plan.finish_probe()
         plan.leases = {0: deadline.end}
         plan.next_check = {0: deadline.end}
         with pytest.raises(requests.ConnectionError):
