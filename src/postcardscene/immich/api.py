@@ -158,6 +158,12 @@ class Client:
                 raise Denied("type")
             return parse(body(response.raw, 4194304 if path == "albums" else 1048576))
 
+    def withdraw(self, asset, album=...):
+        event = (
+            ("missing", asset, None) if album is ... else ("membership", asset, album)
+        )
+        self.report(event)
+
     def member(self, selection, asset_id, account):
         if selection.picks:
             album = dict(selection.picks)[asset_id]
@@ -182,7 +188,7 @@ class Client:
         return account, excess
 
 
-def check(config, approved, token, deadline):
+def check(config, approved, token, deadline, report=None):
     client = Client(config, approved, deadline)
     try:
         if "continuation" in config:
@@ -215,7 +221,17 @@ def check(config, approved, token, deadline):
         if "preview" in config:
             from .preview import fetch
 
-            return fetch(client, config["preview"], account)
+            events = []
+            client.report = report or events.append
+            try:
+                result = fetch(client, config["preview"], account)
+            except Denied as error:
+                if events:
+                    error.result["losses"] = events
+                raise
+            if events:
+                result["losses"] = events
+            return result
         if "thumbnail" in config:
             from .samples import fetch
 

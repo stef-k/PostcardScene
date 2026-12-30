@@ -93,7 +93,7 @@ def fetch(client, request, account):
                     album = walk.picks[walk.position][1] if walk.picks else walk.album
                     error.result["exact"] = (None, album)
                 raise
-            walk.accept(data, monotonic())
+            walk.accept(data, monotonic(), (client,))
         if walk.failed:
             raise Denied("size")
         index = membership.current[item].index

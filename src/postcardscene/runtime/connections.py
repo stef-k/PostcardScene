@@ -496,7 +496,11 @@ class Connections(PrivateListener):
 
     def collect(self):
         for key, job in list(self.jobs.items()):
-            if job.thread.is_alive():
+            running = job.thread.is_alive()
+            if not key and getattr(job, "losses", None) and self.epoch() == job.epoch:
+                while job.losses:
+                    observe(self, job.saved, *job.losses.popleft())
+            if running:
                 continue
             if job.receipt is None:
                 job.receipt = time.monotonic(), time.time()
@@ -583,6 +587,8 @@ class Connections(PrivateListener):
                 state = self.test.get("discovery")
                 album = state.query["album"] if state else None
                 asset, album = result.pop("exact", (None, album))
+                for event in result.pop("losses", ()):
+                    observe(self, job.saved, *event)
                 observe(self, job.saved, reason, asset, album)
                 for key in result.pop("withdrawn", ()):
                     observe(self, job.saved, "missing", key)

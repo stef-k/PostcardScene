@@ -51,13 +51,18 @@ class Pinned(requests.adapters.HTTPAdapter):
         return pool
 
 
+def report_loss(event):
+    # Flush before attempting another sample, even if the worker later times out.
+    print("!" + json.dumps(event), flush=True)
+
+
 def fetch(config, approved, token, deadline, report_delay=None):
     try:
         start = time.time()
         if config.get("kind") == "immich":
             from postcardscene.immich.api import check
 
-            return check(config, approved, token, deadline)
+            return check(config, approved, token, deadline, report=report_loss)
 
         headers = {
             "Accept": "application/json",
