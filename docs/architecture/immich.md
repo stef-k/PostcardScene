@@ -8,19 +8,16 @@ authorization. Read with the [architecture map](../architecture.md#architecture-
 extended here. The [roadmap](../roadmap.md) requires conventions for both
 Source families before V1 acceptance.
 
-## Recommended allocation, awaiting approval
+## Owner-approved allocation
 
-- [#313](https://github.com/stef-k/PostcardScene/issues/313) should deliver
-  the direct connection, all Immich modes including conventions, refresh,
-  playback and usable editing together. Define the literal matcher and
-  common examples here once. Directory browsing already needs the path,
-  cursor and access checks. Deferring just the rule would reopen all three.
-- [#209](https://github.com/stef-k/PostcardScene/issues/209) should apply
-  that rule to the existing filesystem picker and catalog alongside its
-  video and overlap work, then integrate the mixed editor and verify parity.
-  This keeps mount and catalog changes together. Both issues retain their
-  existing journeys and [#309](https://github.com/stef-k/PostcardScene/issues/309)
-  retains final cross-provider acceptance. Neither assignment is settled.
+- [#313](https://github.com/stef-k/PostcardScene/issues/313) delivers direct
+  Immich including directory conventions, editing, refresh and playback.
+  Use the shared rule and examples below.
+- [#209](https://github.com/stef-k/PostcardScene/issues/209) delivers
+  filesystem conventions with picker, video and overlap work and integrates
+  cross-provider editing and preview.
+- [#309](https://github.com/stef-k/PostcardScene/issues/309) requires both
+  and verifies parity for final V1 acceptance. Design still requires review.
 
 ## Connection and data ownership
 
@@ -38,11 +35,11 @@ Test the entered configuration in isolation. Each interactive step runs
 as a separately bounded operation with page polling and Cancel. Verify version, key permissions,
 current user UUID, album list and first library page. Report each capability,
 including an oversized index separately. Lack of visible media permits setup.
-Require successful identity and permission checks on Save, even after Test.
-Bind a single-use runtime result to the same login, exact submitted
-values, credential and revision under V1.3 Test lifetime. Reject changed
-inputs or expired proof. Never move a secret into a draft. Disabled or broken
-connections can always be disabled or cleared without contacting the server.
+Require successful identity and permission checks on credential or
+operational Save, even after Test. Bind a single-use runtime result to
+the same login, exact submitted values, credential and revision under
+V1.3 Test lifetime. Reject changed inputs or expired proof. Never move a
+secret into a draft.
 
 Persist the account UUID and immutable Source instance with the reviewed
 origin. New origin or different account requires a new Source and explicit
@@ -50,8 +47,34 @@ reselection. Same-account key rotation requires fresh verification, increments
 revision and invalidates all past results. Recheck identity before each
 refresh pass and interactive session. Compare on reconnect. A mismatch
 blocks use until repaired. Preserve selected graph protections, reference
-checks and revision conflicts including drafts. Emergency revocation and
-credential reset must still withdraw access.
+checks and revision conflicts including drafts. Apply these rules across all editors.
+
+### Withdrawal and repair
+
+- Enforce the [selected graph guard](rich-scenes.md#selected-graph-protection)
+  under the writer even when disabled, paused or asleep. Allow only rename
+  on a selected Source. Switch to Idle or another independent show before
+  Disable, Remove key, Replace, repair or deletion. Keep reference checks.
+- Allow rename and standalone Disable offline. Disable retains the envelope.
+  Immich has no Anonymous or Clear mode. Confirmed **Remove key** works
+  offline even with a broken key. Atomically disable, delete the envelope,
+  clear private binding and require review. Keep instance, account, origin,
+  links and picks. Explain logical deletion and separate upstream revocation.
+- For emergencies revoke upstream or withdraw host grants under V1.3.
+  For immediate local cutoff stop services and use the existing host-only
+  [credential reset](connections.md#recovery-and-removal), including its
+  all-token scope and interruption rules. Like restore this preserves
+  enabled intent and selection but removes credentials and requires review.
+  No selected edit exception. Upstream changes take effect on detection
+  or lease expiry. Never wait for Resume to enforce them.
+- Every edit or reset rotates revision and invalidates dependent reviews,
+  handles, attempts and media, including paused pixels. Reject late results
+  and keep Sleep closed. Require explicit reviewed Save with current grants
+  and fresh same-account key after removal or reset. Re-enable deliberately
+  if disabled and obtain fresh Show review before returning. Preserve
+  prior durable state on write failure.
+
+### Stored selections
 
 Use explicit Alembic migration and existing versioned Widget and draft
 storage. Add version 1 selection with Source instance, mode, media kind and
@@ -173,6 +196,30 @@ Under scope `/Trips/Frame`, names `Frame` and `Family (Selected)`,
 include `May/Frame/Day/a.jpg` and `Family (Selected)/b.jpg`. Exclude
 `a.jpg`, `May/Frame` as a file, `frame/c.jpg` and sibling `Frame2`.
 
+### Filesystem publication in #209
+
+For conventions gate new use on #52 ready presence with
+`scan_generation == completed_generation` for the same Source. Pin that
+generation and scope through preview, activation, ordered and shuffle
+selection, replay and reveal. Recheck between batches and before use.
+On scan start discard unfinished reads and invalidate samples and proofs.
+While unequal or failed report pending or unavailable and skip this rule.
+Never reconstruct an older set from mutated rows. Already revealed,
+safely pinned local media follows existing retirement and failure rules.
+After successful cleanup restart against the completed generation, even
+if empty. Missing mounts remain unavailable regardless of catalog state.
+
+Walk the authorized prefix by indexed relative-path keyset in batches
+of at most 500 outside the playback thread. Apply component, kind and
+eligibility checks before counting or assigning ranks. Keep only matching
+catalog row IDs in path order, under the same per-selection and shared
+index limits below. Yield between batches, cap a build at one million
+examined rows or 60 minutes including waits. Publish only at exhaustion
+with current generation. Retry on next completion or explicit Retry.
+Report limits with narrower-scope advice. Sparse matches past empty
+batches count. Recheck row identity, current eligibility and safe-open
+at use. Never walk the mount again to build the set.
+
 ## Refresh and fair playback
 
 Use the V1.3 two saved slots and separate interactive Test slot. Interactive
@@ -196,16 +243,18 @@ saved scope checks. No full-library read just to play an album or exact pick.
    in runtime memory. Bound to 100,000 unique matches per selection and
    32 MiB total compact indexes including cursor history, staging and
    published sets. Reserve space before growth, release abandoned passes.
-   No persistent SQLite mirror. Keep ordinary connection status within
-   16 KiB. Limit excess affects the new observation only. Show capacity
-   and repair advice. Never present the retained prefix as the selection.
-3. Publish each completed query atomically under V1.3 authority plus
-   current selection, generation and attempt. Empty replaces prior results.
-   A cursor walk is no snapshot guarantee under mutation. Reconcile from
-   the beginning next pass, recheck each actual use and converge after
-   stable traversal. A changed path or ID can enter a rule, never repair
-   an explicit ID. Filesystem rules use completed #52 reconciliation and
-   existing indexed catalog queries, with no second discovery loop.
+   Charge shared cursor costs once. Admit growth in due queue order,
+   then stable selection order (first graph occurrence). Never evict
+   live results to make room. On match or allocation excess discard
+   only that selection's staging and continue others from the same
+   page. Failure of shared traversal or cursor storage fails all
+   unfinished participants. Stop when none remain. No SQLite mirror.
+3. Publish each exhausted selection independently and atomically under
+   V1.3 authority plus selection, generation and attempt. Empty replaces
+   prior results. Never publish a prefix. A cursor walk cannot guarantee
+   a snapshot. Restart from the beginning next pass, recheck actual use
+   and converge after stable traversal. Changed paths may join a rule,
+   never repair an explicit ID.
 4. Sort dynamic Immich sets by UUID bytes, exact picks by saved order.
    Filesystem retains canonical relative paths. Advance ordered streams
    by last consumed key, wrapping once. Shuffle across the entire eligible
@@ -216,7 +265,27 @@ saved scope checks. No full-library read just to play an album or exact pick.
    strip no-wrap, 32-step history and replay revalidation. Changed intent
    resets affected streams. Never persist playback position.
 
-Keep eligible indexes stale only within V1.3 age <3I on transient failure.
+### Progress and expiry
+
+Charge exact picks as one ordered pass per selection, deduplicating
+identical scoped checks. Bound to 768 IDs and the same turn, elapsed
+and 10,000 request limits including identity checks and continuations.
+Count every request toward the turn. No per-ID retry loop. Treat missing
+members as individual withdrawals and report them. A failed traversal,
+timeout or capacity refusal leaves only still-authorized prior results
+on their original clock. Apply transient backoff per failed selection,
+respect Source-wide server delays and retry only due participants.
+Show reason, last completion, progress, next retry and advice to narrow
+or free capacity. Keep ordinary status within 16 KiB.
+
+Measure age from successful completion per selection. Stale at I or
+transient failure, discard at exactly 3I even mid-pass. Release space
+and expire dependent leases without restarting valid work. Show unavailable
+while refreshing until atomic success. A 60-minute walk at I=5 minutes
+can leave a gap after minute 15. Never extend proof by progress.
+
+### Access at use
+
 An index is never delivery authority. Before every preview, preparation,
 replay and reveal recheck local binding and generation. Obtain fresh exact
 membership and eligibility before each fetch, including album containment,
@@ -227,17 +296,35 @@ grants at most 60 s from check start, capped at index expiry for playback.
 Expire locally even on runtime or IPC loss. A transient outage permits only
 an already visible frame within that lease. No new use without validation.
 
-On confirmed removal, empty membership, visibility change or asset 404
-invalidate affected picks immediately, even during incomplete refresh.
-Album loss invalidates all its dependent choices. Keep saved intent.
+On confirmed removal, empty exact membership, visibility change or
+asset 404 immediately withdraw affected uses even during incomplete
+refresh. Global lifecycle loss applies across scopes. Album loss drops
+all and only its dependent uses including individual picks. Keep saved
+intent. Never borrow another album's proof.
+
+Treat [album search 400](https://github.com/immich-app/immich/blob/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/server/src/services/search.service.ts#L310-L332)
+as possible denial even for a later cursor or single member. Immediately
+withdraw that album as for album 404. Report access or request failure,
+never infer cause from error text. Other search 400 withdraws the
+affected query and its consumers. Reject locally invalid queries before
+dispatch. Suspend affected automatic reads until explicit Retry or
+repair. Restart at page one with fresh identity, scope and membership.
+Album detail success alone cannot restore authority. Independent B
+remains usable for the same asset after A fails.
+
 401/403, changed account, version, credential, grants, disable, destination
-or TLS refusal block the Source and drop data per V1.3. Never interpret
-denial as empty. Cancel work and revoke routes on invalidation. Remove
-visible pixels and silence affected media on the next local status tick
-(≤1 s), escalating failed cleanup under rendering rules. Keep other
-layers running where safe. Retry after repair, recover automatically on
-transient success at the next ordinary playback opportunity. Report last
-success, state, fixed reason, next retry and affected placement separately.
+or TLS refusal block the Source and drop data per V1.3. On any withdrawal
+invalidate proofs, cancel work and revoke routes immediately. Remove
+pixels and silence affected media within one second, escalating failed
+cleanup under rendering rules. Keep safe survivors. Report affected
+placement separately.
+
+On transient renewal failure keep only already visible stills to their
+existing deadline. Immediately mute and retire even paused or buffered
+video, close the stream, discard buffered data and clear its surface
+under the same cleanup deadline. Apply rich video failure dwell from
+original reveal. No frozen poster, synthetic EOF or mid-Scene restart.
+Recover on fresh authorization at the next ordinary playback opportunity.
 
 ## Delivery within the existing Scene
 
