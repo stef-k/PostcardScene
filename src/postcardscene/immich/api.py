@@ -180,6 +180,32 @@ class Client:
 def check(config, approved, token, deadline):
     client = Client(config, approved, deadline)
     try:
+        if "continuation" in config:
+            # Constructed only by the active traversal after its version and identity turn.
+            client.headers["x-api-key"] = token
+            data = client._read(
+                "search/metadata", json.dumps(config["continuation"]).encode()
+            )
+            _, cursor = page(data)
+            keep = (
+                "id",
+                "ownerId",
+                "type",
+                "width",
+                "height",
+                "updatedAt",
+                "isEdited",
+                "visibility",
+                "isArchived",
+                "isTrashed",
+                "isOffline",
+                "originalPath",
+                "libraryId",
+            )
+            rows = [
+                {k: row[k] for k in keep if k in row} for row in data["assets"]["items"]
+            ]
+            return dict(reason="ok", assets=dict(items=rows, nextCursor=cursor))
         account, excess = client.verify(token, config)
         if "discovery" in config:
             from .discovery import discover

@@ -87,4 +87,7 @@ def consume(runtime, test):
             records.save(db, old, draft)
     except DomainError:
         raise Fault("used") from None
-    return dict(saved=draft.instance,binding=draft.instance+draft.revision if draft.enabled else "")
+    return dict(
+        saved=draft.instance,
+        binding=draft.instance + draft.revision if draft.enabled else "",
+    )

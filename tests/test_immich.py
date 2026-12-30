@@ -418,3 +418,33 @@ def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
     choice["version"] = 2
     with pytest.raises(ValueError):
         rich.validate_scene(scene)
+
+
+def test_saved_turns_verify_before_search_and_suspend_denied_album():
+    from types import SimpleNamespace
+
+    from postcardscene.immich.index import Pages
+    from postcardscene.immich.schedule import Schedule
+
+    a, b = (selection("album", album=k) for k in (ALBUM, OTHER))
+    saved = SimpleNamespace(config=dict(account=OWNER, minutes=5))
+    schedule = Schedule(saved, (a, b), Pages(), 0)
+    for t in (0, 1):
+        assert schedule.turn(t)["browse"] is False
+        schedule.complete(dict(reason="ok", account=OWNER), t + 1, 0)
+    for t, key in [(2, ALBUM), (3, OTHER)]:
+        assert schedule.turn(t)["continuation"]["filter"]["albumIds"]["any"] == [key]
+        schedule.complete(
+            dict(
+                reason="ok",
+                assets=dict(items=[row()], nextCursor="next" if key == ALBUM else None),
+            ),
+            t + 1,
+            0,
+        )
+    assert schedule.turn(4)["continuation"]["cursor"] == "next"
+    schedule.complete(dict(reason="query"), 5, 0)
+    assert schedule.choose(a, 6) is None
+    assert schedule.choose(b, 6).identity == (b.instance, row()["id"])
+    assert schedule.due == 304
+    schedule.discard()

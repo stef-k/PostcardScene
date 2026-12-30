@@ -77,6 +77,7 @@ class DisplayPlanner:
     """
 
     def __init__(self, database, *, rng=None):
+        self.connections = None
         self.database = database
         self.rng = rng if rng is not None else random.Random()
         self._epoch = None
@@ -311,9 +312,11 @@ class DisplayPlanner:
             self._streams[step.widget_id] = stream
         first = None
         if stream.pending is not None:
-            first = resolve_candidate(
-                self.database, step.widget_id, step.kind, stream.pending
-            )
+            first = self._remote(step, exact=stream.pending)
+            if first is NotImplemented:
+                first = resolve_candidate(
+                    self.database, step.widget_id, step.kind, stream.pending
+                )
             stream.pending = None
         if first is None:
             first = self._candidate(step, stream)
@@ -326,8 +329,18 @@ class DisplayPlanner:
             lookahead = self._candidate(step, stream, (first,))
             if lookahead is not None and lookahead.identity == first.identity:
                 lookahead = None
-            frame, consumed = build_image_frame(step.kind, "contain", first, lookahead)
-            selected = frame.images
+            if isinstance(first.identity[0], str):
+                if (
+                    lookahead
+                    and first.orientation == lookahead.orientation == "portrait"
+                ):
+                    selected = (first, lookahead)
+                consumed = len(selected)
+            else:
+                frame, consumed = build_image_frame(
+                    step.kind, "contain", first, lookahead
+                )
+                selected = frame.images
             if consumed == 1 and lookahead is not None:
                 stream.pending = lookahead.identity
         if step.kind == "photo_strip":
@@ -349,6 +362,13 @@ class DisplayPlanner:
             tuple(c.identity for c in selected),
         )
 
+    def _remote(self, step, **kwargs):
+        if self.connections is None:
+            return NotImplemented
+        from postcardscene.immich.schedule import candidate
+
+        return candidate(self.connections, step.widget_id, **kwargs)
+
     def _candidate(self, step, stream, preceding=()):
         recent = tuple(stream.recent)
         after = stream.after
@@ -357,6 +377,11 @@ class DisplayPlanner:
             recent = (*recent, after)[-32:]
         shuffled = self._epoch[1] == "shuffle"
         fraction = self.rng.random() if shuffled else None
+        remote = self._remote(
+            step, after=after, recent=recent, fraction=fraction, wrap=not preceding
+        )
+        if remote is not NotImplemented:
+            return remote
         return select_candidate(
             self.database,
             step.widget_id,

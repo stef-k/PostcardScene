@@ -19,7 +19,9 @@ class Store:
     def __init__(self, pages, schema):
         self.pages = pages
         self.used = 0
-        self.db = sqlite3.connect(":memory:", isolation_level=None)
+        self.db = sqlite3.connect(
+            ":memory:", isolation_level=None, check_same_thread=False
+        )
         self.db.execute("pragma page_size=4096")
         self.db.execute("pragma temp_store=memory")
         try:
@@ -123,4 +125,12 @@ class Index(Store):
             ).fetchone()
         if row:
             return str(UUID(bytes=row[0][-16:])), row[1], row[2]
+        return None
+
+    def resolve(self, asset_id):
+        row = self.db.execute(
+            "select w,h from members where k=?", (self.key(asset_id),)
+        ).fetchone()
+        if row:
+            return (asset_id, *row)
         return None

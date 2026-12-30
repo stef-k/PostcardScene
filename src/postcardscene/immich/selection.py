@@ -217,3 +217,16 @@ def widget_selection(config, kind, instance):
         return selection
     except (ValueError, TypeError, KeyError):
         raise ValueError("Check the Immich Source and media selection.") from None
+
+
+def validate_binding(source, fields):
+    from postcardscene.domain import DomainError
+
+    config = fields["configuration"]
+    if source and source.kind == "immich":
+        try:
+            widget_selection(config, fields["kind"], source.instance)
+        except ValueError as error:
+            raise DomainError(str(error)) from None
+    elif "immich" in config:
+        raise DomainError("Select an Immich Source.")

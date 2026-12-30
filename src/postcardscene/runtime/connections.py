@@ -25,6 +25,8 @@ from postcardscene.connections.records import (
 )
 from postcardscene.connections.rounds import Budget, WeatherEntry
 from postcardscene.domain import Source
+from postcardscene.immich.index import Pages
+from postcardscene.immich.schedule import Schedule, graph
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
@@ -39,6 +41,8 @@ class Connections(PrivateListener):
         self.schedule = schedule
         self.lock = threading.Lock()
         self.budget = Budget()
+        self.pages = Pages()
+        self.widgets = {}
         self.entries = {}
         self.jobs = {}
         self.browse = None
@@ -115,7 +119,7 @@ class Connections(PrivateListener):
             if epoch is None:
                 raise Fault("sleep")
             return begin(self, saved, fields, token, epoch)
-        if saved and saved.config.get("kind") == "immich":
+        if op in ("test", "status") and saved and saved.config.get("kind") == "immich":
             raise Fault("configuration")
         if saved:
             saved.authorize(self.grants)
@@ -141,7 +145,7 @@ class Connections(PrivateListener):
         if not saved.enabled:
             raise Fault("disabled")
         entry = self.entries.get(saved.instance)
-        if not entry or entry.saved != saved:
+        if not entry or entry.saved != saved or isinstance(entry, Schedule):
             raise Fault("pending")
         try:
             if "providers" not in saved.config or (
@@ -311,6 +315,11 @@ class Connections(PrivateListener):
                     if now >= next_scan:
                         next_scan = now + 1
                         self.scan(now)
+                    if self.epoch() is None:
+                        for key, entry in list(self.entries.items()):
+                            if isinstance(entry, Schedule):
+                                entry.discard()
+                                del self.entries[key]
                     self.collect()
                     if self.epoch() is not None:
                         self.dispatch(now)
@@ -341,18 +350,39 @@ class Connections(PrivateListener):
                         rows[s.instance] = snapshot(s, b)
                     except Fault:
                         continue
+                try:
+                    widgets = (
+                        graph(db)
+                        if any(s.config.get("kind") == "immich" for s in rows.values())
+                        else {}
+                    )
+                except ValueError:
+                    widgets = {}
         except DB_ERRORS:
             return
+        self.widgets = widgets
         for job in self.jobs.values():
             if job.saved and rows.get(job.saved.instance) != job.saved:
                 job.cancel.set()
         entries = {}
         for key, saved in rows.items():
-            if (
-                not saved.enabled
-                or saved.review
-                or saved.config.get("kind") == "immich"
-            ):
+            if not saved.enabled or saved.review:
+                continue
+            if saved.config.get("kind") == "immich":
+                items = tuple(
+                    dict.fromkeys(i for i in widgets.values() if i.instance == key)
+                )
+                if items and self.epoch() is not None:
+                    old = self.entries.get(key)
+                    if (
+                        isinstance(old, Schedule)
+                        and old.saved == saved
+                        and old.items == items
+                    ):
+                        entries[key] = old
+                        old.membership.expire(now)
+                    else:
+                        entries[key] = Schedule(saved, items, self.pages, now)
                 continue
             entry = self.entries.get(key)
             if not entry or entry.saved != saved:
@@ -371,6 +401,11 @@ class Connections(PrivateListener):
             ):
                 entry.discard()
             entries[key] = entry
+        for key, prior in self.entries.items():
+            if isinstance(prior, Schedule) and entries.get(key) is not prior:
+                prior.discard()
+                if key in self.jobs:
+                    self.jobs[key].cancel.set()
         self.entries = entries
         if self.test and self.test["saved"]:
             target = self.test["saved"]
@@ -398,7 +433,12 @@ class Connections(PrivateListener):
             saved.authorize(self.grants)
             if self.saved(vars(saved)) != saved:
                 return
-            if isinstance(entry, WeatherEntry):
+            if isinstance(entry, Schedule):
+                token = saved.secret()
+                config = entry.turn(now)
+                if config is None:
+                    return
+            elif isinstance(entry, WeatherEntry):
                 member = entry.next_leg(now, epoch)
                 if not member:
                     return

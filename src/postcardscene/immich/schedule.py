@@ -1,0 +1,208 @@
+"""Fair turns for current Immich selections in the saved connection slots."""
+
+import json
+from collections import deque
+from dataclasses import dataclass
+
+from sqlalchemy import select
+
+from postcardscene import domain as d
+from postcardscene.connections.cache import Entry
+from postcardscene.settings import read_playback_settings
+
+from .refresh import Membership
+from .selection import widget_selection
+
+
+def graph(session, identity=None):
+    if identity is None:
+        identity = read_playback_settings(session).active_sequence_id
+    if not identity:
+        return {}
+    result = {}
+    query = (
+        select(d.Widget, d.Source)
+        .join(d.Source, d.Widget.source_id == d.Source.id)
+        .join(d.ScenePlacement, d.ScenePlacement.widget_id == d.Widget.id)
+        .join(d.Scene, d.Scene.id == d.ScenePlacement.scene_id)
+        .join(d.SequenceMembership, d.SequenceMembership.scene_id == d.Scene.id)
+        .where(
+            d.SequenceMembership.sequence_id == identity,
+            d.Source.kind == "immich",
+            d.Scene.execution == "rich",
+            d.Widget.enabled,
+            d.Scene.enabled,
+            d.Source.enabled,
+        )
+        .order_by(d.SequenceMembership.position, d.ScenePlacement.position)
+        .limit(65)
+    )
+    for widget, source in session.execute(query):
+        item = widget_selection(widget.configuration, widget.kind, source.instance)
+        result[widget.id] = item
+    return result
+
+
+@dataclass(frozen=True)
+class Candidate:
+    identity: tuple
+    display_width: int
+    display_height: int
+
+    @property
+    def orientation(self):
+        return "portrait" if self.display_height > self.display_width else "landscape"
+
+
+class Schedule:
+    def __init__(self, saved, items, pages, now):
+        self.saved = saved
+        self.items = items
+        self.membership = Membership(pages)
+        self.timers = {item: Entry(saved, now) for item in items}
+        self.queue = deque()
+        self.current = None
+        self.embargo = 0
+        self.started = None
+
+    @property
+    def due(self):
+        due = min((t.due for t in self.timers.values()), default=float("inf"))
+        if self.queue:
+            due = min(due, self.queue[0][0])
+        return max(self.embargo, due)
+
+    def retry(self, now):
+        for timer in self.timers.values():
+            if timer.started is not None and now < max(
+                timer.started + 60, self.embargo
+            ):
+                from postcardscene.connections.records import Fault
+
+                raise Fault("wait")
+        for timer in self.timers.values():
+            timer.retry(now)
+
+    def discard(self):
+        self.membership.cancel()
+        self.queue.clear()
+        self.current = None
+
+    def turn(self, now):
+        due = [item for item, t in self.timers.items() if t.due <= now]
+        for item in due:
+            self.timers[item].started = now
+            self.timers[item].due = float("inf")
+        for walk in self.membership.start(
+            due, self.saved.config["account"], self.saved.config["minutes"] * 60, now
+        ):
+            if walk.staging:
+                self.queue.append((now, walk))
+            self.failures(walk, now, 0)
+        if not self.queue:
+            return None
+        _, walk = self.queue.popleft()
+        self.current = walk
+        if not walk.requests:
+            walk.requests = 3
+            return self.saved.config | dict(browse=False)
+        try:
+            payload = json.loads(walk.request(now))
+        except ValueError:
+            self.failures(walk, now, 0)
+            self.current = None
+            return None
+        return self.saved.config | dict(continuation=payload)
+
+    def failures(self, walk, now, utc):
+        for item, reason in walk.failed.items():
+            self.timers[item].complete(dict(reason=reason), now, utc)
+        walk.failed.clear()
+
+    def complete(self, result, now, utc):
+        reason = result["reason"]
+        walk, self.current = self.current, None
+        if reason in (
+            "auth",
+            "account",
+            "version",
+            "permissions",
+            "destination",
+            "tls",
+            "credential",
+            "approval",
+            "review",
+        ):
+            self.discard()
+            for timer in self.timers.values():
+                timer.complete(result, now, utc)
+            return
+        if not walk:
+            return
+        before = tuple(walk.staging)
+        if reason != "ok":
+            self.embargo = max(self.embargo, now + result.get("delay", 0))
+            walk.abort(reason)
+            if reason in ("query", "missing"):
+                for item in before:
+                    prior = self.membership.current.pop(item, None)
+                    if prior:
+                        prior.index.close()
+        elif "assets" in result:
+            walk.accept(result, now)
+        if walk.staging:
+            self.queue.append((now, walk))
+        else:
+            for item in before:
+                if item not in walk.failed:
+                    self.timers[item].complete(dict(reason="ok", iid=None), now, utc)
+        self.failures(walk, now, utc)
+
+    def choose(self, item, now, **options):
+        self.membership.expire(now)
+        value = self.membership.current.get(item)
+        if not value:
+            return None
+        row = value.index.choose(**options)
+        if row:
+            return Candidate((item.instance, row[0]), row[1], row[2])
+        return None
+
+
+def candidate(
+    runtime, widget, *, after=None, recent=(), fraction=None, wrap=True, exact=None
+):
+    """Return NotImplemented for local Widgets so their catalog path stays independent."""
+    item = runtime.widgets.get(widget)
+    if not item:
+        return NotImplemented
+    if not runtime.lock.acquire(False):
+        return None
+    try:
+        import time
+
+        schedule = runtime.entries.get(item.instance)
+        if (
+            runtime.epoch() is None
+            or not isinstance(schedule, Schedule)
+            or runtime.widgets.get(widget) != item
+        ):
+            return None
+        now = time.monotonic()
+        if exact:
+            value = schedule.membership.current.get(item)
+            if value and value.expires > now and exact[0] == item.instance:
+                row = value.index.resolve(exact[1])
+                if row:
+                    return Candidate(exact, row[1], row[2])
+            return None
+        return schedule.choose(
+            item,
+            now,
+            after=after[1] if after and after[0] == item.instance else None,
+            recent=[k for source, k in recent if source == item.instance],
+            fraction=fraction,
+            wrap=wrap,
+        )
+    finally:
+        runtime.lock.release()

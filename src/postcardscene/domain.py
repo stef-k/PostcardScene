@@ -214,11 +214,15 @@ def list_widgets(session):
     return session.scalars(select(Widget).order_by(Widget.id)).all()
 
 
-def _validate_source_id(session, source_id):
+def _widget_source(session, source_id, fields):
+    from postcardscene.immich.selection import validate_binding
+
+    source = None
     if source_id is not None:
         if type(source_id) is not int or source_id < 1:
             raise DomainError("Source identity must be a positive integer or None.")
-        get_source(session, source_id)
+        source = get_source(session, source_id)
+    validate_binding(source, fields)
 
 
 def _first_gap(candidate, ordered_ids):
@@ -299,21 +303,6 @@ def update_source(session, source_id, *, name, kind, configuration, enabled):
         setattr(source, key, value)
     session.flush()
     return source
-
-
-def _widget_source(session, source_id, fields):
-    _validate_source_id(session, source_id)
-    source = get_source(session, source_id) if source_id else None
-    config = fields["configuration"]
-    if source and source.kind == "immich":
-        from postcardscene.immich.selection import widget_selection
-
-        try:
-            widget_selection(config, fields["kind"], source.instance)
-        except ValueError as error:
-            raise DomainError(str(error)) from None
-    elif "immich" in config:
-        raise DomainError("Select an Immich Source.")
 
 
 def create_widget(session, *, name, kind, configuration, enabled=True, source_id=None):
