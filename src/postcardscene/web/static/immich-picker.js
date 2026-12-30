@@ -49,7 +49,9 @@ function findFolder(rows, list, message, select, input) {
 function folder(row, list, message, select, depth) {
   const [library, absolute, components] = row.directory;
   const prefix = document.createElement("select");
+  prefix.className = "form-select w-100";
   const label = document.createElement("label");
+  label.className = "d-block w-100";
   label.textContent = "Server folder";
   label.append(prefix);
   for (let i = 0; i <= components.length; i++) {
@@ -79,7 +81,9 @@ function folder(row, list, message, select, depth) {
     ),
   );
   const names = document.createElement("textarea");
+  names.className = "form-control w-100";
   const prompt = document.createElement("label");
+  prompt.className = "d-block w-100";
   prompt.textContent =
     "Named subfolders · one literal name per line, case sensitive";
   prompt.append(names);
