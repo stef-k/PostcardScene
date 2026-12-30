@@ -375,14 +375,11 @@ def test_fullsize_redirect_never_follows_location_or_downloads_edits(edited, exp
     assert result.reduced == (edited is not False)
 
 
-def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
+def prepare_immich(monkeypatch):
     import os
 
-    from postcardscene import rich_drafts as drafts
-    from postcardscene import rich_scenes as rich
     from postcardscene.connections import records
 
-    db, *_ = catalog
     key = os.urandom(32)
     monkeypatch.setattr(records.files, "key", lambda: key)
     config = dict(
@@ -395,7 +392,16 @@ def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
         origin="https://photos.example:443",
         originals=False,
     )
-    saved = records.prepare(None, "Photos", True, config, b"fixture")
+    return records.prepare(None, "Photos", True, config, b"fixture")
+
+
+def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
+    from postcardscene import rich_drafts as drafts
+    from postcardscene import rich_scenes as rich
+    from postcardscene.connections import records
+
+    db, *_ = catalog
+    saved = prepare_immich(monkeypatch)
     scene = drafts.blank()
     choice = dict(
         version=1,
@@ -420,7 +426,7 @@ def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
     with db.transaction(write=True) as session:
         assert rich.read_scene(session, rich.d.get_scene(session, row))[0] == scene
         records.save(
-            session, saved, records.prepare(saved, "Renamed", True, config, b"")
+            session, saved, records.prepare(saved, "Renamed", True, saved.config, b"")
         )
     with db.transaction() as session, pytest.raises(ValueError):
         rich.resolve_sources(session, [scene])
