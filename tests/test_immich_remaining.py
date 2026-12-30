@@ -11,7 +11,9 @@ from test_immich import OTHER, OWNER, row, selection
 from test_immich_playback import active
 from test_immich_review import reviewing
 
-from postcardscene.immich import api, preview
+from postcardscene.graphics._capability import Deadline
+from postcardscene.immich import admission, api, preview
+from postcardscene.immich.delivery import Grant
 
 
 def folder():
@@ -24,7 +26,9 @@ def page(asset, cursor=None):
     return dict(assets=dict(items=[asset], nextCursor=cursor))
 
 
-@pytest.mark.parametrize("failure", ["query", "moved", "offline", "server", "exact"])
+@pytest.mark.parametrize(
+    "failure", ["query", "disagree", "moved", "offline", "server", "exact"]
+)
 def test_preview_scope(monkeypatch, failure):
     item, album = folder(), selection("album", album=OTHER)
     owner, entry = active(item, album)
@@ -35,6 +39,7 @@ def test_preview_scope(monkeypatch, failure):
     monkeypatch.setattr(api.Client, "verify", Mock(return_value=(OWNER, False)))
     moved = row("/Other/a.jpg", isOffline=failure == "offline")
     reads = {
+        "disagree": [page(row()), page(row()), moved],
         "server": [api.Denied("server")],
         "exact": [page(row()), api.Denied("query")],
     }.get(failure, [page(row()), page(moved), moved])
@@ -67,6 +72,8 @@ def test_preview_scope(monkeypatch, failure):
     "change",
     [
         dict(fileCreatedAt="2026-01-03T00:00:00Z"),
+        dict(updatedAt="2026-01-03T00:00:00Z"),
+        dict(originalPath="/Trips/Frame/b.jpg"),
         dict(originalPath="/Other/a.jpg"),
         dict(width=3),
         dict(type="VIDEO"),
@@ -211,3 +218,74 @@ def test_mixed_strip_header_admission(tmp_path, monkeypatch, failure):
     finally:
         delivery.close()
         plan.close()
+
+
+class FailingGrant(Grant):
+    def open(self, end):
+        client = api.Client(dict(origin="https://example.org"), [], end)
+        if self.saved.failure == "query":
+            client._response = lambda *args: nullcontext(
+                SimpleNamespace(status_code=400)
+            )
+        else:
+            client._read = Mock(
+                side_effect=[
+                    page(row()),
+                    row("/Other/a.jpg")
+                    if self.saved.failure == "scope"
+                    else api.Denied("missing"),
+                ]
+            )
+        client.member(self.item, self.asset_id, OWNER)
+
+
+@pytest.mark.parametrize("failure", ["query", "scope", "missing"])
+@pytest.mark.parametrize("show", [True, False])
+def test_queued_transfer_cannot_revoke_replacement(failure, show):
+    item = folder()
+    owner, entry = active(item)
+    entry.saved.failure = failure
+    review = reviewing(owner, entry)
+    owner.review.expires = monotonic() + 15
+    (walk,) = review.membership.start([item], OWNER, 300, monotonic())
+    walk.accept(page(row()), monotonic())
+    origin, peer = (review, entry) if show else (entry, review)
+    grant = (
+        next(owner.review.samples(item, "image"))
+        if show
+        else admission.pin(owner, 0, (item.instance, row()["id"]))
+    )
+    deadline = Deadline(10)
+    job = admission.Transfer(FailingGrant(**vars(grant)), deadline.end)
+    try:
+        assert job.pipe.poll(5)
+        (walk,) = peer.membership.start([item], OWNER, 300, monotonic())
+        walk.accept(page(row()), monotonic())
+        assert peer.choose(item, monotonic())
+        assert job.result(deadline, owner) is None
+        assert not origin.choose(item, monotonic())
+        assert peer.choose(item, monotonic())
+        assert peer.timers[item].reason != "query"
+    finally:
+        job.close()
+
+
+def test_cancelled_preview_cannot_drain_queued_losses():
+    from collections import deque
+    from threading import Event
+
+    item = folder()
+    owner, entry = active(item)
+    owner.test = dict(sample=True)
+    job = owner.jobs[""] = SimpleNamespace(
+        saved=entry.saved,
+        started=monotonic(),
+        cancel=Event(),
+        epoch=0,
+        thread=Mock(),
+        losses=deque([("missing", row()["id"], None)]),
+    )
+    owner.cancel_test()
+    assert job.cancel.is_set()
+    owner.collect()
+    assert entry.choose(item, monotonic())
