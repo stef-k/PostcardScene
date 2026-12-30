@@ -42,6 +42,9 @@ for published builds.
 
 ### Fixed
 
+- Overview now reports playing and paused scenes with Weather, including
+  when a Weather layer is unavailable.
+
 - Weather respects Pirate Weather quota limits even if a request is
   cancelled, superseded or times out.
   It retries the primary provider at the first eligible refresh. A busy

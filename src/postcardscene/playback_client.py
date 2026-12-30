@@ -12,9 +12,11 @@ REQUEST = b"playback/2"
 LIMIT = 128
 TIMEOUT = 0.1
 MAX_AGE_NS = 30_000_000_000
+_CODES = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"
 _REPLY = re.compile(
     rb"playback/2 ([1-9][0-9]{0,18}) "
-    rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([A-Y]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
+    rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([%s]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
+    % _CODES
 )
 
 
@@ -39,7 +41,7 @@ def encode_layers(status):
         return ""
     if not 1 <= len(status.layers) <= 4 or type(key) is not int or not 1 <= key < 2**63:
         raise ValueError("Invalid observed occurrence.")
-    codes = "".join(chr(65 + LAYERS.index(entry)) for entry in status.layers)
+    codes = "".join(chr(_CODES[LAYERS.index(entry)]) for entry in status.layers)
     return f" {key:x} {codes}"
 
 
@@ -86,5 +88,5 @@ def read_status():
         instance.decode() if instance else None,
         age,
         int(occurrence, 16) if occurrence else None,
-        tuple(LAYERS[c - 65] for c in codes or b""),
+        tuple(LAYERS[_CODES.index(c)] for c in codes or b""),
     )

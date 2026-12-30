@@ -510,8 +510,9 @@ and, only for `playing` or `paused`, the 64 lowercase hex characters of the
 Sequence instance. For a trusted rich Scene append the membership ID in
 lowercase hex without leading zeros and one to four ASCII letters in paint
 order. A–Y encode the ordered product of image, portrait pair, strip, text,
-video with ready, partial, unavailable, truncated, covered. Reject other
-versions. Fields use single spaces. Other codes are `idle`, `sleep`,
+video with ready, partial, unavailable, truncated, covered. Weather uses
+`Z` (ready), `a` (partial), `b` (unavailable), `c` (truncated) and `d` (covered).
+Reject other letters and versions. Fields use single spaces. Other codes are `idle`, `sleep`,
 `setup`, `loading`, `waiting`, `saver`, `paused_saver` and `unavailable`.
 Allow at most 128 bytes and 100 ms per socket operation, without retries.
 Reject invalid data. No names, media, paths, input authority or commands cross

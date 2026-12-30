@@ -332,3 +332,58 @@ def test_observed_occurrence_and_layer_repairs(sources_ui, player):
         "missing cells" in page and "text shortened" in page and "Source health" in page
     )
     assert owner.status.sequence_instance not in page
+
+
+@pytest.mark.parametrize(
+    ("state", "layers", "codes"),
+    [
+        (
+            "playing",
+            (("image", "ready"), ("weather", "ready"), ("weather", "ready")),
+            "AZZ",
+        ),
+        ("paused", (("video", "ready"), ("weather", "unavailable")), "Ub"),
+        (
+            "playing",
+            (("weather", "partial"), ("weather", "truncated"), ("weather", "covered")),
+            "acd",
+        ),
+    ],
+)
+def test_weather_playback_status(sources_ui, player, state, layers, codes):
+    _, client, _, _, _ = sources_ui
+    owner, _ = player
+    owner.status = PlaybackStatus(
+        state=state,
+        paused=state == "paused",
+        kind="rich",
+        sequence_instance="a" * 64,
+        membership_id=10,
+        layers=layers,
+        observed_ns=monotonic_ns(),
+    )
+    assert playback_client.encode_layers(owner.status) == f" a {codes}"
+    sample = playback_client.read_status()
+    assert (sample.code, sample.membership, sample.layers) == (state, 10, layers)
+    page = client.get("/").text
+    assert f"<strong>{state.title()}</strong>" in page
+    if codes == "Ub":
+        assert "weather · Unavailable" in page and "Weather Source" in page
+    elif codes == "acd":
+        assert "weather · Degraded · partial" in page
+
+
+@pytest.mark.parametrize("codes", ["Ae", "A[", "AZZZZ"])
+def test_invalid_layer_reply_is_rejected(player, monkeypatch, codes):
+    owner, _ = player
+    owner.status = PlaybackStatus(
+        state="playing",
+        kind="rich",
+        sequence_instance="a" * 64,
+        observed_ns=monotonic_ns(),
+    )
+    monkeypatch.setattr(
+        "postcardscene.runtime.playback_listener.encode_layers",
+        lambda status: f" 1 {codes}",
+    )
+    assert playback_client.read_status().code == "missing"
