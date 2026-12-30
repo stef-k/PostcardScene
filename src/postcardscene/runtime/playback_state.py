@@ -448,13 +448,17 @@ class PlaybackState:
             self.advance("next", cancelled, automatic=True)
             return 0.0
         weather = any(k == "weather" for k, _ in self.content.layers)
-        if (video or weather) and self.clock() >= self.poll_at:
+        remote = any(
+            layer.media and isinstance(layer.media[0][0], str)
+            for layer in self.current.layers
+        )
+        if (video or weather or remote) and self.clock() >= self.poll_at:
             content = self.presenter.snapshot(
                 cancelled=cancelled,
                 timeout_seconds=None if self.paused else self.remaining,
             )
             self.account_time()
-            self.poll_at = self.clock() + (VIDEO_POLL_SECONDS if video else 1)
+            self.poll_at = self.clock() + (VIDEO_POLL_SECONDS if video or remote else 1)
             if content is not None:
                 self.accept_content(content)
                 if self.static and any(
@@ -474,7 +478,7 @@ class PlaybackState:
             return 0.0
         self.report()
         wait = None if self.paused else self.remaining
-        if video or weather:
+        if video or weather or remote:
             poll = max(0.0, self.poll_at - self.clock())
             wait = poll if wait is None else min(wait, poll)
         return wait

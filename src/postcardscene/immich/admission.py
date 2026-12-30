@@ -1,0 +1,201 @@
+"""Ordered Scene admission and the lifetime of pinned upstream stills."""
+
+import multiprocessing
+from time import monotonic
+
+from postcardscene.mounted_source import _cleanup_worker
+
+from .delivery import Grant, Movie, PhotoRoute, prepare
+from .schedule import Schedule
+
+
+def pin(owner, widget, identity):
+    if not owner or not owner.lock.acquire(timeout=0.05):
+        return None
+    try:
+        item = owner.widgets.get(widget)
+        if not item or owner.epoch() is None or item.instance != identity[0]:
+            return None
+        entry = owner.entries.get(item.instance)
+        if not isinstance(entry, Schedule):
+            return None
+        value = entry.membership.current.get(item)
+        if (
+            not value
+            or value.expires <= monotonic()
+            or not value.index.resolve(identity[1])
+        ):
+            return None
+        return Grant(entry.saved, item, identity[1], value.generation, value.expires)
+    finally:
+        owner.lock.release()
+
+
+class Transfer:
+    def __init__(self, grant, end, verify=False):
+        self.grant = grant
+        self.end = end
+        ctx = multiprocessing.get_context("spawn")
+        self.pipe, peer = ctx.Pipe()
+        with peer:
+            self.process = ctx.Process(target=prepare, args=(peer, grant, end, verify))
+            self.process.start()
+
+    def result(self, deadline):
+        try:
+            while monotonic() < self.end:
+                if self.pipe.poll(deadline.check()):
+                    result = self.pipe.recv()
+                    if monotonic() < self.end:
+                        return result
+                    break
+        except (EOFError, OSError):
+            pass
+        return None
+
+    def close(self):
+        self.pipe.close()
+        _cleanup_worker(self.process)
+
+
+class Admission:
+    def __init__(self, owner, deadline):
+        self.owner = owner
+        self.deadline = deadline
+        self.start = monotonic()
+        self.pending = []
+        self.pins = {}
+        self.remaining = 24000000
+
+    def close(self):
+        while self.pending:
+            self.pending.pop().close()
+
+    def launch(self, grant, end):
+        job = Transfer(grant, end)
+        self.pending.append(job)
+        return job
+
+    def apply(self, target):
+        for i, layer in enumerate(target.layers):
+            choice = target.remote.get(i)
+            if not choice:
+                self.local(layer, target)
+                continue
+            grants = [
+                pin(self.owner, choice.widget_id, identity) for identity in choice.media
+            ]
+            if not all(grants):
+                layer["enabled"] = False
+                continue
+            if choice.kind == "video":
+                self.video(i, layer, grants[0], target)
+            elif choice.kind == "photo_strip":
+                for grant in grants:
+                    self.photos(i, layer, [grant], target)
+            else:
+                self.photos(i, layer, grants, target)
+            if i in self.pins:
+                layer["remote"] = True
+
+    def local(self, layer, target):
+        assets = layer["assets"]
+        total = sum(a["width"] * a["height"] for a in assets)
+        if layer["kind"] == "portrait_image_pair" and total > self.remaining:
+            for a in assets:
+                target.assets.pop(a["path"])
+            assets.clear()
+        for a in list(assets):
+            cost = a["width"] * a["height"]
+            if cost <= self.remaining:
+                self.remaining -= cost
+            else:
+                assets.remove(a)
+                target.assets.pop(a["path"])
+
+    def video(self, i, layer, grant, target):
+        job = self.launch(grant, self.deadline.end - 2)
+        result = job.result(self.deadline)
+        if not result:
+            layer["enabled"] = False
+            return
+        asset, video = result
+        target.video = Movie(grant, asset, video, min(grant.expires, self.start + 60))
+        self.pins[i] = [(grant, asset)]
+
+    def photos(self, i, layer, grants, target):
+        end = self.start + 3
+        if (
+            monotonic() >= end
+            or len(grants)
+            + sum(len(v) for v in self.pins.values() if v[0][1].kind == "IMAGE")
+            > 2
+        ):
+            return
+        jobs = [self.launch(g, end) for g in grants]
+        results = [job.result(self.deadline) for job in jobs]
+        if not all(results):
+            return
+        if len(results) == 2 and any(w >= h for _, w, h, _, _ in results):
+            return
+        cost = sum(w * h for _, w, h, _, _ in results)
+        if cost > self.remaining:
+            return
+        self.remaining -= cost
+        for job, (asset, w, h, mime, length) in zip(jobs, results, strict=True):
+            path = f"remote/{len(target.assets)}"
+            target.assets[path] = (
+                PhotoRoute(job.grant.identity, mime, length, w, h),
+                job.pipe,
+            )
+            layer["assets"].append(dict(path=path, width=w, height=h))
+            self.pins.setdefault(i, []).append((job.grant, asset))
+
+    def valid(self, grant):
+        if not self.owner.lock.acquire(timeout=0.05):
+            return False
+        try:
+            entry = self.owner.entries.get(grant.item.instance)
+            if (
+                not isinstance(entry, Schedule)
+                or entry.saved != grant.saved
+                or self.owner.epoch() is None
+            ):
+                return False
+            value = entry.membership.current.get(grant.item)
+            return (
+                value
+                and value.expires > monotonic()
+                and value.generation == grant.generation
+            )
+        finally:
+            self.owner.lock.release()
+
+    def recheck(self, deadline):
+        from postcardscene.runtime.presentation import Outcome, PresentationError
+
+        self.leases = {}
+        for i, group in self.pins.items():
+            for grant, asset in group:
+                if not self.valid(grant):
+                    raise PresentationError(Outcome.UNAVAILABLE)
+                job = Transfer(grant, deadline.end, True)
+                try:
+                    if job.result(deadline) != asset or not self.valid(grant):
+                        raise PresentationError(Outcome.UNAVAILABLE)
+                finally:
+                    job.close()
+            self.leases[i] = min(
+                self.start + 60, *(grant.expires for grant, _ in group)
+            )
+
+    def update(self, browser, url, cancelled):
+        if not self.pins:
+            return
+        now = monotonic()
+        packets = {}
+        for i, group in self.pins.items():
+            if not all(self.valid(g) for g, _ in group):
+                self.leases[i] = 0
+            packets[i] = max(0, self.leases[i] - now)
+        browser.weather(url, {"leases": packets}, now, cancelled=cancelled)

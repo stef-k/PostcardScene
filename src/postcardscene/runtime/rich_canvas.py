@@ -1,5 +1,6 @@
 """Prepare and publish one ordered graph on the trusted Chromium surface."""
 
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from time import monotonic, sleep
 
@@ -56,6 +57,7 @@ class Target:
     volume: int | None = None
     remaining: int = 24000000
     bindings: dict = field(default_factory=dict)
+    remote: dict = field(default_factory=dict)
 
     def stills(self, session, choice, layer):
         selected = [
@@ -103,7 +105,11 @@ class Target:
         if not choice or not widget.enabled or choice.kind != widget.kind:
             return
         try:
-            if widget.kind == "weather":
+            if "immich" in widget.configuration:
+                self.remote[len(self.layers) - 1] = choice
+                if widget.kind == "video" and widget.configuration.get("audio_enabled"):
+                    self.volume = widget.configuration.get("volume", 50)
+            elif widget.kind == "weather":
                 key = spec["widget"]["source"]
                 layer["configuration"] = widget.configuration
                 self.bindings[len(self.layers) - 1] = (
@@ -200,7 +206,12 @@ class RichCanvas(CanvasVideo):
 
     def show_scene(self, step, read, policy, paused, cancelled, attempt):
         deadline = Deadline(10, cancelled)
+        from postcardscene.immich.admission import Admission
+
         config, target = read()
+        expected = (config, deepcopy(target) if target.remote else target)
+        admission = Admission(self.connections, deadline)
+        self.remote = admission
         self._end = None
         self._paused = paused
         self._audio_armed = self._audio_verified = False
@@ -208,6 +219,8 @@ class RichCanvas(CanvasVideo):
             with self._surfaces.operation(
                 _CANVAS, retire_delivery=self._close
             ) as browser:
+                if target.remote:
+                    admission.apply(target)
                 self._delivery = RichDelivery()
                 fade = (
                     target.fade
@@ -223,6 +236,7 @@ class RichCanvas(CanvasVideo):
                 )
                 status = self._settle(browser, deadline)
                 self._delivery.finish_stills()
+                admission.close()
                 self.weather = VisibleWeather(self.connections, target.bindings)
                 if target.bindings:
                     self.weather.update(browser, self.url, cancelled)
@@ -248,7 +262,7 @@ class RichCanvas(CanvasVideo):
                     attempt,
                     key,
                     read,
-                    (config, target),
+                    expected,
                     actual,
                     status,
                 )
@@ -273,6 +287,9 @@ class RichCanvas(CanvasVideo):
             raise
         except (ChromiumError, CapabilityError) as error:
             raise _mapped(error) from None
+
+        finally:
+            admission.close()
 
     def _settle(self, browser, deadline):
         while True:
@@ -302,6 +319,10 @@ class RichCanvas(CanvasVideo):
         limit = attempt.limit(key) if attempt else None
         clock = attempt.clock if attempt else monotonic
         end = clock() + _remaining(deadline)
+
+        if self.remote.pins:
+            self.remote.recheck(deadline)
+            self.remote.update(browser, self.url, deadline.cancelled)
 
         def authorize(reveal):
             self.weather.update(browser, self.url, deadline.cancelled, force=True)
@@ -344,6 +365,7 @@ class RichCanvas(CanvasVideo):
         try:
             with self._surfaces.operation(_CANVAS) as browser:
                 self.weather.update(browser, self.url, cancelled)
+                self.remote.update(browser, self.url, cancelled)
                 action = "pause" if command == VideoCommand.PAUSE else "status"
                 state = browser.scene_state(self.url, action, cancelled=cancelled)
                 self.layers = tuple(observations(self._layers, state))

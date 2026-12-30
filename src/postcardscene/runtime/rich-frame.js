@@ -56,7 +56,24 @@ const readers = layers.map(
       if (settled) layout(true);
     }),
 );
+function revoke(layer) {
+  layer.enabled = false;
+  layer.cells = [];
+  if (layer === movie) detach();
+  if (settled) layout(true);
+}
 window.postcardWeather = (packets, base) => {
+  if (packets.leases) {
+    for (const [i, seconds] of Object.entries(packets.leases)) {
+      const layer = layers[i];
+      if (!layer.remote || !layer.enabled) continue;
+      clearTimeout(layer.timer);
+      const left = base + seconds * 1000 - performance.now();
+      if (left <= 0) revoke(layer);
+      else layer.timer = setTimeout(() => revoke(layer), left);
+    }
+    return true;
+  }
   for (const [index, packet] of Object.entries(packets))
     readers[index](packet, base);
   return true;

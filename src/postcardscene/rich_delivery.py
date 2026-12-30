@@ -16,6 +16,7 @@ from PIL import Image
 
 from postcardscene.filesystem_source import SourceUnavailable, open_image_item
 from postcardscene.graphics.chromium._publication import GATE
+from postcardscene.immich.delivery import Movie, PhotoRoute
 from postcardscene.mounted_source import _check_open_mount, _cleanup_worker
 from postcardscene.video_delivery import _MIME, VideoDelivery, VideoError, VideoFailure
 from postcardscene.video_file import _open_selected
@@ -80,8 +81,20 @@ class Request(VideoRequest):
         else:
             self._headers(404)
 
+    def do_HEAD(self):
+        if (
+            self._valid_request()
+            and self.path == self.server.page_path + "media"
+            and isinstance(self.server.video, Movie)
+        ):
+            self.server.video.serve(self)
+        else:
+            self._headers(404)
+
     def _video(self):
         server = self.server
+        if isinstance(server.video, Movie):
+            return server.video.serve(self)
         if server.descriptor is None:
             selected, source = server.video
             with _open_selected(
@@ -97,8 +110,12 @@ class Request(VideoRequest):
     def _still(self, image, channel):
         with channel:
             channel.send_bytes(b"read")
-            mime = mimetypes.types_map.get(
-                Path(image.relative_path).suffix.lower(), "application/octet-stream"
+            mime = (
+                image.mime
+                if isinstance(image, PhotoRoute)
+                else mimetypes.types_map.get(
+                    Path(image.relative_path).suffix.lower(), "application/octet-stream"
+                )
             )
             remaining = image.size_bytes
             while remaining and monotonic() < self.server.end:
@@ -196,6 +213,9 @@ class RichDelivery(VideoDelivery):
         routes = {}
         readers = []
         for path, (image, source) in assets.items():
+            if isinstance(image, PhotoRoute):
+                routes[path] = (image, source)
+                continue
             channel, peer = ctx.Pipe()
             routes[path] = (image, stack.enter_context(channel))
             readers.append((stack.enter_context(peer), image, source))
