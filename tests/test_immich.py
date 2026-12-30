@@ -127,6 +127,7 @@ def test_connection_save_sleep_and_offline_removal(sources_ui, monkeypatch):
 
     from postcardscene.connections import ipc, records
     from postcardscene.runtime.connections import Connections
+    from postcardscene.runtime.schedule import ScheduleWorker
 
     app, client, db, _, _ = sources_ui
     base = "http://127.0.0.1:8080"
@@ -147,7 +148,10 @@ def test_connection_save_sleep_and_offline_removal(sources_ui, monkeypatch):
     )
     key = os.urandom(32)
     monkeypatch.setattr(records.files, "key", lambda: key)
-    runtime = Connections(db, threading.Event())
+    stop = threading.Event()
+    schedule = ScheduleWorker(db, None, stop)
+    schedule._publish(state="ready", desired_active=True, applied_active=True)
+    runtime = Connections(db, stop, schedule)
     runtime.grants = {}
     monkeypatch.setattr(
         ipc, "call", lambda op, token=b"", **fields: runtime.command(op, fields, token)
@@ -172,9 +176,12 @@ def test_connection_save_sleep_and_offline_removal(sources_ui, monkeypatch):
         return handle
 
     first = verify()
-    runtime.stop_event.set()
+    schedule._publish(desired_active=False)
+    stopped = post("poll", handle=first)
+    assert stopped["error"] == "sleep"
+    assert "Asleep · retry after wake" in stopped["message"]
+    schedule._publish(desired_active=True)
     assert post("poll", handle=first)["error"] == "expired"
-    runtime.stop_event.clear()
     with db.transaction() as session:
         assert not session.scalar(select(records.Binding))
     handle = verify()

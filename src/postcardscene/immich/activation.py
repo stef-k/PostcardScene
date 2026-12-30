@@ -47,9 +47,12 @@ class Review:
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def alive(self):
+        return self.accepts(self.runtime.epoch())
+
+    def accepts(self, epoch):
         return (
             self.runtime.review is self
-            and self.runtime.epoch() == self.epoch
+            and epoch == self.epoch
             and time.monotonic() < min(self.end, self.expires)
         )
 

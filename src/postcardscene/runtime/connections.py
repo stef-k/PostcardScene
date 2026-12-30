@@ -104,6 +104,9 @@ class Connections(PrivateListener):
             return current(db, fields["instance"], fields["revision"])[2]
 
     def command(self, op, fields, token):
+        if op in ("poll", "chunk") and self.schedule and self.epoch() is None:
+            self.cancel_test()
+            raise Fault("sleep")
         if op == "chunk":
             from postcardscene.immich.samples import chunk
 
@@ -533,7 +536,8 @@ class Connections(PrivateListener):
         result = job.result
         if key:
             entry = self.entries.get(key)
-            if key.startswith("@") and self.review and self.review.alive():
+            # collect already holds schedule admission and checked the job epoch.
+            if key.startswith("@") and self.review and self.review.accepts(job.epoch):
                 entry = self.review.entries.get(key[1:])
             if entry and entry.saved == job.saved:
                 entry.complete(result, *job.receipt)

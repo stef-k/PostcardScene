@@ -29,7 +29,7 @@ MESSAGES = {
     "capacity": "All 32 connection slots are used. Remove an unused connection first.",
     "busy": "Another test is in progress. Try again shortly.",
     "pending": "Unverified. Waiting for the runtime.",
-    "sleep": "Refresh paused. Try again when the frame is awake.",
+    "sleep": "Asleep · retry after wake.",
     "offline": "Runtime unavailable. Check frame status and try again.",
     "disabled": "Disabled. Enable refresh to see saved results.",
     "queued": "Retry requested for saved settings.",

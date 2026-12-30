@@ -10,7 +10,9 @@ for published builds.
 
 - Connect directly to Immich 4.0.1 with a read-only key. Choose albums,
   individual assets, folders or named directories for photo and video
-  layers. Review the saved show before putting it on the frame.
+  layers. Review the saved show before putting it on the frame. If the
+  frame sleeps during verification, retry after wake. Re-enter any new
+  key and confirm the show again.
 
 - Choose a place and show Weather beside photos or under the moving
   screensaver clock. Widgets and the saver share one forecast. Choose

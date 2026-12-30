@@ -181,3 +181,44 @@ def test_completion_waiting_for_local_controls_rechecks_stop(catalog):
     assert not controls.is_alive() and not collector.is_alive()
     assert stop.is_set() and not owner.jobs
     assert draft["result"] is None and owner.test is None
+
+
+def test_show_completion_with_schedule_and_sleep(catalog):
+    from types import SimpleNamespace
+
+    from postcardscene.immich.activation import Review
+    from postcardscene.immich.schedule import Schedule
+    from postcardscene.immich.selection import Selection
+    from postcardscene.runtime.schedule import ScheduleWorker
+
+    db, stop = catalog[0], threading.Event()
+    schedule = ScheduleWorker(db, None, stop)
+    schedule._publish(state="ready", desired_active=True, applied_active=True)
+    owner = Connections(db, stop, schedule)
+    fields = dict(owner="editor", login="session", show="1", digest="draft")
+    review = owner.review = Review(owner, fields)
+    item = Selection(
+        "a" * 64, "IMAGE", "album", album="00000000-0000-0000-0000-000000000001"
+    )
+    entry = review.entries[item.instance] = Schedule(None, [item], owner.pages, 0)
+    owner.jobs["@" + item.instance] = SimpleNamespace(
+        thread=threading.Thread(),
+        failed=False,
+        receipt=None,
+        saved=None,
+        epoch=review.epoch,
+        cancel=threading.Event(),
+        result=dict(reason="auth"),
+    )
+    collector = threading.Thread(target=owner.collect, daemon=True)
+    collector.start()
+    collector.join(1)
+    assert not collector.is_alive()
+    assert entry.timers[item].reason == "auth"
+    schedule._publish(desired_active=False)
+    fields.update(action="confirm", handle=review.handle)
+    with pytest.raises(records.Fault, match="sleep"):
+        owner.command("show", fields, b"")
+    schedule._publish(desired_active=True)
+    with pytest.raises(records.Fault, match="expired"):
+        owner.command("show", fields, b"")
