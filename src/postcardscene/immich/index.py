@@ -127,6 +127,12 @@ class Index(Store):
             return str(UUID(bytes=row[0][-16:])), row[1], row[2]
         return None
 
+    def discard(self, asset_id):
+        removed = self.db.execute(
+            "delete from members where k=?", (self.key(asset_id),)
+        ).rowcount
+        self.count -= removed
+
     def resolve(self, asset_id):
         row = self.db.execute(
             "select w,h from members where k=?", (self.key(asset_id),)

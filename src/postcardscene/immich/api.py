@@ -141,7 +141,7 @@ class Client:
     def _read(self, path, payload=None):
         with self._response(path, payload) as response:
             status = response.status_code
-            if status == 400 and path == "search/metadata":
+            if status in (400, 404) and path == "search/metadata":
                 raise Denied("query")
             if status == 404:
                 raise Denied("missing")
@@ -162,7 +162,7 @@ class Client:
             album = selection.album
         rows, cursor = page(self._read("search/metadata", search(album, asset_id)))
         if cursor is not None or len(rows) != 1 or rows[0].id != asset_id:
-            raise Denied("missing")
+            raise Denied("membership")
         asset = Asset.read(self._read("assets/" + identity(asset_id)))
         if asset != rows[0] or not selection.matches(asset, account, album):
             raise Denied("changed")

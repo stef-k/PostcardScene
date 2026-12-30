@@ -159,38 +159,47 @@ class Schedule:
 
     def failures(self, walk, now, utc):
         for item, reason in walk.failed.items():
-            self.timers[item].complete(dict(reason=reason), now, utc)
+            if not walk.denied:
+                self.timers[item].complete(dict(reason=reason), now, utc)
         walk.failed.clear()
 
     def deny(self, item, album, reason, now, utc):
-        if reason in SOURCE_FAILURES:
-            self.complete(dict(reason=reason), now, utc)
-            return
-        affected = {item}
-        if album:
-            affected.update(
-                s
-                for s in self.items
-                if s.album == album or any(a == album for _, a in s.picks)
-            )
-        for selection in affected:
-            prior = self.membership.current.pop(selection, None)
-            if prior:
-                prior.index.close()
+        for selection, timer in self.timers.items():
+            if selection != item and not (
+                album
+                and (
+                    selection.album == album
+                    or any(a == album for _, a in selection.picks)
+                )
+            ):
+                continue
+            prior = self.membership.current.get(selection)
             pending = self.membership.pending.get(selection)
-            if pending:
-                pending.abort(reason)
-                self.failures(pending, now, utc)
-            if selection in self.timers:
-                timer = self.timers[selection]
-                timer.complete(dict(reason=reason), now, utc)
-                if reason in ("changed", "missing"):
-                    timer.due = now + 60
+            if album and selection.picks:
+                if prior:
+                    for asset_id, scope in selection.picks:
+                        if scope == album:
+                            prior.index.discard(asset_id)
+                if (
+                    pending
+                    and pending.deny_album(album, now)
+                    and pending is self.current
+                ):
+                    self.current = None
+                    if pending.staging:
+                        self.queue.append((now, pending))
+            else:
+                if prior:
+                    self.membership.current.pop(selection).index.close()
+                if pending:
+                    pending.abort(reason)
+                    self.failures(pending, now, utc)
+            timer.complete(dict(reason=reason), now, utc)
         self.queue = deque((t, w) for t, w in self.queue if w.staging)
         if self.current and not self.current.staging:
             self.current = None
 
-    def complete(self, result, now, utc):
+    def complete(self, result, now, utc, peers=()):
         reason = result["reason"]
         walk, self.current = self.current, None
         if reason in SOURCE_FAILURES:
@@ -203,18 +212,20 @@ class Schedule:
         before = tuple(walk.staging)
         if reason != "ok":
             self.embargo = max(self.embargo, now + result.get("delay", 0))
-            walk.abort(reason)
             if reason in ("query", "missing"):
                 album = walk.picks[walk.position][1] if walk.picks else walk.album
                 for item in before:
-                    self.deny(item, album, reason, now, utc)
+                    for entry in (self, *peers):
+                        entry.deny(item, album, reason, now, utc)
+            else:
+                walk.abort(reason)
         elif "assets" in result:
-            walk.accept(result, now)
+            walk.accept(result, now, [entry.membership for entry in peers])
         if walk.staging:
             self.queue.append((now, walk))
         else:
             for item in before:
-                if item not in walk.failed:
+                if reason == "ok" and not walk.denied and item not in walk.failed:
                     self.timers[item].complete(dict(reason="ok", iid=None), now, utc)
         self.failures(walk, now, utc)
 

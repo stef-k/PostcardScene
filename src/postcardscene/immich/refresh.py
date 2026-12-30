@@ -1,9 +1,13 @@
 """Stage one authorized cursor traversal for multiple selections in graph order."""
 
 from dataclasses import dataclass
+from itertools import count
 
 from .api import page, search
 from .index import Capacity, Cursors, Index
+
+# Rebuilding a schedule after Sleep must never revive an old grant.
+generations = count(1)
 
 
 @dataclass
@@ -13,13 +17,36 @@ class Published:
     completed: float
     expires: float
 
+    @property
+    def proof(self):
+        # A published index can only shrink until atomic replacement.
+        return self.generation, self.index.count
+
 
 class Membership:
     def __init__(self, pages):
         self.pages = pages
         self.current = {}
         self.pending = {}
-        self.generation = 0
+
+    def withdraw(self, asset_id, album=...):
+        """Remove one asset globally or only in the queried membership scope."""
+        for item in self.current.keys() | self.pending.keys():
+            if item.picks:
+                picks = dict(item.picks)
+                if asset_id not in picks:
+                    continue
+                scope = picks[asset_id]
+            else:
+                scope = item.album
+            if album is not ... and scope != album:
+                continue
+            if value := self.current.get(item):
+                value.index.discard(asset_id)
+            if walk := self.pending.get(item):
+                walk.staging[item].discard(asset_id)
+                if walk.withdrawn is not None:
+                    walk.withdrawn.add(asset_id)
 
     def expire(self, now):
         for key, value in list(self.current.items()):
@@ -58,6 +85,8 @@ class Traversal:
         self.cursors = None
         self.failed = {}
         self.staging = {}
+        self.withdrawn = None
+        self.denied = False
         self.album = items[0].album
         self.picks = items[0].picks
         self.position = 0
@@ -80,17 +109,39 @@ class Traversal:
             self.cursors.close()
             self.cursors = None
 
+    def deny_album(self, album, now):
+        """Keep independent exact picks in order without retrying the denied album."""
+        self.denied = True
+        item, index = next(iter(self.staging.items()))
+        for asset_id, scope in item.picks:
+            if scope == album:
+                index.discard(asset_id)
+        remaining = self.picks[self.position :]
+        self.picks = tuple(pair for pair in remaining if pair[1] != album)
+        self.position = 0
+        if remaining[0][1] != album:
+            return False
+        self.cursor = None
+        if self.cursors:
+            self.cursors.close()
+            self.cursors = None
+        if not self.picks:
+            self.publish(now)
+        return True
+
     def request(self, now):
         if not self.staging:
             raise ValueError("Inactive traversal")
         if now >= self.deadline or self.requests >= 10000:
             self.abort("incomplete")
             raise ValueError("Incomplete traversal")
+        # Only a response already in flight can predate a withdrawal.
+        self.withdrawn = set()
         self.requests += 1
         asset, album = self.picks[self.position] if self.picks else (None, self.album)
         return search(album, asset, self.cursor, library=self.library)
 
-    def accept(self, data, now):
+    def accept(self, data, now, peers=()):
         if not self.staging:
             return
         if now >= self.deadline:
@@ -102,7 +153,8 @@ class Traversal:
                 if self.cursors is None:
                     self.cursors = Cursors(self.owner.pages)
                 self.cursors.remember(cursor)
-            self.stage(assets)
+            self.stage(assets, peers)
+            self.withdrawn = None
         except Capacity:
             self.abort("capacity")
             return
@@ -113,23 +165,38 @@ class Traversal:
         if not self.staging:
             self.abort("capacity")
         elif cursor is None:
-            if self.cursors:
-                self.cursors.close()
-                self.cursors = None
-            self.position += 1
-            if self.position >= len(self.picks):
-                self.publish(now)
+            self.advance(now, peers)
 
-    def stage(self, assets):
+    def advance(self, now, peers):
+        if self.cursors:
+            self.cursors.close()
+            self.cursors = None
+        if self.picks:
+            asset_id, album = self.picks[self.position]
+            index = next(iter(self.staging.values()))
+            if not index.resolve(asset_id):
+                for membership in (self.owner, *peers):
+                    membership.withdraw(asset_id, album)
+        self.position += 1
+        if self.position >= len(self.picks):
+            self.publish(now)
+
+    def stage(self, assets, peers):
         expected, album = (
             self.picks[self.position] if self.picks else (None, self.album)
         )
         if expected and any(a.id != expected for a in assets):
             raise ValueError("Wrong asset")
+        for asset in assets:
+            if not asset.visible:
+                for membership in (self.owner, *peers):
+                    membership.withdraw(asset.id)
         for item, index in list(self.staging.items()):
             try:
                 for asset in assets:
-                    if item.matches(asset, self.account, album):
+                    if asset.id not in (self.withdrawn or ()) and item.matches(
+                        asset, self.account, album
+                    ):
                         index.add(asset)
             except Capacity:
                 self.staging.pop(item).close()
@@ -139,9 +206,8 @@ class Traversal:
     def publish(self, now):
         for item, index in self.staging.items():
             old = self.owner.current.get(item)
-            self.owner.generation += 1
             self.owner.current[item] = Published(
-                index, self.owner.generation, now, now + 3 * self.interval
+                index, next(generations), now, now + 3 * self.interval
             )
             self.owner.pending.pop(item)
             if old:

@@ -32,7 +32,13 @@ def pin(owner, widget, identity):
 
 
 def withdraw(owner, grant, reason):
-    if not owner or reason not in (*SOURCE_FAILURES, "query", "missing", "changed"):
+    if not owner or reason not in (
+        *SOURCE_FAILURES,
+        "query",
+        "membership",
+        "missing",
+        "changed",
+    ):
         return
     album = dict(grant.item.picks).get(grant.asset_id, grant.item.album)
     with owner.lock:
@@ -40,13 +46,34 @@ def withdraw(owner, grant, reason):
             if reason in SOURCE_FAILURES:
                 owner.finish(key, entry, dict(reason=reason), monotonic(), time())
                 return
-            entry.deny(
-                grant.item,
-                album if reason == "query" else None,
-                reason,
-                monotonic(),
-                time(),
-            )
+            if reason == "query":
+                entry.deny(grant.item, album, reason, monotonic(), time())
+                if not entry.current and key in owner.jobs:
+                    owner.jobs[key].cancel.set()
+            else:
+                entry.membership.withdraw(
+                    grant.asset_id, album if reason == "membership" else ...
+                )
+
+
+def authorized(owner, grant, *, include_review=False):
+    if not owner.lock.acquire(timeout=0.05):
+        return False
+    try:
+        if owner.epoch() is None:
+            return False
+        for key, entry in owner.schedules(grant.item.instance, grant.saved):
+            if key.startswith("@") and not include_review:
+                continue
+            value = entry.membership.current.get(grant.item)
+            if value and value.generation == grant.generation:
+                return (
+                    value.expires > monotonic()
+                    and value.index.resolve(grant.asset_id) is not None
+                )
+        return False
+    finally:
+        owner.lock.release()
 
 
 class Transfer:
@@ -64,14 +91,17 @@ class Transfer:
     def result(self, deadline, owner=None):
         try:
             while monotonic() < self.end:
-                if self.pipe.poll(deadline.check()):
-                    result = self.pipe.recv()
-                    if monotonic() < self.end:
-                        if isinstance(result, str):
-                            withdraw(owner, self.grant, result)
-                            return None
-                        return result
+                if not self.pipe.poll(deadline.check()):
+                    if owner and not authorized(owner, self.grant, include_review=True):
+                        break
+                    continue
+                result = self.pipe.recv()
+                if monotonic() >= self.end:
                     break
+                if isinstance(result, str):
+                    withdraw(owner, self.grant, result)
+                    break
+                return result
         except (EOFError, OSError):
             pass
         return None
@@ -197,24 +227,7 @@ class Admission:
             self.pins.setdefault(i, []).append((job.grant, asset))
 
     def valid(self, grant):
-        if not self.owner.lock.acquire(timeout=0.05):
-            return False
-        try:
-            entry = self.owner.entries.get(grant.item.instance)
-            if (
-                not isinstance(entry, Schedule)
-                or entry.saved != grant.saved
-                or self.owner.epoch() is None
-            ):
-                return False
-            value = entry.membership.current.get(grant.item)
-            return (
-                value
-                and value.expires > monotonic()
-                and value.generation == grant.generation
-            )
-        finally:
-            self.owner.lock.release()
+        return authorized(self.owner, grant)
 
     def recheck(self, deadline):
         # Leave time for Chromium to remove failed placements and publish survivors.

@@ -45,6 +45,7 @@ def test_show_auth_revokes_active_grant_and_cancels_refresh():
         entry.saved, [item], owner.pages, monotonic()
     )
     job = owner.jobs[item.instance] = SimpleNamespace(saved=entry.saved, cancel=Event())
+    unrelated = owner.jobs["other"] = SimpleNamespace(cancel=Event())
     owner.publish(
         "@" + item.instance,
         SimpleNamespace(
@@ -56,6 +57,13 @@ def test_show_auth_revokes_active_grant_and_cancels_refresh():
     )
     assert not admission.Admission(owner, None).valid(grant)
     assert job.cancel.is_set() and entry.timers[item].reason == "auth"
+    assert not unrelated.cancel.is_set()
+    # A fresh schedule may authorize the same identity, never the prior grant.
+    recovered, new_entry = active(item)
+    plan = admission.Admission(recovered, None)
+    assert plan.valid(admission.pin(recovered, 0, grant.identity))
+    assert not plan.valid(grant)
+    new_entry.discard()
 
 
 def test_empty_exact_pick_withdraws_before_next_response():
@@ -76,17 +84,44 @@ def test_empty_exact_pick_withdraws_before_next_response():
     entry.discard()
 
 
-@pytest.mark.parametrize("reason", ["query", "missing"])
+def test_denied_album_does_not_cancel_an_independent_pending_pick():
+    item = selection(
+        "individual",
+        picks=[
+            dict(asset=row()["id"], album=ALBUM),
+            dict(asset=row(n=6)["id"], album=OTHER),
+        ],
+    )
+    owner, entry = active(item)
+    now = monotonic()
+    entry.turn(now)
+    entry.complete(dict(reason="ok"), now, 0)
+    entry.turn(now)
+    entry.complete(dict(reason="query"), now, 0)
+    assert entry.choose(item, now).identity[1] == row(n=6)["id"]
+    assert entry.turn(now)["continuation"]["filter"]["albumIds"]["any"] == [OTHER]
+    entry.complete(
+        dict(reason="ok", assets=dict(items=[row(n=6)], nextCursor=None)), now, 0
+    )
+    assert entry.choose(item, now).identity[1] == row(n=6)["id"]
+    assert entry.due == float("inf")
+    entry.discard()
+
+
+@pytest.mark.parametrize("reason", ["query", "membership", "missing"])
 def test_album_denial_vs_asset_disappearance(reason):
     a, b = [selection("album", album=k) for k in (ALBUM, OTHER)]
     owner, entry = active(a, b)
     identity = (a.instance, row()["id"])
     grant, other = [admission.pin(owner, i, identity) for i in range(2)]
+    (walk,) = entry.membership.start([b], OWNER, 300, monotonic())
+    walk.request(monotonic())
     admission.withdraw(owner, grant, reason)
     plan = admission.Admission(owner, None)
     assert not plan.valid(grant)
-    assert bool(plan.valid(other)) == (reason == "query")
-    assert bool(entry.choose(b, monotonic())) == (reason == "query")
+    assert bool(plan.valid(other)) == (reason != "missing")
+    walk.accept(dict(assets=dict(items=[row()], nextCursor=None)), monotonic())
+    assert bool(entry.choose(b, monotonic())) == (reason != "missing")
     entry.discard()
 
 

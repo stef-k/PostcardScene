@@ -117,7 +117,8 @@ class Review:
                 if timer.reason != "ok" or not value or not value.index.count:
                     raise Fault("unavailable")
                 self.end = min(self.end, value.expires)
-                self.pins[item] = value.generation
+                if self.pins.setdefault(item, value.proof) != value.proof:
+                    raise Fault("conflict")
                 timer.due = float("inf")
         return ready
 
@@ -224,11 +225,11 @@ class Review:
                 for key, (widget, expected) in self.local.items():
                     if local_choices(db, key, widget) != expected:
                         raise Fault("conflict")
-                for item, generation in self.pins.items():
+                for item, proof in self.pins.items():
                     entry = self.entries[item.instance]
                     entry.saved.authorize(runtime.grants)
                     value = entry.membership.current.get(item)
-                    if not value or value.generation != generation:
+                    if not value or value.proof != proof:
                         raise Fault("conflict")
                 if (
                     time.monotonic() >= min(self.end, self.expires)

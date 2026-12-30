@@ -556,7 +556,15 @@ class Connections(PrivateListener):
                     self.review.state = "unavailable"
                     self.review.pins.clear()
             return
-        entry.complete(result, now, utc)
+        peers = {
+            name: other
+            for name, other in self.schedules(instance, entry.saved)
+            if other is not entry
+        }
+        entry.complete(result, now, utc, peers.values())
+        for name, other in peers.items():
+            if other.current is None and name in self.jobs:
+                self.jobs[name].cancel.set()
 
     def publish(self, key, job):
         result = job.result
