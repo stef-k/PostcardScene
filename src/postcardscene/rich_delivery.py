@@ -16,7 +16,7 @@ from PIL import Image
 
 from postcardscene.filesystem_source import SourceUnavailable, open_image_item
 from postcardscene.graphics.chromium._publication import GATE
-from postcardscene.immich.delivery import Movie, PhotoRoute
+from postcardscene.immich.delivery import Movie, PhotoRoute, Seeks
 from postcardscene.mounted_source import _check_open_mount, _cleanup_worker
 from postcardscene.video_delivery import _MIME, VideoDelivery, VideoError, VideoFailure
 from postcardscene.video_file import _open_selected
@@ -69,8 +69,11 @@ class Request(VideoRequest):
             self._headers(200, len(server.page), "text/html; charset=utf-8")
             self.wfile.write(server.page)
         elif self.path == server.page_path + "media" and server.video:
-            with server.video_lock:
-                self._video()
+            if isinstance(server.video, Movie):
+                server.video.serve(self)
+            else:
+                with server.video_lock:
+                    self._video()
         elif self.path in server.assets and monotonic() < server.end:
             with server.stills:
                 asset = server.assets.pop(self.path, None)
@@ -93,8 +96,6 @@ class Request(VideoRequest):
 
     def _video(self):
         server = self.server
-        if isinstance(server.video, Movie):
-            return server.video.serve(self)
         if server.descriptor is None:
             selected, source = server.video
             with _open_selected(
@@ -196,6 +197,7 @@ def serve(channel, token, policy, layers, assets, video, fade, end):
         server.assets = {server.page_path + key: value for key, value in assets.items()}
         server.stills = BoundedSemaphore(2)
         server.video_lock = Lock()
+        server.seeks = Seeks()
         server.video = video
         server.descriptor = None
         server.end = end

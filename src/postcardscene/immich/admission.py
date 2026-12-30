@@ -220,7 +220,10 @@ class Admission:
             elif now >= self.next_check[i]:
                 self.renew(i, group, now)
             if group[0][1].kind == "VIDEO" and self.movie:
-                self.movie.value = self.leases[i]
+                if not self.movie.value:
+                    self.cancel(i)
+                else:
+                    self.movie.value = self.leases[i]
             packets[i] = max(0, self.leases[i] - now)
         browser.weather(url, {"leases": packets}, now, cancelled=cancelled)
 

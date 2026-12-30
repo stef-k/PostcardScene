@@ -100,6 +100,7 @@ class Client:
         self.target = origin(config["origin"])
         self.approved = approved
         self.deadline = deadline
+        self.connected = None
         self.headers = {
             "Accept-Encoding": "identity",
             "Connection": "close",
@@ -124,7 +125,7 @@ class Client:
         if timeout <= 0:
             raise TimeoutError
         with (
-            closing(Pinned(address)) as adapter,
+            closing(Pinned(address, self.connected)) as adapter,
             adapter.send(request, stream=True, verify=CA, timeout=timeout) as response,
         ):
             status = response.status_code

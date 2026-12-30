@@ -1,7 +1,10 @@
 """One private Scene route per validated placement. No provider details reach HTML."""
 
 import logging
+import socket
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from threading import Lock
 from time import monotonic
 
 from postcardscene.connections import files
@@ -23,11 +26,49 @@ class Grant:
     def identity(self):
         return self.item.instance, self.asset_id
 
-    def open(self, end):
+    def open(self, end, connected=None):
         self.saved.authorize(files.available())
         client = Client(self.saved.config, self.saved.approved, min(end, self.expires))
+        client.connected = connected
         account, _ = client.verify(self.saved.secret(), self.saved.config)
         return client, client.member(self.item, self.asset_id, account)
+
+
+class Seeks:
+    """Only the newest valid range may start or continue a body."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.current = None
+        self.upstream = None
+
+    @contextmanager
+    def claim(self, request):
+        with self.lock:
+            if self.current:
+                for sock in (self.current.connection, self.upstream):
+                    if sock is not None:
+                        with suppress(OSError):
+                            sock.shutdown(socket.SHUT_RDWR)
+            self.current = request
+            self.upstream = None
+
+        def register(sock):
+            with self.lock:
+                if request is not self.current:
+                    sock.close()
+                    raise ConnectionAbortedError
+                self.upstream = sock
+
+        try:
+            with request.server.video_lock:
+                if request is not self.current:
+                    raise ConnectionAbortedError
+                yield register
+        finally:
+            with self.lock:
+                if self.current is request:
+                    self.current = self.upstream = None
 
 
 @dataclass(repr=False)
@@ -64,7 +105,20 @@ class Movie:
                 **extra,
             )
             return
-        client, asset = self.grant.open(min(self.expires, monotonic() + 10))
+        with request.server.seeks.claim(request) as register:
+            request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+            request.connection.settimeout(3)
+            try:
+                self.transfer(request, register, start, end, extra)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception:
+                if request.server.seeks.current is request:
+                    self.lease.value = 0
+                raise
+
+    def transfer(self, request, register, start, end, extra):
+        client, asset = self.grant.open(min(self.expires, monotonic() + 10), register)
         if asset != self.asset:
             raise Denied("changed")
         stream = self.video.stream(client, asset, start, end)
@@ -73,7 +127,7 @@ class Movie:
             if monotonic() >= client.deadline:
                 raise TimeoutError
             request._headers(
-                206 if ranges else 200,
+                206 if extra else 200,
                 end - start + 1,
                 self.video.mime,
                 Accept_Ranges="bytes",

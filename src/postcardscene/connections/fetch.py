@@ -21,10 +21,15 @@ CA = "/etc/ssl/certs/ca-certificates.crt"
 
 
 class Pinned(requests.adapters.HTTPAdapter):
-    def __init__(self, address):
+    def __init__(self, address, connected=None):
         super().__init__()
 
         class Connection(urllib3.connection.HTTPSConnection):
+            def connect(self):
+                super().connect()
+                if connected:
+                    connected(self.sock)
+
             def _new_conn(self):
                 family = socket.AF_INET if address.version == 4 else socket.AF_INET6
                 sock = socket.socket(family, socket.SOCK_STREAM)
