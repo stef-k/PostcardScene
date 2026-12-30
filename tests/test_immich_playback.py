@@ -1,5 +1,6 @@
 """Immich authority and mixed Scene publication at runtime boundaries."""
 
+import multiprocessing
 from contextlib import nullcontext
 from threading import Event
 from time import monotonic
@@ -345,13 +346,15 @@ class RangeGrant(admission.Grant):
         from postcardscene.immich.api import Client, Denied
 
         if getattr(self.saved, "outage", False):
+            if hasattr(self.saved, "resume"):
+                assert self.saved.resume.wait(4)
             raise Denied("server")
         client = Client.__new__(Client)
         client.deadline = end
         mode = getattr(self.saved, "mode", "detail")
 
         def response(path, extra):
-            if mode == "playback" or path.startswith("assets/"):
+            if mode == "playback" or path == f"assets/{self.asset_id}":
                 return nullcontext(SimpleNamespace(status_code=404))
             data = self.saved.movie.read_bytes()
             start, last = map(int, extra["Range"][6:].split("-"))
@@ -386,10 +389,16 @@ class RangeGrant(admission.Grant):
 
 def overlap_renewal(plan, url, request_range, mode):
     # The delivery child already has its own copy of the saved connection.
-    plan.movie.grant.saved.outage = True
+    saved = plan.movie.grant.saved
+    saved.outage = True
+    if mode == "before":
+        saved.resume = multiprocessing.get_context("spawn").Event()
     plan.next_check[0] = 0
     plan.update(Mock(), url, lambda: False)
     job = plan.renewals[0][2]
+    if mode == "before":
+        request_range()
+        saved.resume.set()
     assert job.pipe.poll(3)
     close = job.close
 
@@ -399,13 +408,34 @@ def overlap_renewal(plan, url, request_range, mode):
         finally:
             close()
 
-    if mode == "before":
-        request_range()
-    elif mode != "outage":
+    if mode in ("update", "retire"):
         job.close = during_close
     if mode != "retire":
         plan.update(Mock(), url, lambda: False)
     plan.retire()
+
+
+def test_range_failure_published_during_route_shutdown():
+    item = Selection("a" * 64, "VIDEO", "album", album=ALBUM)
+    owner, entry = active(item)
+    grant = admission.pin(owner, 0, (item.instance, row()["id"]))
+    canvas = rich_canvas.RichCanvas(None)
+    plan = canvas.remote = admission.Admission(owner, None)
+    plan.movie = SimpleNamespace(
+        grant=grant, lease=SimpleNamespace(value=1), reason=None
+    )
+
+    def shutdown():
+        # Simulate the last store by a handler that already checked its lease.
+        assert not plan.movie.lease.value
+        plan.movie.reason = "missing"
+
+    canvas._delivery = SimpleNamespace(close=shutdown)
+    try:
+        canvas._close()
+        assert not plan.valid(grant)
+    finally:
+        entry.discard()
 
 
 @pytest.mark.parametrize(
@@ -481,6 +511,7 @@ def test_range_loss_withdraws_replay(monkeypatch, mode):
         assert not plan.movie.lease.value
         if mode == "sleep":
             owner.schedule.connection_epoch = 1
+            plan.retire()
         valid = list(map(plan.valid, grants))
         replay = [bool(candidate(owner, i, exact=identity)) for i in range(2)]
         expected = [mode == "outage", mode in ("album", "outage")]

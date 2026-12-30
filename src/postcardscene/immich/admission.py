@@ -129,6 +129,7 @@ class Admission:
         self.pending = []
         self.renewals = {}
         self.movie = None
+        self.movie_observed = False
         self.probe = None
         self.pins = {}
         self.remaining = 24000000
@@ -275,7 +276,10 @@ class Admission:
                 )
 
     def check_movie(self):
-        if self.movie and self.movie.lease.value and self.movie.reason:
+        # Delivery writes one terminal outcome. Renewal may already have
+        # stopped playback, and a stale observation must never be retried.
+        if self.movie and not self.movie_observed and self.movie.reason:
+            self.movie_observed = True
             self.movie.lease.value = 0
             withdraw(self.owner, self.movie.grant, self.movie.reason)
 
@@ -305,10 +309,11 @@ class Admission:
             elif now >= self.next_check[i]:
                 self.renew(i, group, now)
             if group[0][1].kind == "VIDEO" and self.movie:
+                if self.movie.lease.value:
+                    self.movie.lease.value = self.leases[i]
+                self.check_movie()
                 if not self.movie.lease.value:
                     self.cancel(i)
-                else:
-                    self.movie.lease.value = self.leases[i]
             packets[i] = max(0, self.leases[i] - now)
         browser.weather(url, {"leases": packets}, now, cancelled=cancelled)
 
@@ -319,11 +324,13 @@ class Admission:
         self.leases[i] = 0
 
     def retire(self):
-        self.check_movie()
-        for i in list(self.renewals):
-            self.cancel(i)
-        if self.movie:
-            self.movie.lease.value = 0
+        try:
+            for i in list(self.renewals):
+                self.cancel(i)
+        finally:
+            if self.movie:
+                self.movie.lease.value = 0
+                self.check_movie()
 
     def renew(self, i, group, now):
         if i not in self.renewals:

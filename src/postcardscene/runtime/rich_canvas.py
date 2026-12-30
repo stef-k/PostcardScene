@@ -203,9 +203,17 @@ class RichCanvas(CanvasVideo):
     remote = None
 
     def _close(self):
-        if self.remote:
-            self.remote.retire()
-        super()._close()
+        try:
+            if self.remote:
+                self.remote.retire()
+        finally:
+            try:
+                super()._close()
+            finally:
+                # A range handler may have checked its lease just before
+                # retirement. Reap the only writer before the final read.
+                if self.remote:
+                    self.remote.check_movie()
 
     def show_scene(self, step, read, policy, paused, cancelled, attempt):
         deadline = Deadline(10, cancelled)
@@ -215,7 +223,7 @@ class RichCanvas(CanvasVideo):
         expected = (config, deepcopy(target))
         admission = Admission(self.connections, deadline)
         if self.remote:
-            self.remote.retire()
+            self._close()
         self.remote = admission
         self._end = None
         self._paused = paused
