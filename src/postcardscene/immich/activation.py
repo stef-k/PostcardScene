@@ -151,7 +151,7 @@ class Review:
             raise Fault("capacity")
 
     def check_scene(self, scene, widgets):
-        deadline = Deadline(8, lambda: not self.alive())
+        deadline = Deadline(8, lambda: self.state != "checking" or not self.alive())
         admission = Admission(self.runtime, deadline)
         try:
             videos = []
@@ -159,7 +159,9 @@ class Review:
                 if key in self.local:
                     self.reserve_local(admission, key, kind)
                     continue
-                grants = list(self.samples(widgets[key], kind))
+                with self.runtime.lock:
+                    deadline.check()
+                    grants = list(self.samples(widgets[key], kind))
                 if not grants:
                     raise Fault("missing")
                 self.end = min(self.end, time.monotonic() + 60)
@@ -170,7 +172,7 @@ class Review:
                 accepted = [admission.receive(group) for group in groups]
                 if not any(accepted):
                     raise Fault("unavailable")
-            if not all(job.result(deadline) for job in videos):
+            if not all(job.result(deadline, self.runtime) for job in videos):
                 raise Fault("unavailable")
         finally:
             admission.close()
@@ -188,7 +190,7 @@ class Review:
             for scene in scenes:
                 self.check_scene(scene, widgets)
             with self.runtime.lock:
-                if self.alive() and self.complete():
+                if self.state == "checking" and self.alive() and self.complete():
                     self.state = "ready"
         except Fault as error:
             self.state = str(error)

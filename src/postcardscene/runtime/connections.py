@@ -27,7 +27,7 @@ from postcardscene.connections.rounds import Budget, WeatherEntry
 from postcardscene.domain import Source
 from postcardscene.immich import activation
 from postcardscene.immich.index import Pages
-from postcardscene.immich.schedule import Schedule, graph
+from postcardscene.immich.schedule import SOURCE_FAILURES, Schedule, graph
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
@@ -339,6 +339,8 @@ class Connections(PrivateListener):
                         next_scan = now + 1
                         self.scan(now)
                     if self.epoch() is None:
+                        for job in self.jobs.values():
+                            job.cancel.set()
                         for key, entry in list(self.entries.items()):
                             if isinstance(entry, Schedule):
                                 entry.discard()
@@ -481,7 +483,7 @@ class Connections(PrivateListener):
             else:
                 token = saved.secret()
         except Fault as error:
-            entry.complete(dict(reason=str(error)), now, time.time())
+            self.finish(key, entry, dict(reason=str(error)), now, time.time())
             return
         except DB_ERRORS:
             return
@@ -532,6 +534,30 @@ class Connections(PrivateListener):
             self.pages.free += getattr(job, "reserved", 0)
             del self.jobs[key]
 
+    def schedules(self, instance, saved):
+        entries = [(instance, self.entries.get(instance))]
+        if self.review:
+            entries.append(("@" + instance, self.review.entries.get(instance)))
+        for key, entry in entries:
+            if isinstance(entry, Schedule) and entry.saved == saved:
+                yield key, entry
+
+    def finish(self, key, entry, result, now, utc):
+        if not isinstance(entry, Schedule):
+            entry.complete(result, now, utc)
+            return
+        instance = key.removeprefix("@")
+        if result["reason"] in SOURCE_FAILURES:
+            for name, affected in self.schedules(instance, entry.saved):
+                affected.complete(result, now, utc)
+                if job := self.jobs.get(name):
+                    job.cancel.set()
+                if name.startswith("@"):
+                    self.review.state = "unavailable"
+                    self.review.pins.clear()
+            return
+        entry.complete(result, now, utc)
+
     def publish(self, key, job):
         result = job.result
         if key:
@@ -540,7 +566,7 @@ class Connections(PrivateListener):
             if key.startswith("@") and self.review and self.review.accepts(job.epoch):
                 entry = self.review.entries.get(key[1:])
             if entry and entry.saved == job.saved:
-                entry.complete(result, *job.receipt)
+                self.finish(key, entry, result, *job.receipt)
         elif self.test:
             now = time.monotonic()
             reason = result["reason"]

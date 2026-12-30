@@ -36,8 +36,10 @@ def withdraw(owner, grant, reason):
         return
     album = dict(grant.item.picks).get(grant.asset_id, grant.item.album)
     with owner.lock:
-        entry = owner.entries.get(grant.item.instance)
-        if isinstance(entry, Schedule) and entry.saved == grant.saved:
+        for key, entry in owner.schedules(grant.item.instance, grant.saved):
+            if reason in SOURCE_FAILURES:
+                owner.finish(key, entry, dict(reason=reason), monotonic(), time())
+                return
             entry.deny(
                 grant.item,
                 album if reason == "query" else None,
