@@ -413,7 +413,7 @@ Preview it before it reaches the frame. If a service goes offline, keep
 useful content visible and show the administrator what needs attention.
 
 The [V1 tracker](https://github.com/stef-k/PostcardScene/issues/309) owns
-progress and dependencies. The eight core units, [isolated web regions](https://github.com/stef-k/PostcardScene/issues/318) and [configurable utility screensaver](https://github.com/stef-k/PostcardScene/issues/329) share [one milestone](https://github.com/stef-k/PostcardScene/milestone/2).
+progress and dependencies. The eight core units, [isolated web regions](https://github.com/stef-k/PostcardScene/issues/318), [configurable utility screensaver](https://github.com/stef-k/PostcardScene/issues/329) and [three-state operating schedule](https://github.com/stef-k/PostcardScene/issues/331) share [one milestone](https://github.com/stef-k/PostcardScene/milestone/2).
 Their numbers describe the preferred implementation order within V1.
 
 ### Implementation order
@@ -482,6 +482,22 @@ or expired optional data gracefully. New provider types and Calendar do not
 become requirements of this unit. Define and approve the detailed design
 contract before implementation.
 
+### Three-state operating schedule
+
+[#331](https://github.com/stef-k/PostcardScene/issues/331) extends the existing
+weekly schedule and temporary overrides to select Presentation, Screensaver
+or Sleep. Presentation plays normally; Screensaver keeps the panel on with the
+silent moving utility display configured through #329; Sleep retains existing
+panel-off intent and silent suppression. Coordinate with #329 and complete
+before integrated V1 acceptance.
+
+Reuse the existing scheduler, timezone evaluation, runtime coordinator,
+utility renderer and sole panel-power authority. Preserve the effective
+behavior of existing schedules and overrides on upgrade. Define deterministic
+overlaps, gaps, boundaries, overrides, setup/Return and transitions in the
+approved design contract. Preserve Pause, recovery, readiness and audio safety;
+do not cycle panel power merely to switch between Presentation and Screensaver.
+
 ### V1 completion criteria
 
 Upgrade from V0 without losing existing shows or drafts. Create, preview,
@@ -490,6 +506,8 @@ photo strip + main content. Deliver independently movable and resizable isolated
 trusted Widgets in split and layered Scenes under [#318](https://github.com/stef-k/PostcardScene/issues/318).
 Until its separate compositor review passes and the capability ships,
 #310 keeps fullscreen web separate and rejects mixed web, preserving [web isolation](architecture/rendering.md#web-content-isolation).
+Verify all three scheduled operating states and backward-compatible schedule
+migration under #331, including the configurable utility saver under #329.
 Keep local content, scheduling, silent Sleep and recovery working when remote
 data is slow, missing or stale. Complete the application-wide design changes
 and verify the resulting journeys on the appliance and remotely.
