@@ -26,6 +26,7 @@ from postcardscene.connections.records import (
 from postcardscene.connections.rounds import Budget, WeatherEntry
 from postcardscene.domain import Source
 from postcardscene.immich import activation
+from postcardscene.immich.admission import observe
 from postcardscene.immich.index import Pages
 from postcardscene.immich.schedule import SOURCE_FAILURES, Schedule, graph
 from postcardscene.persistence import DatabaseError
@@ -578,6 +579,13 @@ class Connections(PrivateListener):
         elif self.test:
             now = time.monotonic()
             reason = result["reason"]
+            if "sample" in self.test or "discovery" in self.test:
+                state = self.test.get("discovery")
+                album = state.query["album"] if state else None
+                asset, album = result.pop("exact", (None, album))
+                observe(self, job.saved, reason, asset, album)
+                for key in result.pop("withdrawn", ()):
+                    observe(self, job.saved, "missing", key)
             if (
                 "sample" in self.test
                 or "discovery" in self.test

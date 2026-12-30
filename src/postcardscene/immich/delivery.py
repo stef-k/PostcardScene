@@ -1,9 +1,10 @@
 """One private Scene route per validated placement. No provider details reach HTML."""
 
 import logging
+import multiprocessing
 import socket
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import Lock
 from time import monotonic
 
@@ -16,6 +17,22 @@ from postcardscene.video_frame_server import _byte_range
 
 from .api import Client, Denied
 from .media import photo, probe
+from .schedule import SOURCE_FAILURES
+
+# One terminal observation per route. Only the server writes this byte.
+FAILURES = (None, "delivery", "missing", "changed", "query", "membership", *SOURCE_FAILURES)
+
+
+def failure(error):
+    if isinstance(error, Denied):
+        return error.result["reason"]
+    if isinstance(error, Fault):
+        return str(error)
+    if isinstance(error, Refused):
+        return "destination"
+    if isinstance(error, SSLError):
+        return "tls"
+    return "delivery"
 
 
 @dataclass(frozen=True, repr=False)
@@ -81,10 +98,15 @@ class Movie:
     asset: object
     video: object
     lease: object
+    outcome: object = field(default_factory=lambda: multiprocessing.RawValue("B", 0))
+
+    @property
+    def reason(self):
+        return FAILURES[self.outcome.value]
 
     @property
     def expires(self):
-        return min(self.grant.expires, self.lease.value)
+        return 0 if self.reason else min(self.grant.expires, self.lease.value)
 
     def serve(self, request):
         size = self.video.total
@@ -116,9 +138,11 @@ class Movie:
                 self.transfer(request, register, start, end, extra)
             except (BrokenPipeError, ConnectionResetError):
                 return
-            except Exception:
-                if request.server.seeks.current is request:
-                    self.lease.value = 0
+            except Exception as error:
+                with request.server.seeks.lock:
+                    if request.server.seeks.current is request and monotonic() < self.expires:
+                        reason = failure(error)
+                        self.outcome.value = FAILURES.index(reason) if reason in FAILURES else 1
                 raise
 
     def transfer(self, request, register, start, end, extra):
@@ -165,7 +189,7 @@ def prepare(channel, grant, end, verify_only, capacity=32 << 20):
                 client.member(grant.item, grant.asset_id, grant.saved.config["account"])
                 != asset
             ):
-                return
+                raise Denied("changed")
             channel.send(
                 (asset, image.width, image.height, image.mime, len(image.data))
             )
@@ -173,14 +197,8 @@ def prepare(channel, grant, end, verify_only, capacity=32 << 20):
                 view = memoryview(image.data)
                 for pos in range(0, len(view), 65536):
                     channel.send_bytes(view[pos : pos + 65536])
-        except Denied as error:
-            channel.send(error.result["reason"])
-        except Fault as error:
-            channel.send(str(error))
-        except Refused:
-            channel.send("destination")
-        except SSLError:
-            channel.send("tls")
+        except (Denied, Fault, Refused, SSLError) as error:
+            channel.send(failure(error))
         except Exception:
             # Fail only this route, without carrying arbitrary provider diagnostics.
             return

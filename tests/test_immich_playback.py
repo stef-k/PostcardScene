@@ -317,7 +317,7 @@ def test_range_loss_withdraws_replay(monkeypatch):
                 server.url + "media", headers={"Range": "bytes=0-1"}, timeout=2
             )
         plan.update(Mock(), server.url, lambda: False)
-        assert not plan.movie.value
+        assert not plan.movie.lease.value
         assert not any(map(plan.valid, grants))
         assert not any(candidate(owner, i, exact=identity) for i in range(2))
     finally:

@@ -143,8 +143,10 @@ class Client:
             status = response.status_code
             if status in (400, 404) and path == "search/metadata":
                 raise Denied("query")
+            if status == 404 and path.startswith("albums/"):
+                raise Denied("query")
             if status == 404:
-                raise Denied("missing")
+                raise Denied("missing" if path.startswith("assets/") else "server")
             if status != 200:
                 raise Denied("redirect" if 300 <= status < 400 else "server")
             if not re.fullmatch(
@@ -160,6 +162,7 @@ class Client:
             album = dict(selection.picks)[asset_id]
         else:
             album = selection.album
+        self.exact = (asset_id, album)
         rows, cursor = page(self._read("search/metadata", search(album, asset_id)))
         if cursor is not None or len(rows) != 1 or rows[0].id != asset_id:
             raise Denied("membership")
@@ -231,6 +234,8 @@ def check(config, approved, token, deadline):
             result["more"] = cursor is not None
         return result
     except Denied as error:
+        if exact := getattr(client, "exact", None):
+            error.result["exact"] = exact
         return error.result
     except (TypeError, KeyError, AttributeError, OverflowError):
         return dict(reason="invalid")

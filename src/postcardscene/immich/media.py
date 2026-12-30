@@ -100,6 +100,8 @@ class Video:
 
     @classmethod
     def inspect(cls, response, start, end):
+        if response.status_code == 404:
+            raise Denied("missing")
         h = response.headers
         match = re.fullmatch(
             r"bytes (\d{1,19})-(\d{1,19})/(\d{1,19})",

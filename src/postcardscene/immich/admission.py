@@ -32,46 +32,45 @@ def pin(owner, widget, identity):
 
 
 def withdraw(owner, grant, reason):
-    if not owner or reason not in (
-        *SOURCE_FAILURES,
-        "query",
-        "membership",
-        "missing",
-        "changed",
-    ):
+    if not owner:
         return
     album = dict(grant.item.picks).get(grant.asset_id, grant.item.album)
     with owner.lock:
-        for key, entry in owner.schedules(grant.item.instance, grant.saved):
-            if reason in SOURCE_FAILURES:
-                owner.finish(key, entry, dict(reason=reason), monotonic(), time())
-                return
-            if reason == "query":
-                entry.deny(grant.item, album, reason, monotonic(), time())
-                if not entry.current and key in owner.jobs:
-                    owner.jobs[key].cancel.set()
-            else:
-                entry.membership.withdraw(
-                    grant.asset_id, album if reason == "membership" else ...
-                )
+        if current(owner, grant, True):
+            observe(owner, grant.saved, reason, grant.asset_id, album, grant.item)
+
+
+def observe(owner, saved, reason, asset_id=None, album=None, item=None):
+    """Apply a current worker observation under the runtime connection lock."""
+    for key, entry in owner.schedules(saved.instance, saved):
+        if reason in SOURCE_FAILURES:
+            owner.finish(key, entry, dict(reason=reason), monotonic(), time())
+            return
+        if reason == "query":
+            entry.deny(item, album, reason, monotonic(), time())
+            if not entry.current and key in owner.jobs:
+                owner.jobs[key].cancel.set()
+        elif asset_id and reason in ("membership", "missing", "changed"):
+            entry.membership.withdraw(asset_id, album if reason == "membership" else ...)
+
+
+def current(owner, grant, include_review):
+    if owner.epoch() is None:
+        return False
+    for key, entry in owner.schedules(grant.item.instance, grant.saved):
+        if key.startswith("@") and not include_review:
+            continue
+        value = entry.membership.current.get(grant.item)
+        if value and value.generation == grant.generation:
+            return value.expires > monotonic() and value.index.resolve(grant.asset_id) is not None
+    return False
 
 
 def authorized(owner, grant, *, include_review=False):
     if not owner.lock.acquire(timeout=0.05):
         return False
     try:
-        if owner.epoch() is None:
-            return False
-        for key, entry in owner.schedules(grant.item.instance, grant.saved):
-            if key.startswith("@") and not include_review:
-                continue
-            value = entry.membership.current.get(grant.item)
-            if value and value.generation == grant.generation:
-                return (
-                    value.expires > monotonic()
-                    and value.index.resolve(grant.asset_id) is not None
-                )
-        return False
+        return current(owner, grant, include_review)
     finally:
         owner.lock.release()
 
@@ -96,6 +95,7 @@ class Transfer:
                         break
                     continue
                 result = self.pipe.recv()
+                deadline.check()
                 if monotonic() >= self.end:
                     break
                 if isinstance(result, str):
@@ -183,10 +183,10 @@ class Admission:
             layer["enabled"] = False
             return
         asset, video = result
-        self.movie = multiprocessing.get_context("spawn").RawValue(
+        lease = multiprocessing.get_context("spawn").RawValue(
             "d", min(grant.expires, self.start + 60)
         )
-        target.video = Movie(grant, asset, video, self.movie)
+        self.movie = target.video = Movie(grant, asset, video, lease)
         self.pins[i] = [(grant, asset)]
 
     def receive(self, grants):
@@ -232,6 +232,7 @@ class Admission:
     def recheck(self, deadline):
         # Leave time for Chromium to remove failed placements and publish survivors.
         end = deadline.end - 2
+        self.check_movie()
         self.leases = {}
         self.next_check = {i: self.start + 30 for i in self.pins}
         for i, group in self.pins.items():
@@ -251,18 +252,25 @@ class Admission:
                     self.start + 60, *(grant.expires for grant, _ in group)
                 )
 
+    def check_movie(self):
+        if self.movie and self.movie.lease.value and self.movie.reason:
+            self.movie.lease.value = 0
+            withdraw(self.owner, self.movie.grant, self.movie.reason)
+
     def can_reveal(self):
         """Fence local withdrawal between the remote check and Chromium reveal."""
+        self.check_movie()
         return all(
-            self.leases[i] > monotonic() and self.valid(grant)
+            (asset.kind != "VIDEO" or self.movie.expires > monotonic()) and self.leases[i] > monotonic() and self.valid(grant)
             for i, group in self.pins.items()
             if self.leases[i]
-            for grant, _ in group
+            for grant, asset in group
         )
 
     def update(self, browser, url, cancelled):
         if not self.pins:
             return
+        self.check_movie()
         now = monotonic()
         packets = {}
         for i, group in self.pins.items():
@@ -273,10 +281,10 @@ class Admission:
             elif now >= self.next_check[i]:
                 self.renew(i, group, now)
             if group[0][1].kind == "VIDEO" and self.movie:
-                if not self.movie.value:
+                if not self.movie.lease.value:
                     self.cancel(i)
                 else:
-                    self.movie.value = self.leases[i]
+                    self.movie.lease.value = self.leases[i]
             packets[i] = max(0, self.leases[i] - now)
         browser.weather(url, {"leases": packets}, now, cancelled=cancelled)
 
@@ -287,10 +295,11 @@ class Admission:
         self.leases[i] = 0
 
     def retire(self):
+        self.check_movie()
         for i in list(self.renewals):
             self.cancel(i)
         if self.movie:
-            self.movie.value = 0
+            self.movie.lease.value = 0
 
     def renew(self, i, group, now):
         if i not in self.renewals:
