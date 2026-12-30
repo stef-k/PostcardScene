@@ -142,16 +142,31 @@ def show_command(book, identity):
                     for layer, entry in zip(scene["layers"], plan, strict=True)
                 ]
                 rich_review.probe(scene, local, monotonic() + 5, client=client)
-    response = ipc.call(
-        "show",
-        owner=authority(),
-        login=current_user.id,
-        action=action,
-        show=str(identity),
-        handle=request.form.get("handle", ""),
-        digest=digest,
-    )
+    visit = request.environ.get("postcardscene.visit")
+    if visit:
+        visit.check()
+        if action == "confirm":
+            visit.report(b"show")
+    try:
+        response = ipc.call(
+            "show",
+            owner=authority(),
+            login=current_user.id,
+            action=action,
+            show=str(identity),
+            handle=request.form.get("handle", ""),
+            digest=digest,
+        )
+    except Fault as error:
+        if visit and action == "confirm":
+            if str(error) in ("offline", "storage"):
+                visit.peer.close()
+            else:
+                visit.report(b"rollback")
+        raise
     if response.get("state") == "saved":
+        if visit:
+            visit.report(b"committed")
         response["location"] = url_for("presentations.index")
     return response
 

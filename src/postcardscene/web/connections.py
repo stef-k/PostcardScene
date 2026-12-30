@@ -244,6 +244,9 @@ def execute(op):
     if raw.get("nonce"):
         owner = weather.scope(form_owner, identity)
     if op in ("poll", "cancel"):
+        visit = request.environ.get("postcardscene.visit")
+        if visit:
+            visit.check()
         reply = ipc.call(op, owner=owner, handle=raw["handle"])
         if "part" in reply:
             return immich.assemble(reply, owner)
@@ -333,7 +336,9 @@ def command():
     try:
         result = execute(request.form.get("op"))
         if "reason" in result:
-            result["message"] = MESSAGES[result["reason"]]
+            result["message"] = MESSAGES.get(result["reason"], MESSAGES["invalid"])
+            if result["reason"] == "query" and request.form.get("op") == "poll":
+                result["message"] = "Check album access or change the selection."
             if result.get("wait"):
                 result["message"] += f" Wait {result['wait']} seconds."
         return result

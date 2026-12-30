@@ -63,3 +63,8 @@ confirm.onclick = async () => {
     reset(error.message + " Check the selected show before retrying.");
   }
 };
+
+window.addEventListener("pagehide", () => {
+  generation++;
+  if (handle && !cancel.hidden) send("cancel").catch(() => {});
+});
