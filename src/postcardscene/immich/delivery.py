@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from threading import Lock
 from time import monotonic
 
+from requests.exceptions import SSLError
+
 from postcardscene.connections import files
+from postcardscene.connections.destination import Refused
+from postcardscene.connections.records import Fault
 from postcardscene.video_frame_server import _byte_range
 
 from .api import Client, Denied
@@ -171,6 +175,12 @@ def prepare(channel, grant, end, verify_only, capacity=32 << 20):
                     channel.send_bytes(view[pos : pos + 65536])
         except Denied as error:
             channel.send(error.result["reason"])
+        except Fault as error:
+            channel.send(str(error))
+        except Refused:
+            channel.send("destination")
+        except SSLError:
+            channel.send("tls")
         except Exception:
             # Fail only this route, without carrying arbitrary provider diagnostics.
             return

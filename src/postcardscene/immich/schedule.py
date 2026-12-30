@@ -182,7 +182,10 @@ class Schedule:
                 pending.abort(reason)
                 self.failures(pending, now, utc)
             if selection in self.timers:
-                self.timers[selection].complete(dict(reason=reason), now, utc)
+                timer = self.timers[selection]
+                timer.complete(dict(reason=reason), now, utc)
+                if reason in ("changed", "missing"):
+                    timer.due = now + 60
         self.queue = deque((t, w) for t, w in self.queue if w.staging)
         if self.current and not self.current.staging:
             self.current = None
