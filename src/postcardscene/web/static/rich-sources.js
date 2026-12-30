@@ -1,0 +1,74 @@
+import { chooseImmich } from "./immich-picker.js";
+import { ask } from "./rich-save.js";
+const $ = (id) => document.getElementById(id);
+export function sourceControls(
+  widget,
+  change,
+  save,
+  blockChange,
+  state,
+  weather,
+  index,
+  pos,
+) {
+  $("source").onchange = async () => {
+    if (blockChange($("source"), widget().source || "")) return;
+    if (
+      (widget().picks || widget().configuration.immich) &&
+      !(await ask(
+        "Change Source and clear the current media selection?",
+        "Change Source",
+      ))
+    ) {
+      $("source").value = widget().source;
+      return;
+    }
+    widget().source = $("source").value || null;
+    delete widget().configuration.immich;
+    if (state.sources.some((s) => s.immich && s.key === widget().source))
+      widget().configuration.immich = null;
+    if (widget().kind === "weather") weather.clear();
+    widget().picks = null;
+    change();
+  };
+  $("whole").onclick = async () => {
+    if (
+      !widget().picks ||
+      (await ask("Replace picks with the whole folder?", "Use whole folder"))
+    ) {
+      widget().picks = null;
+      change();
+    }
+  };
+  $("browseImmich").onclick = async () => {
+    if (!(await save.flush())) return;
+    chooseImmich(widget(), (selection) => {
+      widget().configuration.immich = selection;
+      change();
+    });
+  };
+  if ($("addImmich")) $("addImmich").onclick = addSource;
+  $("newSource").onclick = addSource;
+  async function addSource(e) {
+    const immich = e.currentTarget === $("addImmich");
+    e.preventDefault();
+    if (!(await save.flush())) return;
+    const path = immich
+      ? $("addImmich").pathname
+      : widget().kind === "weather"
+        ? $("newSource").dataset.weather
+        : widget().kind === "web_view"
+          ? $("newSource").dataset.web
+          : $("newSource").pathname;
+    save.go(
+      path +
+        "?" +
+        new URLSearchParams({
+          draft: location.pathname.split("/").pop(),
+          scene: index(),
+          layer: pos(),
+          revision: state.revision,
+        }),
+    );
+  }
+}

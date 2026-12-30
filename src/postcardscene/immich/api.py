@@ -181,6 +181,10 @@ def check(config, approved, token, deadline):
     client = Client(config, approved, deadline)
     try:
         account, excess = client.verify(token, config)
+        if "discovery" in config:
+            from .discovery import discover
+
+            return discover(client, config["discovery"], account)
         result = dict(reason="ok", account=account, excess=excess)
         if config["browse"]:
             try:

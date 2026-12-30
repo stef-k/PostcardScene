@@ -4,7 +4,7 @@
 {% set tasks = ([('saved','Saved connection')] if saved else []) + [('service','Service'),('access','Access'),('refresh','Refresh'),('actions','Test and save')] %}
 {% block configuration %}
 {% set configured = saved and saved.envelope[0] %}
-{% set back=url_for('sources.index',_anchor='connection-' ~ saved.instance if saved else 'connections') %}
+{% set back=back_to_draft or url_for('sources.index',_anchor='connection-' ~ saved.instance if saved else 'connections') %}
 {% if saved %}
 <section class="card mb-4" id="saved"><div class="card-body">
 <h2 class="h4">{{ saved.name }} · {{ 'Enabled' if saved.enabled else 'Disabled' }}</h2>
@@ -25,7 +25,7 @@
 <p role="status" id="retry-result" class="mt-2 mb-0"></p>
 </div></section>
 {% endif %}
-<form id="connection" method="post" autocomplete="off" action="{{ url_for('connections.command') }}" data-grants='{{ grants|tojson }}' data-name="{{ saved.name if saved else '' }}">
+<form id="connection" data-return="{{ back_to_draft }}" method="post" autocomplete="off" action="{{ url_for('connections.command') }}" data-grants='{{ grants|tojson }}' data-name="{{ saved.name if saved else '' }}">
 {{ form.hidden_tag() }}
 <input type="hidden" name="instance" value="{{ saved.instance if saved else '' }}">
 <input type="hidden" name="revision" value="{{ saved.revision if saved else '' }}">

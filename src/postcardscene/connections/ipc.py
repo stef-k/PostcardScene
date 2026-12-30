@@ -13,6 +13,15 @@ from .response import unique
 PATH = Path("/run/postcardscene/connections.sock")
 LIMIT = 16384
 FIELDS = {
+    "browse": {
+        "instance",
+        "revision",
+        "owner",
+        "view",
+        "album",
+        "direction",
+        "session",
+    },
     "poll": {"handle", "owner"},
     "cancel": {"handle", "owner"},
     "status": {"instance", "revision"},

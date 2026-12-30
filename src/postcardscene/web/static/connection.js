@@ -11,7 +11,9 @@ const required = !review.hidden;
 const weather = fields.nonce && weatherForm(form, run);
 const wasPrivate = fields.network?.value === "private";
 const immich = fields.provider?.value === "immich";
-const targetFields = immich ? ["origin", "network"] : ["origin", "project", "network", "auth"];
+const targetFields = immich
+  ? ["origin", "network"]
+  : ["origin", "project", "network", "auth"];
 const target = () => targetFields.map((name) => fields[name].value).join("\n");
 const original = weather ? "" : target();
 let dirty = false,
@@ -56,7 +58,9 @@ if (!weather)
   byId("replace")?.addEventListener("click", () => {
     replacing = true;
     if (!immich) fields.auth.value = "token";
-    (immich ? fields.token : fields.auth).dispatchEvent(new Event("input", { bubbles: true }));
+    (immich ? fields.token : fields.auth).dispatchEvent(
+      new Event("input", { bubbles: true }),
+    );
     update();
     fields.token.focus();
   });
@@ -193,12 +197,22 @@ async function run(op) {
   if (op === "save" && result.location) {
     dirty = false;
     fields.token.value = "";
-    location.assign(result.location);
+    const target = new URL(
+      form.dataset.return || result.location,
+      location.origin,
+    );
+    if (form.dataset.return && result.binding)
+      target.searchParams.set("immich", result.binding);
+    location.assign(target);
     return;
   }
-  if (result.error === "sleep" || result.error === "expired") fields.token.value = "";
+  if (result.error === "sleep" || result.error === "expired")
+    fields.token.value = "";
   if (weather) weather(result);
-  report(result, op === "save" ? "Save · " : op === "search" ? "Search · " : "Test only · ");
+  report(
+    result,
+    op === "save" ? "Save · " : op === "search" ? "Search · " : "Test only · ",
+  );
 }
 async function commit(op) {
   if (saving) return;
@@ -271,13 +285,19 @@ if (fields.instance.value) {
       "Remove",
       () => commit("remove"),
     );
-  if (byId("withdraw")) byId("withdraw").onclick = () =>
-    confirmAction("Disable this Source and delete its stored key? Saved selections remain. Revoke the key separately in Immich.", "Remove key", () => commit("withdraw"));
-  if (byId("retry")) byId("retry").onclick = async () => {
-    byId("retry").disabled = true;
-    byId("retry-result").textContent = (await send("retry")).message;
-    byId("retry").disabled = false;
-  };
+  if (byId("withdraw"))
+    byId("withdraw").onclick = () =>
+      confirmAction(
+        "Disable this Source and delete its stored key? Saved selections remain. Revoke the key separately in Immich.",
+        "Remove key",
+        () => commit("withdraw"),
+      );
+  if (byId("retry"))
+    byId("retry").onclick = async () => {
+      byId("retry").disabled = true;
+      byId("retry-result").textContent = (await send("retry")).message;
+      byId("retry").disabled = false;
+    };
   async function refresh() {
     if (!document.hidden) {
       const result = await send("status");

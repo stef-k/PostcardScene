@@ -30,7 +30,7 @@ from postcardscene.settings import get_timezone, read_playback_settings
 
 from . import immich, weather
 from .connection_feedback import MESSAGES, summary
-from .sources import database
+from .sources import database, return_to_editor
 
 connections = Blueprint("connections", __name__, url_prefix="/sources/connections")
 
@@ -162,6 +162,9 @@ def edit(instance):
     return render_template(
         "connection.html",
         immich=is_immich,
+        back_to_draft=return_to_editor()
+        if is_immich and request.args.get("draft")
+        else "",
         form=form,
         saved=saved,
         links=links,
@@ -251,6 +254,13 @@ def execute(op):
                 # JavaScript numbers cannot represent every signed 64-bit place ID.
                 place["id"] = str(place["id"])
         return reply
+    if op == "browse":
+        return ipc.call(
+            op,
+            owner=owner,
+            **identity,
+            **{k: raw.get(k, "") for k in ("view", "album", "direction", "session")},
+        )
     if op == "status":
         data = ipc.call(op, **identity)
         return dict(message=summary(data, ZoneInfo(get_timezone(database()))))

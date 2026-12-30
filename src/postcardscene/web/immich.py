@@ -88,7 +88,8 @@ def submit(op, old, owner, identity, mutate):
 def feedback(reply):
     if "saved" in reply:
         return dict(
-            location=url_for("sources.index", _anchor="connection-" + reply["saved"])
+            binding=reply["binding"],
+            location=url_for("sources.index", _anchor="connection-" + reply["saved"]),
         )
     count = reply["albums"]
     albums = (

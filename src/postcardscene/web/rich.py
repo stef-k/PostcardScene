@@ -67,9 +67,15 @@ def options(session):
         blank=drafts.blank(),
         widgets=widgets,
         sources=[
-            dict(name=s.name, key=rich.binding(s), web=s.kind == "web_url")
+            dict(
+                name=s.name,
+                key=rich.binding(s),
+                web=s.kind == "web_url",
+                immich=s.kind == "immich",
+            )
             for s in d.list_sources(session)
-            if s.enabled and s.kind in d.SOURCE_KINDS
+            if s.enabled
+            and (s.kind in d.SOURCE_KINDS or (secure() and s.kind == "immich"))
         ]
         + (
             [

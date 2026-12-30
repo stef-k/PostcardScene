@@ -41,6 +41,7 @@ class Connections(PrivateListener):
         self.budget = Budget()
         self.entries = {}
         self.jobs = {}
+        self.browse = None
         self.test = None
         self.poller = threading.Thread(target=self.run, name="connections", daemon=True)
 
@@ -100,6 +101,13 @@ class Connections(PrivateListener):
         if op in ("poll", "cancel"):
             return self.poll(op, fields)
         saved = self.saved(fields) if fields["instance"] else None
+        if op == "browse":
+            from postcardscene.immich.discovery import begin
+
+            epoch = self.epoch()
+            if epoch is None:
+                raise Fault("sleep")
+            return begin(self, saved, fields, epoch)
         if op == "immich":
             from postcardscene.immich.enrollment import begin
 
@@ -266,6 +274,14 @@ class Connections(PrivateListener):
             self.cancel_test()
             raise Fault("expired")
         if self.test["result"]:
+            if "discovery" in self.test:
+                test, self.test = self.test, None
+                if test["result"]["reason"] != "ok":
+                    return test["result"]
+                state = test["discovery"]
+                reply = state.receive(test["result"])
+                self.browse = state
+                return reply
             if "enroll" in self.test:
                 from postcardscene.immich.enrollment import consume
 
@@ -288,6 +304,10 @@ class Connections(PrivateListener):
                         or self.test["epoch"] != self.epoch()
                     ):
                         self.cancel_test()
+                    if self.browse and (
+                        self.browse.expires <= now or self.browse.epoch != self.epoch()
+                    ):
+                        self.browse = None
                     if now >= next_scan:
                         next_scan = now + 1
                         self.scan(now)
@@ -447,7 +467,12 @@ class Connections(PrivateListener):
         elif self.test:
             now = time.monotonic()
             reason = result["reason"]
-            if "enroll" in self.test or "weather" in result or "choices" in result:
+            if (
+                "discovery" in self.test
+                or "enroll" in self.test
+                or "weather" in result
+                or "choices" in result
+            ):
                 self.test["result"] = result
                 self.test["expires"] = now + 30
                 return
