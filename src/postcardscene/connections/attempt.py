@@ -30,7 +30,8 @@ def queued_notice(stdout, data):
 
 class Attempt:
     def __init__(self, saved, config, approved, token, epoch, admitted):
-        self.deadline = time.monotonic() + (5 if "preview" in config else 10)
+        self.started = time.monotonic()
+        self.deadline = self.started + (5 if "preview" in config else 10)
         self.saved = saved
         self.epoch = epoch
         self.admitted = admitted

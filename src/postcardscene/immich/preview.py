@@ -78,6 +78,16 @@ def fetch(client, request, account):
     from .api import Denied
 
     item, kind = selection(request)
+    try:
+        return sample(client, request, account, item, kind)
+    except Denied as error:
+        error.result["query_id"] = item.query_id
+        raise
+
+
+def sample(client, request, account, item, kind):
+    from .api import Denied
+
     cell = int(request["cell"])
     if not 0 <= cell < STILLS.get(kind, 1):
         raise ValueError

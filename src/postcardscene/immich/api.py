@@ -174,8 +174,17 @@ class Client:
         if cursor is not None or len(rows) != 1 or rows[0].id != asset_id:
             raise Denied("membership")
         asset = Asset.read(self._read("assets/" + identity(asset_id)))
-        if asset != rows[0] or not selection.matches(asset, account, album):
+        if (
+            asset != rows[0]
+            or not asset.visible
+            or asset.kind != selection.kind
+            or not asset.width
+        ):
             raise Denied("changed")
+        if album is None and asset.owner != account:
+            raise Denied("membership")
+        if not selection.matches(asset, account, album):
+            raise Denied("scope" if selection.scope else "membership")
         return asset
 
     def verify(self, token, config):
@@ -205,6 +214,7 @@ def check(config, approved, token, deadline, report=None):
                 "width",
                 "height",
                 "updatedAt",
+                "fileCreatedAt",
                 "isEdited",
                 "visibility",
                 "isArchived",

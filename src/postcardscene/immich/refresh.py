@@ -40,9 +40,11 @@ class Membership:
         self.current = {}
         self.pending = {}
 
-    def withdraw(self, asset_id, album=...):
+    def withdraw(self, asset_id, album=..., *, only=None, started=float("inf")):
         """Remove one asset globally or only in the queried membership scope."""
         for item in self.current.keys() | self.pending.keys():
+            if only and item != only:
+                continue
             if item.picks:
                 picks = dict(item.picks)
                 if asset_id not in picks:
@@ -53,11 +55,13 @@ class Membership:
             if album is not ... and scope != album:
                 continue
             if value := self.current.get(item):
+                if value.completed > started:
+                    continue
                 value.index.discard(asset_id)
             if walk := self.pending.get(item):
                 walk.staging[item].discard(asset_id)
                 if walk.withdrawn is not None:
-                    walk.withdrawn.add(asset_id)
+                    walk.withdrawn.add((item, asset_id))
 
     def expire(self, now):
         for key, value in list(self.current.items()):
@@ -215,7 +219,7 @@ class Traversal:
         for item, index in list(self.staging.items()):
             try:
                 for asset in assets:
-                    if asset.id not in (self.withdrawn or ()) and item.matches(
+                    if (item, asset.id) not in (self.withdrawn or ()) and item.matches(
                         asset, self.account, album
                     ):
                         index.add(asset)

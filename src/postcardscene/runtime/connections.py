@@ -512,7 +512,7 @@ class Connections(PrivateListener):
             running = job.thread.is_alive()
             if not key and getattr(job, "losses", None) and self.epoch() == job.epoch:
                 while job.losses:
-                    observe(self, job.saved, *job.losses.popleft())
+                    observe(self, job.saved, *job.losses.popleft(), started=job.started)
             if running:
                 continue
             if job.receipt is None:
@@ -592,11 +592,20 @@ class Connections(PrivateListener):
                 state = self.test.get("discovery")
                 album = state.query["album"] if state else None
                 asset, album = result.pop("exact", (None, album))
+                started = getattr(job, "started", float("inf"))
                 for event in result.pop("losses", ()):
-                    observe(self, job.saved, *event)
-                observe(self, job.saved, reason, asset, album)
+                    observe(self, job.saved, *event, started=started)
+                observe(
+                    self,
+                    job.saved,
+                    reason,
+                    asset,
+                    album,
+                    query_id=result.pop("query_id", None),
+                    started=started,
+                )
                 for key in result.pop("withdrawn", ()):
-                    observe(self, job.saved, "missing", key)
+                    observe(self, job.saved, "missing", key, started=started)
             if (
                 "sample" in self.test
                 or "discovery" in self.test

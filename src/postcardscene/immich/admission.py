@@ -44,19 +44,33 @@ def withdraw(owner, grant, reason):
             observe(owner, grant.saved, reason, grant.asset_id, album, grant.item)
 
 
-def observe(owner, saved, reason, asset_id=None, album=None, item=None):
+def observe(
+    owner,
+    saved,
+    reason,
+    asset_id=None,
+    album=None,
+    item=None,
+    *,
+    query_id=None,
+    started=float("inf"),
+):
     """Apply a current worker observation under the runtime connection lock."""
     for key, entry in owner.schedules(saved.instance, saved):
         if reason in SOURCE_FAILURES:
             owner.finish(key, entry, dict(reason=reason), monotonic(), time())
             return
+        if query_id:
+            item = next((s for s in entry.items if s.query_id == query_id), None)
         if reason == "query":
-            entry.deny(item, album, reason, monotonic(), time())
+            entry.deny(item, album, reason, monotonic(), time(), started)
             if not entry.current and key in owner.jobs:
                 owner.jobs[key].cancel.set()
+        elif asset_id and reason == "scope" and item:
+            entry.membership.withdraw(asset_id, only=item, started=started)
         elif asset_id and reason in ("membership", "missing", "changed"):
             entry.membership.withdraw(
-                asset_id, album if reason == "membership" else ...
+                asset_id, album if reason == "membership" else ..., started=started
             )
 
 

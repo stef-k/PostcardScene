@@ -27,6 +27,7 @@ FAILURES = (
     "changed",
     "query",
     "membership",
+    "scope",
     *SOURCE_FAILURES,
 )
 

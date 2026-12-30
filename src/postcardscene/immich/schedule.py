@@ -196,7 +196,7 @@ class Schedule:
                 self.timers[item].complete(dict(reason=reason), now, utc)
         walk.failed.clear()
 
-    def deny(self, item, album, reason, now, utc):
+    def deny(self, item, album, reason, now, utc, started=float("inf")):
         for selection, timer in self.timers.items():
             if selection != item and not (
                 album
@@ -207,6 +207,8 @@ class Schedule:
             ):
                 continue
             prior = self.membership.current.get(selection)
+            if prior and prior.completed > started:
+                continue
             pending = self.membership.pending.get(selection)
             if album and selection.picks:
                 if prior:
@@ -223,8 +225,12 @@ class Schedule:
                 if prior:
                     self.membership.current.pop(selection).index.close()
                 if pending:
-                    pending.abort(reason)
-                    self.failures(pending, now, utc)
+                    if len(pending.staging) == 1:
+                        pending.abort(reason)
+                        self.failures(pending, now, utc)
+                    else:
+                        pending.staging.pop(selection).close()
+                        self.membership.pending.pop(selection)
             timer.complete(dict(reason=reason), now, utc)
         self.queue = deque((t, w) for t, w in self.queue if w.staging)
         if self.current and not self.current.staging:

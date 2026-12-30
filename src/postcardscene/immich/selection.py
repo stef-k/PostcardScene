@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from unicodedata import category
 from uuid import UUID
 
@@ -178,6 +179,11 @@ class Selection:
             recursive=recursive,
             names=names,
         )
+
+    @property
+    def query_id(self):
+        """Identify normalized intent across private worker IPC without sending paths."""
+        return sha256(repr(self).encode()).hexdigest()
 
     def matches(self, asset, account, album=None):
         """The caller supplies the actual membership query scope."""
