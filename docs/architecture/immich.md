@@ -235,9 +235,9 @@ saved scope checks. No full-library read just to play an album or exact pick.
    of the due queue, round robin among unfinished queries and Sources.
    Resume from the last completely validated page. Start a request only
    with a fresh 10 s budget or clamp it to the remaining turn time. A failed request ends
-   that pass. Preserve V1.3 cadence, Retry-After, backoff and manual Retry
+   that pass except for definitive individual misses. Preserve V1.3 cadence, Retry-After, backoff and manual Retry
    across passes. Charge continuation to the pass, not as a new refresh.
-   Limit a pass to 10,000 pages or 60 minutes elapsed. On limit report
+   Limit a pass to 10,000 requests or 60 minutes elapsed. On limit report
    incomplete and suggest an album or exact picks. Never restart on every tick.
 2. Stage only matching UUIDs, type and dimensions per distinct selection
    in runtime memory. Bound to 100,000 unique matches per selection and
@@ -271,18 +271,18 @@ Charge exact picks as one ordered pass per selection, deduplicating
 identical scoped checks. Bound to 768 IDs and the same turn, elapsed
 and 10,000 request limits including identity checks and continuations.
 Count every request toward the turn. No per-ID retry loop. Treat missing
-members as individual withdrawals and report them. A failed traversal,
+members as individual withdrawals and report them. A transient traversal failure,
 timeout or capacity refusal leaves only still-authorized prior results
 on their original clock. Apply transient backoff per failed selection,
 respect Source-wide server delays and retry only due participants.
 Show reason, last completion, progress, next retry and advice to narrow
 or free capacity. Keep ordinary status within 16 KiB.
 
-Measure age from successful completion per selection. Stale at I or
+For Immich measure age from successful completion per selection. Stale at I or
 transient failure, discard at exactly 3I even mid-pass. Release space
 and expire dependent leases without restarting valid work. Show unavailable
-while refreshing until atomic success. A 60-minute walk at I=5 minutes
-can leave a gap after minute 15. Never extend proof by progress.
+while refreshing until atomic success. At I=5 minutes a 60-minute walk
+can leave a gap after minute 15 from the last success. Never extend proof by progress.
 
 ### Access at use
 
@@ -320,7 +320,9 @@ cleanup under rendering rules. Keep safe survivors. Report affected
 placement separately.
 
 On transient renewal failure keep only already visible stills to their
-existing deadline. Immediately mute and retire even paused or buffered
+existing deadline. Do not uncover hidden stale layers. Retry on the
+ordinary 30 s check schedule only while leased. Expiry withdraws the
+display grant even if a check is outstanding. Immediately mute and retire even paused or buffered
 video, close the stream, discard buffered data and clear its surface
 under the same cleanup deadline. Apply rich video failure dwell from
 original reveal. No frozen poster, synthetic EOF or mid-Scene restart.
@@ -374,6 +376,36 @@ EXIF swaps in layout, apply orientation once in the decoder. Never rotate
 a derivative again from original metadata. Reject inconsistent portrait
 classification for pairs. No routine recompression, HDR or calibrated color
 promise. Keep legacy local limits.
+
+### Mixed still admission
+
+Use the same plan for activation and playback. Start local safe-open and
+header checks independently. Keep two simultaneous still transfers
+across providers. Local files can wait pinned without a transfer slot.
+Allocate slots in decision order, both together for a pair. Release slots
+on completed transfer or confirmed cancellation. Separately cap retained
+remote data at two 32 MiB buffers until decode acknowledgment or
+retirement. Pinned local reads need no remote buffer. A stalled earlier remote
+must yield by the cutoff below.
+
+1. Prepare remote candidates in paint and cell order. Verify actual
+   encoded bytes and headers within the single three-second transfer
+   budget including fallback. Unknown dimensions reserve zero and
+   authorize no decode. Hold later headers behind unresolved earlier
+   decisions. Never charge by advertised metadata or completion order.
+2. At the head of the order, skip failed or timed-out candidates. If a
+   verified representation alone exceeds 24 MP allow the individual
+   preview fallback above. If it fits alone but exceeds remaining space,
+   skip without fallback. Sum both members before admitting a pair.
+   Free rejected buffers immediately. Commit fitting pixels before decode.
+   Never reuse committed pixels after failure or cancellation in this plan.
+3. When a later local still awaits admission, cap **all** earlier unresolved
+   remote decisions at second three from preparation start, including
+   queued work. Cancel and discard unfinished candidates at that boundary,
+   ignore late completions and advance immediately. A later local candidate
+   with verified dimensions can now reserve and decode before second eight.
+   Give admitted local transfers priority over further remote starts. Never
+   extend the shared deadlines or displace an admitted layer.
 
 ### Video
 
@@ -436,23 +468,78 @@ selection, revision and expiry (30 s maximum). Recheck on read. Clear
 superseded images and placeholders on logout, revocation or expiry.
 Lazy-load one thumbnail at a time (1 MiB and 1 MP each), retain at most
 eight visible decoded thumbnails. For Review use first canonical eligible
-choices, pair and strip rules, at most four cells per Scene. Use server
-preview capped at 8 MiB and 4 MP per cell, video poster only. Strip
-metadata with the existing bounded preview worker before delivery to
-control browsers. Never export originals to the picker. Show target aspect,
+choices, pair and strip rules. Allocate four sample cells to stills first.
+Use a spare cell for the Immich video poster. Otherwise retain its exact
+region and stacking with **Video · poster omitted (sample limit)**.
+Never shrink the strip to fit a poster. Preserve local #247 controls.
+Keep the shared five-second Scene sample budget. Label exhausted cells.
+Activation checks every required placement including omitted video.
+
+Cap upstream preview at 8 MiB and 4 MP per cell. Strip metadata and
+return only bounded oriented #235 JPEG samples with verified dimensions
+for rich geometry. Never export originals to the picker. Show target aspect,
 fit, crop, layer order, timing and transition. Label sample, lowered detail,
 partial results and unavailable media. Drop stale responses after changes.
 
+### Control transport
+
+Keep every V1.3 typed packet within 16 KiB including framing and every
+exchange within 500 ms. Start by saved graph or acknowledged draft ID,
+revision and placement, never inline the pick list. Runtime loads the
+exact version under existing size and authority checks outside the
+exchange. Before acknowledgment use only bounded single-page discovery
+operations. Page sanitized results by encoded packet size as well as row
+count. Reject an oversized single record explicitly.
+
+Poll asynchronous jobs under Test ownership and cancellation rules.
+For a completed sample read sequential chunks of at most 12 KiB binary
+payload by single-use handle and expected offset, rotating the handle
+each reply without extending expiry. Keep one bounded sample in flight.
+Verify declared total against the sample limit, binding and exact end
+before inline no-store delivery. Limit output to 320 pixels per side
+and 1 MiB per JPEG. Abort and discard on gap, replay,
+timeout, authority change or cancellation. No provider wait in a packet,
+no generic file reader or browser access to runtime.
+
+### Show on frame
+
 Save inactive after structural review with warnings for missing or pending
-content. For activation prepare a fresh completed membership result for
-each Immich selection asynchronously. Show progress and Cancel. Check
-representative access using the same still admission and video range probe
-within Scene limits, one Scene at a time. Bind success to the signed
-review, exact graph, Source revisions and membership generations. Renew earlier representative permissions while later Scenes are
-checked. Expire at earliest lease end. Reject missing required layer, lost access, pending
-or expired results and conflicts without changing playback. Recheck local
-authority in the final short write. Preserve existing filesystem probes,
-active choice check, explicit confirmation, setup hold and Sleep precedence.
+content. For activation show asynchronous progress and Cancel.
+
+1. Allow one 60-minute monotonic deadline from explicit start through
+   commit including queueing and confirmation. Obtain one fresh
+   completed membership result per distinct Immich selection. Pin each
+   completion and generation. Stop at first failure, supersession or
+   expiry including an early result reaching 3I. Never restart a pass
+   within this attempt.
+2. Only then check representatives once, one Scene at a time under Scene
+   limits with the same still admission and video range probe. Preserve
+   [rich requirements](rich-scenes.md#draft-and-activation-limits)
+   including filesystem probes. Bind success to the signed review, login,
+   exact graph, active choice, Source revisions and membership generations.
+   Require explicit confirmation before the earliest lease ends
+   (60 s from each representative check start, capped at index expiry). No renewal
+   loop. Show remaining time and fail closed on missing required content,
+   expired proof, lost access, pending data or conflict.
+3. Recheck local authority and deadlines in the final short write.
+   On failure keep playback unchanged, identify the affected selection
+   and offer fresh Review, narrower selection or fewer Scenes. Preserve
+   setup hold and Sleep precedence.
+
+### Sleep during authoring
+
+On Sleep close provider admission and invalidate pending Save verification,
+preview and Show attempts including unconsumed proofs. Fence completion
+against the current operating epoch at final admission. If Sleep wins,
+leave the connection and active choice unchanged. Report **Asleep · retry
+after wake**. Keep acknowledged drafts and inactive shows, discard secret
+input and return to the same step after reauthentication as needed.
+After wake require explicit Retry with key re-entry for replacement or
+creation, fresh verification or fresh Review and Show confirmation.
+Never resume a pending write automatically. If already committed, read
+back the saved identity or selection and show waiting for wake, without
+repeating the write. Offline withdrawal and structural inactive Save
+remain available without provider checks.
 
 ## Evidence and implementation gates
 
@@ -500,3 +587,22 @@ captures. Update operator instructions, compatibility and Unreleased notes.
    concurrent edits, reboot, invalid save, activation and preview against
    observed output. Verify independent selections from one Source and
    continued Weather and filesystem playback through outage and repair.
+
+### Required regression cases
+
+- Attempt selected edits awake, paused and asleep. Reset offline, reject
+  stale proofs and verify same-account repair without changing picks.
+- Lose A on a later-page 400 while B still reads the asset. Check query
+  errors, explicit retry, immediate withdrawal and buffered video silence
+  on transient renewal failure versus still expiry.
+- Interrupt #52 after insertion before deletion. Check preview, activation,
+  ordered, shuffle and replay through recovery and missing mount.
+- Share a pass between one and 100,001 matches. Exhaust staging with a
+  live prior set, cross 3I mid-pass, hit exact-ID limits and expire the
+  first proof during later work. Verify termination and explicit retry.
+- Review strip, image and video together. Exercise maximum draft,
+  multipart sample interruption and Sleep either side of Save and Show.
+- Complete earlier remote 16 MP and later local 12 MP in both orders.
+  Only remote reserves. Stall it past second three and verify local
+  survival, late response rejection and peak reservations. Fail decode
+  after reservation and verify no reassignment.
