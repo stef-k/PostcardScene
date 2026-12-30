@@ -207,6 +207,10 @@ def check(config, approved, token, deadline):
             ]
             return dict(reason="ok", assets=dict(items=rows, nextCursor=cursor))
         account, excess = client.verify(token, config)
+        if "preview" in config:
+            from .preview import fetch
+
+            return fetch(client, config["preview"], account)
         if "thumbnail" in config:
             from .samples import fetch
 

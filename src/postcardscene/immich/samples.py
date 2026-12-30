@@ -68,6 +68,8 @@ def chunk(runtime, fields):
         runtime.test = None
     return dict(
         part=base64.b64encode(part).decode("ascii"),
+        width=test["result"].get("width"),
+        height=test["result"].get("height"),
         offset=start,
         total=len(data),
         handle=test["handle"] if runtime.test else "",

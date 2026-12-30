@@ -113,6 +113,10 @@ class Connections(PrivateListener):
         if op in ("poll", "cancel"):
             return self.poll(op, fields)
         saved = self.saved(fields) if fields["instance"] else None
+        if op == "preview":
+            from postcardscene.immich.preview import begin
+
+            return begin(self, saved, fields)
         if op == "browse":
             from postcardscene.immich.discovery import begin
 
@@ -520,6 +524,7 @@ class Connections(PrivateListener):
                 job.cancel.set()
             if not key and not job.valid():
                 self.cancel_test()
+            self.pages.free += getattr(job, "reserved", 0)
             del self.jobs[key]
 
     def publish(self, key, job):

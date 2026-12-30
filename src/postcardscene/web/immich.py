@@ -181,6 +181,8 @@ def assemble(reply, owner):
                 raise Fault("expired")
             return dict(
                 photo=base64.b64encode(data).decode("ascii"),
+                width=reply["width"],
+                height=reply["height"],
                 remaining=reply["remaining"],
             )
         reply = ipc.call(

@@ -1,3 +1,4 @@
+import { remoteSamples } from "./immich-preview.js";
 import { guided, sourceControls } from "./rich-sources.js";
 import { showFolder } from "./rich-picker.js";
 import { snapshots, weatherKeys } from "./weather-preview.js";
@@ -76,6 +77,7 @@ function draw() {
   if (!trial) geometryTools.render(...target);
 }
 async function refresh() {
+  const end = performance.now() + 5000;
   if (save.pending() || trial || geometryTools.busy()) return;
   stop();
   weather.load(weatherKeys(layers()));
@@ -85,6 +87,16 @@ async function refresh() {
     if (ticket === current && !save.pending()) {
       samples = reply.layers;
       draw();
+      await remoteSamples(
+        editor,
+        state.revision,
+        layers(),
+        index,
+        samples,
+        () => ticket === current && !save.pending(),
+        draw,
+        end,
+      );
     }
   } catch {
     if (ticket === current)
@@ -551,7 +563,7 @@ window.addEventListener("unhandledrejection", (e) =>
 for (const b of document.querySelectorAll("button:not([class])"))
   b.className = "btn btn-theme";
 render();
-guided(show,query);
+guided(show, query);
 editor.disabled = false;
 notify("Draft loaded");
 const returned = query.get("weather");

@@ -256,6 +256,17 @@ def execute(op):
                 # JavaScript numbers cannot represent every signed 64-bit place ID.
                 place["id"] = str(place["id"])
         return reply
+    if op == "preview":
+        return ipc.call(
+            op,
+            owner=owner,
+            login=current_user.id,
+            **identity,
+            **{
+                k: raw.get(k, "")
+                for k in ("draft", "version", "scene", "position", "cell")
+            },
+        )
     if op == "browse":
         return ipc.call(
             op,

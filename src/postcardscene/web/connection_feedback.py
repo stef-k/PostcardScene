@@ -3,6 +3,9 @@
 from datetime import datetime
 
 MESSAGES = {
+    "missing": "Media missing or access withdrawn. Check the selection.",
+    "changed": "Media changed. Refresh and retry.",
+    "unavailable": "Check the selected media and retry.",
     "version": "Immich 4.0.1 is required. No key was sent.",
     "account": "Use the same server and account or create a new Source.",
     "permissions": "Grant the listed read permissions and try again.",
