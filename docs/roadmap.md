@@ -518,11 +518,10 @@ Gateway dependency, filesystem mount requirement or duplicate filesystem
 catalog. Provider path metadata is not local filesystem authority.
 No general-purpose query language or plugin framework.
 
-The capability is mandatory before V1 acceptance. Research must resolve
-scope discovery, bounded refresh and playback over large libraries, access
-changes and the delivery split between #313 and #209 before the design
-contract is approved. No implementation unit or order is assigned to this
-capability yet.
+#313 delivers direct Immich including directory conventions. #209 delivers
+filesystem conventions and integrated cross-provider editing. #309 verifies
+both before final V1 acceptance. The [design proposal](architecture/immich.md)
+covers discovery, bounded refresh, playback and access changes.
 
 ### V1 completion criteria
 

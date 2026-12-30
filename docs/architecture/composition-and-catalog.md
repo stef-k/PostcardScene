@@ -801,11 +801,9 @@ If mount management is ever exposed through the web UI, privileged work must hap
 
 ### Immich
 
-Immich is a V1 adapter/source rather than a special case embedded throughout the player.
-
-Useful data may include asset IDs, URLs/paths, media type, dimensions/orientation, capture time, geolocation, and album/source grouping.
-
-Immich assets do not need to be forced into the V0 filesystem catalog model merely because filesystem sources use a persistent catalog.
+The [direct Immich proposal](immich.md) keeps connection-scoped asset
+identities outside MediaItem. Its [directory rule](immich.md#one-directory-rule)
+also applies to authorized filesystem selections without extending path authority.
 
 ### Wayfarer
 
