@@ -203,6 +203,12 @@ def survivors(config, target, step, status, paused, observed):
 
 class RichCanvas(CanvasVideo):
     connections = None
+    remote = None
+
+    def _close(self):
+        if self.remote:
+            self.remote.retire()
+        super()._close()
 
     def show_scene(self, step, read, policy, paused, cancelled, attempt):
         deadline = Deadline(10, cancelled)
@@ -211,6 +217,8 @@ class RichCanvas(CanvasVideo):
         config, target = read()
         expected = (config, deepcopy(target) if target.remote else target)
         admission = Admission(self.connections, deadline)
+        if self.remote:
+            self.remote.retire()
         self.remote = admission
         self._end = None
         self._paused = paused

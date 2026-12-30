@@ -64,6 +64,8 @@ class Admission:
         self.deadline = deadline
         self.start = monotonic()
         self.pending = []
+        self.renewals = {}
+        self.movie = None
         self.pins = {}
         self.remaining = 24000000
 
@@ -120,7 +122,10 @@ class Admission:
             layer["enabled"] = False
             return
         asset, video = result
-        target.video = Movie(grant, asset, video, min(grant.expires, self.start + 60))
+        self.movie = multiprocessing.get_context("spawn").RawValue(
+            "d", min(grant.expires, self.start + 60)
+        )
+        target.video = Movie(grant, asset, video, self.movie)
         self.pins[i] = [(grant, asset)]
 
     def photos(self, i, layer, grants, target):
@@ -175,6 +180,7 @@ class Admission:
         from postcardscene.runtime.presentation import Outcome, PresentationError
 
         self.leases = {}
+        self.next_check = {i: self.start + 30 for i in self.pins}
         for i, group in self.pins.items():
             for grant, asset in group:
                 if not self.valid(grant):
@@ -197,5 +203,59 @@ class Admission:
         for i, group in self.pins.items():
             if not all(self.valid(g) for g, _ in group):
                 self.leases[i] = 0
+            if self.leases[i] <= now:
+                self.cancel(i)
+            elif now >= self.next_check[i]:
+                self.renew(i, group, now)
+            if group[0][1].kind == "VIDEO" and self.movie:
+                self.movie.value = self.leases[i]
             packets[i] = max(0, self.leases[i] - now)
         browser.weather(url, {"leases": packets}, now, cancelled=cancelled)
+
+    def cancel(self, i):
+        renewal = self.renewals.pop(i, None)
+        if renewal:
+            renewal[2].close()
+        self.leases[i] = 0
+
+    def retire(self):
+        for i in list(self.renewals):
+            self.cancel(i)
+        if self.movie:
+            self.movie.value = 0
+
+    def renew(self, i, group, now):
+        if i not in self.renewals:
+            if self.renewals:
+                return
+            self.renewals[i] = (
+                now,
+                0,
+                Transfer(group[0][0], min(now + 10, self.leases[i]), True),
+            )
+            return
+        start, pos, job = self.renewals[i]
+        if not job.pipe.poll() and now < job.end:
+            return
+        try:
+            result = job.pipe.recv() if now < job.end else None
+        except (EOFError, OSError):
+            result = None
+        finally:
+            job.close()
+            del self.renewals[i]
+        grant, expected = group[pos]
+        self.next_check[i] = start + 30
+        if result != expected:
+            if expected.kind == "VIDEO" or result not in (None, "server", "limit"):
+                self.leases[i] = 0
+            return
+        if pos + 1 < len(group):
+            self.next_check[i] = now
+            self.renewals[i] = (
+                start,
+                pos + 1,
+                Transfer(group[pos + 1][0], min(now + 10, self.leases[i]), True),
+            )
+        else:
+            self.leases[i] = min(start + 60, grant.expires)

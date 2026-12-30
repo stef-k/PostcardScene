@@ -1,7 +1,7 @@
 """One private Scene route per validated placement. No provider details reach HTML."""
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from time import monotonic
 
 from postcardscene.connections import files
@@ -35,8 +35,11 @@ class Movie:
     grant: Grant
     asset: object
     video: object
-    expires: float
-    stream: object = field(default=None, compare=False)
+    lease: object
+
+    @property
+    def expires(self):
+        return min(self.grant.expires, self.lease.value)
 
     def serve(self, request):
         size = self.video.total
@@ -110,6 +113,9 @@ def prepare(channel, grant, end, verify_only):
                 view = memoryview(image.data)
                 for pos in range(0, len(view), 65536):
                     channel.send_bytes(view[pos : pos + 65536])
+        except Denied as error:
+            if verify_only:
+                channel.send(error.result["reason"])
         except Exception:
             # Fail only this route, without carrying arbitrary provider diagnostics.
             return
