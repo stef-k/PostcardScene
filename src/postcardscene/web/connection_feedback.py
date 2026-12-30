@@ -57,7 +57,31 @@ MESSAGES = {
 }
 
 
+def selection_status(selection):
+    count = selection["matches"]
+    reason = selection["reason"]
+    status = (
+        "Refreshing"
+        if selection["refreshing"]
+        else {
+            "capacity": "Index full. Narrow the selection.",
+            "query": "Check album access or change the selection.",
+            "ok": "Current" if count is not None else "Expired",
+            "pending": "Waiting for first refresh",
+        }.get(reason, MESSAGES.get(reason, "Check access and retry."))
+    )
+    if count is None:
+        return status
+    return f"{status} · {count} matches"
+
+
 def summary(data, zone):
+    if "selections" in data:
+        return " / ".join(
+            f"{i}. {selection_status(item)}"
+            for i, item in enumerate(data["selections"], 1)
+        )
+
     def stamp(value):
         return (
             datetime.fromtimestamp(value, zone).strftime("%d %b %Y %H:%M:%S %Z")

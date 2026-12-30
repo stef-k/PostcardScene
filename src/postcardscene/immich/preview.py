@@ -49,13 +49,18 @@ def begin(runtime, saved, fields):
     state = SimpleNamespace(
         token=None, saved=saved, epoch=epoch, expires=monotonic() + 30
     )
+    state.request = request
     runtime.browse = state
     runtime.test["sample"] = state
-    runtime.test["expires"] = monotonic() + 3
     return result
 
 
 def selection(request):
+    if any(
+        not request[k].isascii() or not request[k].isdecimal()
+        for k in ("scene", "position", "cell")
+    ):
+        raise ValueError
     db = Database(request["database"])
     book = Drafts(db, None, request["login"])
     with db.transaction(nowait=True) as session:

@@ -131,7 +131,7 @@ class Connections(PrivateListener):
             if epoch is None:
                 raise Fault("sleep")
             return begin(self, saved, fields, token, epoch)
-        if op in ("test", "status") and saved and saved.config.get("kind") == "immich":
+        if op == "test" and saved and saved.config.get("kind") == "immich":
             raise Fault("configuration")
         if saved:
             saved.authorize(self.grants)
@@ -157,7 +157,7 @@ class Connections(PrivateListener):
         if not saved.enabled:
             raise Fault("disabled")
         entry = self.entries.get(saved.instance)
-        if not entry or entry.saved != saved or isinstance(entry, Schedule):
+        if not entry or entry.saved != saved:
             raise Fault("pending")
         try:
             if "providers" not in saved.config or (
@@ -173,6 +173,8 @@ class Connections(PrivateListener):
         with self.database.transaction(nowait=True) as db:
             if current(db, saved.instance, saved.revision)[2] != saved:
                 raise Fault("conflict")
+            if isinstance(entry, Schedule):
+                return entry.status(time.monotonic())
             return entry.snapshot(time.monotonic(), time.time()) | dict(
                 asleep=self.epoch() is None, running=saved.instance in self.jobs
             )

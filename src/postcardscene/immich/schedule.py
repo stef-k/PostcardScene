@@ -72,6 +72,20 @@ class Schedule:
             due = min(due, self.queue[0][0])
         return max(self.embargo, due)
 
+    def status(self, now):
+        self.membership.expire(now)
+        states = []
+        for item, timer in self.timers.items():
+            value = self.membership.current.get(item)
+            states.append(
+                dict(
+                    reason=timer.reason,
+                    refreshing=item in self.membership.pending,
+                    matches=value.index.count if value else None,
+                )
+            )
+        return dict(selections=states)
+
     def retry(self, now):
         for timer in self.timers.values():
             if timer.started is not None and now < max(

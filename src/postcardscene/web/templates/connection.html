@@ -10,7 +10,7 @@
 <h2 class="h4">{{ saved.name }} · {{ 'Enabled' if saved.enabled else 'Disabled' }}</h2>
 {% if blocked %}
 <p class="alert alert-warning">Refresh paused. Check the destination and approved addresses, re-enter any token and confirm the review under <a href="#refresh">Refresh</a>. Save before testing or retrying.</p>
-{% elif not immich %}
+{% else %}
 <p id="health" class="connection-health" role="status">Checking saved settings…</p>
 {% endif %}
 {% for widget,show,selected in links %}
@@ -18,8 +18,8 @@
 {% endfor %}
 {% if links %}<p>Detach the Widgets before removing. Saved drafts may need repair.</p>{% endif %}
 <div class="d-flex flex-wrap gap-2">
-{% if immich %}{% if configured %}<button class="btn btn-outline-danger" id="withdraw">Remove key</button>{% endif %}{% else %}
-<button class="btn btn-outline-primary" id="retry" {% if blocked or not saved.enabled %}disabled{% endif %}>Retry saved connection</button>{% endif %}
+{% if immich %}{% if configured %}<button class="btn btn-outline-danger" id="withdraw">Remove key</button>{% endif %}{% endif %}
+<button class="btn btn-outline-primary" id="retry" {% if blocked or not saved.enabled %}disabled{% endif %}>Retry saved connection</button>
 <button class="btn btn-outline-danger" id="remove" {% if links %}disabled{% endif %}>Remove</button>
 </div>
 <p role="status" id="retry-result" class="mt-2 mb-0"></p>

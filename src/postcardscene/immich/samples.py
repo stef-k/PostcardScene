@@ -59,6 +59,14 @@ def chunk(runtime, fields):
         runtime.cancel_test()
         raise Fault("expired")
     state.saved.authorize(runtime.grants)
+    if hasattr(state, "request"):
+        from .preview import selection
+
+        try:
+            selection(state.request)
+        except (ValueError, KeyError, IndexError):
+            runtime.cancel_test()
+            raise Fault("expired") from None
     data = test["bytes"]
     start = test["offset"]
     part = data[start : start + 11520]
