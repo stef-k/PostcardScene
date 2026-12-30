@@ -1,8 +1,8 @@
 # Weather and the utility screensaver · V1.4
 
-Proposed [#312](https://github.com/stef-k/PostcardScene/issues/312) contract
+Owner-approved [#312](https://github.com/stef-k/PostcardScene/issues/312) contract
 against `fa05308fc77721080d7feca0dc3966dd724b01fb`.
-Require independent PASS and owner approval before implementation.
+Independent design review passed at `b460c7808ef3cf10a10d09d340b2511a25e5a5bc`.
 Inherit [Connections](connections.md), [Rich Scenes](rich-scenes.md),
 [setup and editing](../ui-design.md#rich-scenes-workflow) and
 [utility presentation](rendering.md#system-utility-presentation-115).
@@ -10,7 +10,7 @@ Only the following Weather-specific extensions are in scope.
 
 ## Provider decision
 
-Propose two independently operated worldwide forecasts for personal,
+Use two independently operated worldwide forecasts for personal,
 noncommercial installations (29 Dec 2026). Keep a closed list of one
 to four qualified services. Each addition requires the same evidence
 and an exact built-in operation. No regional services or plugin framework.

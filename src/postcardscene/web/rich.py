@@ -58,15 +58,27 @@ def options(session):
             widgets.append(spec)
         except ValueError:
             continue
+    from .connections import secure
+    from .weather import options as weather_options
+
     return dict(
+        weather=secure(),
         presets=rich.PRESETS,
         blank=drafts.blank(),
         widgets=widgets,
         sources=[
             dict(name=s.name, key=rich.binding(s), web=s.kind == "web_url")
             for s in d.list_sources(session)
-            if s.enabled
-        ],
+            if s.enabled and s.kind in d.SOURCE_KINDS
+        ]
+        + (
+            [
+                dict(name=s["name"], key=s["key"], web=False, weather=True)
+                for s in weather_options(session)
+            ]
+            if secure()
+            else []
+        ),
     )
 
 

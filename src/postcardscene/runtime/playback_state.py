@@ -447,15 +447,22 @@ class PlaybackState:
         if not self.paused and self.remaining == 0:
             self.advance("next", cancelled, automatic=True)
             return 0.0
-        if video and self.clock() >= self.poll_at:
+        weather = any(k == "weather" for k, _ in self.content.layers)
+        if (video or weather) and self.clock() >= self.poll_at:
             content = self.presenter.snapshot(
                 cancelled=cancelled,
                 timeout_seconds=None if self.paused else self.remaining,
             )
             self.account_time()
-            self.poll_at = self.clock() + VIDEO_POLL_SECONDS
+            self.poll_at = self.clock() + (VIDEO_POLL_SECONDS if video else 1)
             if content is not None:
                 self.accept_content(content)
+                if self.static and any(
+                    k == "weather" and s != "unavailable" for k, s in content.layers
+                ):
+                    exposure = self.static.exposure
+                    if ("weather",) not in exposure.starts:
+                        exposure.ready(frozenset(exposure.starts) | {("weather",)})
                 if self.content.ended:
                     # Canvas has retired the video. Revoke its ticket and
                     # observation before cancellation or planning can delay us.
@@ -467,7 +474,7 @@ class PlaybackState:
             return 0.0
         self.report()
         wait = None if self.paused else self.remaining
-        if video:
+        if video or weather:
             poll = max(0.0, self.poll_at - self.clock())
             wait = poll if wait is None else min(wait, poll)
         return wait

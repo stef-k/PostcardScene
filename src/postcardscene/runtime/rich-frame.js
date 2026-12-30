@@ -37,17 +37,30 @@ function verifyRemoval() {
     video.readyState === video.HAVE_NOTHING;
   return detached;
 }
-function layout() {
+function layout(update = false) {
   if (!innerWidth || !innerHeight) {
     pause();
     root.hidden = true;
     return;
   }
   root.hidden = false;
-  states = SceneLayout.paint(root, layers, innerWidth, innerHeight);
+  states = SceneLayout.paint(root, layers, innerWidth, innerHeight, update);
   if (movie && !retired && states[layers.indexOf(movie)] === "covered")
     detach();
 }
+const readers = layers.map(
+  (layer) =>
+    layer.kind === "weather" &&
+    WeatherCard.reader((b) => {
+      layer.weather = b;
+      if (settled) layout(true);
+    }),
+);
+window.postcardWeather = (packets, base) => {
+  for (const [index, packet] of Object.entries(packets))
+    readers[index](packet, base);
+  return true;
+};
 function settle() {
   if (settled) return;
   settled = true;

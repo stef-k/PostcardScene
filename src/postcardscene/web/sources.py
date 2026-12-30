@@ -101,8 +101,8 @@ def index():
         connections = (
             list(
                 session.execute(
-                    select(Source.instance, Source.name, Source.enabled)
-                    .where(Source.kind == "project_issues")
+                    select(Source.instance, Source.name, Source.enabled, Source.kind)
+                    .where(Source.kind.in_(("project_issues", "weather")))
                     .order_by(Source.id)
                 )
             )

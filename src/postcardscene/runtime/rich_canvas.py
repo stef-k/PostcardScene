@@ -1,6 +1,6 @@
 """Prepare and publish one ordered graph on the trusted Chromium surface."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from time import monotonic, sleep
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -34,6 +34,7 @@ from postcardscene.runtime.presentation import (
     PresentationError,
     PresentedStep,
 )
+from postcardscene.runtime.weather import VisibleWeather
 from postcardscene.video_delivery import VideoError, VideoFailure
 from postcardscene.video_file import VideoFileError, capture_video_source
 from postcardscene.video_selection import read_selected_video
@@ -54,6 +55,7 @@ class Target:
     video: tuple | None = None
     volume: int | None = None
     remaining: int = 24000000
+    bindings: dict = field(default_factory=dict)
 
     def stills(self, session, choice, layer):
         selected = [
@@ -101,7 +103,15 @@ class Target:
         if not choice or not widget.enabled or choice.kind != widget.kind:
             return
         try:
-            if widget.kind == "text_panel":
+            if widget.kind == "weather":
+                key = spec["widget"]["source"]
+                layer["configuration"] = widget.configuration
+                self.bindings[len(self.layers) - 1] = (
+                    key[:64],
+                    key[64:],
+                    widget.configuration["units"],
+                )
+            elif widget.kind == "text_panel":
                 layer["body"] = rich.literal(widget.configuration["body"])
             elif widget.kind == "video":
                 context, selected = read_selected_video(
@@ -160,11 +170,15 @@ def survivors(config, target, step, status, paused, observed):
     for i, key in enumerate(config.scene.widgets):
         kind, state = observed[i]
         if state == "unavailable":
+            if kind == "weather" and key in choices:
+                accepted.append(choices[key])
             continue
         paths = status["ids"][i]
         layer = target.layers[i]
         choice = choices[key]
-        if kind == "text_panel":
+        if kind == "weather":
+            keys.add(("weather",))
+        elif kind == "text_panel":
             keys.add(("text", layer["body"]))
         elif kind == "video":
             if paused:
@@ -174,12 +188,16 @@ def survivors(config, target, step, status, paused, observed):
             keys.update(("photo", identity) for identity in media)
             choice = replace(choice, media=media)
         accepted.append(choice)
-    if not accepted:
+    if not accepted or not any(
+        state in ("ready", "partial", "truncated") for _, state in observed
+    ):
         raise PresentationError(Outcome.UNAVAILABLE)
     return step.surviving(accepted), frozenset(keys) or None
 
 
 class RichCanvas(CanvasVideo):
+    connections = None
+
     def show_scene(self, step, read, policy, paused, cancelled, attempt):
         deadline = Deadline(10, cancelled)
         config, target = read()
@@ -205,6 +223,12 @@ class RichCanvas(CanvasVideo):
                 )
                 status = self._settle(browser, deadline)
                 self._delivery.finish_stills()
+                self.weather = VisibleWeather(self.connections, target.bindings)
+                if target.bindings:
+                    self.weather.update(browser, self.url, cancelled)
+                    status = browser.scene_state(
+                        self.url, "status", cancelled=cancelled
+                    )
                 self._layers = tuple(
                     (layer["kind"], layer["enabled"]) for layer in target.layers
                 )
@@ -280,6 +304,7 @@ class RichCanvas(CanvasVideo):
         end = clock() + _remaining(deadline)
 
         def authorize(reveal):
+            self.weather.update(browser, self.url, deadline.cancelled, force=True)
             if (
                 read() != expected
                 or browser.scene_state(self.url, "status", cancelled=deadline.cancelled)
@@ -318,10 +343,15 @@ class RichCanvas(CanvasVideo):
     def transport(self, command, value=None, *, cancelled, timeout_seconds=None):
         try:
             with self._surfaces.operation(_CANVAS) as browser:
+                self.weather.update(browser, self.url, cancelled)
                 action = "pause" if command == VideoCommand.PAUSE else "status"
                 state = browser.scene_state(self.url, action, cancelled=cancelled)
                 self.layers = tuple(observations(self._layers, state))
                 if self._delivery is None:
+                    if not any(
+                        s in ("ready", "partial", "truncated") for _, s in self.layers
+                    ):
+                        raise VideoError(VideoFailure.DECODE)
                     return ContentSnapshot(layers=self.layers)
                 if state["retired"]:
                     return self._retire(browser, cancelled)

@@ -379,6 +379,7 @@ def test_v0_semantic_configuration_has_no_provider_credential_fields(tmp_path, f
         "web_view",
         "text_panel",
         "photo_strip",
+        "weather",
     }
     assert set(Administrator.__table__.columns.keys()) == {
         "id",

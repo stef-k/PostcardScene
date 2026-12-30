@@ -3,6 +3,12 @@
 from datetime import datetime
 
 MESSAGES = {
+    "place": "Check the saved place and settings.",
+    "query": "Enter a place or postal code of 2 to 80 characters.",
+    "permission": "Acknowledge Search before finding places.",
+    "consent0": "Authorize the primary forecast destination.",
+    "consent1": "Authorize the backup forecast destination.",
+    "choice": "Choose a place again.",
     "configuration": "Check the service and access settings.",
     "name": "Enter a name up to 128 characters.",
     "origin": "Enter an HTTPS origin without a path. Public services use port 443.",
@@ -28,15 +34,15 @@ MESSAGES = {
     "network": "Network unavailable. Check the connection and retry.",
     "dns": "Server name lookup failed. Check the address and retry.",
     "destination": "Destination denied. Check the address and host approval.",
-    "auth": "Access refused. Check project permissions or replace the token.",
+    "auth": "Access refused. Check access terms and your key or token.",
     "hidden": "Project missing or hidden. Check the number and access.",
     "redirect": "Redirect refused. Use the final HTTPS origin.",
     "tls": "Certificate verification failed. Ask the host administrator to repair HTTPS.",
     "limit": "Request limit reached. Wait before retrying.",
     "server": "Service unavailable. Try again later.",
-    "type": "Expected JSON. Check the GitLab service address.",
+    "type": "Expected JSON. Check the service.",
     "size": "Response too large. Check the service.",
-    "invalid": "Invalid response. Check the project and service.",
+    "invalid": "Invalid response. Check the service.",
     "http": "Unexpected server status. Check the service and project.",
     "ok": "Connected successfully.",
     "empty": "No open issues visible. Check the project and access.",
@@ -59,6 +65,35 @@ def summary(data, zone):
         if state == "unavailable"
         else (f"Latest open issue #{data['iid']}" if data["iid"] else MESSAGES["empty"])
     )
+    if "members" in data:
+        from postcardscene.connections.weather import NAMES
+
+        b = data["weather"]
+        value = "No data available"
+        if b:
+            value = f"{b['place']} · {b['temperature']}°C · {b['condition'] or 'Conditions unknown'} · {NAMES[b['supplier']]}"
+            if b["backup"]:
+                value += " · Using backup"
+            if b["humidity"] is None:
+                value += " · Humidity missing"
+            if not b["daily"]:
+                value += (
+                    " · Daily boundaries differ"
+                    if b.get("zone_mismatch")
+                    else " · No forecast"
+                )
+            else:
+                from zoneinfo import ZoneInfo
+
+                today = datetime.now(ZoneInfo(b["zone"])).date().isoformat()
+                day = b["daily"].get(today, {})
+                if not day.get("range"):
+                    value += " · No high/low"
+                if not day.get("condition"):
+                    value += " · No daily condition"
+        for k, m in data["members"].items():
+            due = stamp(m["next"]) if m["next"] else "Retry or repair"
+            value += f"\n{NAMES[k]} · {MESSAGES[m['reason']]} Eligible {due}"
     when = stamp(data["next"]) if data["next"] else "Paused until Retry or edit"
     if data["asleep"]:
         when = MESSAGES["sleep"]

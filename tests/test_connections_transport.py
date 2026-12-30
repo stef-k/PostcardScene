@@ -57,7 +57,7 @@ def test_pinned_request(tmp_path, monkeypatch, address):
             "-subj",
             "/CN=git.example",
             "-addext",
-            "subjectAltName=DNS:git.example",
+            "subjectAltName=DNS:git.example,DNS:api.open-meteo.com,DNS:geocoding-api.open-meteo.com,DNS:api.pirateweather.net",
             "-keyout",
             key,
             "-out",
@@ -111,6 +111,32 @@ def test_pinned_request(tmp_path, monkeypatch, address):
                 assert fetch.fetch(*args) == dict(reason="redirect")
                 thread.join()
             assert len(seen) == 3
+            # The same pinned TLS connection policy applies to all Weather operations.
+            from test_weather import CONFIG
+
+            from postcardscene.connections import weather
+
+            for member in weather.HOSTS:
+                config = CONFIG | dict(operation=member, query="Berlin")
+                thread = threading.Thread(target=record)
+                thread.start()
+                assert fetch.fetch(config, *args[1:]) == dict(reason="redirect")
+                thread.join()
+                assert names[-1] == weather.HOSTS[member]
+                assert (b"apikey: synthetic\r\n" in seen[-1]) == (
+                    member == weather.PIRATE
+                )
+                assert (
+                    b"PRIVATE-TOKEN" not in seen[-1]
+                    and b"synthetic" not in seen[-1].splitlines()[0]
+                )
+                monkeypatch.setattr(
+                    destination,
+                    "answers",
+                    lambda name: {destination.ip_address("127.0.0.1")},
+                )
+                assert fetch.fetch(config, *args[1:]) == dict(reason="destination")
+                monkeypatch.setattr(destination, "answers", lambda name: {ip})
 
             def reject():
                 try:

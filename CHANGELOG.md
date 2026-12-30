@@ -8,6 +8,12 @@ for published builds.
 
 ### Added
 
+- Choose a place and show Weather beside photos or under the moving
+  screensaver clock. Widgets and the saver share one forecast. Choose
+  Open-Meteo or Pirate Weather and optionally authorize the other for
+  automatic fallback. Pirate Weather requires a personal free-plan key.
+  The saver starts with Weather off.
+
 - Test and save a read-only GitLab project connection in **Advanced → Sources**.
   See the latest visible open issue number, refresh status and recovery steps.
   Access tokens are encrypted. After restoring a backup, review each destination
@@ -35,6 +41,15 @@ for published builds.
   arrangements from **Saved** with a direct link to **Advanced → Sequences**.
 
 ### Fixed
+
+- Overview now reports playing and paused scenes with Weather, including
+  when a Weather layer is unavailable.
+
+- Weather respects Pirate Weather quota limits even if a request is
+  cancelled, superseded or times out.
+  It retries the primary provider at the first eligible refresh. A busy
+  database no longer extends forecast lifetime or turns a provider access
+  refusal into an automatic retry.
 
 - See the whole frame while editing a rich Scene, including portrait
   layouts. Text panels preserve leading accents and descenders. Review

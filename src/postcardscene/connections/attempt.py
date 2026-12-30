@@ -1,10 +1,30 @@
 """Each charged slot has an independent watchdog, including during DB contention."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
+
+from .response import MAX
+
+# Room for a decimal reset or a fractional HTTP-date delay, including newline.
+NOTICE_BYTES = 32
+
+
+def queued_notice(stdout, data):
+    # A timeout snapshot can precede the helper's flush. Never wait for the
+    # body or accept it as an observation during retirement.
+    prefix = data[:NOTICE_BYTES]
+    if not stdout.closed and len(prefix) < NOTICE_BYTES and b"\n" not in prefix:
+        fd = stdout.fileno()
+        os.set_blocking(fd, False)
+        try:
+            prefix += os.read(fd, NOTICE_BYTES - len(prefix))
+        except BlockingIOError:
+            pass
+    return prefix
 
 
 class Attempt:
@@ -15,6 +35,7 @@ class Attempt:
         self.admitted = admitted
         self.cancel = threading.Event()
         self.result = None
+        self.receipt = None
         self.failed = False
         packet = (
             json.dumps(
@@ -49,20 +70,38 @@ class Attempt:
             return
 
     def receive(self, process, packet):
+        data = b""
         while self.valid():
             left = self.deadline - time.monotonic()
             if left <= 0:
                 break
             try:
                 data, _ = process.communicate(packet, timeout=min(left, 0.05))
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as error:
+                data = error.output or b""
                 packet = None
                 continue
-            if time.monotonic() < self.deadline:
-                self.result = json.loads(data)
-                return
+            now = time.monotonic()
+            if now < self.deadline and self.valid():
+                self.receipt = now, time.time()
             break
-        self.result = dict(reason="timeout")
+
+        self.result = dict(reason="timeout" if self.receipt is None else "network")
+        if self.receipt is None:
+            data = queued_notice(process.stdout, data)
+        if not data.startswith(b"{"):
+            first, newline, data = data.partition(b"\n")
+            if not newline or len(first) >= NOTICE_BYTES:
+                return
+            try:
+                delay = json.loads(first)
+            except ValueError:
+                return
+            if type(delay) not in (int, float) or not 0 < delay <= MAX:
+                return
+            self.result["delay"] = delay
+        if self.receipt is not None:
+            self.result.update(json.loads(data))
 
     def retire(self, process):
         try:

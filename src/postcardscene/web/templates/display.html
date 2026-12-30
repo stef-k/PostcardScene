@@ -1,7 +1,7 @@
 {% extends "configuration.html" %}
 {% from "composition_fields.html" import field %}
 {% block title %}Display{% endblock %}
-{% set tasks = [('policy-title', 'Power policy'), ('status-title', 'Live status'), ('static-duration-title', 'Static duration')] %}
+{% set tasks = [('policy-title', 'Power policy'), ('status-title', 'Live status'), ('static-duration-title', 'Static duration'),('saver','Utility screensaver')] %}
 {% block configuration %}
 {% if error %}<p class="alert alert-danger" role="alert" tabindex="-1">{{ error }}</p>{% endif %}
 <section class="card" aria-labelledby="policy-title"><div class="card-body">
@@ -87,4 +87,5 @@
   <p>The utility screensaver is a playback precaution. It does not request panel standby.</p>
   <p>Use <a href="{{ url_for('schedule.index') }}">Schedule</a> to manage standby and playback, including temporary Sleep and Keep active overrides. Display settings and status make no physical hardware support claim.</p>
 </div></section>
+{% include "weather_saver.html" %}
 {% endblock %}

@@ -68,11 +68,29 @@ def index():
             form = DisplayForm(obj=policy)
     except (DatabaseError, SQLAlchemyError):
         error = "Display policy could not be loaded or saved. Check database health and try again."
+    saver = None
+    from .connections import secure
+
+    if not error and secure():
+        from .weather import UtilityWeather, options
+
+        with database.transaction() as db:
+            setting = db.get(UtilityWeather, 1)
+            from postcardscene.settings import get_timezone
+
+            saver = dict(
+                zone=get_timezone(database),
+                options=options(db),
+                revision=setting.revision,
+                units=setting.units,
+                source=setting.source_id,
+            )
     live = panel_client.read_status()
     return render_template(
         "display.html",
         form=form,
         policy=policy,
         live=live,
+        saver=saver,
         error=error,
     ), 503 if error else 200

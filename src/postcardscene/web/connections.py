@@ -28,6 +28,7 @@ from postcardscene.connections.records import Fault
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import get_timezone, read_playback_settings
 
+from . import weather
 from .connection_feedback import MESSAGES, summary
 from .sources import database
 
@@ -114,17 +115,29 @@ def edit(instance):
     links = []
     blocked = False
     grants = files.available()
+    if instance == "weather":
+        with database().transaction() as db:
+            return weather.page(db, None, [], Form(), authority())
     if instance != "new":
         with database().transaction() as db:
             source = db.scalar(
                 select(d.Source).where(
-                    d.Source.instance == instance, d.Source.kind == "project_issues"
+                    d.Source.instance == instance,
+                    d.Source.kind.in_(("project_issues", "weather")),
                 )
             )
             if not source:
                 abort(404)
             saved = records.snapshot(source, db.get(records.Binding, source.id))
             links = uses(db, source)
+            if source.kind == "weather":
+                return weather.page(
+                    db,
+                    saved,
+                    links,
+                    Form(data=dict(name=saved.name, enabled=saved.enabled)),
+                    authority(),
+                )
         try:
             saved.authorize(grants)
         except Fault:
@@ -191,18 +204,34 @@ def mutate(old, draft):
     )
 
 
-def execute(op):
-    raw = request.form
-    identity = dict(instance=raw.get("instance", ""), revision=raw.get("revision", ""))
-    owner = hashlib.sha256(
+def authority():
+    return hashlib.sha256(
         (
             current_user.id
             + session["csrf_token"]
             + request.cookies.get("postcardscene_visit", "")
         ).encode()
     ).hexdigest()
+
+
+def execute(op):
+    raw = request.form
+    if op in ("sample", "saver"):
+        return weather.utility(op, database())
+    identity = dict(instance=raw.get("instance", ""), revision=raw.get("revision", ""))
+    form_owner = authority() + raw.get("nonce", "")
+    owner = form_owner
+    if raw.get("nonce"):
+        owner = weather.scope(form_owner, identity)
     if op in ("poll", "cancel"):
-        return ipc.call(op, owner=owner, handle=raw["handle"])
+        reply = ipc.call(op, owner=owner, handle=raw["handle"])
+        if "choices" in reply:
+            sign = weather.signer(form_owner, identity)
+            for place in reply["choices"]:
+                place["choice"] = sign.dumps(place)
+                # JavaScript numbers cannot represent every signed 64-bit place ID.
+                place["id"] = str(place["id"])
+        return reply
     if op == "status":
         data = ipc.call(op, **identity)
         return dict(message=summary(data, ZoneInfo(get_timezone(database()))))
@@ -217,6 +246,10 @@ def execute(op):
         return ipc.call(op, **identity)
     if op == "remove" and old and raw.get("confirm") == old.name:
         return mutate(old, None)
+    if raw.get("nonce"):
+        return weather.command(op, old, form_owner, identity)
+    if old and "providers" in old.config:
+        raise Fault("configuration")
     if op not in ("save", "test"):
         abort(400)
     config, token = fields()
@@ -255,6 +288,8 @@ def command():
         result = execute(request.form.get("op"))
         if "reason" in result:
             result["message"] = MESSAGES[result["reason"]]
+            if result.get("wait"):
+                result["message"] += f" Wait {result['wait']} seconds."
         return result
     except Fault as error:
         return dict(error=str(error), message=MESSAGES[str(error)]), 409

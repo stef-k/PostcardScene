@@ -6,7 +6,7 @@
 <p>Saved · {{ show.mode }}. Playback changes only after confirmation and when the frame is awake and out of setup.</p>
 <ol>{% for scene,plan in plans %}
 <li class="text-break">{{ scene.name }} · {{ scene.override or scene.seconds or 'Inherited' }} · {{ scene.transition }}
-<ul>{% for layer in scene.layers %}<li>{{ layer.widget.name }} · {{ layer.widget.kind }} · {{ layer.opacity }}%{% if plan[loop.index0] %} · {{ plan[loop.index0][0] or "Catalog ready" }}{% endif %}</li>{% endfor %}</ul></li>
+<ul>{% for layer in scene.layers %}<li>{{ layer.widget.name }} · {{ layer.widget.kind }} · {{ layer.opacity }}%{% if layer.widget.kind=='weather' %} · °{{ layer.widget.configuration.units }} · Missing or expired Weather is omitted. Weather alone can lead to the screensaver.{% endif %}{% if plan[loop.index0] %} · {{ plan[loop.index0][0] or "Catalog ready" }}{% endif %}</li>{% endfor %}</ul></li>
 {% endfor %}</ol>
 <p><a href="{{ url_for('sources.index') }}">Check Sources and refresh catalogs</a></p>
 <p>Confirmation checks current samples. Later files may be unavailable. A video ends its Scene at EOF or the earlier explicit deadline.</p>

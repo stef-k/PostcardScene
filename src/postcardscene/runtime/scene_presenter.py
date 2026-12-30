@@ -311,7 +311,19 @@ class ScenePresenter:
             )
         return ContentSnapshot()
 
+    def poll_saver(self, *, cancelled):
+        if not self._rich.connections:
+            return
+        try:
+            with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
+                self._saver.update(browser, None, cancelled)
+        except (ChromiumError, CapabilityError) as error:
+            self._presentation_failed(error)
+
     def show_saver(self, timezone, *, cancelled, authorize=None):
+        from .weather import VisibleWeather
+
+        self._saver = VisibleWeather(self._rich.connections)
         self._require_usable()
         _check_cancelled(cancelled)
         try:
@@ -387,6 +399,9 @@ class ScenePresenter:
         raise PresentationError(
             Outcome.CLEANUP_FAILED, primary_reason=primary_reason
         ) from None
+
+    def bind_connections(self, owner):
+        self._rich.connections = owner
 
     def _require_usable(self):
         if self._cleanup_failed:

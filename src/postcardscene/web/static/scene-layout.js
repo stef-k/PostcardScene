@@ -118,7 +118,7 @@ const SceneLayout = (() => {
       cell.append(element);
     });
   }
-  function paint(root, layers, width, height) {
+  function paint(root, layers, width, height, update = false) {
     const boxes = layers.map((layer) => map(layer.box, width, height));
     const opaque = [];
     const states = [];
@@ -126,21 +126,32 @@ const SceneLayout = (() => {
       const layer = layers[i],
         box = boxes[i];
       const node = layer.node;
+      const weather = layer.kind === "weather";
       if (!node.isConnected) root.append(node);
-      node.replaceChildren();
+      if (!update || weather) node.replaceChildren();
       node.hidden = false;
       position(node, box);
-      const panel = layer.kind === "text_panel";
+      const panel = weather || layer.kind === "text_panel";
       Object.assign(node.style, {
         zIndex: String(i),
         background: panel ? "rgba(0,0,0," + layer.opacity / 100 + ")" : "black",
         opacity: panel ? "1" : String(layer.opacity / 100),
       });
       let state = "ready";
-      if (panel && layer.enabled !== false)
+      if (weather)
+        state = WeatherCard.paint(
+          node,
+          layer,
+          box,
+          Math.min(width, height),
+          boxes.slice(i + 1),
+        );
+      else if (update) state = layer.previousState;
+      else if (panel && layer.enabled !== false)
         state = text(node, layer.body, box[2], box[3], Math.min(width, height));
       else if (layer.cells.length) media(node, layer, box[2], box[3]);
       else state = "unavailable";
+      layer.previousState = state;
       if (state === "unavailable") node.hidden = true;
       else {
         if (covered(box, opaque)) state = "covered";

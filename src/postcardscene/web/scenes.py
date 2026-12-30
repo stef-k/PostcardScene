@@ -83,7 +83,7 @@ def edit(scene_id=None):
         form.widget_id.choices = [
             (widget.id, choice_label(widget))
             for widget in d.list_widgets(session)
-            if widget.kind not in ("photo_strip", "text_panel")
+            if widget.kind not in ("photo_strip", "text_panel", "weather")
         ]
     if form.validate_on_submit():
         try:

@@ -6,11 +6,13 @@ import secrets
 import threading
 import time
 from contextlib import nullcontext
+from dataclasses import replace
+from math import ceil
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from postcardscene.connections import files, ipc
+from postcardscene.connections import files, ipc, weather
 from postcardscene.connections.attempt import Attempt
 from postcardscene.connections.cache import Entry
 from postcardscene.connections.records import (
@@ -21,6 +23,7 @@ from postcardscene.connections.records import (
     validate,
     validate_token,
 )
+from postcardscene.connections.rounds import Budget, WeatherEntry
 from postcardscene.domain import Source
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
@@ -35,6 +38,7 @@ class Connections(PrivateListener):
         self.database = database
         self.schedule = schedule
         self.lock = threading.Lock()
+        self.budget = Budget()
         self.entries = {}
         self.jobs = {}
         self.test = None
@@ -81,7 +85,10 @@ class Connections(PrivateListener):
                 reply = dict(error="offline")
             except (TypeError, KeyError, ValueError, RecursionError):
                 reply = dict(error="configuration")
-            client.sendall(json.dumps(reply).encode())
+            data = json.dumps(reply, ensure_ascii=False).encode()
+            client.sendall(
+                data if len(data) <= ipc.LIMIT else b'{"error":"configuration"}'
+            )
         except (KeyError, OSError):
             return
 
@@ -120,9 +127,15 @@ class Connections(PrivateListener):
         if not entry or entry.saved != saved:
             raise Fault("pending")
         try:
-            saved.secret()
+            if "providers" not in saved.config or (
+                getattr(entry, "weather", None)
+                and entry.weather["supplier"] == weather.PIRATE
+            ):
+                saved.secret()
         except Fault:
             entry.discard()
+            if isinstance(entry, WeatherEntry):
+                entry.complete(dict(reason="credential"), time.monotonic(), time.time())
             raise
         with self.database.transaction(nowait=True) as db:
             if current(db, saved.instance, saved.revision)[2] != saved:
@@ -149,7 +162,12 @@ class Connections(PrivateListener):
     def begin(self, saved, fields, token, epoch):
         if self.test or "" in self.jobs:
             raise Fault("busy")
-        config = fields["config"]
+        config = dict(fields["config"])
+        member = config.pop("operation", None)
+        if member:
+            return self.weather_test(saved, fields, config, member, token, epoch)
+        if "providers" in config or (saved and "providers" in saved.config):
+            raise Fault("configuration")
         approved = validate(config, self.grants)
         if token:
             validate_token(token)
@@ -162,6 +180,35 @@ class Connections(PrivateListener):
             ):
                 raise Fault("token")
             token = saved.secret()
+        return self.start_test(saved, fields, config, approved, token, epoch)
+
+    def weather_test(self, saved, fields, c, member, token, epoch):
+        if saved and "providers" not in saved.config:
+            raise Fault("configuration")
+        if member == weather.SEARCH:
+            weather.query(c["query"])
+            if set(c) != {"query"}:
+                raise Fault("configuration")
+        else:
+            validate(c, {})
+            if member not in c["providers"]:
+                raise Fault("configuration")
+        if member == weather.PIRATE:
+            if not token and saved and saved.aad() == replace(saved, config=c).aad():
+                token = saved.secret()
+            validate_token(token)
+            if self.budget.busy:
+                raise Fault("busy")
+        elif token:
+            raise Fault("token")
+        now = time.monotonic()
+        wait = self.budget.eligible(member, now, True) - now
+        if wait > 0:
+            return dict(reason="limit", wait=ceil(wait))
+        c["operation"] = member
+        return self.start_test(saved, fields, c, [], token, epoch)
+
+    def start_test(self, saved, fields, config, approved, token, epoch):
         if saved and self.saved(fields) != saved:
             raise Fault("conflict")
         handle = secrets.token_hex(16)
@@ -173,8 +220,16 @@ class Connections(PrivateListener):
             result=None,
             saved=saved,
         )
-        self.jobs[""] = Attempt(saved, config, approved, token, epoch, self.epoch)
+        self.launch("", saved, config, approved, token, epoch)
         return dict(handle=handle)
+
+    def launch(self, key, saved, config, approved, token, epoch):
+        member = config.get("operation")
+        if member:
+            self.budget.charge(member, time.monotonic())
+        job = Attempt(saved, config, approved, token, epoch, self.epoch)
+        job.member = member
+        self.jobs[key] = job
 
     def cancel_test(self):
         if "" in self.jobs:
@@ -202,7 +257,7 @@ class Connections(PrivateListener):
         if self.test["result"]:
             reason = self.test["result"]
             self.test = None
-            return dict(reason=reason)
+            return reason if isinstance(reason, dict) else dict(reason=reason)
         self.test["expires"] = time.monotonic() + 3
         return dict(reason="testing")
 
@@ -239,15 +294,17 @@ class Connections(PrivateListener):
     def scan(self, now):
         try:
             with self.database.transaction(nowait=True) as db:
-                rows = {
-                    s.instance: snapshot(s, b)
-                    for s, b in db.execute(
-                        select(Source, Binding)
-                        .join(Binding)
-                        .where(Source.kind == "project_issues")
-                        .limit(32)
-                    )
-                }
+                rows = {}
+                for s, b in db.execute(
+                    select(Source, Binding)
+                    .join(Binding)
+                    .where(Source.kind.in_(("project_issues", "weather")))
+                    .limit(32)
+                ):
+                    try:
+                        rows[s.instance] = snapshot(s, b)
+                    except Fault:
+                        continue
         except DB_ERRORS:
             return
         for job in self.jobs.values():
@@ -259,7 +316,15 @@ class Connections(PrivateListener):
                 continue
             entry = self.entries.get(key)
             if not entry or entry.saved != saved:
-                entry = Entry(saved, now)
+                try:
+                    saved.authorize(self.grants)
+                except Fault:
+                    continue
+                entry = (
+                    WeatherEntry(saved, now, budget=self.budget)
+                    if "providers" in saved.config
+                    else Entry(saved, now)
+                )
             if (
                 entry.observed is not None
                 and now - entry.observed >= 3 * entry.interval
@@ -280,30 +345,48 @@ class Connections(PrivateListener):
                 return
             if key in self.jobs:
                 continue
-            saved = entry.saved
-            try:
-                saved.authorize(self.grants)
-                token = saved.secret()
-                if self.saved(vars(saved)) != saved:
-                    continue
-            except Fault as error:
-                entry.complete(dict(reason=str(error)), now, time.time())
-                continue
-            except DB_ERRORS:
-                continue
-            epoch = self.epoch()
-            if epoch is None:
+            self.dispatch_one(key, entry, now)
+
+    def dispatch_one(self, key, entry, now):
+        saved = entry.saved
+        epoch = self.epoch()
+        if epoch is None:
+            return
+        config = saved.config
+        approved = saved.approved
+        try:
+            saved.authorize(self.grants)
+            if self.saved(vars(saved)) != saved:
                 return
-            entry.started = now
-            entry.attempted = time.time()
-            self.jobs[key] = Attempt(
-                saved, saved.config, saved.approved, token, epoch, self.epoch
-            )
+            if isinstance(entry, WeatherEntry):
+                member = entry.next_leg(now, epoch)
+                if not member:
+                    return
+                config = config | dict(operation=member)
+                approved = []
+                token = saved.secret() if member == weather.PIRATE else b""
+            else:
+                token = saved.secret()
+        except Fault as error:
+            entry.complete(dict(reason=str(error)), now, time.time())
+            return
+        except DB_ERRORS:
+            return
+        if epoch != self.epoch():
+            return
+        entry.started = now
+        entry.attempted = time.time()
+        self.launch(key, saved, config, approved, token, epoch)
 
     def collect(self):
         for key, job in list(self.jobs.items()):
             if job.thread.is_alive():
                 continue
+            if job.receipt is None:
+                job.receipt = time.monotonic(), time.time()
+            if getattr(job, "member", None):
+                self.budget.finish(job.member, job.result, job.receipt[0])
+                job.member = None
             if job.failed:
                 raise RuntimeError("Worker retirement failed.")
             try:
@@ -336,14 +419,18 @@ class Connections(PrivateListener):
             del self.jobs[key]
 
     def publish(self, key, job):
-        now = time.monotonic()
-        result = job.result if now < job.deadline else dict(reason="timeout")
+        result = job.result
         if key:
             entry = self.entries.get(key)
             if entry and entry.saved == job.saved:
-                entry.complete(result, now, time.time())
+                entry.complete(result, *job.receipt)
         elif self.test:
+            now = time.monotonic()
             reason = result["reason"]
+            if "weather" in result or "choices" in result:
+                self.test["result"] = result
+                self.test["expires"] = now + 30
+                return
             self.test["result"] = (
                 "empty" if reason == "ok" and result["iid"] is None else reason
             )

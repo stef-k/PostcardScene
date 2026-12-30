@@ -31,7 +31,15 @@ from postcardscene.selected_graph import guard_dependency
 
 SOURCE_KINDS = frozenset({"local_directory", "mounted_directory", "web_url"})
 WIDGET_KINDS = frozenset(
-    {"image", "portrait_image_pair", "video", "web_view", "text_panel", "photo_strip"}
+    {
+        "image",
+        "portrait_image_pair",
+        "video",
+        "web_view",
+        "text_panel",
+        "photo_strip",
+        "weather",
+    }
 )
 MAX_NAME_LENGTH = 128
 MAX_CONFIGURATION_BYTES = 16 * 1024
@@ -265,7 +273,7 @@ def create_source(session, *, name, kind, configuration, enabled=True):
 def update_source(session, source_id, *, name, kind, configuration, enabled):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = get_source(session, source_id)
-    if source.kind == "project_issues":
+    if source.kind in ("project_issues", "weather"):
         raise DomainError("Edit connections in Sources.")
     if _changes(source, fields):
         guard_dependency(session, Source, source_id)
@@ -327,6 +335,7 @@ def update_widget(session, widget_id, *, name, kind, configuration, enabled, sou
 
 def remove_source(session, source_id):
     source = get_source(session, source_id)
+    guard_dependency(session, Source, source_id)
     if (
         session.scalar(select(Widget.id).where(Widget.source_id == source_id).limit(1))
         is not None
@@ -442,7 +451,11 @@ def _validated_scene(session, name, layout, placements, duration_seconds, enable
             raise DomainError("Widget identity must be a positive integer.")
         if widget_id in by_region.values():
             raise DomainError("A Widget may appear only once within a Scene.")
-        if get_widget(session, widget_id).kind in ("text_panel", "photo_strip"):
+        if get_widget(session, widget_id).kind in (
+            "text_panel",
+            "photo_strip",
+            "weather",
+        ):
             raise DomainError("Use the rich editor for this Widget.")
         by_region[region] = widget_id
     rows = [
@@ -532,7 +545,7 @@ class Sequence(Base):
 def _assign_instance(mapper, connection, target):
     if (
         isinstance(target, Source)
-        and target.kind == "project_issues"
+        and target.kind in ("project_issues", "weather")
         and target.instance
     ):
         return
