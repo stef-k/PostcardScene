@@ -1,7 +1,8 @@
 """Stage one authorized cursor traversal for multiple selections in graph order."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import count
+from weakref import WeakValueDictionary
 
 from .api import page, search
 from .index import Capacity, Cursors, Index
@@ -16,6 +17,16 @@ class Published:
     generation: int
     completed: float
     expires: float
+    # Retain continuity only for live Scene pins, never the whole old index.
+    visible: WeakValueDictionary = field(default_factory=WeakValueDictionary)
+
+    def inherit(self, old):
+        if old.expires <= self.completed:
+            return
+        for key, grant in list(old.visible.items()):
+            prior = old.index.resolve(grant.asset_id)
+            if prior and self.index.resolve(grant.asset_id) == prior:
+                self.visible[key] = grant
 
     @property
     def proof(self):
@@ -208,5 +219,6 @@ class Traversal:
             )
             self.owner.pending.pop(item)
             if old:
+                self.owner.current[item].inherit(old)
                 old.index.close()
         self.staging.clear()

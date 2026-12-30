@@ -1,6 +1,7 @@
 """Ordered Scene admission and the lifetime of pinned upstream stills."""
 
 import multiprocessing
+from dataclasses import replace
 from time import monotonic, time
 
 from postcardscene.mounted_source import _cleanup_worker
@@ -281,7 +282,7 @@ class Admission:
         if self.movie and not self.movie_observed and self.movie.reason:
             self.movie_observed = True
             self.movie.lease.value = 0
-            withdraw(self.owner, self.movie.grant, self.movie.reason)
+            withdraw(self.owner, self.movie.failed_grant, self.movie.reason)
 
     def can_reveal(self):
         """Fence local withdrawal between the remote check and Chromium reveal."""
@@ -295,6 +296,41 @@ class Admission:
             for grant, asset in group
         )
 
+    def follow_refresh(self, i, group, now):
+        """Carry a live lease across continuous membership, never across loss."""
+        if not self.owner.lock.acquire(timeout=0.05):
+            return False
+        try:
+            for pos, (grant, asset) in enumerate(group):
+                entry = self.owner.entries.get(grant.item.instance)
+                if (
+                    self.owner.epoch() != grant.epoch
+                    or not isinstance(entry, Schedule)
+                    or entry.saved != grant.saved
+                ):
+                    return False
+                value = entry.membership.current.get(grant.item)
+                if (
+                    not value
+                    or value.expires <= now
+                    or not value.index.resolve(asset.id)
+                ):
+                    return False
+                if value.generation != grant.generation:
+                    if value.visible.get(id(grant)) is not grant:
+                        return False
+                    grant = replace(
+                        grant, generation=value.generation, expires=value.expires
+                    )
+                    group[pos] = grant, asset
+                    if asset.kind == "VIDEO":
+                        self.movie.generation.value = grant.generation
+                    self.next_check[i] = now
+                value.visible[id(grant)] = grant
+            return True
+        finally:
+            self.owner.lock.release()
+
     def update(self, browser, url, cancelled):
         if not self.pins:
             return
@@ -302,7 +338,7 @@ class Admission:
         now = monotonic()
         packets = {}
         for i, group in self.pins.items():
-            if not all(self.valid(g) for g, _ in group):
+            if self.leases[i] > now and not self.follow_refresh(i, group, now):
                 self.leases[i] = 0
             if self.leases[i] <= now:
                 self.cancel(i)
@@ -355,6 +391,9 @@ class Admission:
             job.close()
             del self.renewals[i]
         grant, expected = group[pos]
+        if grant.generation != job.grant.generation:
+            self.next_check[i] = now
+            return
         self.next_check[i] = start + 30
         if result != expected:
             if isinstance(result, str):

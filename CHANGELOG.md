@@ -54,6 +54,8 @@ for published builds.
 
 - Immich videos keep playing when Chrome temporarily stops reading because
   it has buffered enough of the clip.
+  Refreshing an unchanged selection keeps authorized photos and videos
+  on screen while the frame checks access again.
 
 - Overview now reports playing and paused scenes with Weather, including
   when a Weather layer is unavailable.

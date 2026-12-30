@@ -4,7 +4,7 @@ import logging
 import multiprocessing
 import socket
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from threading import Lock
 from time import monotonic
 
@@ -110,13 +110,23 @@ class Movie:
     video: object = None
     outcome: object = field(default_factory=lambda: multiprocessing.RawValue("B", 0))
 
+    def __post_init__(self):
+        # The route runs in a child. Pin each range to its starting generation
+        # so a late failure cannot withdraw a replacement selection.
+        self.generation = multiprocessing.RawValue("Q", self.grant.generation)
+        self.range_generation = multiprocessing.RawValue("Q", self.grant.generation)
+
+    @property
+    def failed_grant(self):
+        return replace(self.grant, generation=self.range_generation.value)
+
     @property
     def reason(self):
         return FAILURES[self.outcome.value]
 
     @property
     def expires(self):
-        return 0 if self.reason else min(self.grant.expires, self.lease.value)
+        return 0 if self.reason else self.lease.value
 
     def ready(self, server):
         if self.video is not None:
@@ -160,6 +170,10 @@ class Movie:
             )
             return
         with request.server.seeks.claim(request) as register:
+            if self.reason:
+                request._headers(404)
+                return
+            self.range_generation.value = self.generation.value
             request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
             request.connection.settimeout(3)
             try:
@@ -179,7 +193,8 @@ class Movie:
                 raise
 
     def transfer(self, request, register, start, end, extra):
-        client, asset = self.grant.open(min(self.expires, monotonic() + 10), register)
+        grant = replace(self.grant, expires=self.expires)
+        client, asset = grant.open(min(grant.expires, monotonic() + 10), register)
         if asset != self.asset:
             raise Denied("changed")
         stream = self.video.stream(client, asset, start, end)

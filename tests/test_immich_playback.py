@@ -199,7 +199,7 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     monkeypatch.setattr(rich_canvas, "capture_image_source", lambda *args: None)
     delivery = Mock()
     monkeypatch.setattr(rich_canvas, "RichDelivery", lambda: delivery)
-    grant = SimpleNamespace(expires=monotonic() + 60)
+    grant = SimpleNamespace(expires=monotonic() + 60, generation=1)
     monkeypatch.setattr(admission, "pin", lambda *args: grant)
     monkeypatch.setattr(admission.Admission, "valid", lambda *args: True)
 
@@ -422,7 +422,7 @@ def test_range_failure_published_during_route_shutdown():
     canvas = rich_canvas.RichCanvas(None)
     plan = canvas.remote = admission.Admission(owner, None)
     plan.movie = SimpleNamespace(
-        grant=grant, lease=SimpleNamespace(value=1), reason=None
+        failed_grant=grant, lease=SimpleNamespace(value=1), reason=None
     )
 
     def shutdown():
@@ -558,3 +558,39 @@ def test_buffered_video_resumes_same_range_after_browser_stops_reading(tmp_path)
             assert response.content == data
     finally:
         server.close()
+
+
+def test_visible_video_survives_refresh_only_while_continuously_authorized():
+    from postcardscene.immich.delivery import Movie
+
+    item = Selection("a" * 64, "VIDEO", "album", album=ALBUM)
+    owner, entry = active(item)
+    asset = Asset.read(row(type="VIDEO"))
+    grant = admission.pin(owner, 0, (item.instance, asset.id))
+    plan = admission.Admission(owner, None)
+    expiry = monotonic() + 40
+    plan.movie = Movie(grant, None, SimpleNamespace(value=expiry))
+    plan.pins = {0: [(grant, asset)]}
+    plan.leases = {0: expiry}
+    plan.next_check = {0: expiry}
+
+    def refresh():
+        (walk,) = entry.membership.start([item], OWNER, 300, monotonic())
+        walk.accept(
+            dict(assets=dict(items=[row(type="VIDEO")], nextCursor=None)), monotonic()
+        )
+        plan.update(Mock(), "scene", lambda: False)
+
+    try:
+        plan.update(Mock(), "scene", lambda: False)
+        refresh()
+        assert plan.movie.lease.value == expiry
+        assert not plan.valid(grant)
+        admission.withdraw(owner, grant, "missing")
+        assert plan.valid(plan.pins[0][0][0])
+        entry.membership.withdraw(asset.id)
+        refresh()
+        assert not plan.movie.lease.value
+    finally:
+        plan.retire()
+        entry.discard()
