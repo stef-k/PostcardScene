@@ -34,11 +34,12 @@ original photos** (off). Explain disclosure of appliance address, requested
 assets and server paths, key scope, bandwidth and the edit warning below.
 Private requires the exact host grant with kind `immich` and trusted TLS.
 
-Test the entered configuration in isolation. Verify version, key permissions,
+Test the entered configuration in isolation. Each interactive step runs
+as a separately bounded operation with page polling and Cancel. Verify version, key permissions,
 current user UUID, album list and first library page. Report each capability,
 including an oversized index separately. Lack of visible media permits setup.
 Require successful identity and permission checks on Save, even after Test.
-Bind a short-lived single-use runtime result to the same login, exact submitted
+Bind a single-use runtime result to the same login, exact submitted
 values, credential and revision under V1.3 Test lifetime. Reject changed
 inputs or expired proof. Never move a secret into a draft. Disabled or broken
 connections can always be disabled or cleared without contacting the server.
@@ -71,7 +72,7 @@ version before sending the key. No legacy pagination or internal APIs.
 Use the pinned [API](https://github.com/immich-app/immich/blob/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/open-api/immich-openapi-specs.json).
 Under fixed `/api`, GET only except the one read-only JSON POST below.
 Bind UUID path segments server-side. Send only `x-api-key` for authentication
-after version check. Require the listed grants, explain excess permissions,
+after version check. Repeat that check at pass or session start. Require the listed grants, explain excess permissions,
 never request write, admin, folder or map access.
 
 | Operation | Purpose and permission |
@@ -102,8 +103,8 @@ missing, repeated, empty or over-1024-byte cursors, malformed pages and
 conflicting duplicates. Never infer completion from page length or counts.
 Use `filter.albumIds.any` with exactly one UUID for album membership, add
 `filter.id.eq` to recheck one member. Use id.eq alone for library checks.
-Album details carry no asset list. No path pattern or filename search is
-needed. See [search scope](https://github.com/immich-app/immich/blob/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/server/src/services/search.service.ts).
+Album details carry no asset list. For a library traversal use filter={} when unscoped, never
+a path pattern or filename search. See [search scope](https://github.com/immich-app/immich/blob/276e3c4d6ad2090ae82fbd530a3cef6912ecae1a/server/src/services/search.service.ts).
 
 ## Selection and visibility
 
@@ -135,6 +136,7 @@ locked, hidden, deleted and offline records. Include each eligible stacked
 asset independently, including its primary. Ignore embedded stack members,
 motion companions and duplicates unless independently returned as eligible.
 Missing mandatory identity or lifecycle facts invalidate the observation.
+Reject absent libraryId for directory use, keeping explicit null distinct.
 Use positive oriented dimensions for planning, verify against actual media.
 Use valid capture timestamp with offset when available for authenticated
 detail. Discard invalid optional dates and all coordinates after parsing.
@@ -178,16 +180,18 @@ work includes browsing and preview. Return Busy with Retry, never queue
 behind an unbounded operation. Coalesce identical current queries. Refresh
 enabled selections in the active graph, and prepare others on explicit
 Review. Share one library traversal across folder rules per Source and one
-per distinct selected album. Resolve exact picks directly by ID with their
+per distinct selected album. Narrow library scans by libraryId.eq when
+all participating rules use one library. Recheck every match locally. Resolve exact picks directly by ID with their
 saved scope checks. No full-library read just to play an album or exact pick.
 
-1. Traverse at most three pages or 10 s per turn, then yield to the back
+1. Traverse at most three requests or 10 s per turn, then yield to the back
    of the due queue, round robin among unfinished queries and Sources.
-   Resume from the last completely validated page. A failed request ends
+   Resume from the last completely validated page. Start a request only
+   with a fresh 10 s budget or clamp it to the remaining turn time. A failed request ends
    that pass. Preserve V1.3 cadence, Retry-After, backoff and manual Retry
    across passes. Charge continuation to the pass, not as a new refresh.
    Limit a pass to 10,000 pages or 60 minutes elapsed. On limit report
-   incomplete and suggest a smaller album. Never restart on every tick.
+   incomplete and suggest an album or exact picks. Never restart on every tick.
 2. Stage only matching UUIDs, type and dimensions per distinct selection
    in runtime memory. Bound to 100,000 unique matches per selection and
    32 MiB total compact indexes including cursor history, staging and
@@ -317,3 +321,95 @@ video frame before reveal. Publish surviving layers together, no late
 insertions. Preserve pair atomicity, strip redistribution, visible-area
 audio arbitration, dwell, transitions, static exposure, Previous/Next,
 failure pacing and safe idle. No local transcoder or persistent media cache.
+
+## Editing and activation
+
+Follow the [shared journeys](../ui-design.md#rich-scenes-workflow).
+Open Sources directly or from Presentations. Return from separate connection
+creation to the same draft, placement, selection and focus. Cancel leaves
+saved dependencies alone. Guided supports a simple photo show with the same
+picker. Offer explicit transfer to Advanced for video, strips or mixed
+layouts, preserving choices. Reopen without silently converting or mutating
+shared objects. Keep #246 draft expiry, conflict, logout and readback rules.
+
+Page the validated album index by name then UUID, 24 per page. Page assets
+in upstream order, 24 visible at once, keeping a single upstream page and
+back cursors for up to 32 pages, then offer restart. Distinguish shared
+albums, whole album and ordered individual picks. Show type, disabled
+reason, selected count, remove and reorder, folder examples and matching
+scope. Preserve selections across pages, failure, Retry and Back. Show
+limited discovery, empty library, empty album, no matches, missing pick,
+refused access, unsupported version, unavailable server and pending refresh
+separately. Offer narrower scope on limits and repair or Retry on failure.
+
+Use authenticated, same-origin, no-store control responses and V1.3 secure
+transport, local visit, CSRF and cancellation for all interactive work.
+Bind random single-use 128-bit preview handles to login or visit, current
+selection, revision and expiry (30 s maximum). Recheck on read. Clear
+superseded images and placeholders on logout, revocation or expiry.
+Lazy-load one thumbnail at a time (1 MiB and 1 MP each), retain at most
+eight visible decoded thumbnails. For Review use first canonical eligible
+choices, pair and strip rules, at most four cells per Scene. Use server
+preview capped at 8 MiB and 4 MP per cell, video poster only. Strip
+metadata with the existing bounded preview worker before delivery to
+control browsers. Never export originals to the picker. Show target aspect,
+fit, crop, layer order, timing and transition. Label sample, lowered detail,
+partial results and unavailable media. Drop stale responses after changes.
+
+Save inactive after structural review with warnings for missing or pending
+content. For activation prepare a fresh completed membership result for
+each Immich selection asynchronously. Show progress and Cancel. Check
+representative access using the same still admission and video range probe
+within Scene limits, one Scene at a time. Bind success to the signed
+review, exact graph, Source revisions and membership generations. Renew earlier representative permissions while later Scenes are
+checked. Expire at earliest lease end. Reject missing required layer, lost access, pending
+or expired results and conflicts without changing playback. Recheck local
+authority in the final short write. Preserve existing filesystem probes,
+active choice check, explicit confirmation, setup hold and Sleep precedence.
+
+## Evidence and implementation gates
+
+The two prior investigations at PostcardScene `8f21a88` informed this
+proposal. Reuse [Media Gateway](https://github.com/stef-k/media-gateway/tree/aa296575333ca9185a6e9cafa35c5ab7ce5ff558)
+component matching and streaming checks, [WordPress](https://github.com/stef-k/stefk-site/tree/c8ab846a53cf9c8764bc1724f5aa8154d4d2bd44)
+picker interactions and [Wayfarer](https://github.com/stef-k/Wayfarer/tree/dde5b29a6cb77fa2ec41fa1ce7de7a5029c75ac1)
+identity rechecks conceptually. No upstream code import. The pinned search,
+edit and media observations are source evidence. A local SQLite 3.45.1
+in-memory WITHOUT ROWID table with 16-byte ascending primary keys, kind
+and 4000×3000 dimensions used 3,211,264 page bytes for 100,000 rows after
+50,000 duplicate insert attempts. This measures neither process RSS nor
+Pi throughput. The caps above are design budgets pending qualification.
+
+Require the following before accepting the respective implementation.
+Preserve failing observations, versions, exact revisions and sanitized
+captures. Update operator instructions, compatibility and Unreleased notes.
+
+1. Exercise a disposable 4.0.1 server with two accounts, least grants,
+   private TLS and a recording fixture. Verify methods, scopes, permissions,
+   exact cursor membership, shared removal while otherwise readable,
+   archive, stack, offline, rename, path move, key replacement, wrong
+   account, grant withdrawal, redirects and recovery. Confirm no writes,
+   leaked credentials, paths in diagnostics or traffic to rejected targets.
+2. Run the same directory examples locally, mounted and on Immich. Include
+   two nested matches, literal %, underscore and Unicode, filename-only,
+   direct folder, overlapping picks, a new late match, interrupted scan,
+   missing mount with local namesake and successful empty refresh. Exercise
+   100,000 distinct candidates with sparse matches beyond page one, repeated
+   cursor and over-cap input. Compare actual ordered pass and shuffle rank
+   endpoints with expected IDs. Verify yield to another Source, unchanged
+   history on refresh, no partial replacement and cancellation at Sleep.
+3. Inspect real derivative dimensions, edits pending and complete, EXIF
+   rotations, tagged colors, redirects, opt-in and disabled original reads,
+   oversized headers, corrupt bytes and aggregate mixed reservations.
+   Exercise encoded and original 1080p video, seek, pause, EOF, interruption,
+   range mismatch, stalled consumer and removal mid-play. Observe decoded
+   output, actual silence, lease expiry, cleanup and unrelated local progress.
+   Apply [mixed Scene qualification](rich-scenes.md#mixed-scene-qualification)
+   on representative Pi hardware with measured peaks. Keep 4K claims separate.
+4. Upgrade populated state and verify rollback on failure, restored review
+   and re-entry on both restore paths. Exercise guided and Advanced via
+   [rendered checks](../development.md#rendered-journey-checks) on desktop,
+   phone and local setup. Inspect keyboard, touch, both themes, dirty return,
+   concurrent edits, reboot, invalid save, activation and preview against
+   observed output. Verify independent selections from one Source and
+   continued Weather and filesystem playback through outage and repair.
