@@ -195,3 +195,75 @@ def test_connection_save_sleep_and_offline_removal(sources_ui, monkeypatch):
     new = saved()
     assert not new.enabled and new.review and new.envelope == (None, None, None)
     assert new.instance == old.instance and new.revision != old.revision
+
+
+def test_full_index_sparse_match_capacity_and_expiry():
+    from postcardscene.immich.index import Pages
+    from postcardscene.immich.refresh import Membership
+
+    pages = Pages()
+    budget = pages.free
+    owner = Membership(pages)
+    scope = dict(library=None, absolute=True, prefix=["Trips"])
+    all_items = selection("folder", **scope, recursive=True)
+    sparse = selection("named", **scope, names=["Last"])
+    (walk,) = owner.start([all_items, sparse], OWNER, 300, 0)
+    for i in range(1000):
+        walk.request(i)
+        items = [row(n=n) for n in range(100000 - i * 100, 99900 - i * 100, -1)]
+        walk.accept(dict(assets=dict(items=items, nextCursor=str(i))), i)
+    assert not owner.current
+    walk.request(1000)
+    walk.accept(dict(assets=dict(items=[], nextCursor=None)), 1000)
+    index = owner.current[all_items].index
+    assert index.count == 100000
+    assert index.choose(fraction=0)[0] == OWNER
+    assert index.choose(fraction=0.999999)[0] == str(UUID(int=100000))
+    assert index.choose(after=OWNER)[0] == PARTNER
+    assert index.choose(fraction=0, recent=(OWNER, PARTNER))[0] == ALBUM
+    (refresh,) = owner.start([all_items, sparse], OWNER, 300, 1001)
+    for i in range(1000):
+        refresh.request(1001 + i / 10)
+        items = [row(n=n) for n in range(100 * i + 1, 100 * i + 101)]
+        refresh.accept(dict(assets=dict(items=items, nextCursor=str(i))), 1001 + i / 10)
+    refresh.request(1101)
+    refresh.accept(
+        dict(assets=dict(items=[row("/Trips/Last/a", 100001)], nextCursor=None)), 1101
+    )
+    assert refresh.failed == {all_items: "capacity"}
+    assert owner.current[all_items].index is index
+    assert owner.current[sparse].index.choose()[0] == str(UUID(int=100001))
+    owner.expire(1900)
+    assert list(owner.current) == [sparse]
+    owner.cancel()
+    assert pages.free == budget
+
+
+def test_cursor_replay_discards_partial_and_exact_order():
+    import json
+
+    from postcardscene.immich.index import Pages
+    from postcardscene.immich.refresh import Membership
+
+    owner = Membership(Pages())
+    rule = selection("album", album=ALBUM)
+    (walk,) = owner.start([rule], OWNER, 300, 0)
+    for n in range(2):
+        payload = json.loads(walk.request(n))
+        assert payload["filter"] == dict(albumIds=dict(any=[ALBUM]))
+        assert payload.get("cursor") == ("opaque" if n else None)
+        walk.accept(dict(assets=dict(items=[row()], nextCursor="opaque")), n)
+    assert walk.failed == {rule: "invalid"} and not owner.current
+    exact = selection(
+        "individual", picks=[dict(asset=a, album=ALBUM) for a in (OTHER, PARTNER)]
+    )
+    (walk,) = owner.start([exact], OWNER, 300, 2)
+    for asset in (OTHER, PARTNER):
+        query = json.loads(walk.request(3))
+        assert query["filter"] == {"albumIds": {"any": [ALBUM]}, "id": {"eq": asset}}
+        walk.accept(dict(assets=dict(items=[row(id=asset)], nextCursor=None)), 3)
+    index = owner.current[exact].index
+    assert index.choose()[0] == OTHER
+    assert index.choose(after=OTHER)[0] == PARTNER
+    assert index.choose(after=PARTNER, wrap=False) is None
+    owner.cancel()
