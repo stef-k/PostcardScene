@@ -170,8 +170,7 @@ def prepare(channel, grant, end, verify_only, capacity=32 << 20):
                 for pos in range(0, len(view), 65536):
                     channel.send_bytes(view[pos : pos + 65536])
         except Denied as error:
-            if verify_only:
-                channel.send(error.result["reason"])
+            channel.send(error.result["reason"])
         except Exception:
             # Fail only this route, without carrying arbitrary provider diagnostics.
             return

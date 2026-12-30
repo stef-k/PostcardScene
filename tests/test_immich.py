@@ -460,7 +460,7 @@ def test_scene_admits_strip_and_charges_verified_pixels_in_paint_order(monkeypat
             self.pipe = None
             assert capacity >= 100
 
-        def result(self, deadline):
+        def result(self, deadline, owner=None):
             return (
                 self.grant,
                 4000,

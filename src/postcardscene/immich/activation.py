@@ -16,7 +16,7 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.saved_configuration import saved_baseline
 from postcardscene.settings import select_sequence
 
-from .admission import Admission, Transfer
+from .admission import Admission
 from .delivery import Grant
 from .schedule import Schedule, graph
 
@@ -134,45 +134,41 @@ class Review:
                 break
             after = key
 
+    def reserve_local(self, admission, key, kind):
+        if kind == "video":
+            return
+        cells = self.local[key][1]
+        groups = [[c] for c in cells] if kind == "photo_strip" else [cells]
+        accepted = False
+        for group in groups:
+            values = [(None, w, h, None, 0) for _, _, _, w, h in group]
+            if values and admission.reserve(values):
+                accepted = True
+        if not accepted:
+            raise Fault("capacity")
+
     def check_scene(self, scene, widgets):
         deadline = Deadline(8, lambda: not self.alive())
         admission = Admission(self.runtime, deadline)
         try:
+            videos = []
             for key, kind in scene:
                 if key in self.local:
-                    if kind != "video":
-                        cells = self.local[key][1]
-                        groups = (
-                            [[c] for c in cells] if kind == "photo_strip" else [cells]
-                        )
-                        if not any(
-                            [
-                                admission.reserve(
-                                    [(None, w, h, None, 0) for _, _, _, w, h in group]
-                                )
-                                for group in groups
-                            ]
-                        ):
-                            raise Fault("capacity")
+                    self.reserve_local(admission, key, kind)
                     continue
                 grants = list(self.samples(widgets[key], kind))
                 if not grants:
                     raise Fault("missing")
                 self.end = min(self.end, time.monotonic() + 60)
                 if kind == "video":
-                    job = Transfer(grants[0], deadline.end)
-                    try:
-                        if not job.result(deadline):
-                            raise Fault("unavailable")
-                    finally:
-                        job.close()
-                else:
-                    groups = (
-                        [[g] for g in grants] if kind == "photo_strip" else [grants]
-                    )
-                    accepted = [admission.receive(group) for group in groups]
-                    if not any(accepted):
-                        raise Fault("unavailable")
+                    videos.append(admission.launch(grants[0], deadline.end))
+                    continue
+                groups = [[g] for g in grants] if kind == "photo_strip" else [grants]
+                accepted = [admission.receive(group) for group in groups]
+                if not any(accepted):
+                    raise Fault("unavailable")
+            if not all(job.result(deadline) for job in videos):
+                raise Fault("unavailable")
         finally:
             admission.close()
 

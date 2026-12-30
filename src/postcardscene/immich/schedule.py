@@ -13,6 +13,18 @@ from postcardscene.settings import read_playback_settings
 from .refresh import Membership
 from .selection import widget_selection
 
+SOURCE_FAILURES = (
+    "auth",
+    "account",
+    "version",
+    "permissions",
+    "destination",
+    "tls",
+    "credential",
+    "approval",
+    "review",
+)
+
 
 def graph(session, identity=None):
     if identity is None:
@@ -136,20 +148,35 @@ class Schedule:
             self.timers[item].complete(dict(reason=reason), now, utc)
         walk.failed.clear()
 
+    def deny(self, item, album, reason, now, utc):
+        if reason in SOURCE_FAILURES:
+            self.complete(dict(reason=reason), now, utc)
+            return
+        affected = {item}
+        if album:
+            affected.update(
+                s
+                for s in self.items
+                if s.album == album or any(a == album for _, a in s.picks)
+            )
+        for selection in affected:
+            prior = self.membership.current.pop(selection, None)
+            if prior:
+                prior.index.close()
+            pending = self.membership.pending.get(selection)
+            if pending:
+                pending.abort(reason)
+                self.failures(pending, now, utc)
+            if selection in self.timers:
+                self.timers[selection].complete(dict(reason=reason), now, utc)
+        self.queue = deque((t, w) for t, w in self.queue if w.staging)
+        if self.current and not self.current.staging:
+            self.current = None
+
     def complete(self, result, now, utc):
         reason = result["reason"]
         walk, self.current = self.current, None
-        if reason in (
-            "auth",
-            "account",
-            "version",
-            "permissions",
-            "destination",
-            "tls",
-            "credential",
-            "approval",
-            "review",
-        ):
+        if reason in SOURCE_FAILURES:
             self.discard()
             for timer in self.timers.values():
                 timer.complete(result, now, utc)
@@ -161,10 +188,9 @@ class Schedule:
             self.embargo = max(self.embargo, now + result.get("delay", 0))
             walk.abort(reason)
             if reason in ("query", "missing"):
+                album = walk.picks[walk.position][1] if walk.picks else walk.album
                 for item in before:
-                    prior = self.membership.current.pop(item, None)
-                    if prior:
-                        prior.index.close()
+                    self.deny(item, album, reason, now, utc)
         elif "assets" in result:
             walk.accept(result, now)
         if walk.staging:

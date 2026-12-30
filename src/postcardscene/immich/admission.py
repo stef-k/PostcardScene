@@ -1,12 +1,12 @@
 """Ordered Scene admission and the lifetime of pinned upstream stills."""
 
 import multiprocessing
-from time import monotonic
+from time import monotonic, time
 
 from postcardscene.mounted_source import _cleanup_worker
 
 from .delivery import Grant, Movie, PhotoRoute, prepare
-from .schedule import Schedule
+from .schedule import SOURCE_FAILURES, Schedule
 
 
 def pin(owner, widget, identity):
@@ -31,6 +31,22 @@ def pin(owner, widget, identity):
         owner.lock.release()
 
 
+def withdraw(owner, grant, reason):
+    if not owner or reason not in (*SOURCE_FAILURES, "query", "missing", "changed"):
+        return
+    album = dict(grant.item.picks).get(grant.asset_id, grant.item.album)
+    with owner.lock:
+        entry = owner.entries.get(grant.item.instance)
+        if isinstance(entry, Schedule) and entry.saved == grant.saved:
+            entry.deny(
+                grant.item,
+                album if reason == "query" else None,
+                reason,
+                monotonic(),
+                time(),
+            )
+
+
 class Transfer:
     def __init__(self, grant, end, verify=False, capacity=32 << 20):
         self.grant = grant
@@ -43,12 +59,15 @@ class Transfer:
             )
             self.process.start()
 
-    def result(self, deadline):
+    def result(self, deadline, owner=None):
         try:
             while monotonic() < self.end:
                 if self.pipe.poll(deadline.check()):
                     result = self.pipe.recv()
                     if monotonic() < self.end:
+                        if isinstance(result, str):
+                            withdraw(owner, self.grant, result)
+                            return None
                         return result
                     break
         except (EOFError, OSError):
@@ -82,6 +101,7 @@ class Admission:
         return job
 
     def apply(self, target):
+        movies = []
         for i, layer in enumerate(target.layers):
             choice = target.remote.get(i)
             if not choice:
@@ -94,12 +114,19 @@ class Admission:
                 layer["enabled"] = False
                 continue
             if choice.kind == "video":
-                self.video(i, layer, grants[0], target)
+                movies.append(
+                    (i, layer, grants[0], self.launch(grants[0], self.deadline.end - 2))
+                )
             elif choice.kind == "photo_strip":
                 for grant in grants:
                     self.photos(i, layer, [grant], target)
             else:
                 self.photos(i, layer, grants, target)
+            if i in self.pins:
+                layer["remote"] = True
+
+        for i, layer, grant, job in movies:
+            self.video(i, layer, grant, target, job)
             if i in self.pins:
                 layer["remote"] = True
 
@@ -118,9 +145,8 @@ class Admission:
                 assets.remove(a)
                 target.assets.pop(a["path"])
 
-    def video(self, i, layer, grant, target):
-        job = self.launch(grant, self.deadline.end - 2)
-        result = job.result(self.deadline)
+    def video(self, i, layer, grant, target, job):
+        result = job.result(self.deadline, self.owner)
         if not result:
             layer["enabled"] = False
             return
@@ -139,7 +165,7 @@ class Admission:
         # Small strip cells can share a slot without growing the Scene budget.
         self.slots.sort(reverse=True)
         jobs = [self.launch(g, end, self.slots[j]) for j, g in enumerate(grants)]
-        results = [job.result(self.deadline) for job in jobs]
+        results = [job.result(self.deadline, self.owner) for job in jobs]
         if all(results) and self.reserve(results):
             return list(zip(jobs, results, strict=True))
         for job in jobs:
@@ -199,7 +225,9 @@ class Admission:
                     raise PresentationError(Outcome.UNAVAILABLE)
                 job = Transfer(grant, deadline.end, True)
                 try:
-                    if job.result(deadline) != asset or not self.valid(grant):
+                    if job.result(deadline, self.owner) != asset or not self.valid(
+                        grant
+                    ):
                         raise PresentationError(Outcome.UNAVAILABLE)
                 finally:
                     job.close()
@@ -262,6 +290,8 @@ class Admission:
         grant, expected = group[pos]
         self.next_check[i] = start + 30
         if result != expected:
+            if isinstance(result, str):
+                withdraw(self.owner, grant, result)
             if expected.kind == "VIDEO" or result not in (None, "server", "limit"):
                 self.leases[i] = 0
             return
