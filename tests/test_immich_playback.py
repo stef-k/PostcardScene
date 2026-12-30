@@ -344,12 +344,14 @@ class RangeGrant(admission.Grant):
 
         from postcardscene.immich.api import Client, Denied
 
+        if getattr(self.saved, "outage", False):
+            raise Denied("server")
         client = Client.__new__(Client)
         client.deadline = end
         mode = getattr(self.saved, "mode", "detail")
 
         def response(path, extra):
-            if mode == "playback":
+            if mode == "playback" or path.startswith("assets/"):
                 return nullcontext(SimpleNamespace(status_code=404))
             data = self.saved.movie.read_bytes()
             start, last = map(int, extra["Range"][6:].split("-"))
@@ -372,7 +374,7 @@ class RangeGrant(admission.Grant):
         def read(path, *args):
             if path.startswith("assets/"):
                 if mode == "detail" and not hasattr(self.saved, "movie"):
-                    raise Denied("missing")
+                    return Client._read(client, path)
                 return row(type="VIDEO")
             if mode == "album":
                 raise Denied("query")
@@ -382,8 +384,43 @@ class RangeGrant(admission.Grant):
         return client, client.member(self.item, self.asset_id, OWNER)
 
 
+def overlap_renewal(plan, url, request_range, mode):
+    # The delivery child already has its own copy of the saved connection.
+    plan.movie.grant.saved.outage = True
+    plan.next_check[0] = 0
+    plan.update(Mock(), url, lambda: False)
+    job = plan.renewals[0][2]
+    assert job.pipe.poll(3)
+    close = job.close
+
+    def during_close():
+        try:
+            request_range()
+        finally:
+            close()
+
+    if mode == "before":
+        request_range()
+    elif mode != "outage":
+        job.close = during_close
+    if mode != "retire":
+        plan.update(Mock(), url, lambda: False)
+    plan.retire()
+
+
 @pytest.mark.parametrize(
-    "mode", ["detail", "playback", "album", "sleep", "replacement"]
+    "mode",
+    [
+        "detail",
+        "playback",
+        "album",
+        "sleep",
+        "replacement",
+        "update",
+        "retire",
+        "before",
+        "outage",
+    ],
 )
 def test_range_loss_withdraws_replay(monkeypatch, mode):
     import requests
@@ -418,10 +455,19 @@ def test_range_loss_withdraws_replay(monkeypatch, mode):
         plan.finish_probe()
         plan.leases = {0: deadline.end}
         plan.next_check = {0: deadline.end}
-        with pytest.raises(requests.ConnectionError):
-            requests.get(
-                server.url + "media", headers={"Range": "bytes=0-1"}, timeout=2
-            )
+
+        def request_range():
+            with pytest.raises(requests.ConnectionError):
+                requests.get(
+                    server.url + "media", headers={"Range": "bytes=0-1"}, timeout=2
+                )
+
+        overlap = mode in ("update", "retire", "before", "outage")
+        if overlap:
+            overlap_renewal(plan, server.url, request_range, mode)
+            assert plan.movie.reason == (None if mode == "outage" else "missing")
+        else:
+            request_range()
         if mode == "sleep":
             owner.schedule = SimpleNamespace(connection_epoch=None)
         if mode == "replacement":
@@ -430,17 +476,18 @@ def test_range_loss_withdraws_replay(monkeypatch, mode):
                     dict(assets=dict(items=[row(type="VIDEO")], nextCursor=None)),
                     monotonic(),
                 )
-        plan.update(Mock(), server.url, lambda: False)
+        if not overlap:
+            plan.update(Mock(), server.url, lambda: False)
         assert not plan.movie.lease.value
         if mode == "sleep":
             owner.schedule.connection_epoch = 1
-        assert list(map(plan.valid, grants)) == [False, mode == "album"]
-        expected = (
-            [True, True]
-            if mode in ("sleep", "replacement")
-            else [False, mode == "album"]
+        valid = list(map(plan.valid, grants))
+        replay = [bool(candidate(owner, i, exact=identity)) for i in range(2)]
+        expected = [mode == "outage", mode in ("album", "outage")]
+        assert (valid, replay) == (
+            expected,
+            [True, True] if mode in ("sleep", "replacement") else expected,
         )
-        assert [bool(candidate(owner, i, exact=identity)) for i in range(2)] == expected
     finally:
         server.close()
         plan.close()
