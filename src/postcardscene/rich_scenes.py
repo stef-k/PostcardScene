@@ -31,7 +31,7 @@ def digest(value):
 
 
 def binding(source):
-    if source.kind == "weather":
+    if source.kind in ("weather", "immich"):
         from sqlalchemy.orm import object_session
 
         from postcardscene.connections.records import Binding
@@ -135,12 +135,22 @@ def validate_content(widget, complete):
         else:
             config["body"] = literal(config["body"])
     else:
+        remote = isinstance(config, dict) and "immich" in config
         if (source is not None or complete) and (
             type(source) is not str
-            or len(source) != (96 if kind == "weather" else 64)
+            or len(source) != (96 if kind == "weather" or remote else 64)
             or any(c not in "0123456789abcdef" for c in source)
         ):
             raise ValueError("Choose a saved Source.")
+        if remote:
+            from postcardscene.immich.selection import widget_selection
+
+            if not source or widget["picks"] is not None:
+                raise ValueError("Choose Immich media from one Source.")
+            if complete or config["immich"] is not None:
+                widget_selection(config, kind, source[:64])
+                d.validate_configuration(config)
+            config = {k: v for k, v in config.items() if k != "immich"}
         if kind == "weather":
             fields(config, "units place icon today humidity")
             if config["units"] not in ("C", "F") or any(
@@ -271,6 +281,8 @@ def resolve_sources(session, scenes):
                 raise ValueError(
                     "Source changed or unavailable. Choose an enabled compatible Source again."
                 )
+            if source.kind == "immich" and "immich" in widget["configuration"]:
+                continue
             if widget["kind"] == "weather":
                 from postcardscene.connections.records import weather_source
 

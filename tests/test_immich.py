@@ -364,3 +364,57 @@ def test_fullsize_redirect_never_follows_location_or_downloads_edits(edited, exp
     ]
     assert (result.width, result.height) == (20, 30)
     assert result.data == buf.getvalue()
+
+
+def test_scoped_widget_round_trip_and_stale_review(catalog, monkeypatch):
+    import os
+
+    from postcardscene import rich_drafts as drafts
+    from postcardscene import rich_scenes as rich
+    from postcardscene.connections import records
+
+    db, *_ = catalog
+    key = os.urandom(32)
+    monkeypatch.setattr(records.files, "key", lambda: key)
+    config = dict(
+        kind="immich",
+        account=OWNER,
+        network="public",
+        auth="token",
+        minutes=15,
+        version=1,
+        origin="https://photos.example:443",
+        originals=False,
+    )
+    saved = records.prepare(None, "Photos", True, config, b"fixture")
+    scene = drafts.blank()
+    choice = dict(
+        version=1,
+        instance=saved.instance,
+        kind="IMAGE",
+        mode="album",
+        values=dict(album=ALBUM),
+    )
+    scene["layers"][0].update(
+        fit="contain",
+        widget=dict(
+            name="Photos",
+            kind="image",
+            configuration=dict(immich=choice),
+            picks=None,
+            source=saved.instance + saved.revision,
+        ),
+    )
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+        row = rich.insert_scene(session, scene, rich.resolve_sources(session, [scene]))
+    with db.transaction(write=True) as session:
+        assert rich.read_scene(session, rich.d.get_scene(session, row))[0] == scene
+        records.save(
+            session, saved, records.prepare(saved, "Renamed", True, config, b"")
+        )
+    with db.transaction() as session, pytest.raises(ValueError):
+        rich.resolve_sources(session, [scene])
+    choice["version"] = 2
+    with pytest.raises(ValueError):
+        rich.validate_scene(scene)

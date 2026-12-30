@@ -301,9 +301,24 @@ def update_source(session, source_id, *, name, kind, configuration, enabled):
     return source
 
 
+def _widget_source(session, source_id, fields):
+    _validate_source_id(session, source_id)
+    source = get_source(session, source_id) if source_id else None
+    config = fields["configuration"]
+    if source and source.kind == "immich":
+        from postcardscene.immich.selection import widget_selection
+
+        try:
+            widget_selection(config, fields["kind"], source.instance)
+        except ValueError as error:
+            raise DomainError(str(error)) from None
+    elif "immich" in config:
+        raise DomainError("Select an Immich Source.")
+
+
 def create_widget(session, *, name, kind, configuration, enabled=True, source_id=None):
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
-    _validate_source_id(session, source_id)
+    _widget_source(session, source_id, fields)
     identity = _next_composition_id(
         session, Widget.id, ScenePlacement.widget_id, WidgetPhoto.widget_id
     )
@@ -315,7 +330,7 @@ def create_widget(session, *, name, kind, configuration, enabled=True, source_id
 
 def update_widget(session, widget_id, *, name, kind, configuration, enabled, source_id):
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
-    _validate_source_id(session, source_id)
+    _widget_source(session, source_id, fields)
     widget = get_widget(session, widget_id)
     if _changes(widget, dict(fields, source_id=source_id)):
         guard_dependency(session, Widget, widget_id)

@@ -202,3 +202,18 @@ class Selection:
         if self.names:
             return any(name in self.names for name in suffix)
         return self.recursive or not suffix
+
+
+def widget_selection(config, kind, instance):
+    """Fail closed on unknown versions or a mismatched Widget or Source."""
+    try:
+        selection = Selection.read(config["immich"])
+        if (
+            selection.instance != instance
+            or kind not in ("image", "portrait_image_pair", "photo_strip", "video")
+            or selection.kind != ("VIDEO" if kind == "video" else "IMAGE")
+        ):
+            raise ValueError
+        return selection
+    except (ValueError, TypeError, KeyError):
+        raise ValueError("Check the Immich Source and media selection.") from None
