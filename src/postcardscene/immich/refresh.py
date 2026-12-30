@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from itertools import count
+from time import monotonic
 from weakref import WeakValueDictionary
 
 from .api import page, search
@@ -17,6 +18,8 @@ class Published:
     generation: int
     completed: float
     expires: float
+    # Worker receipt starts expiry, but publication can wait behind a writer.
+    published: float = field(default_factory=monotonic)
     # Retain continuity only for live Scene pins, never the whole old index.
     visible: WeakValueDictionary = field(default_factory=WeakValueDictionary)
 
@@ -55,10 +58,12 @@ class Membership:
             if album is not ... and scope != album:
                 continue
             if value := self.current.get(item):
-                if value.completed > started:
+                if value.published > started:
                     continue
                 value.index.discard(asset_id)
             if walk := self.pending.get(item):
+                if walk.created > started:
+                    continue
                 walk.staging[item].discard(asset_id)
                 if walk.withdrawn is not None:
                     walk.withdrawn.add((item, asset_id))
@@ -91,6 +96,7 @@ class Membership:
 
 class Traversal:
     def __init__(self, owner, items, account, interval, now):
+        self.created = self.requested = monotonic()
         self.owner = owner
         self.account = account
         self.interval = interval
@@ -153,6 +159,7 @@ class Traversal:
             self.abort("incomplete")
             raise ValueError("Incomplete traversal")
         # Only a response already in flight can predate a withdrawal.
+        self.requested = monotonic()
         self.withdrawn = set()
         self.requests += 1
         return self.query()
@@ -200,7 +207,7 @@ class Traversal:
             index = next(iter(self.staging.values()))
             if not index.resolve(asset_id):
                 for membership in (self.owner, *peers):
-                    membership.withdraw(asset_id, album)
+                    membership.withdraw(asset_id, album, started=self.requested)
         self.position += 1
         if self.position >= len(self.picks):
             self.publish(now)
@@ -212,7 +219,7 @@ class Traversal:
         for asset in assets:
             if not asset.visible:
                 for membership in (self.owner, *peers):
-                    membership.withdraw(asset.id)
+                    membership.withdraw(asset.id, started=self.requested)
 
     def stage(self, assets):
         album = self.picks[self.position][1] if self.picks else self.album

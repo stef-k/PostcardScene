@@ -26,7 +26,7 @@ from postcardscene.connections.records import (
 from postcardscene.connections.rounds import Budget, WeatherEntry
 from postcardscene.domain import Source
 from postcardscene.immich import activation
-from postcardscene.immich.admission import observe
+from postcardscene.immich.admission import observe, publish_observations
 from postcardscene.immich.index import Pages
 from postcardscene.immich.schedule import Schedule, finish_turn, graph
 from postcardscene.persistence import DatabaseError
@@ -504,6 +504,8 @@ class Connections(PrivateListener):
         entry.started = now
         entry.attempted = time.time()
         self.launch(key, saved, config, approved, token, epoch)
+        if isinstance(entry, Schedule):
+            self.jobs[key].schedule = entry
         if isinstance(peer, Schedule) and peer.saved == saved and peer.due <= now:
             if reservation := peer.join(config, now):
                 self.jobs[key].joined = (peer, reservation)
@@ -511,7 +513,13 @@ class Connections(PrivateListener):
     def collect(self):
         for key, job in list(self.jobs.items()):
             running = job.thread.is_alive()
-            if not key and getattr(job, "losses", None) and self.epoch() == job.epoch:
+            if (
+                not key
+                and self.test
+                and getattr(job, "losses", None)
+                and not job.cancel.is_set()
+                and self.epoch() == job.epoch
+            ):
                 while job.losses:
                     observe(self, job.saved, *job.losses.popleft(), started=job.started)
             if running:
@@ -574,10 +582,17 @@ class Connections(PrivateListener):
             # collect already holds schedule admission and checked the job epoch.
             if key.startswith("@") and self.review and self.review.accepts(job.epoch):
                 entry = self.review.entries.get(key[1:])
-            if entry and entry.saved == job.saved:
+            if (
+                entry
+                and entry.saved == job.saved
+                and getattr(job, "schedule", entry) is entry
+            ):
                 if joined := getattr(job, "joined", None):
                     peer, reservation = joined
-                    if peer.consume(reservation, entry.started):
+                    if any(
+                        other is peer
+                        for _, other in self.schedules(job.saved.instance, job.saved)
+                    ) and peer.consume(reservation, entry.started):
                         self.finish(
                             ("@" if not key.startswith("@") else "")
                             + job.saved.instance,
@@ -590,23 +605,7 @@ class Connections(PrivateListener):
             now = time.monotonic()
             reason = result["reason"]
             if "sample" in self.test or "discovery" in self.test:
-                state = self.test.get("discovery")
-                album = state.query["album"] if state else None
-                asset, album = result.pop("exact", (None, album))
-                started = getattr(job, "started", float("inf"))
-                for event in result.pop("losses", ()):
-                    observe(self, job.saved, *event, started=started)
-                observe(
-                    self,
-                    job.saved,
-                    reason,
-                    asset,
-                    album,
-                    query_id=result.pop("query_id", None),
-                    started=started,
-                )
-                for key in result.pop("withdrawn", ()):
-                    observe(self, job.saved, "missing", key, started=started)
+                publish_observations(self, job)
             if (
                 "sample" in self.test
                 or "discovery" in self.test

@@ -52,6 +52,7 @@ class Grant:
     generation: int
     expires: float
     epoch: int
+    started: float = field(default_factory=monotonic, compare=False)
 
     @property
     def identity(self):
@@ -115,11 +116,16 @@ class Movie:
         # The route runs in a child. Pin each range to its starting generation
         # so a late failure cannot withdraw a replacement selection.
         self.generation = multiprocessing.RawValue("Q", self.grant.generation)
+        self.range_started = multiprocessing.RawValue("d", monotonic())
         self.range_generation = multiprocessing.RawValue("Q", self.grant.generation)
 
     @property
     def failed_grant(self):
-        return replace(self.grant, generation=self.range_generation.value)
+        return replace(
+            self.grant,
+            generation=self.range_generation.value,
+            started=self.range_started.value,
+        )
 
     @property
     def reason(self):
@@ -174,6 +180,7 @@ class Movie:
             if self.reason:
                 request._headers(404)
                 return
+            self.range_started.value = monotonic()
             self.range_generation.value = self.generation.value
             request.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
             request.connection.settimeout(3)

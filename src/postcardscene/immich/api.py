@@ -167,7 +167,7 @@ class Client:
                 raise Denied("type")
             return parse(body(response.raw, 4194304 if path == "albums" else 1048576))
 
-    def withdraw(self, asset, album=...):
+    def withdraw(self, asset, album=..., *, started):
         event = (
             ("missing", asset, None) if album is ... else ("membership", asset, album)
         )

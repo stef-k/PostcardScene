@@ -41,7 +41,15 @@ def withdraw(owner, grant, reason):
     album = dict(grant.item.picks).get(grant.asset_id, grant.item.album)
     with owner.lock:
         if current(owner, grant, True):
-            observe(owner, grant.saved, reason, grant.asset_id, album, grant.item)
+            observe(
+                owner,
+                grant.saved,
+                reason,
+                grant.asset_id,
+                album,
+                grant.item,
+                started=grant.started,
+            )
 
 
 def observe(
@@ -74,11 +82,34 @@ def observe(
             )
 
 
+def publish_observations(owner, job):
+    """Consume private preview and discovery metadata before returning the result."""
+    result = job.result
+    state = owner.test.get("discovery")
+    asset, album = result.pop("exact", (None, state.query["album"] if state else None))
+    started = getattr(job, "started", monotonic())
+    for event in result.pop("losses", ()):
+        observe(owner, job.saved, *event, started=started)
+    observe(
+        owner,
+        job.saved,
+        result["reason"],
+        asset,
+        album,
+        query_id=result.pop("query_id", None),
+        started=started,
+    )
+    for key in result.pop("withdrawn", ()):
+        observe(owner, job.saved, "missing", key, started=started)
+
+
 def current(owner, grant, include_review):
     if owner.epoch() != grant.epoch:
         return False
     for key, entry in owner.schedules(grant.item.instance, grant.saved):
-        if key.startswith("@") and not include_review:
+        if key.startswith("@") and (
+            not include_review or not owner.review.accepts(grant.epoch)
+        ):
             continue
         value = entry.membership.current.get(grant.item)
         if value and value.generation == grant.generation:
@@ -100,7 +131,7 @@ def authorized(owner, grant, *, include_review=False):
 
 class Transfer:
     def __init__(self, grant, end, verify=False, capacity=32 << 20):
-        self.grant = grant
+        self.grant = replace(grant, started=monotonic())
         self.end = end
         ctx = multiprocessing.get_context("spawn")
         self.pipe, peer = ctx.Pipe()

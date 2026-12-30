@@ -3,6 +3,7 @@
 import json
 from collections import deque
 from dataclasses import dataclass
+from time import monotonic
 
 from sqlalchemy import select
 
@@ -68,6 +69,7 @@ class Candidate:
 
 class Schedule:
     def __init__(self, saved, items, pages, now):
+        self.created = monotonic()
         self.saved = saved
         self.items = items
         self.membership = Membership(pages)
@@ -197,6 +199,8 @@ class Schedule:
         walk.failed.clear()
 
     def deny(self, item, album, reason, now, utc, started=float("inf")):
+        if self.created > started:
+            return
         for selection, timer in self.timers.items():
             if selection != item and not (
                 album
@@ -207,9 +211,13 @@ class Schedule:
             ):
                 continue
             prior = self.membership.current.get(selection)
-            if prior and prior.completed > started:
+            if prior and prior.published > started:
                 continue
             pending = self.membership.pending.get(selection)
+            if pending and pending.created > started:
+                if not prior:
+                    continue
+                pending = None
             if album and selection.picks:
                 if prior:
                     prior.index.discard_album(album)
@@ -253,7 +261,7 @@ class Schedule:
                 album = walk.picks[walk.position][1] if walk.picks else walk.album
                 for item in before:
                     for entry in (self, *peers):
-                        entry.deny(item, album, reason, now, utc)
+                        entry.deny(item, album, reason, now, utc, walk.requested)
             else:
                 walk.abort(reason)
         elif "assets" in result:
