@@ -254,3 +254,57 @@ def test_playback_reports_actual_fallback_and_layout_scale(
         assert encode_layers(
             SimpleNamespace(layers=shown.content.layers, membership_id=1)
         )
+
+
+def test_populated_weather_upgrade_rolls_back_after_column_add(tmp_path):
+    import json
+
+    from alembic import command
+    from sqlalchemy.exc import IntegrityError
+    from test_weather import CONFIG
+
+    from postcardscene.persistence import Database
+    from postcardscene.schema import migration_config, upgrade_database
+
+    db = Database(tmp_path / "populated.sqlite3", create=True)
+    with db.engine.begin() as conn:
+        command.upgrade(migration_config(conn), "0021_weather")
+        conn.exec_driver_sql(
+            "INSERT INTO source(id,name,kind,configuration,enabled,instance) VALUES(1,'Forecast','weather',?,1,?)",
+            (json.dumps(CONFIG), "a" * 64),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO provider_connection(source_id,revision,approved,review) VALUES(1,?,'[]',0)",
+            ("b" * 32,),
+        )
+        conn.exec_driver_sql("UPDATE utility_weather SET source_id=1")
+        conn.exec_driver_sql(
+            "CREATE TRIGGER interrupt BEFORE UPDATE ON alembic_version BEGIN SELECT RAISE(ABORT,'interrupted'); END"
+        )
+    with pytest.raises(IntegrityError, match="interrupted"):
+        upgrade_database(db.path)
+    with db.engine.begin() as conn:
+        assert (
+            conn.exec_driver_sql("select version_num from alembic_version").scalar()
+            == "0021_weather"
+        )
+        assert (
+            "immich_account"
+            not in conn.exec_driver_sql("select * from provider_connection").keys()
+        )
+        assert (
+            conn.exec_driver_sql("select source_id from utility_weather").scalar() == 1
+        )
+        conn.exec_driver_sql("drop trigger interrupt")
+    upgrade_database(db.path)
+    with db.engine.connect() as conn:
+        assert conn.exec_driver_sql(
+            "select revision,immich_account from provider_connection"
+        ).one() == ("b" * 32, None)
+        assert (
+            json.loads(
+                conn.exec_driver_sql("select configuration from source").scalar()
+            )
+            == CONFIG
+        )
+    db.engine.dispose()
