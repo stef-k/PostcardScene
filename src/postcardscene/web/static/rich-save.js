@@ -42,6 +42,7 @@ export function autosave(
   refresh,
   openScene,
   blocked,
+  sampleWarning,
 ) {
   const el = (id) => document.getElementById(id);
   let timer,
@@ -176,7 +177,7 @@ export function autosave(
       target !== $("target").value
     )
       return;
-    showReview(state, data, openScene, weather);
+    showReview(state, data, openScene, weather, sampleWarning);
   };
   for (const [id, action] of [
     ["save", "save"],
@@ -207,7 +208,7 @@ export function autosave(
   };
 }
 
-function showReview(state, data, openScene, weather) {
+function showReview(state, data, openScene, weather, sampleWarning) {
   const $ = (id) => document.getElementById(id);
   const show = state.show;
   const target = $("target").value;
@@ -248,6 +249,7 @@ function showReview(state, data, openScene, weather) {
         fit,
         opacity + "%",
         widget.configuration.immich && selectionSummary(widget.configuration.immich),
+        widget.configuration.immich && sampleWarning(i, j),
         data.summaries[i][j],
       ]
         .filter(Boolean)

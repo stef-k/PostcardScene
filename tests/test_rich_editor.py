@@ -226,6 +226,7 @@ def kiosk(draft, browser):
         return app(environ, start)
 
     with make_server("127.0.0.1", 0, serve, threaded=True) as server:
+        app.config["WEB_BIND_PORT"] = server.server_port
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -390,3 +391,67 @@ def test_frame_and_text_review(kiosk):
     kiosk("body.value='Port';body.dispatchEvent(new Event('input'));review.click()")
     wait_for(lambda: kiosk("!confirmSave.hidden"))
     assert kiosk("!confirmSave.textContent.includes('truncated')")
+
+
+def test_immich_picker_keeps_order_and_page_on_busy(kiosk, catalog, monkeypatch):
+    from test_immich import prepare_immich, row
+
+    from postcardscene.connections import ipc, records
+
+    saved = prepare_immich(monkeypatch)
+    with catalog[0].transaction(write=True) as db:
+        records.save(db, None, saved)
+    busy = True
+
+    def browse(op, **fields):
+        if op != "browse":
+            raise records.Fault("offline")
+        if fields["view"] == "albums":
+            return dict(items=[], page=1, session="albums")
+        second = fields["direction"] == "next" and fields["session"] == "library"
+        if second and busy:
+            raise records.Fault("busy")
+        n = 2 if second else 1
+        asset = dict(
+            id=row(n=n)["id"],
+            name=f"Sunset {n}.jpg",
+            kind="IMAGE",
+            width=800,
+            height=600,
+            available=True,
+        )
+        return dict(items=[asset], page=n, session="library", more=not second)
+
+    monkeypatch.setattr(ipc, "call", browse)
+    kiosk("location.reload()")
+    key = saved.instance + saved.revision
+    wait_for(
+        lambda: kiosk(
+            f"document.querySelector('#editor:enabled')?.dataset.state.includes('{key}')"
+        )
+    )
+    kiosk(f"""kind.value='image';kind.dispatchEvent(new Event('change'));
+        source.value='{key}';source.dispatchEvent(new Event('change'));browseImmich.click()""")
+    wait_for(lambda: kiosk("immichPicker.open"))
+    kiosk("immichLibrary.click()")
+    wait_for(lambda: kiosk("immichItems.textContent.includes('Sunset 1.jpg')"))
+    kiosk(
+        """immichItems.querySelector('[data-asset]').click();
+        immichItems.lastElementChild.focus();immichItems.lastElementChild.click()"""
+    )
+    wait_for(lambda: kiosk("!!immichPicker.querySelector('[data-retry]')"))
+    assert kiosk("immichPicker.querySelector('[data-retry]').textContent") == "Retry"
+    assert kiosk("immichItems.textContent.includes('Sunset 1.jpg')")
+    busy = False
+    kiosk("immichPicker.querySelector('[data-retry]').click()")
+    wait_for(lambda: kiosk("immichItems.textContent.includes('Sunset 2.jpg')"))
+    kiosk(
+        """immichItems.querySelector('[data-asset]').click();
+        const move = immichPicks.querySelectorAll('button')[1];
+        move.focus();move.click()"""
+    )
+    assert kiosk("document.activeElement===immichPicks.children[1]")
+    assert "Sunset 2.jpg" in kiosk("document.activeElement.textContent")
+    kiosk("immichPicks.lastElementChild.click()")
+    summary = kiosk("remoteSummary.textContent")
+    assert summary.index("Sunset 2.jpg") < summary.index("Sunset 1.jpg")

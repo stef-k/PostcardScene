@@ -19,9 +19,14 @@ def discover(client, query, account):
             cursor=None,
         )
     album = query["album"]
+    title = ""
     if album:
-        if identity(client._read("albums/" + identity(album))["id"]) != album:
+        details = client._read("albums/" + identity(album))
+        if identity(details["id"]) != album:
             raise ValueError
+        name = details.get("albumName")
+        if isinstance(name, str):
+            title = "".join(c for c in name if c.isprintable())[:255]
     data = client._read("search/metadata", search(album=album, cursor=query["cursor"]))
     assets, cursor = page(data)
     labels = {row["id"]: row.get("originalFileName") for row in data["assets"]["items"]}
@@ -47,6 +52,7 @@ def discover(client, query, account):
     return dict(
         reason="ok",
         items=items,
+        albumName=title,
         cursor=cursor,
         withdrawn=[a.id for a in assets if not a.visible],
     )
@@ -94,6 +100,7 @@ class Browse:
         return None
 
     def receive(self, result):
+        self.title = result.get("albumName", "")
         self.rows = result["items"]
         self.next = result["cursor"]
         if self.next is not None and self.next in self.cursors:
@@ -106,14 +113,14 @@ class Browse:
         self.offset = start
         items = []
         self.handles = {}
-        size = 512
+        size = 512 + len(json.dumps(self.title, ensure_ascii=False).encode())
         for row in self.rows[start : start + 24]:
             if row.get("available") and row["kind"] in ("VIDEO", "IMAGE"):
                 handle = secrets.token_hex(16)
                 self.handles[handle] = row
                 row = row | dict(thumbnail=handle)
             length = len(json.dumps(row, ensure_ascii=False).encode()) + 2
-            if length > 15872:
+            if not items and size + length > 16384:
                 raise Fault("size")
             if size + length > 16384:
                 break
@@ -125,6 +132,8 @@ class Browse:
         return dict(
             items=items,
             session=self.token,
+            page=len(self.history) + 1,
+            albumName=self.title,
             back=bool(self.history),
             more=more and not limited,
             limited=more and limited,

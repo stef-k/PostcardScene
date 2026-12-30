@@ -114,7 +114,7 @@ def sample(client, request, account, item, kind):
         for _ in range(cell + 1):
             row = index.choose(after=after, wrap=False)
             if not row or (kind == "portrait_image_pair" and cell and row[1] >= row[2]):
-                raise Denied("missing")
+                raise Denied("short_sample")
             after = row[0]
     finally:
         membership.cancel()

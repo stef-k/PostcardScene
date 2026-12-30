@@ -377,10 +377,16 @@ reliably.**
 
 In Presentations choose an album, individual items or an owned library
 folder. A named directory selection matches exact directory components
-under the selected prefix. Use Advanced for strips, video or mixed Scenes.
+below the selected folder, including case. Use Advanced for strips, video
+or mixed Scenes. Selected names describe the choice when saved. A rename
+does not change which item plays. If browsing is busy, Retry continues
+from your page. After expiry, restart browsing to check access again.
+Picks stay in the open picker. Choose **Use selected items** to apply them.
 Save keeps the show inactive. Review its media and confirm Show while
 the checks are current. After Sleep, retry checks when the frame wakes.
-If a check fails, review the indicated Scene and layer. For a strip, at
+If a pick is missing, check its position and name. Restore access, edit
+a copy to remove or replace it, or confirm with the available items when
+offered. If checks fail, review the indicated Scene and layer. For a strip, at
 least one photo must fit the remaining Scene budget and open successfully.
 Overview reports reduced detail when the frame uses an Immich preview
 or scales a photo up. Editor thumbnails do not predict display quality.
@@ -390,7 +396,7 @@ key. Revoke compromised keys in Immich too. For repair or after restore,
 check private approvals, enter a fresh key for the same account, review
 and save. Re-enable the Source and review the show again. A new account
 or server needs a new Source and new selections. Protect backups because
-they contain selection paths and IDs. Media and runtime indexes stay
+they contain selection names, paths and IDs. Media and runtime indexes stay
 outside backups.
 
 <a id="managed-same-version-restore-170"></a>

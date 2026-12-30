@@ -447,3 +447,8 @@ body:has(#inspection[open]) {
   max-width: min(32rem, 94vw);
   overflow-wrap: anywhere;
 }
+
+[data-immich],
+#showStatus {
+  white-space: pre-wrap;
+}

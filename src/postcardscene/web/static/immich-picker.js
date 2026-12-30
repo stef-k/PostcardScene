@@ -1,3 +1,4 @@
+import { browserRequests, observeSamples } from "./immich-browse.js";
 import { action, caption, renderPicks } from "./immich-selection.js";
 const el = (id) => document.getElementById(id);
 function line(text) {
@@ -120,46 +121,48 @@ export function chooseImmich(widget, apply) {
   typed.className = "form-control";
   typed.autocomplete = "off";
   const old = widget.configuration.immich;
+  if (old?.values.prefix)
+    typed.value =
+      (old.values.absolute ? "/" : "") + old.values.prefix.join("/");
   const picks = structuredClone(old?.values.picks || []);
   let album = "",
     view = "albums",
     session = "",
-    handle,
     generation = 0;
   function select(mode, values) {
-    apply({ version: 1, instance: key.slice(0, 64), kind, mode, values });
+    const immich = {
+      version: 1,
+      instance: key.slice(0, 64),
+      kind,
+      mode,
+      values,
+    };
+    const config = JSON.stringify({ ...widget.configuration, immich });
+    if (new TextEncoder().encode(config).length > 16384) {
+      message.textContent =
+        "Selection too large to save. Remove some items or choose an album or folder.";
+      message.scrollIntoView();
+      return;
+    }
+    apply(immich);
     dialog.close();
   }
   let albumName = "";
   const selection = renderPicks(el("immichPicks"), list, picks, old, () =>
     select("individual", { picks }),
   );
-  async function send(op, extra) {
-    const response = await fetch(editor.dataset.weather, {
-      method: "POST",
-      redirect: "error",
-      keepalive: op === "cancel",
-      body: new URLSearchParams({
-        csrf_token: editor.dataset.csrf,
-        op,
-        instance: key.slice(0, 64),
-        revision: key.slice(64),
-        ...extra,
-      }),
-      signal: AbortSignal.timeout(3000),
-    });
-    return response.json();
-  }
+  const request = browserRequests(editor, key);
   let thumbnails;
   function stop() {
     thumbnails?.disconnect();
     generation++;
-    if (handle) send("cancel", { handle }).catch(() => {});
-    handle = null;
+    thumbnails = null;
+    dialog.querySelector("[data-retry]")?.remove();
   }
   dialog.onclose = () => {
     stop();
     list.replaceChildren();
+    list.inert = false;
   };
   function assetRow(row) {
     const item = line(
@@ -218,6 +221,14 @@ export function chooseImmich(widget, apply) {
   function render(reply) {
     const id = generation;
     session = reply.session;
+    if (reply.albumName) albumName = reply.albumName;
+    for (const row of reply.items) {
+      const pick = picks.find(
+        (p) => p.asset === row.id && p.album === (album || null),
+      );
+      if (pick && row.available && row.kind === kind)
+        pick.label = caption(row.name);
+    }
     list.replaceChildren();
     message.textContent = reply.items.length
       ? "Choose media"
@@ -235,7 +246,6 @@ export function chooseImmich(widget, apply) {
         (r) => !r.available || r.kind !== kind,
       ).length;
       list.append(
-        line(albumName),
         action("Use whole album", () =>
           select("album", { album, label: caption(albumName) }),
         ),
@@ -263,11 +273,19 @@ export function chooseImmich(widget, apply) {
     thumbnails = observeSamples(
       list,
       session,
-      send,
+      request,
       () => dialog.open && generation === id,
     );
     if (reply.back) list.append(action("Back", () => load("back")));
     if (reply.more) list.append(action("Continue", () => load("next")));
+    const heading = line(
+      (albumName || (view === "albums" ? "Albums" : "Library")) +
+        " · Page " +
+        reply.page,
+    );
+    heading.tabIndex = -1;
+    list.prepend(heading);
+    heading.focus();
     if (reply.limited)
       list.append(
         line("Page limit reached. Restart or choose a narrower scope."),
@@ -276,30 +294,47 @@ export function chooseImmich(widget, apply) {
   async function load(direction) {
     stop();
     const id = generation;
+    const current = () => generation === id && dialog.open;
+    const first = direction === "start";
+    if (first) list.replaceChildren();
+    list.inert = true;
     message.textContent = "Checking access…";
-    list.replaceChildren();
+    let reply;
     try {
-      let reply = await send("browse", { view, album, session, direction });
-      if (generation !== id) {
-        if (reply.handle) await send("cancel", { handle: reply.handle });
-        return;
-      }
-      handle = reply.handle;
-      while (handle && generation === id) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        if (generation !== id) return;
-        reply = await send("poll", { handle });
-        if (reply.reason !== "testing") break;
-      }
-      if (generation !== id) return;
-      handle = null;
-      if (reply.items) render(reply);
-      else message.textContent = reply.message || "Unable to browse.";
+      reply = await request({ view, album, session, direction }, current);
     } catch {
-      if (generation === id) message.textContent = "Connection unavailable.";
+      reply = { message: "Connection interrupted. Check your connection." };
     }
-    if (generation === id && !list.childElementCount)
-      list.append(action("Retry", () => load("start")));
+    if (!current()) return;
+    list.inert = false;
+    if (reply.items) {
+      render(reply);
+      return;
+    }
+    const busy = reply.error === "busy";
+    const expired = reply.error === "expired" && !first;
+    const scope = albumName || (view === "albums" ? "Albums" : "Library");
+    const retry = action(busy ? "Retry" : "Restart browsing", () =>
+      load(busy ? direction : "start"),
+    );
+    message.textContent =
+      (busy
+        ? "Browser busy. Retry to continue from this page."
+        : expired
+          ? "This browsing session expired or ended. Restart " +
+            scope +
+            " from page one to check access again."
+          : (reply.error === "expired"
+              ? "The request timed out."
+              : reply.message || "Unable to browse.") +
+            " Restart " +
+            scope +
+            " to retry.") + " Your selections are kept in this picker.";
+    if (!busy) list.replaceChildren();
+    retry.dataset.retry = "";
+    message.after(retry);
+    retry.focus();
+    message.scrollIntoView({ block: "nearest" });
   }
   function open(type, id = "", name = "") {
     albumName = name;
@@ -311,8 +346,8 @@ export function chooseImmich(widget, apply) {
   el("immichLibrary").onclick = () => open("assets");
   el("immichCancel").onclick = () => dialog.close();
   dialog.showModal();
-  if (old?.mode === "album" && old.values.label)
-    open("assets", old.values.album, old.values.label);
+  if (old?.mode === "album")
+    open("assets", old.values.album, old.values.label || "Selected album");
   else if (old && old.mode !== "album")
     open(
       "assets",
@@ -320,71 +355,4 @@ export function chooseImmich(widget, apply) {
       picks[0]?.album ? "Selected album" : "",
     );
   else open("albums");
-}
-
-function observeSamples(list, session, send, current) {
-  const pending = new Set(),
-    loaded = [];
-  let running = false;
-  let active;
-  async function load() {
-    if (running) return;
-    running = true;
-    try {
-      for (const img of pending) {
-        pending.delete(img);
-        if (!current() || !img.isConnected) break;
-        const started = performance.now();
-        let reply = await send("browse", {
-          direction: "thumbnail",
-          album: img.dataset.handle,
-          session,
-          view: "assets",
-        });
-        const handle = (active = reply.handle);
-        while (handle && current()) {
-          await new Promise((resolve) => setTimeout(resolve, 200));
-          reply = await send("poll", { handle });
-          if (reply.reason !== "testing") break;
-        }
-        if (!current()) {
-          if (handle) await send("cancel", { handle });
-          break;
-        }
-        active = null;
-        if (!reply.photo) {
-          img.alt = "No sample";
-          continue;
-        }
-        const remaining =
-          1000 * reply.remaining - (performance.now() - started);
-        if (remaining <= 0) continue;
-        if (loaded.length >= 8) loaded.shift().removeAttribute("src");
-        img.src = "data:image/jpeg;base64," + reply.photo;
-        loaded.push(img);
-        setTimeout(() => img.removeAttribute("src"), remaining);
-      }
-    } catch {
-      /* Missing samples do not alter selection. */
-    } finally {
-      running = false;
-    }
-  }
-  const observer = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (isIntersecting) {
-        pending.add(target);
-        observer.unobserve(target);
-      }
-    }
-    load();
-  });
-  for (const img of list.querySelectorAll("img")) observer.observe(img);
-  return {
-    disconnect() {
-      observer.disconnect();
-      pending.clear();
-      if (active) send("cancel", { handle: active }).catch(() => {});
-    },
-  };
 }

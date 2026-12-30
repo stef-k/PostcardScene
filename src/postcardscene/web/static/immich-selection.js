@@ -40,6 +40,7 @@ export function caption(name) {
 
 export function renderPicks(target, list, picks, old, apply) {
   const controls = [];
+  const message = document.getElementById("immichMessage");
   function update(focus, moving = false) {
     controls.length = 0;
     const summary = document.createElement("p");
@@ -54,15 +55,18 @@ export function renderPicks(target, list, picks, old, apply) {
       const earlier = action("Move earlier", () => {
         picks.splice(i - 1, 0, ...picks.splice(i, 1));
         update(i - 1, true);
+        message.textContent =
+          "Moved to position " + i + " · " + (pick.label || "Saved item");
       });
       const remove = action("Remove", () => {
         picks.splice(i, 1);
         update(Math.min(i, picks.length - 1));
+        message.textContent = "Removed " + (pick.label || "item " + (i + 1));
       });
       row.tabIndex = -1;
       if (i) row.append(earlier);
       row.append(remove);
-      controls.push({ earlier, remove, row });
+      controls.push({ earlier, row });
       target.append(row);
     });
     if (picks.length) target.append(action("Use selected items", apply));

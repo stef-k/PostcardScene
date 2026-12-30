@@ -15,7 +15,7 @@
 <p>Confirmation checks current samples. Later files may be unavailable. A video ends its Scene at EOF or the earlier explicit deadline.</p>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="proof" value="{{ proof }}">
 {% if remote %}
-<p role="status" id="showStatus">Check membership and media before confirming.</p>
+<p role="status" class="text-break" id="showStatus">Check membership and media before confirming.</p>
 <button type="button" class="btn btn-primary" id="checkShow">Check media</button>
 <button type="button" class="btn btn-primary" id="confirmShow" hidden>Show on frame</button>
 <button type="button" class="btn btn-secondary" id="cancelShow" hidden>Cancel checks</button>

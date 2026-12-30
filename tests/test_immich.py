@@ -548,9 +548,11 @@ def test_entire_album_index_is_reachable_in_bounded_pages():
     seen = []
     while True:
         assert 0 < len(page["items"]) <= 24 and not page["limited"]
+        assert page["page"] == len(seen) // 24 + 1
         seen.extend(page["items"])
         if not page["more"]:
             break
         page = browse.move("next")
     assert seen == rows
-    assert browse.move("back")["items"] == rows[4056:4080]
+    previous = browse.move("back")
+    assert previous["page"] == 170 and previous["items"] == rows[4056:4080]

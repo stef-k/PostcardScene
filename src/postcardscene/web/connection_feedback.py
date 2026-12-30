@@ -3,6 +3,7 @@
 from datetime import datetime
 
 MESSAGES = {
+    "short_sample": "No further eligible sample for this layout.",
     "no_matches": "No matching media.",
     "missing": "Media missing or access withdrawn. Check the selection.",
     "changed": "Media changed. Refresh and retry.",

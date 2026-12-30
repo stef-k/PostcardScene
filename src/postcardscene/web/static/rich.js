@@ -52,6 +52,7 @@ const save = autosave(
   refresh,
   openScene,
   () => geometryTools.busy() || !!trial || !!editor.querySelector(":invalid"),
+  (i, j) => i === index && samples[j]?.warning,
 );
 function button(text, active, action) {
   const b = document.createElement("button");

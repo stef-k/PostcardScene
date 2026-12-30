@@ -77,21 +77,19 @@ export async function remoteSamples(
         } catch {}
       }
       if (!current()) return;
+      const warning = availability(widget.configuration.immich, reply);
+      if (warning) result.warning = warning;
       if (!reply.photo || performance.now() >= end) {
         result.reason =
           (result.samples.length ? "Partial sample · " : "") +
           (performance.now() >= end
             ? "Sample timed out"
-            : availability(widget.configuration.immich, reply) ||
-              reply.message ||
-              "Immich sample unavailable");
+            : warning || reply.message || "Immich sample unavailable");
+        if (result.warning && !warning) result.reason += " · " + result.warning;
         break;
       }
       result.samples.push(reply);
-      result.reason = [
-        availability(widget.configuration.immich, reply),
-        "Immich sample · reduced detail",
-      ]
+      result.reason = [warning, "Immich sample · reduced detail"]
         .filter(Boolean)
         .join(" · ");
       setTimeout(
@@ -99,6 +97,7 @@ export async function remoteSamples(
           if (samples[position] !== result || !result.samples.length) return;
           result.samples = [];
           result.reason = "Immich sample expired";
+          result.warning = "";
           draw();
         },
         Math.max(0, reply.remaining * 1000 - (performance.now() - started)),
