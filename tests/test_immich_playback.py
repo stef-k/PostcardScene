@@ -156,7 +156,9 @@ def test_thumbnail_denial_vs_asset_disappearance(monkeypatch, reason):
         monotonic() + 3,
     )
     owner.test = dict(sample=True)
-    owner.publish("", SimpleNamespace(saved=entry.saved, result=result))
+    owner.publish(
+        "", SimpleNamespace(saved=entry.saved, started=monotonic(), result=result)
+    )
     assert owner.test["result"] == dict(reason=reason, delay=0)
     plan = admission.Admission(owner, None)
     assert not plan.valid(grant)

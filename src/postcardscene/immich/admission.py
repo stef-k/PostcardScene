@@ -7,7 +7,7 @@ from time import monotonic, time
 from postcardscene.mounted_source import _cleanup_worker
 
 from .delivery import Grant, Movie, PhotoRoute, prepare
-from .schedule import SOURCE_FAILURES, Schedule
+from .schedule import SOURCE_FAILURES, Schedule, withdraw_source
 
 
 def pin(owner, widget, identity):
@@ -61,13 +61,20 @@ def observe(
     item=None,
     *,
     query_id=None,
-    started=float("inf"),
+    started,
 ):
     """Apply a current worker observation under the runtime connection lock."""
+    if reason in SOURCE_FAILURES:
+        withdraw_source(
+            owner,
+            saved,
+            dict(reason=reason),
+            monotonic(),
+            time(),
+            interactive=item is None,
+        )
+        return
     for key, entry in owner.schedules(saved.instance, saved):
-        if reason in SOURCE_FAILURES:
-            owner.finish(key, entry, dict(reason=reason), monotonic(), time())
-            return
         if query_id:
             item = next((s for s in entry.items if s.query_id == query_id), None)
         if reason == "query":
@@ -87,7 +94,7 @@ def publish_observations(owner, job):
     result = job.result
     state = owner.test.get("discovery")
     asset, album = result.pop("exact", (None, state.query["album"] if state else None))
-    started = getattr(job, "started", monotonic())
+    started = job.started
     for event in result.pop("losses", ()):
         observe(owner, job.saved, *event, started=started)
     observe(

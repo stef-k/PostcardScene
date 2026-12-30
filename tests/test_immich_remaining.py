@@ -27,7 +27,8 @@ def page(asset, cursor=None):
 
 
 @pytest.mark.parametrize(
-    "failure", ["query", "disagree", "moved", "offline", "server", "exact"]
+    "failure",
+    ["query", "disagree", "moved", "offline", "server", "exact", "inconsistent"],
 )
 def test_preview_scope(monkeypatch, failure):
     item, album = folder(), selection("album", album=OTHER)
@@ -39,6 +40,7 @@ def test_preview_scope(monkeypatch, failure):
     monkeypatch.setattr(api.Client, "verify", Mock(return_value=(OWNER, False)))
     moved = row("/Other/a.jpg", isOffline=failure == "offline")
     reads = {
+        "inconsistent": [page(row()), page(row()), row("/Trips/Frame/b.jpg")],
         "disagree": [page(row()), page(row()), moved],
         "server": [api.Denied("server")],
         "exact": [page(row()), api.Denied("query")],
@@ -59,10 +61,19 @@ def test_preview_scope(monkeypatch, failure):
     )
     owner.test = dict(sample=True)
     owner.publish(
-        "", SimpleNamespace(saved=entry.saved, result=json.loads(json.dumps(result)))
+        "",
+        SimpleNamespace(
+            saved=entry.saved,
+            started=monotonic(),
+            result=json.loads(json.dumps(result)),
+        ),
     )
+    if failure == "inconsistent":
+        assert result["reason"] == "invalid"
     for schedule in entry, review:
-        assert bool(schedule.choose(item, monotonic())) == (failure == "server")
+        assert bool(schedule.choose(item, monotonic())) == (
+            failure in ("server", "inconsistent")
+        )
         assert bool(schedule.choose(album, monotonic())) == (failure != "offline")
         if failure in ("query", "exact"):
             assert schedule.timers[item].reason == "query"
@@ -111,13 +122,14 @@ def test_preview_does_not_revoke_newer_publication(reason):
     item = folder()
     owner, entry = active(item)
     review = reviewing(owner, entry)
+    receipt = monotonic()
     started = monotonic()
     (walk,) = review.membership.start([item], OWNER, 300, started)
-    walk.accept(page(row()), monotonic())
+    walk.accept(page(row()), receipt)
     owner.test = dict(sample=True)
     result = dict(reason=reason, exact=(row()["id"], None), query_id=item.query_id)
     owner.publish(
-        "", SimpleNamespace(saved=entry.saved, result=result, started=started)
+        "", SimpleNamespace(saved=entry.saved, started=started, result=result)
     )
     assert not entry.choose(item, monotonic())
     assert review.choose(item, monotonic())
@@ -132,7 +144,7 @@ def test_inflight_shared_walk_preserves_independent_folder(reason):
     owner, entry = active(item, root)
     (walk,) = entry.membership.start(entry.items, OWNER, 300, monotonic())
     walk.request(monotonic())
-    observe(owner, entry.saved, reason, row()["id"], item=item)
+    observe(owner, entry.saved, reason, row()["id"], item=item, started=monotonic())
     walk.accept(page(row()), monotonic())
     assert not entry.choose(item, monotonic())
     assert entry.choose(root, monotonic())
@@ -289,3 +301,27 @@ def test_cancelled_preview_cannot_drain_queued_losses():
     assert job.cancel.is_set()
     owner.collect()
     assert entry.choose(item, monotonic())
+
+
+@pytest.mark.parametrize("event", ["cancel", "sleep", "auth"])
+def test_show_failure_respects_current_authority(event):
+    from threading import Event
+
+    item = folder()
+    owner, entry = active(item)
+    review = reviewing(owner, entry)
+    (walk,) = review.membership.start([item], OWNER, 300, monotonic())
+    walk.accept(page(row()), monotonic())
+    grant = next(owner.review.samples(item, "image"))
+    owner.test = dict(sample=True, saved=entry.saved)
+    preview_job = owner.jobs[""] = SimpleNamespace(cancel=Event())
+    if event == "cancel":
+        owner.review.expires = 0
+    if event == "sleep":
+        owner.schedule = SimpleNamespace(connection_epoch=None)
+    admission.withdraw(owner, grant, "auth")
+    assert bool(entry.choose(item, monotonic())) == (event != "auth")
+    assert preview_job.cancel.is_set() == (event == "auth")
+    if event == "auth":
+        assert not review.choose(item, monotonic())
+        assert owner.review.state == "unavailable" and owner.test is None

@@ -180,15 +180,16 @@ class Schedule:
             return None
         # Leave it queued in case the initiating graph is cancelled.
         walk.withdrawn = set()
-        return walk, walk.query()
+        return walk, walk.query(), monotonic()
 
     def consume(self, reservation, now):
-        walk, query = reservation
+        walk, query, requested = reservation
         if not self.queue or self.queue[0][1] is not walk or walk.query() != query:
             return False
         losses = walk.withdrawn
         if not self.turn(now):
             return False
+        walk.requested = requested
         walk.withdrawn = losses
         return True
 
@@ -198,7 +199,7 @@ class Schedule:
                 self.timers[item].complete(dict(reason=reason), now, utc)
         walk.failed.clear()
 
-    def deny(self, item, album, reason, now, utc, started=float("inf")):
+    def deny(self, item, album, reason, now, utc, started):
         if self.created > started:
             return
         for selection, timer in self.timers.items():
@@ -285,6 +286,24 @@ class Schedule:
         return None
 
 
+def withdraw_source(runtime, saved, result, now, utc, *, interactive=False):
+    """Definitive failures invalidate the saved revision across all selections."""
+    if runtime.browse and runtime.browse.saved == saved:
+        runtime.browse = None
+    if not interactive and runtime.test and runtime.test.get("saved") == saved:
+        runtime.cancel_test()
+    for name, affected in runtime.schedules(saved.instance, saved):
+        affected.complete(result, now, utc)
+        if job := runtime.jobs.get(name):
+            job.cancel.set()
+        if name.startswith("@"):
+            runtime.review.failed_position = runtime.review.positions.get(
+                affected.items[0]
+            )
+            runtime.review.state = "unavailable"
+            runtime.review.pins.clear()
+
+
 def finish_turn(runtime, key, entry, result, now, utc):
     """Apply Source-wide observations even when only one graph was due."""
     instance = key.removeprefix("@")
@@ -295,16 +314,7 @@ def finish_turn(runtime, key, entry, result, now, utc):
         for _, affected in runtime.schedules(instance, entry.saved):
             affected.embargo = end
     if result["reason"] in SOURCE_FAILURES:
-        for name, affected in runtime.schedules(instance, entry.saved):
-            affected.complete(result, now, utc)
-            if job := runtime.jobs.get(name):
-                job.cancel.set()
-            if name.startswith("@"):
-                runtime.review.failed_position = runtime.review.positions.get(
-                    affected.items[0]
-                )
-                runtime.review.state = "unavailable"
-                runtime.review.pins.clear()
+        withdraw_source(runtime, entry.saved, result, now, utc)
         return
     peers = {
         name: other

@@ -20,9 +20,11 @@ for published builds.
   beyond page 32. Overview reports when Immich uses a preview or enlarges
   a photo for display. Show identifies the Scene and layer to repair.
   A failed folder query suspends that selection while independent albums
-  remain available. Show and playback skip unreadable local photo headers
-  before allocating space to later strip cells. Conflicting Immich pages
-  leave the last authorized selection intact until expiry.
+  remain available. A folder move leaves independent album access intact,
+  and late failures cannot remove a refreshed selection. Show and playback
+  skip unreadable local photo headers before allocating space to later
+  strip cells. Conflicting Immich pages, including filename changes for
+  the same asset, leave the last authorized selection intact until expiry.
 
 - Choose a place and show Weather beside photos or under the moving
   screensaver clock. Widgets and the saver share one forecast. Choose

@@ -63,7 +63,9 @@ def test_preview_loss_survives_successful_second_sample(monkeypatch, global_loss
         monotonic() + 5,
     )
     owner.test = dict(sample=True)
-    owner.publish("", SimpleNamespace(saved=entry.saved, result=result))
+    owner.publish(
+        "", SimpleNamespace(saved=entry.saved, started=monotonic(), result=result)
+    )
     assert result["reason"] == "ok" and not admission.authorized(owner, grant)
     for schedule in entry, review:
         assert schedule.choose(item, monotonic()).identity[1] == row(n=6)["id"]
