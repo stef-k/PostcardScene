@@ -480,7 +480,7 @@ def test_range_loss_withdraws_replay(monkeypatch, mode):
     monkeypatch.setattr(plan, "launch", lambda *a: job)
     server = RichDelivery()
     try:
-        plan.apply(target)
+        plan.apply(target, server)
         server.launch(None, target.layers, {}, target.video, False, deadline)
         plan.finish_probe()
         plan.leases = {0: deadline.end}

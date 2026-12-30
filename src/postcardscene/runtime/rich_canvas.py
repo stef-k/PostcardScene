@@ -246,7 +246,7 @@ class RichCanvas(CanvasVideo):
             ) as browser:
                 self._delivery = RichDelivery()
                 self._delivery.prepare_local(policy, target.assets, deadline)
-                admission.apply(target)
+                admission.apply(target, self._delivery)
                 fade = (
                     target.fade
                     and not paused

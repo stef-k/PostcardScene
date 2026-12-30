@@ -12,7 +12,10 @@ from postcardscene import domain, rich_review, rich_scenes
 from postcardscene.accounts import Administrator
 from postcardscene.connections.records import Binding, Fault, snapshot
 from postcardscene.graphics._capability import Deadline
+from postcardscene.image_frame_context import capture_image_source
+from postcardscene.image_selection import ImageFrame, _snapshot
 from postcardscene.persistence import DatabaseError
+from postcardscene.rich_delivery import RichDelivery
 from postcardscene.saved_configuration import saved_baseline
 from postcardscene.settings import select_sequence
 
@@ -21,11 +24,18 @@ from .delivery import Grant
 from .schedule import Schedule, graph
 
 
-def local_choices(db, key, widget):
+def local_choices(db, key, widget, readers=None):
     source = domain.get_source(db, domain.get_widget(db, key).source_id)
+    items = rich_review.choices(db, source, widget)
+    if readers is not None and widget["kind"] != "video":
+        for pos, item in enumerate(items):
+            if item.size_bytes <= 32 << 20:
+                image = _snapshot(item)
+                frame = ImageFrame((image,), "contain")
+                readers[key, pos] = image, capture_image_source(db, frame)
     return tuple(
         (i.relative_path, i.size_bytes, i.mtime_ns, i.display_width, i.display_height)
-        for i in rich_review.choices(db, source, widget)
+        for i in items
     )
 
 
@@ -44,6 +54,7 @@ class Review:
         self.entries = {}
         self.pins = {}
         self.local = {}
+        self.readers = {}
         self.admitted = {}
         self.positions = {}
         self.failed_position = None
@@ -89,7 +100,7 @@ class Review:
                         self.positions.setdefault(widgets[k], location)
                     w = layer["widget"]
                     if k not in widgets and w["kind"] in (*rich_scenes.STILLS, "video"):
-                        self.local[k] = (w, local_choices(db, k, w))
+                        self.local[k] = (w, local_choices(db, k, w, self.readers))
                     if k in widgets or k in self.local:
                         media.append((k, w["kind"], location))
                 scenes.append(media)
@@ -148,12 +159,14 @@ class Review:
                 break
             after = key
 
-    def reserve_local(self, admission, key, kind, location):
+    def reserve_local(self, admission, key, kind, location, delivery):
         if kind == "video":
             return
         cells = self.local[key][1]
         positions = admission.admit_local(
-            kind, [(size, w, h) for _, size, _, w, h in cells]
+            kind,
+            [((key, i), size, w, h) for i, (_, size, _, w, h) in enumerate(cells)],
+            delivery,
         )
         if not positions:
             raise Fault("capacity")
@@ -165,12 +178,17 @@ class Review:
     def check_scene(self, scene, widgets):
         deadline = Deadline(8, lambda: self.state != "checking" or not self.alive())
         admission = Admission(self.runtime, deadline)
+        delivery = RichDelivery()
         try:
+            keys = {key for key, _, _ in scene}
+            readers = {k: v for k, v in self.readers.items() if k[0] in keys}
+            if readers:
+                delivery.prepare_local(self.runtime.policy, readers, deadline)
             videos = []
             for key, kind, location in scene:
                 self.failed_position = location
                 if key in self.local:
-                    self.reserve_local(admission, key, kind, location)
+                    self.reserve_local(admission, key, kind, location, delivery)
                     continue
                 with self.runtime.lock:
                     deadline.check()
@@ -191,7 +209,10 @@ class Review:
                     raise Fault("unavailable")
             self.failed_position = None
         finally:
-            admission.close()
+            try:
+                delivery.close()
+            finally:
+                admission.close()
 
     def run(self):
         try:

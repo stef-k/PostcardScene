@@ -130,7 +130,7 @@ def test_show_probes_only_cells_admitted_after_remote(monkeypatch):
     review.local[7] = (None, cells)
     admission_plan = admission.Admission(owner, None)
     admission_plan.remaining = 8000000
-    review.reserve_local(admission_plan, 7, "photo_strip", (1, 2))
+    review.reserve_local(admission_plan, 7, "photo_strip", (1, 2), Mock())
     scene = dict(
         layers=[
             dict(widget=dict(kind="image", configuration={"immich": {}})),

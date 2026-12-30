@@ -502,7 +502,7 @@ def test_scene_admits_strip_and_charges_verified_pixels_in_paint_order(monkeypat
         assets={"local": None},
     )
     plan = admission.Admission(None, None)
-    plan.apply(target)
+    plan.apply(target, None)
     assert [a.identity for a, _ in target.assets.values()] == [1, 2, 3]
     assert not target.layers[1]["assets"] and plan.remaining == 4000000
     plan.close()

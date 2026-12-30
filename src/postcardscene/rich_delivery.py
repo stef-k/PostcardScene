@@ -151,6 +151,7 @@ def _read_still(channel, image, source, policy, end):
                 if (w, h) != (image.display_width, image.display_height):
                     return
                 # Pin the validated file while remote admission is still pending.
+                channel.send_bytes(b"ready")
                 if channel.recv_bytes(4) != b"read":
                     return
                 end = min(end, monotonic() + 3)
@@ -231,7 +232,23 @@ class RichDelivery(VideoDelivery):
         if readers:
             self._reader = ctx.Process(target=read_stills, args=(readers, policy, end))
             self._reader.start()
+            # EOF signals a failed open/header. Only the child may own this end.
+            for peer, _, _ in readers:
+                peer.close()
         return routes
+
+    def header_ready(self, path, deadline, cutoff):
+        """Consume the pinned reader's verdict before passing its pipe to HTTP."""
+        _, channel = self._routes[path]
+        try:
+            while not channel.poll(0):
+                left = cutoff - monotonic()
+                if left <= 0:
+                    return False
+                channel.poll(min(deadline.check(), left))
+            return channel.recv_bytes(5) == b"ready"
+        except (EOFError, OSError):
+            return False
 
     def finish_stills(self):
         """Reap even a blocked mount read before publishing a surviving video."""
@@ -256,10 +273,10 @@ class RichDelivery(VideoDelivery):
         self._channel, sender = ctx.Pipe(duplex=False)
         try:
             with sender, self._pipes:
-                if not self._routes:
-                    self.prepare_local(policy, assets, deadline)
                 routes = {
-                    path: self._routes.get(path, asset)
+                    path: asset
+                    if isinstance(asset[0], PhotoRoute)
+                    else self._routes[path]
                     for path, asset in assets.items()
                 }
                 self._process = ctx.Process(

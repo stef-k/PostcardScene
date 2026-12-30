@@ -36,10 +36,11 @@ DB_ERRORS = (DatabaseError, SQLAlchemyError)
 
 
 class Connections(PrivateListener):
-    def __init__(self, database, stop, schedule=None, owner=None):
+    def __init__(self, database, stop, schedule=None, owner=None, *, policy=None):
         path = owner.path.with_name("connections.sock") if owner else ipc.PATH
         super().__init__(stop, path, name="connection-control", directory_owner=owner)
         self.database = database
+        self.policy = policy
         self.schedule = schedule
         self.lock = threading.Lock()
         self.budget = Budget()

@@ -129,3 +129,85 @@ def test_inflight_shared_walk_preserves_independent_folder(reason):
     walk.accept(page(row()), monotonic())
     assert not entry.choose(item, monotonic())
     assert entry.choose(root, monotonic())
+
+
+@pytest.mark.parametrize("failure", ["header", "dimensions", "decode"])
+def test_mixed_strip_header_admission(tmp_path, monkeypatch, failure):
+    from PIL import Image
+
+    from postcardscene.filesystem_source import PathPolicy
+    from postcardscene.graphics._capability import Deadline
+    from postcardscene.image_frame_context import ImageSource
+    from postcardscene.image_selection import SelectedImage
+    from postcardscene.immich import admission
+    from postcardscene.rich_delivery import RichDelivery
+    from postcardscene.rich_review import cell_id
+    from postcardscene.runtime.rich_canvas import Target
+
+    item = selection("album", album=OTHER)
+    owner, entry = active(item)
+    reviewing(owner, entry)
+    review = owner.review
+    owner.policy = PathPolicy((tmp_path,))
+    source = ImageSource(1, "local_directory", str(tmp_path), False)
+    assets = {}
+    cells = []
+    for i, (name, height) in enumerate([("bad.jpg", 2000), ("valid.jpg", 1500)]):
+        path = tmp_path / name
+        if not i and failure == "header":
+            path.write_bytes(b"invalid")
+        else:
+            Image.new(
+                "RGB", (4000, height - int(not i and failure == "dimensions"))
+            ).save(path)
+            if not i and failure == "decode":
+                path.write_bytes(path.read_bytes()[:1024])
+                with Image.open(path) as image, pytest.raises(OSError):
+                    image.load()
+        stat = path.stat()
+        cell = (name, stat.st_size, stat.st_mtime_ns, 4000, height)
+        cells.append(cell)
+        assets[name] = review.readers[7, i] = (
+            SelectedImage(1, *cell, "landscape"),
+            source,
+        )
+    review.local[7] = (None, cells)
+    remote = Mock()
+    remote.result.return_value = (
+        api.Asset.read(row()),
+        4000,
+        4000,
+        "image/jpeg",
+        "fullsize",
+        100,
+    )
+    monkeypatch.setattr(admission, "Transfer", Mock(return_value=remote))
+    monkeypatch.setattr(review, "samples", lambda *args: [Mock()])
+    review.check_scene([(0, "image", (1, 1)), (7, "photo_strip", (1, 2))], {0: item})
+    expected = 0 if failure == "decode" else 1
+    assert review.admitted == {"1/2": [cell_id(cells[expected])]}
+
+    layer = dict(
+        kind="photo_strip",
+        assets=[
+            dict(path=k, width=4000, height=v[0].display_height)
+            for k, v in assets.items()
+        ],
+    )
+    choice = SimpleNamespace(
+        kind="image", widget_id=0, media=[(item.instance, row()["id"])]
+    )
+    target = Target(
+        [dict(kind="image", assets=[]), layer], assets, False, remote={0: choice}
+    )
+    deadline = Deadline(8)
+    delivery = RichDelivery()
+    plan = admission.Admission(owner, deadline)
+    try:
+        delivery.prepare_local(owner.policy, assets, deadline)
+        plan.apply(target, delivery)
+        assert [a["path"] for a in layer["assets"]] == [cells[expected][0]]
+        assert plan.remaining == expected * 2000000
+    finally:
+        delivery.close()
+        plan.close()

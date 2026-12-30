@@ -163,11 +163,11 @@ class Admission:
         self.pending.append(job)
         return job
 
-    def apply(self, target):
+    def apply(self, target, delivery):
         for i, layer in enumerate(target.layers):
             choice = target.remote.get(i)
             if not choice:
-                self.local(layer, target)
+                self.local(layer, target, delivery)
                 continue
             grants = [
                 pin(self.owner, choice.widget_id, identity) for identity in choice.media
@@ -192,22 +192,28 @@ class Admission:
             if i in self.pins:
                 layer["remote"] = True
 
-    def admit_local(self, kind, sizes):
+    def admit_local(self, kind, sizes, delivery):
         """Return the admitted cell positions in paint order, reserving pairs together."""
-        costs = [w * h if size <= 32 << 20 else 24000001 for size, w, h in sizes]
-        if kind == "portrait_image_pair" and sum(costs) > self.remaining:
-            return []
         accepted = []
-        for i, cost in enumerate(costs):
-            if cost <= self.remaining:
-                self.remaining -= cost
+        remaining = self.remaining
+        for i, (path, size, w, h) in enumerate(sizes):
+            cost = w * h
+            if size > 32 << 20 or cost > remaining:
+                continue
+            if delivery.header_ready(path, self.deadline, self.start + 3):
+                remaining -= cost
                 accepted.append(i)
+        if kind == "portrait_image_pair" and len(accepted) != len(sizes):
+            return []
+        self.remaining = remaining
         return accepted
 
-    def local(self, layer, target):
+    def local(self, layer, target, delivery):
         assets = layer["assets"]
         admitted = self.admit_local(
-            layer["kind"], [(0, a["width"], a["height"]) for a in assets]
+            layer["kind"],
+            [(a["path"], 0, a["width"], a["height"]) for a in assets],
+            delivery,
         )
         for i, a in enumerate(list(assets)):
             if i not in admitted:
@@ -261,7 +267,7 @@ class Admission:
 
     def photos(self, i, layer, grants, target):
         for job, (asset, w, h, mime, rendition, length) in self.receive(grants):
-            path = f"remote/{len(target.assets)}"
+            path = f"remote/{i}/{len(layer['assets'])}"
             target.assets[path] = (
                 PhotoRoute(job.grant.identity, mime, length, w, h),
                 job.pipe,
