@@ -209,6 +209,7 @@ The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status socket](architecture/control-plane-and-security.md#local-panel-control-113).
 #240 adds a separate [playback observation socket](architecture/control-plane-and-security.md#playback-observations-240)
 for authenticated Overview. It projects [worker evidence](architecture/runtime-and-scheduling.md#playback-execution-worker-89)
+including [Immich photo quality](architecture/immich.md#photo-quality)
 without extending panel v3 or granting playback commands.
 For guided setup #235 adds a separate [read-only photo socket](architecture/control-plane-and-security.md#remote-photo-setup-235).
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
