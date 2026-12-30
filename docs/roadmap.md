@@ -450,7 +450,7 @@ The approved #309 sequence puts #321 before #311 and #322 immediately after it.
   using existing geometry and draft semantics. Backend work remains independent.
 - #312–#314 own each provider's usable setup and preview. #209 integrates
   the workspace, layer controls, return from Source selection, richer
-  filesystem picks and mixed preview versus playback. Reuse the early fixes.
+  media picks and mixed preview versus playback. Reuse the early fixes.
 - #315 still implements and accepts the final navigation, legacy settings
   alignment, administration, recovery paths and projected refinements after
   #209. Compare first show, editing and Source repair against the baseline
@@ -498,6 +498,32 @@ overlaps, gaps, boundaries, overrides, setup/Return and transitions in the
 approved design contract. Preserve Pause, recovery, readiness and audio safety;
 do not cycle panel power merely to switch between Presentation and Screensaver.
 
+### Convention-based media selection
+
+V1 must support dynamic directory-name selections for both filesystem
+(local and mounted) and direct Immich Sources, coordinated across
+[#313](https://github.com/stef-k/PostcardScene/issues/313) and
+[#209](https://github.com/stef-k/PostcardScene/issues/209). Users choose an
+authorized scope and one or more literal, case-sensitive directory names
+(OR); matching directories below that scope contribute eligible descendant
+media. Filenames and the selected scope itself are not name matches.
+Keep ordinary individual, folder and Immich album selections available.
+Provide bounded representative previews and include new matches after an
+authoritative refresh without widening scope on failure.
+
+Reuse the same selection semantics across providers, with provider-specific
+discovery and access checks. Immich remains a standalone read-only direct
+integration using its own API and authorized asset identities; no Media
+Gateway dependency, filesystem mount requirement or duplicate filesystem
+catalog. Provider path metadata is not local filesystem authority.
+No general-purpose query language or plugin framework.
+
+The capability is mandatory before V1 acceptance. Research must resolve
+scope discovery, bounded refresh and playback over large libraries, access
+changes and the delivery split between #313 and #209 before the design
+contract is approved. No implementation unit or order is assigned to this
+capability yet.
+
 ### V1 completion criteria
 
 Upgrade from V0 without losing existing shows or drafts. Create, preview,
@@ -506,6 +532,8 @@ photo strip + main content. Deliver independently movable and resizable isolated
 trusted Widgets in split and layered Scenes under [#318](https://github.com/stef-k/PostcardScene/issues/318).
 Until its separate compositor review passes and the capability ships,
 #310 keeps fullscreen web separate and rejects mixed web, preserving [web isolation](architecture/rendering.md#web-content-isolation).
+Verify dynamic convention-based selection for both filesystem and Immich Sources,
+including preview, authoritative refresh and scope preservation (#313, #209).
 Verify all three scheduled operating states and backward-compatible schedule
 migration under #331, including the configurable utility saver under #329.
 Keep local content, scheduling, silent Sleep and recovery working when remote
