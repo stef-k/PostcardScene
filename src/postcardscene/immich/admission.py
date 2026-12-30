@@ -231,7 +231,7 @@ class Admission:
 
     def recheck(self, deadline):
         # Leave time for Chromium to remove failed placements and publish survivors.
-        end = deadline.end - 1
+        end = deadline.end - 2
         self.leases = {}
         self.next_check = {i: self.start + 30 for i in self.pins}
         for i, group in self.pins.items():
@@ -250,6 +250,15 @@ class Admission:
                 self.leases[i] = min(
                     self.start + 60, *(grant.expires for grant, _ in group)
                 )
+
+    def can_reveal(self):
+        """Fence local withdrawal between the remote check and Chromium reveal."""
+        return all(
+            self.leases[i] > monotonic() and self.valid(grant)
+            for i, group in self.pins.items()
+            if self.leases[i]
+            for grant, _ in group
+        )
 
     def update(self, browser, url, cancelled):
         if not self.pins:

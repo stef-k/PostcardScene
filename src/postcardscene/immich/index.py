@@ -127,6 +127,11 @@ class Index(Store):
             return str(UUID(bytes=row[0][-16:])), row[1], row[2]
         return None
 
+    def discard_album(self, album):
+        for asset_id, scope in self.selection.picks:
+            if scope == album:
+                self.discard(asset_id)
+
     def discard(self, asset_id):
         removed = self.db.execute(
             "delete from members where k=?", (self.key(asset_id),)

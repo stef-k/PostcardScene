@@ -125,11 +125,12 @@ def test_album_denial_vs_asset_disappearance(reason):
     entry.discard()
 
 
-@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.parametrize("remote", ["absent", "timeout", "cancelled"])
 def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     local = DisplayStep(1, 1, 1, 1, "photo_strip", tuple((1, str(i)) for i in range(3)))
     video = DisplayStep(1, 1, 1, 2, "video", (("a", "remote"),))
-    step = local.surviving([local, video] if remote else [local])
+    cancelled = Event()
+    step = local.surviving([local] if remote == "absent" else [local, video])
     config = SimpleNamespace(scene=SimpleNamespace(widgets=(1, 2)))
 
     def read():
@@ -162,6 +163,8 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
 
     def transfer(g, end, verify=False, **kwargs):
         job = Mock()
+        if verify and remote == "cancelled":
+            job.result.side_effect = lambda *args: cancelled.set()
         job.result.return_value = (
             None if verify else (SimpleNamespace(kind="VIDEO"), None)
         )
@@ -171,9 +174,9 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     browser = Mock()
     state = dict(
         settled=True,
-        states=["ready", "ready" if remote else "unavailable"],
+        states=["covered", "ready"] if remote != "absent" else ["ready", "unavailable"],
         ids=[["asset/0"], []],
-        detached=not remote,
+        detached=remote == "absent",
     )
     browser.scene_state.side_effect = lambda *a, **kw: dict(state)
 
@@ -186,7 +189,13 @@ def test_mixed_strip_survives_absent_or_timed_out_remote(monkeypatch, remote):
     canvas = rich_canvas.RichCanvas(
         SimpleNamespace(operation=lambda *a, **kw: nullcontext(browser))
     )
-    result = canvas.show_scene(step, read, None, False, lambda: False, None)
+    if remote == "cancelled":
+        with pytest.raises(rich_canvas.VideoError) as error:
+            canvas.show_scene(step, read, None, False, cancelled.is_set, None)
+        assert error.value.reason == rich_canvas.VideoFailure.CANCELLED
+        browser.publish_frame.assert_not_called()
+        return
+    result = canvas.show_scene(step, read, None, False, cancelled.is_set, None)
     assert list(delivery.launch.call_args.args[2]) == ["asset/0"]
     assert (
         result.survivors.kind == "rich"

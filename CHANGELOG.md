@@ -12,7 +12,8 @@ for published builds.
   individual assets, folders or named directories for photo and video
   layers. Review the saved show before putting it on the frame. If the
   frame sleeps during verification, retry after wake. Re-enter any new
-  key and confirm the show again.
+  key and confirm the show again. If Immich access changes, the frame
+  removes affected layers and keeps available local content on screen.
 
 - Choose a place and show Weather beside photos or under the moving
   screensaver clock. Widgets and the saver share one forecast. Choose

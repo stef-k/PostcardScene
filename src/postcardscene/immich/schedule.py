@@ -177,9 +177,7 @@ class Schedule:
             pending = self.membership.pending.get(selection)
             if album and selection.picks:
                 if prior:
-                    for asset_id, scope in selection.picks:
-                        if scope == album:
-                            prior.index.discard(asset_id)
+                    prior.index.discard_album(album)
                 if (
                     pending
                     and pending.deny_album(album, now)

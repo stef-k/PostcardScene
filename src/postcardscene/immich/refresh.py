@@ -112,10 +112,7 @@ class Traversal:
     def deny_album(self, album, now):
         """Keep independent exact picks in order without retrying the denied album."""
         self.denied = True
-        item, index = next(iter(self.staging.items()))
-        for asset_id, scope in item.picks:
-            if scope == album:
-                index.discard(asset_id)
+        next(iter(self.staging.values())).discard_album(album)
         remaining = self.picks[self.position :]
         self.picks = tuple(pair for pair in remaining if pair[1] != album)
         self.position = 0
