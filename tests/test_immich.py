@@ -446,12 +446,16 @@ def test_saved_turns_verify_before_search_and_suspend_denied_album():
     schedule.complete(dict(reason="query"), 5, 0)
     assert schedule.choose(a, 6) is None
     assert schedule.choose(b, 6).identity == (b.instance, row()["id"])
+    states = schedule.status(6)["selections"]
+    assert [s["matches"] for s in states] == [None, 1]
+    assert states[0]["reason"] == "query"
     assert schedule.due == 304
     schedule.discard()
 
 
 def test_scene_admits_strip_and_charges_verified_pixels_in_paint_order(monkeypatch):
     from types import SimpleNamespace
+
     from postcardscene.immich import admission
 
     class Transfer:
