@@ -57,6 +57,9 @@ const readers = layers.map(
     }),
 );
 function revoke(layer) {
+  // Incremental weather layouts otherwise retain the last painted media node.
+  layer.node.replaceChildren();
+  layer.previousState = "unavailable";
   layer.enabled = false;
   layer.cells = [];
   if (layer === movie) detach();
