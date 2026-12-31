@@ -67,7 +67,7 @@ const summary = rows.map((r, i) =>
 );
 $("saved-summary").textContent =
   "Saved · " +
-  (summary.join(" → ") || "No components · offline clock and date");
+  (summary.join(" → ") || "No components · built-in Clock and Date");
 function edit() {
   dirty = true;
   ack.checked = false;
@@ -203,7 +203,7 @@ function render() {
   add.disabled =
     rows.length === 4 || [...add.options].slice(1).every((o) => o.disabled);
   $("capacity").textContent = [
-    !rows.length && "Offline clock and date will appear.",
+    !rows.length && "The built-in Clock and Date will appear.",
     rows.length === 4 && "Full. Remove a row to add another.",
     "Use Clock, Date and each Weather Source once.",
     !choices.length &&
@@ -268,3 +268,12 @@ form.onsubmit = async (e) => {
 };
 ack.checked = false;
 render();
+if (status.textContent) {
+  // Wait for the reload to restore its scroll position and fragment.
+  window.addEventListener("pageshow", () => {
+    requestAnimationFrame(() => {
+      status.focus({ preventScroll: true });
+      status.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+  });
+}

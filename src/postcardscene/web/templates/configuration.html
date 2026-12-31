@@ -9,7 +9,7 @@
       {% endfor %}
     </nav>
   </header>
-  {% for category, message in get_flashed_messages(with_categories=true) %}
+  {% for category, message in get_flashed_messages(with_categories=true) if category != "saver" %}
   <p class="alert alert-{{ 'success' if category == 'message' else category }}" role="status">{{ message }}</p>
   {% endfor %}
   {% block configuration %}{% endblock %}

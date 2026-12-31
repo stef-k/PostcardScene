@@ -158,7 +158,9 @@ const Utility = (() => {
       used + gap * (stack.size - 1) > height ||
       [...stack.values()].some((n) => parseFloat(n.style.maxWidth) > width)
     ) {
-      notes.push("Showing the offline clock and date.");
+      // Unavailable rows may have no fit note. Keep the overall note after every row.
+      notes[rows.length] =
+        "No component can display. Showing the built-in Clock and Date temporarily. Your saved list stays unchanged.";
       const pair = fallback.map((r) => fixed(r.kind));
       scale = Math.min(
         1,

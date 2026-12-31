@@ -218,6 +218,7 @@ def utility(op, database):
         except (ValueError, RecursionError):
             raise Fault("configuration") from None
     flash(
-        "Screensaver saved. A visible screensaver updates on its next check. Output has not been verified."
+        "Screensaver saved. A visible screensaver updates on its next check. Output has not been verified.",
+        "saver",
     )
     return dict(location=url_for("display.index", _anchor="saver"))

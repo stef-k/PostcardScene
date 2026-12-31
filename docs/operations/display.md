@@ -111,11 +111,13 @@ location names need more room. Preview uses cached observations and never
 changes playback. Pausing motion leaves time and expiry running.
 
 Confirm and choose **Save screensaver** to update a visible saver immediately.
+The confirmation verifies the save. Live output remains unverified.
 **Cancel** discards your edits. If another editor saved first or the result
 is uncertain, reload and check the saved summary before editing again.
 In local setup, save before returning to the presentation.
 
-An empty list shows Clock and Date. So does a list with no usable rows.
+If no configured component can display, including when the list is empty,
+the built-in Clock and Date appear temporarily. Your saved list stays unchanged.
 Otherwise the frame shows only the rows that work. Use **Manage Sources**
 to retry a failed refresh. Removing a row leaves Source refresh running.
 After restore or access withdrawal, remove affected rows and save, repair

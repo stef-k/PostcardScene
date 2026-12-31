@@ -152,3 +152,49 @@ def test_error_focus(page, display, journey, expired):
     assert "reload" in message.lower()
     assert page.is_hidden("#projection")
     assert page.is_disabled("#save-saver")
+
+
+def test_save_confirmation(page, display):
+    page.clock.resume()
+    icon = page.locator("#rows").get_by_label("Icon").first
+    confirm = page.locator("#saver-form [name=confirm]")
+    icon.press("Space")
+    confirm.press("Space")
+    with page.expect_navigation():
+        page.press("#save-saver", "Enter")
+    status = page.locator("#saver-status[role=status]")
+    browser.expect(status).to_be_focused()
+    browser.expect(status).to_be_in_viewport(ratio=1)
+    assert "Output has not been verified" in status.inner_text()
+    assert page.get_by_text("Screensaver saved.", exact=False).count() == 1
+    assert not icon.is_checked() and not confirm.is_checked()
+    confirm.press("Space")
+    icon.press("Space")
+    assert not confirm.is_checked() and not page.inner_text("#saver-status")
+    with page.expect_navigation():
+        page.press("#cancel-saver", "Enter")
+    assert not icon.is_checked() and not page.inner_text("#saver-status")
+
+
+def test_weather_only_fallback(page, display):
+    assert "If no configured component can display" in page.inner_text("#saver-form")
+    page.evaluate(
+        """([athens, weather]) => {
+            let expired = true;
+            window.fetch = async (_, {body}) => {
+                if (body.get("binding") !== athens) return Response.json({reason:"auth"});
+                if (!expired) return Response.json({weather, fresh:60, remaining:90});
+                expired = false;
+                return Response.json({success:1});
+            };
+            document.querySelector('#preview').click();
+        }""",
+        [display, observation()],
+    )
+    assert "expired" in page.inner_text("#observation-0")
+    assert "access refused" in page.inner_text("#observation-1")
+    note = page.inner_text("#omissions")
+    assert "Row" not in note and note.count("Clock and Date") == 1
+    page.clock.run_for(1000)
+    assert page.locator("#motion canvas").count() == 1
+    assert "Clock and Date" not in page.inner_text("#omissions")
