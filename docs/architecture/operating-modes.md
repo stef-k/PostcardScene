@@ -70,7 +70,8 @@ retain revision. Reevaluate the latest week, including intervening edits.
 
 Only the worker poll latches observed expiry as in #102. A release
 recheck rejects expired authority without consuming it. Rollback before
-the first observing poll can therefore revive the save. Ignore that revision in all worker
+the first observing poll can therefore revive the save. Once latched,
+ignore that revision in all worker
 checks during failed cleanup even after clock rollback. Compare-clear only
 the still-present observed save. A lost comparison requires a fresh read
 before acting. A committed clear cannot revive. After restart or restore
@@ -176,8 +177,8 @@ before issuing work. A held visit replaces the destination paint.
   trusted moving document, shared receipts, expiry, authorization checks,
   live configuration updates and Clock then Date fallback when nothing
   survives. Do not wait for network. No media probes, auto-reveal,
-  transport or hotspot activation. Allow only the setup offer below. Revoke protective input even
-  when entering from an identical-looking saver. Reestablish a fresh
+  transport or hotspot activation. Allow only the setup offer below.
+  Revoke protective input even when entering from an identical-looking saver. Reestablish a fresh
   utility generation. On renderer loss retire safely, retry only utility
   outside setup on existing bounded saver cadence from black. No fallback to P.
 - **Z** suppresses ordinary input, surfaces and audio. Only the local
@@ -188,8 +189,8 @@ before issuing work. A held visit replaces the destination paint.
   cache aging and coalesced overdue refresh. Never start provider work
   from scheduling or add a new cache.
 - Reject disallowed actions at origin and in the mailbox before cancellation
-  and at execution. Never queue for later. Reopen only on a fresh acknowledged
-  transport controls paint in P. Authenticated remote administration remains available
+  and at execution. Never queue for later. Reopen transport only on a fresh
+  acknowledged controls paint in P. Authenticated remote administration remains available
   in every mode. **Show on frame** retains its confirmation and selection
   transaction. Explain deferred display in S, Z or setup. Selecting Idle,
   editing a Sequence or saving saver settings never overrides operating intent.
@@ -238,16 +239,18 @@ selection or schedule authority. Keep independent native Return, including
 during login, errors and fullscreen preview. Retain the monotonic 15-minute
 inactivity deadline from admission, renewable only by #239 interaction,
 with its 30-second warning. No transition or status refresh renews it.
+Admission starts the inactivity clock before launch. The visit becomes
+live when the login cover is released.
 
 | State and event | Required outcome |
 | --- | --- |
 | Admitted P or S, ready | P keeps existing eligibility. In S, F12 or bottom edge reveals only Set up frame and Hide, even on black during utility retry. No Activity or transport. |
-| Fresh confirmation | Require the acknowledged mapping and a separate fresh press or click. Fence mode, panel and peer again at execution. Take hold, invalidate pending paint, retire all output including utility and audio, then admit covered setup. |
-| Mode changes before visit admission | Cancel stale entry once, including queued confirmation. Reconcile from hold without exposing intervening content. |
+| Fresh confirmation | Require the acknowledged mapping and a separate fresh press or click. Fence mode, panel and peer again at execution. Take hold, invalidate pending paint, retire all output including utility and audio, then launch covered setup. |
+| Mode changes before login uncover | Cancel stale entry once, including queued confirmation. Reconcile from hold without exposing intervening content. |
 | Live visit, P ↔ S by any cause | Retain visit, login state, browser, focus, selection range, unsaved values, validation and draft revisions. Rebind the hold to current intent. Defer media and utility until exit. Keep Return live across remapping. |
 | Ordinary visit or entry → Z | Preempt immediately on reconciliation, even mid-warning, preview or Return. Revoke and retire once before panel Sleep. No resurrection on reversal. |
 | Suppressed Z, fresh local request | Reserve setup exclusively before requesting Active. Keep presentation, saver, transport and Connections suppressed. Only maintenance login and setup may appear. |
-| Maintenance → P or S | Consume the exception. Retain an admitted visit as ordinary setup, keep Active and recheck readiness. Cancel unadmitted entry. A subsequent Z preempts. |
+| Maintenance → P or S | Consume the exception. Retain a live visit as ordinary setup, keep Active and recheck readiness. Cancel entry still under cover. A subsequent Z preempts. |
 | Return, expiry or other exit | Revoke once and reconcile the latest effective mode under hold. Z requires silence then Sleep, S only utility, P ordinary guarded recovery. |
 
 In S or maintenance stop local moving previews and their audio, including
@@ -270,24 +273,27 @@ wakes from signal alone.
 - The host grants anyone at a local seat0 USB keyboard permission to
   request **login only** by holding both Shift keys and tapping F10
   twice within three seconds of pressing the second Shift, then releasing
-  both Shifts within two seconds. Start from all three up. Require two
+  both Shifts within two seconds. Start from all three up, press both
+  Shifts within two seconds of each other and require two
   complete down/up cycles on one keyboard. Ignore repeat and reset on
   wrong sequence, timeout, event loss, disconnect or seat change. Ordinary
   keys, pointer, TV remote, virtual devices and delayed labwc emitters
-  cannot request wake. F12 remains reveal-only. Never type credentials blind.
+  cannot request wake. A USB device emulating a physical keyboard has
+  the same login-only authority. F12 remains reveal-only. Never type credentials blind.
 - During confirmed playback suppression with current Z panel intent
   (even if physical state is unknown), RuntimeHost opens one private
   systemd socket-activated input helper session. Use a protected socket
-  restricted to the runtime UID, verify peer credentials and bind to a
+  restricted to the runtime UID, verify the caller UID and bind to a
   fresh per-arm nonce and live graphics session. The fixed helper alone
   gets read access to Linux input devices under an isolated identity.
   Accept only kernel USB-backed keyboard event nodes on the active
   appliance seat, including hotplug. Open read-only without grabbing,
   filter to the three keys with evdev masks and use monotonic event
-  times. Never capture text, log keys, export events or grant web,
+  times. Fail closed on ambiguous device identity. Never capture text, log keys, export events or grant web,
   Chrome or runtime input-group access.
 - Arm after discarding backlog and checking key-up state. Require fresh
-  edges after arming. Return only one fixed request with nonce and final
+  edges after arming. Discard input older than two seconds on read,
+  measure the sequence at source and require all keys up after reset. Return at most one fixed request with nonce and final
   release time over that connection. Close on disconnect, cancellation
   or consumption. Bound reads and shutdown, no panel or database access.
   Invalidate on service, seat, policy snapshot or Z generation change.
@@ -311,8 +317,11 @@ wakes from signal alone.
    seconds across passes for readiness and covered login launch. Require
    current Active readiness, live peer, fresh uninterrupted ready output
    and the fenced schedule and reservation before uncover. Show login
-   directly with Return. Never start a presentation or utility behind it.
-3. While pending, cancel on changed policy snapshot. Once admitted,
+   directly with Return. Before uncover, withdrawal of readiness
+   cancels launch within the same overall timeout. Never start a
+   presentation or utility behind it.
+3. Until login uncover, cancel on changed policy snapshot. Uncover
+   establishes the live visit. After uncover,
    ordinary Z continuity, including expiry into Z or Resume into Z,
    leaves the deadline unchanged. A newly set Sleep override, even
    another identical save, preempts maintenance. Weekly edits still
@@ -320,7 +329,7 @@ wakes from signal alone.
    the matrix. Never restore an old snapshot on exit.
 4. Cancel on Return, deadline, shutdown, lost authority, unreadable
    schedule, definitive wake or launch failure, or readiness loss after
-   admission. Fence every callback and panel dispatch by the live grant.
+   uncover. Fence every callback and panel dispatch by the live grant.
    Stop pending work, retire safely, reread and reconcile. While unknown
    stay black and silent without new panel commands. Late wake effects
    require current owner reconciliation, never late login. No automatic
@@ -330,14 +339,15 @@ wakes from signal alone.
 
 ### Protecting work and ordering exit
 
-Use the worker's saved snapshot and clock to find effective Sleep within
-the next two minutes at each pass and visit entry. Consider real minute
+Use the worker's current snapshot and clock to find effective Sleep within
+the next two minutes at each pass and ordinary visit entry. Consider real minute
 boundaries, zone transitions and exact UTC override expiry, ignoring
 masked edges. Refresh after edits and clock changes. Send the deadline to
 the trusted warning surface. For predictable exits show at least 60 seconds
 of notice (allow for polling), immediately if joining inside that period.
-Warn likewise before the maintenance cap. Show both inactivity and forced
-deadlines when applicable. Continue affects only inactivity. Withdraw or
+During maintenance warn for the cap instead of the already active Z.
+When converting to ordinary setup replace that warning immediately.
+Show both inactivity and forced deadlines when applicable. Continue affects only inactivity. Withdraw or
 correct obsolete warnings. On unknown timing show that risk explicitly.
 
 Across Scene and presentation editors, Schedule, Sources and all other
@@ -356,7 +366,9 @@ credentials and possibly unacknowledged edits. Reopen committed guided
 and rich drafts at their stored revisions after login. Check saved state
 after interruption. Never persist secrets or add browser recovery storage.
 
-Serialize Return and transitions in the playback mailbox. Once exit starts,
+Bind Return to the visit and acknowledged native control mapping,
+independently of playback generation. Serialize Return and transitions
+in the playback mailbox. Once exit starts,
 coalesce further exits, revoke visit input and writes and finish retirement
 even on reversal. A boundary first retains the visit only on an awake
 switch, then honors its fresh Return. Return first never fixes a destination.
@@ -389,6 +401,10 @@ means matching ready panel policy and acknowledged playback mode admission
 (or confirmed suppression for Z). It does not certify paint, audible sound
 or physical power. Report actual output separately as playing, paused,
 Idle, protective saver, scheduled saver, setup, loading, held or unavailable.
+During an awake visit show “Setup · Screensaver deferred” or “Setup ·
+Presentation held”. During maintenance show “Target Sleep · Maintenance”
+with waking, login or setup and remaining time. Do not report settled
+Sleep or applied Presentation. Include these phases in playback/3.
 Indicate retained Pause separately on S. Preserve selection versus observed
 instance and layer detail. Show transition or degraded even on reversal to
 last applied. Keep panel observations and physical unknowns in Display.
@@ -401,7 +417,7 @@ Pause and fixed reason codes. Match playback and operating generation
 before reporting settled, downgrade torn samples to waiting. Do not
 freshen old output with a schedule tick. For Z use current suppression
 and worker evidence. Unknown version, missing, stale or invalid evidence
-cannot report current success. No command, new listener or panel protocol
+cannot report current success. No status command, extra status listener or panel protocol
 change. Report configuration contention, expiry cleanup, retirement,
 panel readiness and renderer failure distinctly with sanitized logs.
 Direct users to reload, check Display/HDMI, check playback or seek service
@@ -429,8 +445,10 @@ Temporary override     Mode [Screensaver]   Minutes [60]
 
 Add Tuesday daytime to repeat the pattern. Saving the three rows alone
 leaves Tuesday after 07:00 asleep. Show a summary of gaps, empty enabled
-week and disabled behavior, plus a warning that S and Z end setup and
-block local controls. Link to the existing utility editor. No drag grid.
+week and disabled behavior. Explain that S keeps setup available and
+Sleep ends ordinary setup. Show the local wake instructions below
+before enabling Sleep, including gaps and overrides. Flag missing
+keyboard or helper readiness as a local recovery risk. Link to the existing utility editor. No drag grid.
 
 ### Mobile · override and repair
 
@@ -438,10 +456,10 @@ block local controls. Link to the existing utility editor. No drag grid.
 Schedule       Jump to task
 Mon 21:30 · Europe/Athens
 Week Presentation
-Next 22:00 Screensaver
+22:00 Screensaver · Skipped during override
 Temporary Sleep until
 Mon 22:30:00 UTC+02:00
-Then Screensaver
+22:30 Screensaver
 Target Sleep · Applied Sleep
 Playback suppressed · TV unknown
 [Resume schedule now]
@@ -464,26 +482,68 @@ summary, preserve entries and offer discard/reload. Show saved authority
 separately. Keep override and weekly forms independent. Warn before
 discarding a dirty draft to set or clear an override.
 
-### Local appliance · authenticated setup
+### Local appliance · trusted controls and setup
 
 ```text
+Screensaver                         [Set up frame] [Hide]
+Sign in to make changes. Playback stays off.
+
 Set up frame                            [Return to frame]
-Schedule · Playback on hold · Presentation
-Temporary mode [Screensaver]    Minutes [60]
-Saving ends setup. Local controls return in Presentation.
-Use another device to change this sooner.
-[Save temporary override]               [Cancel]
+Screensaver deferred · Video preview paused
+Sleep can end setup immediately. Save unfinished work.
+Scene · Caption [A quiet morning|]           Saving draft…
+Sleep at 22:00 · 1 minute left. Check your changes are saved.
+Unsaved changes will be lost. Continue cannot delay Sleep.
+
+Schedule · Temporary mode [Screensaver]      Minutes [60]
+Setup stays open. Screensaver starts on exit if still scheduled.
+[Save temporary override]                       [Cancel]
+
+Sleep ends setup. To open login while asleep, hold both Shift
+keys, tap F10 twice quickly, then release both Shift keys.
+Wait for login before typing. Check TV power and input if dark.
+[Confirm Sleep]                                 [Cancel]
+
+Maintenance · 12:40 remaining             [Return to frame]
+Sleep resumes on exit unless the schedule or override changes.
+[Sign in]
 ```
 
-Cancel leaves the saved rule untouched. After commit allow immediate
-teardown without a success screen. A remote user can Resume from Overview's
-Schedule link. Keep [shared task layout](../ui-design.md#task-layout),
+These are separate states. Show the forced-exit warning across editors
+without adding a Save action where the editor uses draft autosave.
+Cancel leaves saved policy untouched. Revalidate on explicit confirmation,
+including the current override. If an immediate local Sleep consequence
+first appears at submission, require renewed informed confirmation before
+mutation. A confirmed Sleep can retire setup before a success screen.
+Print the gesture and timing in installed help for use with a dark TV.
+
+Keep [shared task layout](../ui-design.md#task-layout),
 visible labels, keyboard focus, announced errors, touch targets, responsive
 stacking and both themes. Every write requires authenticated CSRF POST.
 Add/Remove are draft only. Enter must never remove a row. Enforce server
 bounds before binding and reject missing, duplicate or unknown row fields.
 
 ## Installation and recovery
+
+Package the fixed helper and private AF_UNIX socket unit with managed
+install, update, doctor and removal. Restrict the socket to postcardscene
+0600 under a root-controlled directory. Use one connection at a time,
+an isolated non-login helper with read-only input access, no network,
+application state or writable installation access. Stop it and close
+device handles before setup login or leaving Z. Fail closed on missing
+filters, permissions, session identity or helper health. Keep schedule
+evaluation and ordinary setup operational. Check host prerequisites
+on fresh install, upgrade and both restore paths. Report unavailable
+recovery explicitly. Check static installation separately from live input
+availability. Report keyboard presence through the armed helper only,
+otherwise mark it unchecked. Never silently change policy to compensate.
+
+No database or backup fields for gestures, grants, visits, warnings or
+pending wake. Reconstruct the listener session only after current Z
+suppression on boot, including migrated empty weeks and Sleep overrides.
+Preserve existing durable panel handoff rules independently of the grant.
+Keep committed drafts under normal migration and restore revision rules.
+A restored login needs a new gesture in Z and fresh authentication.
 
 Add one forward Alembic revision after `0023_saver` at this baseline.
 Advance packaged schema identity, models, fresh defaults and checks
@@ -538,7 +598,8 @@ implementation. Extend existing product tests where they catch these risks.
   2026 skip 03:00–04:00 and on 25 October apply 03:15–03:30 twice.
   Verify next-change offsets, timezone edits and large clock jumps.
   Race two editors, same-second replacement versus clear, cleanup contention,
-  rollback of the clock and restart. Inspect stored rows and authority.
+  rollback before and after the observing poll, and restart. Inspect
+  stored rows and authority.
 - **Runtime** — Drive all six edges with real coordinator seams and
   controlled owner replies. Assert order, silence, panel command counts
   and actual publication. Reverse P→S→P mid-retirement, Z→P→S during
@@ -552,17 +613,44 @@ implementation. Extend existing product tests where they catch these risks.
   offline fallback, live edits and cache reuse without media takeover.
   Race setup entry, local activation either side of commit, Return and
   deferred handback with S and Z. Check final selection and no preview leak.
+- **Local recovery** — Start in continuous S with failed utility paint.
+  Confirm fresh setup, reject stale confirmation and observe silence,
+  login isolation and timeout back to S. In continuous Z test held and
+  repeated keys, ordinary remote input, delayed emitter, stale helper
+  reply across reboot and one valid gesture. Verify hold before Active,
+  no content, failed readiness, late success after 90 seconds, teardown
+  on lost readiness, Return and absolute expiry despite interaction.
+  Inspect unchanged override and expiry. Replace Sleep during the visit,
+  expire into Z and into P, and compare actual panel calls and status.
+- **Editing** — Carry dirty Scene text, presentation order, overnight
+  rows and Source fields through P→S→P including a remote edit and
+  override expiry. Inspect focus, values, draft revisions and requests,
+  stopped preview audio and deferred paint. Check warning announcement
+  and removal across masked Sleep, exact expiry and clock change. Force
+  immediate remote Sleep, reopen acknowledged drafts and verify no
+  surprise POST or credential persistence. Race Return on both sides
+  of S and Z with a blocked writer and deferred first paint.
 - **User and installation** — Exercise the wireframes in authenticated
   rendered journeys, inspect both themes, keyboard and narrow containment,
   conflict repair, stale forms, override expiry and failed transition
   status. Verify strict socket compatibility rejection. Exercise fresh
-  installation, recovery-backed upgrade, failed migration and matching
+  installation, missing helper or keyboard, recovery-backed upgrade from
+  continuous Sleep, failed migration and matching
   in-place and clean-host restore. Update operator help and Unreleased
   changelog with implementation.
 - **Representative Pi** — On an authorized installed Pi 5 and 1080p HDMI
   display run a short weekly P→S→Z→P cycle and override P→Z→S→P.
   Include audible video, paused return, an offline moving clock, native
-  setup interruption and restart during S. Record exact package/source,
+  setup interruption and restart during S. Without another device,
+  recover from all-week S and from an empty enabled week after reboot
+  with HDMI off. Use a real attached keyboard and the qualified
+  [signal + CEC route](../display-hardware.md#example-with-an-lg-32le5300).
+  Verify ordinary activity leaves Sleep intact, failed readiness never
+  exposes content, then log in, change policy and Return. Observe a
+  dirty native editor across an awake edge, warning and forced exit.
+  Check timeout back to continuous Sleep and stale input after reboot.
+  Block local recovery acceptance without this physical evidence.
+  Record exact package/source,
   zone, times, backend, readiness, command sequence and observed output.
   Verify no intentional power edge on awake switches. Distinguish process
   retirement from heard silence and signal evidence from seen standby,
