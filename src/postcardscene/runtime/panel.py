@@ -75,7 +75,7 @@ class PanelCoordinator:
         )
         self._failure = None
         self._generation = 0
-        self._authorized = None
+        self._authorized = self._ready_lost = None
         self._pending = None
         self._settled = None
         self._selected = None
@@ -120,7 +120,7 @@ class PanelCoordinator:
                 and self._settled is intent
                 and self._status.operating_active
             ):
-                self._authorized = None
+                self._authorized = self._ready_lost = None
 
     def while_active(self, change):
         """A setup hold can change only under the settled Active intent."""
@@ -145,6 +145,8 @@ class PanelCoordinator:
             if self._failure is None and (
                 generation is None or generation == self._generation
             ):
+                if changes.get("state") == "degraded":
+                    self._withdraw_ready()
                 self._status = replace(self._status, **changes)
 
     def _transition_intent(self, active, pending):
@@ -165,7 +167,7 @@ class PanelCoordinator:
         notify()
         return result
 
-    def reserve_operating(self, active, *, authorized=None):
+    def reserve_operating(self, active, *, authorized=None, ready_lost=None):
         """Order intent now, wake the backend only after releasing the DB writer."""
         if type(active) is not bool:
             raise ValueError("Panel intent must be boolean")
@@ -176,6 +178,7 @@ class PanelCoordinator:
                 outcome = Outcome.STOPPED
             else:
                 self._authorized = authorized
+                self._ready_lost = ready_lost
                 previous = self._transition_intent(active, result)
                 outcome = None
 
@@ -277,8 +280,15 @@ class PanelCoordinator:
                     self._wake.cec.completed = False
                 self._mark_pending(s.active_backend)
 
+    def _withdraw_ready(self):
+        # Signal only this intent, without taking the playback mailbox under
+        # the panel lock. The dispatch guard sees the loss in this same pass.
+        if self._ready_lost is not None and self._status.state == "ready":
+            self._ready_lost.set()
+
     def _mark_pending(self, kind):
         # Called with the status lock before another probe or command can run.
+        self._withdraw_ready()
         self._status = replace(
             self._status,
             active_backend=kind,
@@ -526,6 +536,7 @@ class PanelCoordinator:
             if active and matched and wake is not None:
                 self._usable = True
             if self._wake.waiting(self._status, matched, now, wake_delay):
+                self._withdraw_ready()
                 self._status = replace(
                     self._status, state="starting", reason="wake_delay"
                 )

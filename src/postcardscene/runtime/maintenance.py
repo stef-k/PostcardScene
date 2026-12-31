@@ -5,6 +5,7 @@ import os
 import secrets
 import select
 import socket
+from threading import Event
 from time import monotonic, monotonic_ns
 
 from postcardscene.maintenance_input import REQUEST, SECOND, session_id
@@ -28,6 +29,7 @@ class Maintenance:
         self.launch_failed = False
         self.withdrawn = False
         self.token = None
+        self.ready_lost = Event()
 
     def close(self):
         if self.peer:
@@ -68,7 +70,7 @@ class Maintenance:
                 if self.pending_wake is not None and self.pending_wake.done():
                     self.pending_wake = None
                     return
-                worker.stop_event.wait(min(left, 0.1))
+                self.ready_lost.wait(min(left, 0.1))
             elif self.peer:
                 if self.receive(worker, left):
                     return
@@ -107,7 +109,11 @@ class Maintenance:
 
     def valid(self):
         now = monotonic()
-        return now < self.until and (self.setup.live or now < self.launch_until)
+        return (
+            not self.ready_lost.is_set()
+            and now < self.until
+            and (self.setup.live or now < self.launch_until)
+        )
 
     def reserve(self, stamp):
         with self.setup.mailbox:
@@ -120,6 +126,7 @@ class Maintenance:
             if not 0 <= monotonic_ns() - stamp < 2 * SECOND:
                 return False
             now = monotonic()
+            self.ready_lost = Event()
             self.token = object()
             self.launch_failed = False
             self.until = now + 900
@@ -147,7 +154,9 @@ class Maintenance:
 
     def reconcile(self, worker, snapshot, mode):
         if self.until:
-            if mode != "sleep":
+            if self.ready_lost.is_set():
+                self.cancel("readiness")
+            elif mode != "sleep":
                 if self.setup.live and self.valid():
                     self.setup.visit.release_cap()
                 self.cancel()

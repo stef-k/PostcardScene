@@ -31,6 +31,7 @@ class LocalSetup:
         self.held = False
         self._recheck_entry = False
         self._output = self._schedule = None
+        self._ready_lost = None
         self.pending = self.visit = self._offer = None
         self.player.setup = self
         if browser is None:
@@ -253,6 +254,7 @@ class LocalSetup:
             self.browser.compositor_pid = peer
             self._output = self.host.output_monitor.readiness
             self._schedule = grant.snapshot
+            self._ready_lost = grant.ready_lost
             grant.started = True
             grant.launch = False
         self._run()
@@ -351,6 +353,7 @@ class LocalSetup:
             visit = self.visit
             if (
                 self._output is not self.host.output_monitor.readiness
+                or (self._ready_lost and self._ready_lost.is_set())
                 or (self.maintenance.until and not self.maintenance.valid())
                 or self.player.local_snapshot()[2] is None
                 or self._offer is None
@@ -399,6 +402,7 @@ class LocalSetup:
                 self.maintenance.launch_failed = not self.live
                 self.maintenance.token = None
             self.live = False
+            self._ready_lost = None
             self.mailbox.notify_all()
             visit, self.visit = self.visit, None
         if visit is None:

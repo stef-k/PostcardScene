@@ -215,7 +215,9 @@ class ScheduleOperatingTarget:
                 if waking:
                     token = self._grant = m.token
                     future, notify = self._panel.reserve_operating(
-                        active, authorized=lambda: m.token is token and m.valid()
+                        active,
+                        authorized=lambda: m.token is token and m.valid(),
+                        ready_lost=m.ready_lost,
                     )
                 else:
                     future, notify = self._panel.reserve_operating(active)
@@ -231,7 +233,7 @@ class ScheduleOperatingTarget:
             notify()
         future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
         if waking and not m.valid():
-            m.cancel("timeout")
+            m.cancel("readiness" if m.ready_lost.is_set() else "timeout")
             return OperatingResult.UNAVAILABLE
         if waking and outcome is None:
             m.pending_wake = future
