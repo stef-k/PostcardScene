@@ -129,7 +129,14 @@ def update_drill(
     invoke(target, destination)
     upgraded = json.loads(expected)
     # 0013 appends the override revision and 0014 the compatibility guard.
-    upgraded["application_settings"][0].extend((0, 0))
+    settings = upgraded["application_settings"][0]
+    settings.extend((0, 0))
+    # 0024 removes the seeded Sleep boolean, appends mode and weekly revision,
+    # and preserves every day-local interval as Presentation.
+    assert settings.pop(5) == 0
+    settings.extend(("sleep", 0))
+    for window in upgraded["operating_window"]:
+        window.append("presentation")
     for widget in upgraded["widget"]:
         widget.append("whole")
     # 0019 preserves legacy execution and leaves all rich placement fields unset.
