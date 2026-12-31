@@ -393,7 +393,7 @@ def test_frame_and_text_review(kiosk):
     assert kiosk("!confirmSave.textContent.includes('truncated')")
 
 
-def test_immich_picker_keeps_order_and_page_on_busy(kiosk, catalog, monkeypatch):
+def test_immich_picker_keeps_order_and_page_on_retry(kiosk, catalog, monkeypatch):
     from test_immich import prepare_immich, row
 
     from postcardscene.connections import ipc, records
@@ -402,15 +402,20 @@ def test_immich_picker_keeps_order_and_page_on_busy(kiosk, catalog, monkeypatch)
     with catalog[0].transaction(write=True) as db:
         records.save(db, None, saved)
     busy = True
+    offline = True
 
     def browse(op, **fields):
         if op != "browse":
             raise records.Fault("offline")
         if fields["view"] == "albums":
             return dict(items=[], page=1, session="albums")
-        second = fields["direction"] == "next" and fields["session"] == "library"
+        second = fields["session"] == "library" and fields["direction"] == (
+            "next" if busy else "retry-next"
+        )
         if second and busy:
             raise records.Fault("busy")
+        if second and offline:
+            return dict(reason="network", retry=True)
         n = 2 if second else 1
         asset = dict(
             id=row(n=n)["id"],
@@ -444,6 +449,11 @@ def test_immich_picker_keeps_order_and_page_on_busy(kiosk, catalog, monkeypatch)
     assert kiosk("immichItems.textContent.includes('Sunset 1.jpg')")
     busy = False
     kiosk("immichPicker.querySelector('[data-retry]').click()")
+    wait_for(lambda: kiosk("immichMessage.textContent.includes('Network unavailable')"))
+    assert kiosk("document.activeElement.textContent") == "Retry"
+    assert kiosk("immichItems.textContent.includes('Sunset 1.jpg')")
+    offline = False
+    kiosk("document.activeElement.click()")
     wait_for(lambda: kiosk("immichItems.textContent.includes('Sunset 2.jpg')"))
     kiosk(
         """immichItems.querySelector('[data-asset]').click();

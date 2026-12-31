@@ -316,9 +316,10 @@ export function chooseImmich(widget, apply) {
     const resume = busy || reply.retry || (!first && reply.error === "offline");
     const expired = reply.error === "expired" && !first;
     const scope = albumName || (view === "albums" ? "Albums" : "Library");
-    const retry = action(resume ? "Retry" : "Restart browsing", () =>
-      load(resume ? direction : "start"),
-    );
+    const retry = action(resume ? "Retry" : "Restart browsing", () => {
+      if (!resume || first) return load("start");
+      load(direction.startsWith("retry-") ? direction : "retry-" + direction);
+    });
     let feedback = reply.message || "Unable to browse.";
     if (resume) {
       thumbnails?.resume();

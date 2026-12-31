@@ -609,11 +609,17 @@ def test_cursor_navigation_commits_only_live_successes(catalog, monkeypatch):
     cancelled = move("next")
     with pytest.raises(records.Fault, match="expired"):
         runtime.poll("cancel", cancelled)
-    retry = move("next")
+    retry = move("retry-next")
     with pytest.raises(records.Fault, match="expired"):
         runtime.poll("poll", cancelled)
     assert finish(retry, items=[dict(name="101")], cursor=None)["page"] == 6
     assert [q["cursor"] for q in queries] == [None] + ["second"] * 4
+    fields["session"] = confirmed.token  # The successful poll response was lost.
+    with pytest.raises(records.Fault, match="expired"):
+        move("next")
+    assert (
+        finish(move("retry-next"), items=[dict(name="101")], cursor=None)["page"] == 6
+    )
     assert runtime.browse.expires == expiry
     assert finish(move("back"), reason="timeout")["retry"]
     assert finish(move("back"), items=rows, cursor="second")["items"] == rows[96:]

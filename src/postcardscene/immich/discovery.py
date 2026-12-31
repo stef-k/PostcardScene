@@ -71,6 +71,7 @@ class Browse:
             album=identity(album) if album else None,
             cursor=None,
         )
+        self.last_move = None
         self.history = []
         self.page = 0
         self.expires = 0
@@ -150,37 +151,62 @@ class Browse:
         )
 
 
+def current_page(runtime, saved, fields, epoch):
+    page = runtime.browse
+    direction = fields["direction"]
+    move = fields["session"], direction.removeprefix("retry-")
+    retry = direction in ("retry-next", "retry-back")
+    if (
+        not isinstance(page, Browse)
+        or page.expires <= time.monotonic()
+        or (page.owner, page.saved, page.epoch) != (fields["owner"], saved, epoch)
+        or (page.token != fields["session"] and not (retry and page.last_move == move))
+    ):
+        raise Fault("expired")
+    # A dropped start or cancel reply can strand this page's own worker.
+    test = runtime.test
+    if (
+        test
+        and retry
+        and (
+            test.get("sample") is page
+            or (test.get("previous") is page and test["discovery"].last_move == move)
+        )
+    ):
+        runtime.cancel_test()
+    return page
+
+
 def begin(runtime, saved, fields, epoch):
-    if runtime.test or "" in runtime.jobs:
-        raise Fault("busy")
     if not saved or not saved.enabled or saved.config.get("kind") != "immich":
         raise Fault("disabled")
     saved.authorize(runtime.grants)
     token = saved.secret()
     action = fields["direction"]
-    if action == "start":
-        previous = None
+    previous = (
+        None if action == "start" else current_page(runtime, saved, fields, epoch)
+    )
+    if runtime.test or "" in runtime.jobs:
+        raise Fault("busy")
+    if previous is None:
         state = Browse(saved, fields["owner"], epoch, fields["view"], fields["album"])
-    else:
-        state = runtime.browse
-        if (
-            not state
-            or state.token != fields["session"]
-            or state.expires <= time.monotonic()
-            or (state.owner, state.saved, state.epoch)
-            != (fields["owner"], saved, epoch)
-        ):
-            raise Fault("expired")
-        if action == "thumbnail":
-            from .samples import begin as start_thumbnail
+    elif action == "thumbnail":
+        from .samples import begin as start_thumbnail
 
-            return start_thumbnail(runtime, saved, fields, state, token)
-        previous = state
+        previous.last_move = None
+        return start_thumbnail(runtime, saved, fields, previous, token)
+    else:
         state = previous.stage()
-        reply = state.move(action)
-        if reply:
-            runtime.browse = state
-            return reply
+        # A lost successful response needs a fresh read of the same cursor,
+        # without pushing or popping the history a second time.
+        if previous.token == fields["session"]:
+            previous.last_move = None
+            direction = action.removeprefix("retry-")
+            state.last_move = previous.token, direction
+            reply = state.move(direction)
+            if reply:
+                runtime.browse = state
+                return reply
     reply = runtime.start_test(
         saved,
         fields,
