@@ -480,7 +480,7 @@ Start with Weather and coordinate eligible headline and mapped-data components
 with #314. Preserve existing saver configuration on upgrade; omit unavailable
 or expired optional data gracefully. New provider types and Calendar do not
 become requirements of this unit. Define and approve the detailed design
-contract before implementation.
+[contract](architecture/utility-screensaver.md) before implementation.
 
 ### Three-state operating schedule
 
