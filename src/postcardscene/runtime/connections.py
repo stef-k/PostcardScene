@@ -305,13 +305,10 @@ class Connections(PrivateListener):
                     raise Fault("expired")
                 return first(self)
             if "discovery" in self.test:
+                from postcardscene.immich.discovery import complete
+
                 test, self.test = self.test, None
-                if test["result"]["reason"] != "ok":
-                    return test["result"]
-                state = test["discovery"]
-                reply = state.receive(test["result"])
-                self.browse = state
-                return reply
+                return complete(self, test)
             if "enroll" in self.test:
                 from postcardscene.immich.enrollment import consume
 

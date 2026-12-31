@@ -3,6 +3,7 @@
 import json
 import secrets
 import time
+from copy import copy
 
 from postcardscene.connections.records import Fault
 
@@ -70,7 +71,6 @@ class Browse:
             album=identity(album) if album else None,
             cursor=None,
         )
-        self.token = secrets.token_hex(16)
         self.history = []
         self.page = 0
         self.expires = 0
@@ -78,6 +78,14 @@ class Browse:
         self.next = None
         self.start = 0
         self.cursors = [None]
+
+    def stage(self):
+        # Rows and single-use handles stay on the confirmed page until show replaces them.
+        pending = copy(self)
+        pending.query = self.query.copy()
+        pending.history = self.history.copy()
+        pending.cursors = self.cursors.copy()
+        return pending
 
     def move(self, op):
         if op == "next" and self.offset < len(self.rows):
@@ -108,7 +116,9 @@ class Browse:
         return self.show(self.start)
 
     def show(self, start):
-        self.expires = time.monotonic() + 30
+        if not self.expires:
+            self.expires = time.monotonic() + 30
+        self.token = secrets.token_hex(16)
         self.start = start
         self.offset = start
         items = []
@@ -149,6 +159,7 @@ def begin(runtime, saved, fields, epoch):
     token = saved.secret()
     action = fields["direction"]
     if action == "start":
+        previous = None
         state = Browse(saved, fields["owner"], epoch, fields["view"], fields["album"])
     else:
         state = runtime.browse
@@ -164,10 +175,12 @@ def begin(runtime, saved, fields, epoch):
             from .samples import begin as start_thumbnail
 
             return start_thumbnail(runtime, saved, fields, state, token)
+        previous = state
+        state = previous.stage()
         reply = state.move(action)
         if reply:
+            runtime.browse = state
             return reply
-    runtime.browse = None
     reply = runtime.start_test(
         saved,
         fields,
@@ -176,5 +189,26 @@ def begin(runtime, saved, fields, epoch):
         token,
         epoch,
     )
-    runtime.test["discovery"] = state
+    runtime.browse = previous
+    runtime.test.update(discovery=state, previous=previous)
+    return reply
+
+
+def complete(runtime, test):
+    state, previous, result = test["discovery"], test["previous"], test["result"]
+    if result["reason"] != "ok":
+        if runtime.browse is previous and previous is not None:
+            if previous.expires <= time.monotonic():
+                raise Fault("expired")
+            if result["reason"] in {"server", "network", "timeout", "dns", "limit"}:
+                return result | dict(retry=True)
+            runtime.browse = None
+        return result
+    if runtime.browse is not previous or (
+        previous and previous.expires <= time.monotonic()
+    ):
+        raise Fault("expired")
+    state.saved.authorize(runtime.grants)
+    reply = state.receive(result)
+    runtime.browse = state
     return reply

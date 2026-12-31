@@ -556,3 +556,73 @@ def test_entire_album_index_is_reachable_in_bounded_pages():
     assert seen == rows
     previous = browse.move("back")
     assert previous["page"] == 170 and previous["items"] == rows[4056:4080]
+
+
+def test_cursor_navigation_commits_only_live_successes(catalog, monkeypatch):
+    from threading import Event
+
+    from postcardscene.connections import records
+    from postcardscene.runtime.connections import Connections
+
+    saved = prepare_immich(monkeypatch)
+    with catalog[0].transaction(write=True) as db:
+        records.save(db, None, saved)
+    runtime = Connections(catalog[0], Event())
+    runtime.grants = {}
+    queries = []
+    runtime.launch = lambda key, source, config, *args: queries.append(
+        config["discovery"]
+    )
+    fields = dict(
+        owner="login",
+        instance=saved.instance,
+        revision=saved.revision,
+        view="assets",
+        album=ALBUM,
+        session="",
+    )
+
+    def move(direction):
+        reply = runtime.command("browse", fields | dict(direction=direction), b"")
+        if "handle" in reply:
+            return dict(owner="login", handle=reply["handle"])
+        fields.update(session=reply["session"])
+        return reply
+
+    def finish(handle, **result):
+        runtime.test["result"] = dict(reason="ok") | result
+        reply = runtime.poll("poll", handle)
+        if "session" in reply:
+            fields.update(session=reply["session"])
+        return reply
+
+    rows = [dict(name=str(n)) for n in range(1, 101)]
+    finish(move("start"), items=rows, cursor="second")
+    expiry = runtime.browse.expires
+    for page in range(2, 6):
+        assert move("next")["page"] == page
+    confirmed = runtime.browse
+    for reason in ("server", "network"):
+        assert finish(move("next"), reason=reason)["retry"]
+        assert runtime.browse is confirmed and confirmed.query["cursor"] is None
+        assert confirmed.start == 96 and len(confirmed.history) == 4
+    cancelled = move("next")
+    with pytest.raises(records.Fault, match="expired"):
+        runtime.poll("cancel", cancelled)
+    retry = move("next")
+    with pytest.raises(records.Fault, match="expired"):
+        runtime.poll("poll", cancelled)
+    assert finish(retry, items=[dict(name="101")], cursor=None)["page"] == 6
+    assert [q["cursor"] for q in queries] == [None] + ["second"] * 4
+    assert runtime.browse.expires == expiry
+    assert finish(move("back"), reason="timeout")["retry"]
+    assert finish(move("back"), items=rows, cursor="second")["items"] == rows[96:]
+    assert finish(move("next"), reason="auth")["reason"] == "auth"
+    assert runtime.browse is None
+    finish(move("start"), items=rows[:1], cursor="second")
+    late = move("next")
+    runtime.browse.expires = 0
+    with pytest.raises(records.Fault, match="expired"):
+        finish(late, items=[], cursor=None)
+    with pytest.raises(records.Fault, match="expired"):
+        move("next")
