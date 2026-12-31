@@ -199,6 +199,8 @@ class ScheduleOperatingTarget:
                 return OperatingResult.UNAVAILABLE
             notify()
         future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
+        if waking and outcome is None:
+            m.pending_wake = future
         if outcome == PanelOutcome.CLEANUP_FAILED or self._panel.failure is not None:
             return self._fatal()
         if outcome != PanelOutcome.READY:

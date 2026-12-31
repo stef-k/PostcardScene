@@ -17,6 +17,7 @@ class Maintenance:
         self.peer = None
         self.request = None
         self.until = 0
+        self.pending_wake = None
         self.launch_until = 0
         self.launch = False
         self.started = False
@@ -53,6 +54,11 @@ class Maintenance:
         while not worker.stop_event.is_set() and (left := end - monotonic()) > 0:
             if self.until:
                 if self.started and not self.setup.held or not self.valid():
+                    return
+                # Completion only requests a fresh fenced pass. It never grants
+                # setup or overrides cancellation on the panel thread.
+                if self.pending_wake is not None and self.pending_wake.done():
+                    self.pending_wake = None
                     return
                 worker.stop_event.wait(min(left, 0.1))
             elif self.peer:
@@ -118,6 +124,7 @@ class Maintenance:
         with self.setup.mailbox:
             reserved = self.until and not self.started
             self.until = 0
+            self.pending_wake = None
             self.launch = False
             self.state = reason
             if reserved and self.setup.visit is None:

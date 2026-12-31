@@ -410,7 +410,7 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
     import socket
     from time import monotonic, monotonic_ns
 
-    from postcardscene.runtime import maintenance
+    from postcardscene.runtime import maintenance, operating_target
 
     host, local, admin = setup
     worker = host.schedule_worker
@@ -432,7 +432,17 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
             nonce = peer.recv(128)[:32]
             peer.sendall(maintenance.REQUEST.pack(nonce, monotonic_ns()))
             assert grant.receive(worker, 1)
-        before = monotonic()
+        # A wake taking longer than the panel wait must wake the worker on
+        # completion, without sleeping through the rest of the 15-second poll.
+        with monkeypatch.context() as delayed:
+            delayed.setattr(operating_target, "_wait_for", lambda *_: None)
+            before = monotonic()
+            worker._tick(lambda: 15)
+        assert not grant.launch and not admin.open.is_set()
+        wait_for(lambda: host.panel_coordinator.status.state == "ready")
+        start = monotonic()
+        grant.wait(worker, 1)
+        assert monotonic() - start < 0.5
         worker._tick(lambda: 15)
         assert grant.request is None and grant.peer is None
         assert local.held and before + 900 <= grant.until <= monotonic() + 900
