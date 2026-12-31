@@ -185,7 +185,8 @@ def test_failed_saver_can_still_enter_setup_under_guard(setup, monkeypatch):
     assert not admin.visit.allow_video and not admin.web.url
 
 
-def test_fullscreen_warning_preserves_focused_draft(browser):
+@pytest.fixture
+def warning_page(browser):
     import json
     from types import SimpleNamespace
 
@@ -195,7 +196,6 @@ def test_fullscreen_warning_preserves_focused_draft(browser):
         _SHELL,
         AdministrationBrowser,
     )
-    from postcardscene.runtime.schedule import ScheduleStatus
 
     controller, _, _ = browser
     controller.ensure_started(timeout_seconds=20)
@@ -225,6 +225,15 @@ def test_fullscreen_warning_preserves_focused_draft(browser):
         )
     )
 
+    return owner, evaluate
+
+
+def test_fullscreen_warning_preserves_focused_draft(warning_page):
+    from postcardscene.graphics.chromium.administration import AdministrationBrowser
+    from postcardscene.runtime.schedule import ScheduleStatus
+
+    owner, evaluate = warning_page
+
     def policy(at):
         AdministrationBrowser.operating_policy(
             owner,
@@ -247,3 +256,139 @@ def test_fullscreen_warning_preserves_focused_draft(browser):
         )
     policy(None)
     assert evaluate("document.querySelector('#notice').hidden")
+
+
+@pytest.fixture
+def held_poll(setup, monkeypatch):
+    from postcardscene import playback_client
+
+    host, local, admin = setup
+    monkeypatch.setattr(playback_client, "SOCKET_PATH", host.playback_listener.path)
+    release = Event()
+    poll = admin.poll
+
+    def hold(cancelled):
+        poll(cancelled)
+        assert release.wait(5)
+
+    admin.poll = hold
+    try:
+        yield release
+    finally:
+        release.set()
+
+
+def open_maintenance(host, local, admin, authenticated):
+    worker = host.schedule_worker
+    worker.maintenance = grant = local.maintenance
+    select(worker, "sleep")
+    local.available = lambda: 123
+    local._peer_ready = lambda: True
+    admin.authenticated = authenticated
+    assert grant.reserve(monotonic_ns())
+    worker._tick(lambda: 15)
+    assert admin.open.wait(2)
+    return grant
+
+
+@pytest.mark.parametrize("loss", ["off", "settings"])
+def test_lost_panel_ends_grant_before_retry(
+    setup, scheduled_host, held_poll, monkeypatch, loss
+):
+    from postcardscene.power import State
+
+    host, local, admin = setup
+    _, signal = scheduled_host
+    panel = host.panel_coordinator
+    grant = open_maintenance(host, local, admin, True)
+    signal.calls.clear()
+    with monkeypatch.context() as fault:
+        if loss == "settings":
+            fault.setattr(
+                "postcardscene.runtime.panel.get_display_power_settings",
+                lambda db: 1 / 0,
+            )
+        else:
+            signal.state = State.OFF
+        panel._tick()
+    signal.state = State.ON
+    panel._tick()
+    grant.ready()
+    assert "on" not in signal.calls
+    assert not grant.valid() and not grant.launch
+    held_poll.set()
+    assert admin.closed.wait(2)
+    host.schedule_worker._tick(lambda: 15)
+    assert grant.failure == "readiness" and not grant.until
+    assert not panel.status.operating_active and not local.live
+    assert "on" not in signal.calls
+
+
+@pytest.mark.parametrize("phase", ["ready", "login", "maintenance"])
+def test_revoked_visit_status_before_teardown(setup, held_poll, phase):
+    from test_local_setup import confirm
+
+    from postcardscene import playback_client
+    from postcardscene.graphics.control_protocol import TrustedAction
+
+    host, local, admin = setup
+    if phase == "ready":
+        confirm(host, local, TrustedAction.SETUP)
+        assert admin.open.wait(2)
+    else:
+        open_maintenance(host, local, admin, phase == "maintenance")
+    assert playback_client.read_status().phase == phase
+    monitor = host.output_monitor
+    ready = monitor.status
+    monitor.status = type(ready)()
+    absent = playback_client.read_status()
+    monitor.status = ready
+    recovered = playback_client.read_status()
+    assert not admin.closed.is_set()
+    for sample in (absent, recovered):
+        assert sample.code == "waiting" and sample.phase not in (
+            "ready",
+            "login",
+            "maintenance",
+        ), (absent, recovered)
+    held_poll.set()
+    assert playback_client.read_status().code == "waiting"
+    assert admin.closed.wait(2)
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_admission_notice_survives_uncover(warning_page, setup, masked):
+    from test_local_setup import confirm
+
+    from postcardscene.graphics.chromium.administration import AdministrationBrowser
+    from postcardscene.graphics.control_protocol import TrustedAction
+    from postcardscene.operating_schedule import replace_operating_schedule
+
+    host, local, admin = setup
+    worker = host.schedule_worker
+    owner, evaluate = warning_page
+    seen = []
+
+    def render(status, until, cancelled):
+        AdministrationBrowser.operating_policy(owner, status, until, cancelled)
+        if local.live:
+            seen.append(
+                evaluate(
+                    "document.elementFromPoint(10,10).closest('#notice')?.innerText || ''"
+                )
+            )
+
+    admin.operating_policy = render
+    set_temporary_override(worker.database, "presentation", 1)
+    replace_operating_schedule(worker.database, True, ())
+    if masked:
+        worker._tick(lambda: 15)
+        assert worker.status.sleep_at
+        replace_operating_schedule(worker.database, False, ())
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    wait_for(lambda: len(seen) >= 3)
+    assert all(("Sleep at" in notice) != masked for notice in seen), seen
+    replace_operating_schedule(worker.database, masked, ())
+    worker._tick(lambda: 15)
+    wait_for(lambda: ("Sleep at" in seen[-1]) == masked)
