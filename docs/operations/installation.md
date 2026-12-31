@@ -379,8 +379,9 @@ In Presentations choose an album, individual items or an owned library
 folder. A named directory selection matches exact directory components
 below the selected folder, including case. Use Advanced for strips, video
 or mixed Scenes. Selected names describe the choice when saved. A rename
-does not change which item plays. If browsing is busy, Retry continues
-from your page. After expiry, restart browsing to check access again.
+does not change which item plays. If browsing is busy or temporarily offline, Retry continues
+from your page within the original 30 seconds. After expiry or loss of
+access, restart browsing to check access again.
 Picks stay in the open picker. Choose **Use selected items** to apply them.
 Save keeps the show inactive. Review its media and confirm Show while
 the checks are current. After Sleep, retry checks when the frame wakes.

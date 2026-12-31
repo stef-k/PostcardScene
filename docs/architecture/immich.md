@@ -491,7 +491,9 @@ in upstream order, 24 visible at once, keeping a single upstream page and
 back cursors for up to 32 pages, then offer restart. Distinguish shared
 albums, whole album and ordered individual picks. Show type, disabled
 reason, selected count, remove and reorder, folder examples and matching
-scope. Preserve selections across pages, failure, Retry and Back. Show
+scope. Preserve selections across pages, failure, Retry and Back. Keep the
+confirmed page and history on transient failure. Retry the same move with
+fresh access checks within the original 30-second browsing session. Show
 limited discovery, empty library, empty album, no matches, missing pick,
 refused access, unsupported version, unavailable server and pending refresh
 separately. Offer narrower scope on limits and repair or Retry on failure.

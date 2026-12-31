@@ -154,14 +154,18 @@ export function chooseImmich(widget, apply) {
   const request = browserRequests(editor, key);
   let thumbnails;
   function stop() {
-    thumbnails?.disconnect();
     generation++;
-    thumbnails = null;
+    thumbnails?.pause();
     dialog.querySelector("[data-retry]")?.remove();
+  }
+  function clearPage() {
+    thumbnails?.disconnect();
+    thumbnails = null;
+    list.replaceChildren();
   }
   dialog.onclose = () => {
     stop();
-    list.replaceChildren();
+    clearPage();
     list.inert = false;
   };
   function assetRow(row) {
@@ -219,7 +223,7 @@ export function chooseImmich(widget, apply) {
     return item;
   }
   function render(reply) {
-    const id = generation;
+    clearPage();
     session = reply.session;
     if (reply.albumName) albumName = reply.albumName;
     for (const row of reply.items) {
@@ -229,7 +233,6 @@ export function chooseImmich(widget, apply) {
       if (pick && row.available && row.kind === kind)
         pick.label = caption(row.name);
     }
-    list.replaceChildren();
     message.textContent = reply.items.length
       ? "Choose media"
       : reply.more
@@ -270,12 +273,7 @@ export function chooseImmich(widget, apply) {
       );
     }
     selection.update();
-    thumbnails = observeSamples(
-      list,
-      session,
-      request,
-      () => dialog.open && generation === id,
-    );
+    thumbnails = observeSamples(list, session, request, dialog);
     if (reply.back) list.append(action("Back", () => load("back")));
     if (reply.more) list.append(action("Continue", () => load("next")));
     const heading = line(
@@ -296,14 +294,17 @@ export function chooseImmich(widget, apply) {
     const id = generation;
     const current = () => generation === id && dialog.open;
     const first = direction === "start";
-    if (first) list.replaceChildren();
+    if (first) clearPage();
     list.inert = true;
     message.textContent = "Checking access…";
     let reply;
     try {
       reply = await request({ view, album, session, direction }, current);
     } catch {
-      reply = { message: "Connection interrupted. Check your connection." };
+      reply = {
+        retry: !first,
+        message: "Connection interrupted. Check your connection.",
+      };
     }
     if (!current()) return;
     list.inert = false;
@@ -312,25 +313,29 @@ export function chooseImmich(widget, apply) {
       return;
     }
     const busy = reply.error === "busy";
+    const resume = busy || reply.retry || (!first && reply.error === "offline");
     const expired = reply.error === "expired" && !first;
     const scope = albumName || (view === "albums" ? "Albums" : "Library");
-    const retry = action(busy ? "Retry" : "Restart browsing", () =>
-      load(busy ? direction : "start"),
+    const retry = action(resume ? "Retry" : "Restart browsing", () =>
+      load(resume ? direction : "start"),
     );
-    message.textContent =
-      (busy
-        ? "Browser busy. Retry to continue from this page."
-        : expired
-          ? "This browsing session expired or ended. Restart " +
-            scope +
-            " from page one to check access again."
-          : (reply.error === "expired"
-              ? "The request timed out."
-              : reply.message || "Unable to browse.") +
-            " Restart " +
-            scope +
-            " to retry.") + " Your selections are kept in this picker.";
-    if (!busy) list.replaceChildren();
+    let feedback = reply.message || "Unable to browse.";
+    if (resume) {
+      thumbnails?.resume();
+      if (busy) feedback = "Browser busy. Retry to continue from this page.";
+    } else {
+      clearPage();
+      if (expired)
+        feedback =
+          "This browsing session expired or ended. Restart " +
+          scope +
+          " from page one to check access again.";
+      else {
+        if (reply.error === "expired") feedback = "The request timed out.";
+        feedback += " Restart " + scope + " to retry.";
+      }
+    }
+    message.textContent = feedback + " Your selections are kept in this picker.";
     retry.dataset.retry = "";
     message.after(retry);
     retry.focus();

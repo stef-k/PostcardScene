@@ -52,13 +52,15 @@ export function browserRequests(editor, key) {
   };
 }
 
-export function observeSamples(list, session, request, current) {
+export function observeSamples(list, session, request, dialog) {
   const pending = new Set(),
     loaded = [];
-  let running = false;
+  let running = false,
+    paused = false;
+  const current = () => dialog.open && !paused;
 
   async function load() {
-    if (running) return;
+    if (running || !current()) return;
     running = true;
     try {
       for (const img of pending) {
@@ -104,7 +106,15 @@ export function observeSamples(list, session, request, current) {
   });
   for (const img of list.querySelectorAll("img")) observer.observe(img);
   return {
+    pause() {
+      paused = true;
+    },
+    resume() {
+      paused = false;
+      load();
+    },
     disconnect() {
+      paused = true;
       observer.disconnect();
       pending.clear();
       for (const img of loaded) img.removeAttribute("src");

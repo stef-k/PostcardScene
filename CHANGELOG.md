@@ -11,7 +11,7 @@ for published builds.
 - Connect directly to Immich 4.0.1 with a read-only key. Choose albums,
   individual assets, folders or named directories for photo and video
   layers. Review names, order and folder rules before saving. Check media
-  identifies missing picks before you confirm Show. Retry a busy page
+  identifies missing picks before you confirm Show. Retry a busy page or temporary outage
   or restart expired browsing without losing your choices. If the
   frame sleeps during verification, retry after wake. Re-enter any new
   key and confirm the show again. If Immich access changes, the frame
