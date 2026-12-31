@@ -13,7 +13,9 @@ for published builds.
   Existing active hours become Presentation. Gaps still sleep. Awake changes
   keep local edits open. Sleep can discard unsaved changes. Read the
   [local recovery instructions](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#recover-locally-before-choosing-continuous-sleep)
-  before choosing continuous Sleep. Physical recovery remains unqualified.
+  before choosing continuous Sleep. A Sleep warning exits fullscreen preview.
+  Schedule shows the last maintenance failure separately from keyboard status.
+  Physical recovery remains unqualified.
 
 - Choose up to four moving Clock, Date and Weather rows in Display.
   Preview the order, units and details before saving. Existing Weather

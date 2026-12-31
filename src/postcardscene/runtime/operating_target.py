@@ -113,9 +113,7 @@ class ScheduleOperatingTarget:
         result = self._apply(worker, snapshot, mode, remaining)
         if result == OperatingResult.APPLIED:
             self._generation = worker.status.generation
-            self._admission = getattr(
-                getattr(self._playback, "status", None), "admission", None
-            )
+            self._admission = self._playback.status.admission
         return result
 
     def _apply(self, worker, snapshot, mode, remaining):
@@ -124,8 +122,8 @@ class ScheduleOperatingTarget:
         m = worker.maintenance
         waking = bool(m and m.until)
         active = mode != "sleep" or waking
-        if self._grant is not None and not waking:
-            if active and self._settled:
+        if self._grant is not None and (not waking or self._grant is not m.token):
+            if active and not waking and self._settled:
                 self._panel.transfer_active(self._settled)
             else:
                 self._settled = self._pending = None
@@ -212,7 +210,7 @@ class ScheduleOperatingTarget:
         if self._pending is None or self._pending[0] != active:
 
             def submit():
-                if waking and not m.valid():
+                if waking and (not m.token or not m.valid()):
                     return False
                 if waking:
                     token = self._grant = m.token

@@ -18,10 +18,12 @@ from postcardscene.runtime.operating_target import ScheduleOperatingTarget
 from postcardscene.runtime.panel import Outcome as PanelOutcome
 from postcardscene.runtime.panel import PanelStatus
 from postcardscene.runtime.presentation import Outcome as PlaybackOutcome
+from postcardscene.runtime.presentation import PlaybackStatus
 from postcardscene.runtime.schedule import OperatingResult, ScheduleWorker
 
 
 class Playback:
+    status = PlaybackStatus()
     setup = None
     failure = None
     outcome = PlaybackOutcome.OK

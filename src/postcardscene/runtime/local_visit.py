@@ -31,6 +31,7 @@ class LocalVisit(PrivateListener):
         self.allow_video = True
         self.cap = float("inf")
         self.deadline = monotonic() + INACTIVITY_SECONDS
+        self._last_activity = None
         self.outcome = None
         self._show = None
         self._clients = set()
@@ -52,7 +53,17 @@ class LocalVisit(PrivateListener):
                 self._admitting
                 and self.deadline - INACTIVITY_SECONDS < when <= now < self.deadline
             ):
-                self.deadline = min(self.cap, when + INACTIVITY_SECONDS)
+                if self._last_activity is None or when > self._last_activity:
+                    self._last_activity = when
+                    self.deadline = min(self.cap, when + INACTIVITY_SECONDS)
+
+    def release_cap(self):
+        """Keep the original inactivity clock when maintenance becomes ordinary."""
+        with self._lock:
+            if self._admitting and monotonic() < self.deadline:
+                self.cap = float("inf")
+                if self._last_activity is not None:
+                    self.deadline = self._last_activity + INACTIVITY_SECONDS
 
     def cookie(self, origin):
         """Private supervision handoff for a resolved origin, before navigation."""

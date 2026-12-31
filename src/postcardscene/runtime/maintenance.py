@@ -1,5 +1,6 @@
 """One private keyboard arm and non-renewable maintenance visit per Sleep."""
 
+import logging
 import os
 import secrets
 import select
@@ -25,6 +26,7 @@ class Maintenance:
         self.snapshot = None
         self.failure = "none"
         self.launch_failed = False
+        self.withdrawn = False
         self.token = None
 
     def close(self):
@@ -53,6 +55,9 @@ class Maintenance:
             self.state = "unavailable"
 
     def wait(self, worker, seconds):
+        if self.withdrawn:
+            self.withdrawn = False
+            return
         end = monotonic() + seconds
         while not worker.stop_event.is_set() and (left := end - monotonic()) > 0:
             if self.until:
@@ -127,6 +132,7 @@ class Maintenance:
     def cancel(self, reason="unchecked"):
         self.close()
         with self.setup.mailbox:
+            self.withdrawn = bool(self.until)
             reserved = self.until and not self.started
             self.until = 0
             self.pending_wake = None
@@ -134,8 +140,6 @@ class Maintenance:
             self.token = None
             if reason != "unchecked":
                 self.failure = reason
-                import logging
-
                 logging.getLogger(__name__).warning("Maintenance withdrawn: %s", reason)
             if reserved and self.setup.visit is None:
                 self.setup.held = False
@@ -144,6 +148,8 @@ class Maintenance:
     def reconcile(self, worker, snapshot, mode):
         if self.until:
             if mode != "sleep":
+                if self.setup.live and self.valid():
+                    self.setup.visit.release_cap()
                 self.cancel()
             elif self.started and not self.setup.held and monotonic() < self.until:
                 self.cancel("launch" if self.launch_failed else "unchecked")

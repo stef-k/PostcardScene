@@ -381,6 +381,7 @@ class AdministrationBrowser:
             }
             if(!doc.framePolicy){
                 doc.framePolicy=true;
+                doc.editorFocus=doc.activeElement;
                 doc.addEventListener('focusin',event=>{
                     if(!doc.fullscreenElement) doc.editorFocus=event.target;
                 },true);
@@ -390,6 +391,8 @@ class AdministrationBrowser:
                     const editor=doc.editorFocus;
                     document.exitFullscreen().then(()=>{
                         if(editor?.isConnected && doc.activeElement===doc.body) editor.focus();
+                        if(editor && editor!==doc.body && doc.activeElement===editor)
+                            editor.scrollIntoView({block:'nearest'});
                     }).catch(()=>{}).finally(()=>{doc.exiting=false;});
                 };
                 doc.addEventListener("fullscreenchange",doc.exitPreview);

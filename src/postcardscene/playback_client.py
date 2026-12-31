@@ -18,7 +18,7 @@ _REPLY = re.compile(
     rb"playback/3 ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) "
     rb"(-|presentation|screensaver|sleep) (-|presentation|screensaver|sleep) "
     rb"(starting|ready|degraded|stopping|stopped|error|waking|login|maintenance) "
-    rb"(schedule|override|schedule_disabled|unavailable|cleanup_failed|configuration|expiry|panel|retirement) "
+    rb"(schedule|override|schedule_disabled|unavailable|cleanup_failed|configuration|expiry|panel|retirement|renderer) "
     rb"([01]) ([0-9]{1,3}) (unchecked|armed|missing|unavailable) (none|timeout|failed|launch|unavailable|readiness) "
     rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([%s]{1,4}|\+[%s]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
     % (_CODES, _CODES + _PHOTOS)
@@ -96,9 +96,7 @@ def _coherent(phase, desired, applied, seconds, code, paused):
     if seconds:
         return False
     if phase != b"ready":
-        return code == b"waiting" or (
-            phase == b"starting" and desired == applied == b"-"
-        )
+        return code == b"waiting"
     if desired != applied or desired == b"-":
         return False
     if desired == b"sleep":

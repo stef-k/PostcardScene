@@ -15,6 +15,6 @@
 {% elif sample.code in ('saver','paused_saver') %} · {{ 'Scheduled' if sample.desired=='screensaver' else 'Protective' }} screensaver
 {% endif %}{% if sample.paused %} · Pause retained{% endif %}</p>
 <p>Local keyboard recovery · {{ sample.recovery }}.
-{% if sample.maintenance_failure != 'none' %}Last maintenance failure · {{ sample.maintenance_failure }}. Check keyboard, TV power and input before trying again.{% endif %} Applied describes panel policy and playback admission. Check Display for physical evidence.</p>
+{% if sample.maintenance_failure != 'none' %}Last maintenance failure · {{ {'failed':'panel wake failed','readiness':'display readiness lost','timeout':'time limit reached','launch':'login launch failed','unavailable':'schedule unavailable'}[sample.maintenance_failure] }}. Check keyboard, TV power and input before trying again.{% endif %} Applied describes panel policy and playback admission. Check Display for physical evidence.</p>
 {% if sample.phase=='degraded' %}<p role="alert">Transition unconfirmed. Reload, check Display and HDMI, then check playback service health.</p>{% endif %}
 {% endif %}

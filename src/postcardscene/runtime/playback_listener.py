@@ -71,16 +71,20 @@ class PlaybackListener(PrivateListener):
             desired = schedule.desired_mode or "-"
             applied = schedule.applied_mode or "-"
             phase = schedule.state
-            if schedule is not self.schedule.status or (
-                schedule.generation
-                and (
-                    phase != "ready"
-                    or not self.schedule.target.admitted(
-                        schedule.generation, status.admission
+            if (
+                status is not self.player.status
+                or schedule is not self.schedule.status
+                or (
+                    schedule.generation
+                    and (
+                        phase != "ready"
+                        or not self.schedule.target.admitted(
+                            schedule.generation, status.admission
+                        )
+                        or desired != applied
+                        or (desired == "screensaver") != status.scheduled_saver
+                        or (desired == "sleep") != status.output_suppressed
                     )
-                    or desired != applied
-                    or (desired == "screensaver") != status.scheduled_saver
-                    or (desired == "sleep") != status.output_suppressed
                 )
             ):
                 code = "waiting"
@@ -91,6 +95,8 @@ class PlaybackListener(PrivateListener):
                 or not status.output_suppressed
                 or not setup
                 or setup.maintenance.until != schedule.maintenance_until
+                or not setup.maintenance.valid()
+                or not setup.maintenance.token
             ):
                 phase, code, seconds = "starting", "waiting", 0
             if seconds:
@@ -113,12 +119,19 @@ class PlaybackListener(PrivateListener):
                     observed, code = status.observed_ns, "setup"
                 applied = "-"
             worker = schedule.observed_ns or observed
-            if phase == "ready" and desired == "-":
+            if phase == "ready" and (desired == "-" or code == "waiting"):
                 phase = "starting"
+            if phase not in {"ready", "login", "maintenance"}:
+                code = "waiting"
+            if phase == "ready" and desired == "screensaver" and code == "idle":
+                code = "loading"
+            reason = schedule.reason
+            if phase == "ready" and status.state == "degraded":
+                reason = "renderer"
             if observed and not self.stop_event.is_set():
                 packet = (
                     REQUEST
-                    + f" {observed} {worker} {desired} {applied} {phase} {schedule.reason} {int(status.paused)} {seconds} {schedule.recovery} {schedule.maintenance_failure} {code}".encode(
+                    + f" {observed} {worker} {desired} {applied} {phase} {reason} {int(status.paused)} {seconds} {schedule.recovery} {schedule.maintenance_failure} {code}".encode(
                         "ascii"
                     )
                 )

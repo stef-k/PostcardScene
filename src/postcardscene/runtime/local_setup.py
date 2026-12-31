@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from postcardscene.graphics.chromium import ChromiumError
 from postcardscene.graphics.control_protocol import TrustedAction
 from postcardscene.persistence import DatabaseError
+from postcardscene.playback_configuration import Eligibility
 from postcardscene.runtime.controls import ControlOffer
 from postcardscene.runtime.local_visit import LocalVisit
 from postcardscene.runtime.presentation import Outcome, PresentationError
@@ -123,9 +124,19 @@ class LocalSetup:
             self.pending = self._offer = None
             self.mailbox.notify_all()
 
+    def _entry_blocked(self):
+        # A failed scheduled paint keeps its publication guard, but must
+        # still allow F12 recovery during the utility retry interval.
+        if not self.held:
+            return False
+        status = self.player.status
+        return not (
+            self.visit is None and status.scheduled_saver and status.state == "degraded"
+        )
+
     def offer(self):
         with self.mailbox:
-            if self.held:
+            if self._entry_blocked():
                 return self._offer
             output = self.host.output_monitor.readiness
             if not self._ready() or not self.host.controls.status.available:
@@ -139,7 +150,7 @@ class LocalSetup:
             self._recheck_entry = False
         peer = self.available() if self.available else None
         with self.mailbox:
-            if self.held or self._offer is not previous:
+            if self._entry_blocked() or self._offer is not previous:
                 return self._offer
             if (
                 (self.available and not peer)
@@ -201,7 +212,7 @@ class LocalSetup:
         if self.held and self.maintenance.until:
             self._maintenance_entry()
             return True
-        if self.held:
+        if self.held and (not pending or self._entry_blocked()):
             self._reconcile()
             return True
         self._schedule = self._can_handover()
@@ -302,7 +313,6 @@ class LocalSetup:
                             continue
                         if policy.desired_active:
                             machine.suppressed = False
-                            visit.cap = float("inf")
                         machine.generation = object()
                         machine.scheduled_saver = scheduled
                         machine.report()
@@ -472,13 +482,12 @@ class LocalSetup:
             and not machine.scheduled_saver
             and machine.current is None
             and not machine.retry_previous
+            and machine.configuration().eligibility != Eligibility.READY
             and not self.player._pending_launch
             and not self._interrupted()
         ):
             self._publish(
-                lambda: self.player._set_admission(
-                    "scheduled" if machine.scheduled_saver else "ordinary"
-                ),
+                lambda: self.player._set_admission("ordinary"),
                 final=True,
             )
 

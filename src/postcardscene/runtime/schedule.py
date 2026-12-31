@@ -237,8 +237,8 @@ class ScheduleWorker:
         self._evaluate_pass(remaining)
         m = self.maintenance
         if m:
-            if self.status.reason == "configuration" and m.until:
-                m.cancel("unavailable")
+            if self.status.reason == "configuration":
+                m.cancel("unavailable" if m.until else "unchecked")
             self._publish(
                 maintenance_until=m.until,
                 recovery=m.state,

@@ -418,12 +418,15 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
     setup, monkeypatch, tmp_path, destination
 ):
     import socket
+    from dataclasses import replace
     from time import monotonic, monotonic_ns
 
+    from postcardscene import playback_client
     from postcardscene.runtime import maintenance, operating_target
 
     host, local, admin = setup
     worker = host.schedule_worker
+    monkeypatch.setattr(playback_client, "SOCKET_PATH", host.playback_listener.path)
     grant = local.maintenance
     worker.maintenance = grant
     local.available = lambda: None
@@ -442,6 +445,11 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
             nonce = peer.recv(128)[:32]
             peer.sendall(maintenance.REQUEST.pack(nonce, monotonic_ns()))
             assert grant.receive(worker, 1)
+        player = host.playback_worker
+        with player._condition:
+            player._status = replace(
+                player.status, observed_ns=monotonic_ns() - 60_000_000_000
+            )
         # A wake taking longer than the panel wait must wake the worker on
         # completion, without sleeping through the rest of the 15-second poll.
         with monkeypatch.context() as delayed:
@@ -449,6 +457,13 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
             before = monotonic()
             worker._tick(lambda: 15)
         assert not grant.launch and not admin.open.is_set()
+        sample = playback_client.read_status()
+        assert (sample.phase, sample.code, sample.desired, sample.applied) == (
+            "waking",
+            "waiting",
+            "sleep",
+            None,
+        )
         wait_for(lambda: host.panel_coordinator.status.state == "ready")
         start = monotonic()
         grant.wait(worker, 1)
@@ -469,13 +484,17 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
             grant.close()
             return
         assert admin.open.wait(2)
+        assert playback_client.read_status().phase == "login"
         assert not admin.visit.allow_video and admin.visit.deadline == grant.until
-        admin.visit.activity(monotonic())
+        activity = monotonic()
+        admin.visit.activity(activity)
         assert admin.visit.deadline == grant.until
         if destination == "timeout":
             grant.until = monotonic() - 1
         elif destination != "replacement":
-            check_transfer(worker, local, admin, destination, monkeypatch)
+            check_transfer(
+                worker, local, admin, destination, monkeypatch, activity + 900
+            )
         if destination != "timeout":
             set_temporary_override(worker.database, "sleep", 10)
         worker._tick(lambda: 15)
@@ -485,13 +504,13 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
         grant.close()
         if destination == "timeout":
             assert worker.status.maintenance_failure == "timeout"
+            assert playback_client.read_status().maintenance_failure == "timeout"
 
 
-def check_transfer(worker, local, admin, destination, monkeypatch):
+def check_transfer(worker, local, admin, destination, monkeypatch, inactivity_deadline):
     from datetime import UTC, datetime, timedelta
 
     visit = local.visit
-    age = visit.deadline
     if destination == "expiry":
         monkeypatch.setattr(
             worker, "_clock", lambda: datetime.now(UTC) + timedelta(minutes=11)
@@ -510,7 +529,7 @@ def check_transfer(worker, local, admin, destination, monkeypatch):
         delayed.setattr(worker, "_publish", pause)
         worker._tick(lambda: 15)
     assert worker.status.applied_mode == destination
-    assert local.live and local.visit is visit and visit.deadline == age
+    assert local.live and local.visit is visit and visit.deadline == inactivity_deadline
     assert visit.allow_video == (destination == "presentation")
     assert not local.maintenance.until
     monkeypatch.setattr(worker, "_clock", lambda: datetime.now(UTC))
