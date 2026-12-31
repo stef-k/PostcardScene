@@ -311,6 +311,11 @@ class ScenePresenter:
             )
         return ContentSnapshot()
 
+    def saver_delay(self):
+        from time import monotonic
+
+        return max(0, self._saver.poll_at - monotonic())
+
     def poll_saver(self, *, cancelled):
         try:
             with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:

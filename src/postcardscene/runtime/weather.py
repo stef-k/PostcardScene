@@ -16,17 +16,24 @@ class UtilityView:
         self.database = database
         self.owner = owner
         self.poll_at = 0
+        self.retry = False
 
     def settings(self):
         try:
             with self.database.transaction(nowait=True) as db:
                 return saver.snapshot(db)
-        except (ValueError, TypeError, DatabaseError, SQLAlchemyError):
+        except (DatabaseError, SQLAlchemyError):
+            if not self.retry:
+                raise BlockingIOError from None
+            return dict(rows=saver.DEFAULT, revision=None)
+        except (ValueError, TypeError):
             return dict(rows=saver.DEFAULT, revision=None)
 
     def current_receipts(self, packets):
         """Fence the whole local round against intervening refusal or replacement."""
-        if not packets or not self.owner.lock.acquire(False):
+        if not self.owner.lock.acquire(False):
+            if not self.retry:
+                raise BlockingIOError
             return {}
         try:
             if self.owner.epoch() is None:
@@ -61,12 +68,22 @@ class UtilityView:
         if now < self.poll_at or cancelled():
             return
         self.poll_at = now + 1
+        try:
+            self.publish(browser, cancelled, now)
+        except BlockingIOError:
+            # Yield once to a concurrent scan. Never renew the previous authority lease.
+            self.retry = True
+            self.poll_at = now + 0.075
+        else:
+            self.retry = False
+
+    def publish(self, browser, cancelled, now):
         view = self.settings()
         packets = {}
         for row in view["rows"]:
             key = row.get("binding")
             if key and self.owner and not cancelled():
-                data = self.owner.local(key[:64], key[64:])
+                data = self.owner.local(key[:64], key[64:], report_busy=not self.retry)
                 if data and data.get("weather"):
                     packets[key] = {
                         k: data[k] for k in ("weather", "fresh", "remaining", "receipt")

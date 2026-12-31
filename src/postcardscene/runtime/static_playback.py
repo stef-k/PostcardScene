@@ -372,8 +372,8 @@ class StaticPlayback:
             wait_until = now + wait if wait is not None else float("inf")
         if self.saver or exposure.key is not None:
             deadlines = [exposure.policy_at, wait_until]
-            if self.saver and hasattr(owner.presenter, "poll_saver"):
-                deadlines.append(now + 1)
+            if self.saver and hasattr(owner.presenter, "saver_delay"):
+                deadlines.append(owner.clock() + owner.presenter.saver_delay())
             if exposure.deadline is not None:
                 deadlines.append(exposure.deadline)
             wait_until = min(deadlines)

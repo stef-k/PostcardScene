@@ -185,9 +185,11 @@ class Connections(PrivateListener):
                 asleep=self.epoch() is None, running=saved.instance in self.jobs
             )
 
-    def local(self, instance, revision):
+    def local(self, instance, revision, *, report_busy=False):
         """One local snapshot for the current trusted placement. Fail closed on contention."""
-        if self.stop_event.is_set() or not self.lock.acquire(False):
+        if not self.lock.acquire(False):
+            if report_busy:
+                raise BlockingIOError
             return None
         try:
             saved = self.saved(dict(instance=instance, revision=revision))
@@ -195,7 +197,11 @@ class Connections(PrivateListener):
             if self.stop_event.is_set():
                 return None
             return self.read(saved)
-        except (Fault, DatabaseError, SQLAlchemyError):
+        except Fault:
+            return None
+        except DB_ERRORS:
+            if report_busy:
+                raise BlockingIOError from None
             return None
         finally:
             self.lock.release()
