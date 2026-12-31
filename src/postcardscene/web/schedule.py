@@ -199,12 +199,12 @@ def checked_identity(name):
         abort(400)
 
 
-def confirm_sleep(saved, proposed):
+def confirm_sleep(saved, proposed, duration=None):
     if "postcardscene.visit" not in request.environ:
         return
     if evaluate_operating_schedule(proposed, utc_now()).mode != "sleep":
         return
-    identity = sha256(repr((saved, proposed)).encode()).hexdigest()
+    identity = sha256(repr((saved, proposed, duration)).encode()).hexdigest()
     if request.form.get("confirm_sleep") != identity:
         from flask import g
 
@@ -363,6 +363,7 @@ def override():
                         override_mode=form.state.data,
                         override_until_utc=2**63 - 1,
                     ),
+                    form.duration_minutes.data,
                 ),
             )
         except ValueError as exc:

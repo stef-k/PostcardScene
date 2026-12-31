@@ -279,17 +279,19 @@ class LocalSetup:
             self.live = True
             next_sample = monotonic() + 15
             while not self._cancelled():
-                self._policy(visit)
+                policy = self._policy(visit)
                 self.browser.poll(self._cancelled)
-                scheduled = (
-                    self.host.schedule_worker.status.desired_mode == "screensaver"
-                )
+                if policy is not self.host.schedule_worker.status:
+                    continue
+                scheduled = policy.desired_mode == "screensaver"
                 if scheduled != machine.scheduled_saver or (
                     machine.suppressed
                     and self.host.schedule_worker.status.desired_active
                 ):
                     with self.mailbox:
-                        if self.host.schedule_worker.status.desired_active:
+                        if policy is not self.host.schedule_worker.status:
+                            continue
+                        if policy.desired_active:
                             machine.suppressed = False
                             visit.cap = float("inf")
                         machine.scheduled_saver = scheduled
@@ -317,6 +319,7 @@ class LocalSetup:
         exposure = self.player._machine.static.exposure
         exposure.refresh()
         exposure.check()
+        return status
 
     def _cancelled(self):
         with self.mailbox:

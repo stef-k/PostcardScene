@@ -28,6 +28,7 @@ class Maintenance:
             self.peer.close()
             self.peer = None
         self.request = None
+        self.state = "unchecked"
 
     def arm(self, snapshot):
         if self.peer and snapshot == self.snapshot:

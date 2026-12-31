@@ -367,6 +367,7 @@ def test_next_change_across_athens_fold():
 )
 def test_upgrade_retains_binary_authority(tmp_path, enabled, count, active, until):
     from alembic import command
+
     from postcardscene.schema import migration_config
 
     db = Database(tmp_path / "legacy.sqlite3", create=True)

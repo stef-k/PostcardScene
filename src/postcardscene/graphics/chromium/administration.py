@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -18,7 +19,7 @@ from ._visit_profile import VisitProfile
 # before navigation, including paths that never pass through the network.
 _SHELL = """<!doctype html><title>Frame setup</title>
 <style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}</style>
-<div id="notice" role="alert" style="position:fixed;top:0;width:100%;background:#402900;color:white;font:22px sans-serif;text-align:center;z-index:10"></div>
+<div id="notice" style="position:fixed;top:0;width:100%;background:#402900;color:white;font:22px sans-serif;text-align:center;z-index:10"><span role="alert"></span><span aria-live="off"></span></div>
 <iframe title="Frame administration" sandbox="allow-scripts allow-same-origin allow-forms"
  allowfullscreen src="/local/"></iframe>"""
 
@@ -346,25 +347,29 @@ class AdministrationBrowser:
 
     def operating_policy(self, status, until, cancelled):
         """Keep a trusted warning outside the editor and acknowledge silence."""
-        notice = ""
+        notice = countdown = ""
         if until:
             left = max(0, int(until - monotonic()))
-            notice = f"Maintenance · {left // 60}:{left % 60:02} remaining. Save before exit."
+            notice = "Maintenance ends automatically. Save before exit."
+            countdown = f" {left // 60}:{left % 60:02} remaining."
         elif status.sleep_at:
-            notice = "Sleep soon. Save now. Unsaved changes will be lost. Continue cannot delay Sleep."
+            due = datetime.fromtimestamp(status.sleep_at, UTC)
+            notice = f"Sleep at {due:%H:%M:%S} UTC. Save now. Unsaved changes will be lost. Continue cannot delay Sleep."
         elif status.state == "degraded":
             notice = "Sleep timing unavailable. Save unfinished work."
         elif status.desired_mode == "screensaver":
             notice = "Screensaver deferred · Video preview paused"
-        policy = json.dumps([not self._page.visit.allow_video, notice])
+        policy = json.dumps([not self._page.visit.allow_video, notice, countdown])
         expression = (
-            """(([blocked,warning])=>{
+            """(([blocked,warning,countdown])=>{
             const bar=document.getElementById('notice');
             const frame=document.querySelector('iframe');
             const doc=frame.contentDocument;
             if(!doc || !bar) return false;
-            if(bar.textContent!==warning) {
-                bar.textContent=warning;
+            const [alert,timer]=bar.children;
+            if(alert.textContent!==warning || timer.textContent!==countdown) {
+                if(alert.textContent!==warning) alert.textContent=warning;
+                timer.textContent=countdown;
                 frame.style.marginTop=bar.offsetHeight+'px';
                 frame.style.height='calc(100vh - '+bar.offsetHeight+'px)';
             }
