@@ -172,12 +172,16 @@ checking kind. Resolve current Source revision on read to allow safe rename.
    data only. Read offline settings independently of that service.
    For an explicitly open, visible preview use the same cadence via
    authenticated local status samples, one bounded request per distinct
-   binding, at most four concurrent, no overlapping rounds. This changes
+   binding, at most four concurrent, no overlapping rounds per preview. This changes
    the single-sample rule **only for this open saver preview** so withdrawn
    data disappears. Keep each IPC packet within 16 KiB and its 500 ms
    deadline. Cancel unfinished browser reads at the next tick. Stop and
    clear on hide, close, navigation or authority loss. Resume with new
    reads on visible reentry after session validation. No visit renewal.
+   On draft changes clear removed or changed bindings synchronously,
+   repaint retained authorized values with new options and coalesce reads
+   to the next tick. If another editor saves, flag the stale base on the
+   next preview check or Save. No silent merge or rebinding.
 3. Recheck current settings revision (draft generation in preview), Source
    instance, revision, enabled/review state, credential and cache authority
    before delivery. Recheck login and visit after preview IPC. Never hold
@@ -228,7 +232,8 @@ order across aspect ratios and leaves full width for credit.
   checks, up to two title lines with grapheme ellipsis, or complete label
   and scalar with unit. Retain all mandatory credit and state.
 - If any card fails, remove the **last failing** card and recompute from
-  original fields, at most four passes with data. If offline rows alone
+  original fields, at most four passes with data. When remaining space
+  is nonpositive, omit all data. If offline rows alone
   overflow or nothing survives, fit built-in Clock and Date, scaling the
   pair uniformly down only as needed for exceptional tiny viewports.
   If even a pixel per glyph cannot fit, use safe black until resize.
@@ -273,7 +278,7 @@ installed update checks together. No startup rewrite or downgrade.
 Back up ordered settings with SQLite. Require matching restore compatibility.
 Restore older archives through their compatible release then upgrade.
 Both restore paths retain links and options, rotate saver revision and
-apply [connection invalidation](connections.md#records-and-mutations).
+apply [connection invalidation](connections.md#recovery-and-removal).
 No restored data before review and explicit repair. Keep ordinary rollback
 on failure. Never archive previews, cache or motion state.
 
