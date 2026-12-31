@@ -372,6 +372,14 @@ def index():
 def override():
     form = OverrideForm()
     if form.validate_on_submit():
+        if "confirm_sleep" in request.form and (
+            form.state.data != "sleep" or "postcardscene.visit" not in request.environ
+        ):
+            return show_page(
+                override_form=form,
+                error="Confirm Sleep only applies to temporary Sleep in local setup. "
+                "Review the override and save again.",
+            )
         try:
             set_temporary_override(
                 database(),

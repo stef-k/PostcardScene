@@ -198,6 +198,8 @@ def test_auth_csrf_and_sanitized_database_failure(schedule_ui, monkeypatch):
     )[1]
     assert anonymous.get("/schedule").location.startswith("/login")
     before = get_operating_schedule(db)
+    post("/schedule/override", state="sleep", duration_minutes=1, confirm_sleep="stale")
+    assert get_operating_schedule(db) == before
     for path, data in (
         ("/schedule", {}),
         ("/schedule", {"action": "add"}),

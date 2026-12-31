@@ -499,6 +499,10 @@ def test_maintenance_week_and_new_sleep_override(local, monkeypatch):
     assert "ends setup immediately" in override and "Confirm Sleep" in override
     assert "Current saved windows" not in prompt.text
     data["confirm_sleep"] = field(prompt, "confirm_sleep")
+    for mode in ("presentation", "screensaver"):
+        rejected = client.post(path, data=dict(data, state=mode))
+        assert get_operating_schedule(db) == before
+        assert "Confirm Sleep only applies to temporary Sleep" in rejected.text
     data["duration_minutes"] = 15
     assert "Confirm Sleep" in client.post(path, data=data).text
     assert get_operating_schedule(db) == before

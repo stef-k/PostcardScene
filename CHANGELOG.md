@@ -12,7 +12,9 @@ for published builds.
   Enter overnight hours in one row and temporarily override any mode.
   Existing active hours become Presentation. Gaps still sleep. Awake changes
   keep local edits open. Cancelling a Sleep override request keeps weekly
-  edits open. Sleep can discard unsaved changes. Read the
+  edits open. Changing the temporary state or duration dismisses the
+  Sleep prompt. Save again to request the new override. Sleep can
+  discard unsaved changes. Read the
   [local recovery instructions](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#recover-locally-before-choosing-continuous-sleep)
   before choosing continuous Sleep. A Sleep warning exits fullscreen preview.
   Warnings keep the active field visible. Confirm Sleep beside the action
