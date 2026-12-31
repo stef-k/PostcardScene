@@ -12,7 +12,7 @@ from flask import (
 from flask_login import login_required
 from flask_wtf import FlaskForm
 from sqlalchemy.exc import SQLAlchemyError
-from wtforms import IntegerField, SelectField, StringField
+from wtforms import HiddenField, IntegerField, SelectField, StringField
 from wtforms.validators import InputRequired, NumberRange, ValidationError
 
 from postcardscene import domain as d
@@ -32,6 +32,7 @@ settings = Blueprint("settings", __name__)
 
 
 class SettingsForm(FlaskForm):
+    original_zone = HiddenField()
     timezone = StringField(
         "Application timezone",
         validators=[
@@ -132,12 +133,27 @@ def index():
             flash("Fallback dwell saved.")
             return redirect(url_for("settings.index"))
         elif request.endpoint == "settings.index" and form.validate_on_submit():
-            set_timezone(database, form.timezone.data)
-            flash("Settings saved.")
-            return redirect(url_for("settings.index"))
+            from dataclasses import replace
+            from postcardscene.web.schedule import confirm_sleep
+
+            try:
+                set_timezone(
+                    database,
+                    form.timezone.data,
+                    expected=form.original_zone.data or "",
+                    authorize=lambda s: confirm_sleep(
+                        s, replace(s, timezone=form.timezone.data)
+                    ),
+                )
+            except ValueError as exc:
+                form.timezone.errors.append(str(exc))
+            else:
+                flash("Settings saved.")
+                return redirect(url_for("settings.index"))
         saved_timezone = get_timezone(database)
         if request.endpoint != "settings.index" or request.method == "GET":
             form.timezone.data = saved_timezone
+            form.original_zone.data = saved_timezone
         with database.transaction() as session:
             playback = read_playback_settings(session)
             active_form.populate_choices(book, session, playback.active_sequence_id)

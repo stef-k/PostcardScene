@@ -98,7 +98,11 @@ def test_timezone_persists_across_reconstruction_and_requires_csrf(app, client):
     assert get_timezone(app.extensions["postcardscene.database"]) == "UTC"
     response = client.post(
         "/settings",
-        data={"timezone": "Europe/Athens", "csrf_token": csrf(client)},
+        data={
+            "original_zone": "UTC",
+            "timezone": "Europe/Athens",
+            "csrf_token": csrf(client),
+        },
         follow_redirects=True,
     )
     assert "Settings saved." in response.text

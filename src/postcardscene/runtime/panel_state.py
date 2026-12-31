@@ -7,6 +7,20 @@ from typing import Literal
 from postcardscene.power import Kind, PowerResult, Reason, State, Status, Transmission
 
 
+def intent_notification(result, previous, outcome, changed):
+    """Future callbacks can reenter the coordinator. Dispatch outside locks."""
+
+    def notify():
+        if outcome is not None:
+            result.set_result(outcome)
+        else:
+            if previous is not None:
+                previous.set_result(Outcome.SUPERSEDED)
+            changed.set()
+
+    return notify
+
+
 class Outcome(StrEnum):
     READY = "ready"
     DEGRADED = "degraded"
@@ -17,6 +31,16 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True)
 class PanelStatus:
+    def transition(self, active):
+        return replace(
+            self,
+            state="starting",
+            operating_active=active,
+            reason=self.reason
+            if self.operating_active == active
+            else Reason.UNAVAILABLE,
+        )
+
     state: Literal["starting", "ready", "degraded", "stopping", "stopped", "error"] = (
         "starting"
     )

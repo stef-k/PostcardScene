@@ -153,14 +153,18 @@ def joined_signal(
     monkeypatch.setattr(panel._backends[2]._command, "run", wlopm)
     now, wall = [0.0], datetime(2026, 9, 7, tzinfo=UTC)
     panel._clock, worker._clock = lambda: now[0], lambda: wall
-    apply = panel.apply_operating
+    reserve = panel.reserve_operating
 
     def reconcile_intent(active):
-        result = apply(active)
-        panel._tick()
-        return result
+        result, notify = reserve(active)
 
-    monkeypatch.setattr(panel, "apply_operating", reconcile_intent)
+        def dispatch():
+            notify()
+            panel._tick()
+
+        return result, dispatch
+
+    monkeypatch.setattr(panel, "reserve_operating", reconcile_intent)
     monkeypatch.setattr(operating_target, "PANEL_WAIT_SECONDS", 0)
     playback.start(initially_suppressed=True)
     yield host, db, now, wall, signal_output

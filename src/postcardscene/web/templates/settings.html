@@ -16,6 +16,7 @@
         <div id="timezone-help" class="form-text">Use an IANA timezone name, such as Europe/Athens or UTC. This does not change the host clock.</div>
         <div id="timezone-error" class="text-danger-emphasis" role="alert">{% for message in form.timezone.errors %}{{ message }}{% endfor %}</div>
       </div>
+      {% include "confirm_sleep.html" %}
       <button class="btn btn-primary" type="submit">Save timezone</button>
     </form>
   </div>

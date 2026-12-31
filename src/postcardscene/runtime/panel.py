@@ -16,6 +16,7 @@ from postcardscene.power import (
     Transmission,
 )
 from postcardscene.runtime.panel_state import (
+    intent_notification,
     CecWake,
     Outcome,
     PanelStatus,
@@ -138,11 +139,9 @@ class PanelCoordinator:
         # Under the intent lock: publish the new target and withdraw readiness
         # together. The last observation still describes the selected backend,
         # not convergence for a different target.
-        status = replace(self._status, state="starting", operating_active=active)
         if active != self._status.operating_active:
-            status = replace(status, reason=Reason.UNAVAILABLE)
             self._wake.transition(active, self._selected)
-        self._status = status
+        self._status = self._status.transition(active)
         self._wake.hold_signal_for_sleep(self._status)
         self._generation += 1
         self._settled = None
@@ -167,16 +166,9 @@ class PanelCoordinator:
                 previous = self._transition_intent(active, result)
                 outcome = None
 
-        # Future callbacks may reenter the coordinator; never run them under lock.
-        def notify():
-            if outcome is not None:
-                result.set_result(outcome)
-            else:
-                if previous is not None:
-                    previous.set_result(Outcome.SUPERSEDED)
-                self._changed.set()
-
-        return result, notify
+        return result, intent_notification(
+            result, previous if outcome is None else None, outcome, self._changed
+        )
 
     def start(self):
         self.thread.start()

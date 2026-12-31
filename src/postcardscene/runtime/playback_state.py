@@ -32,27 +32,6 @@ def dwell_seconds(configuration, kind):
     return duration
 
 
-def valid_command(name, value):
-    if name in {
-        "activity",
-        "next",
-        "previous",
-        "pause",
-        "resume",
-        "toggle_pause",
-        "mute",
-        "unmute",
-    }:
-        return value is None
-    if name == "set_output_suppressed":
-        return type(value) is bool or value in ("hold", "screensaver")
-    if name == "set_volume":
-        return type(value) is int and 0 <= value <= 100
-    if name == "seek_relative":
-        return type(value) in (int, float) and abs(value) <= 3600
-    return False
-
-
 class PlaybackState:
     """Worker-private state. Tests may drive this same seam with a fake clock."""
 

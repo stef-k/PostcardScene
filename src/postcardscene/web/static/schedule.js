@@ -1,0 +1,21 @@
+const weekly = document.getElementById("weekly").closest("form");
+let dirty = weekly.querySelector("[role=alert][tabindex]") !== null || location.hash.startsWith("#window-");
+weekly.addEventListener("input", () => { dirty = true; });
+for (const row of weekly.querySelectorAll("fieldset")) {
+    const day = row.querySelector("select");
+    const start = row.querySelector("[name$='-start']");
+    const end = row.querySelector("[name$='-end']");
+    function describe() {
+        const overnight = start.value && end.value && (end.value === "00:00" || end.value < start.value);
+        row.querySelector("[data-end-day]").textContent = overnight
+            ? "Ends " + day.options[(day.selectedIndex + 1) % 7].text : "";
+    }
+    row.addEventListener("input", describe);
+    describe();
+}
+document.querySelector("[role=alert][tabindex]")?.focus();
+for (const form of document.getElementById("override").parentElement.querySelectorAll("form")) {
+    form.addEventListener("submit", event => {
+        if (dirty && !window.confirm("Discard your unsaved weekly edits?")) event.preventDefault();
+    });
+}

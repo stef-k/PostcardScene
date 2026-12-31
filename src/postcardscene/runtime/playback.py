@@ -8,7 +8,7 @@ from time import monotonic
 
 from postcardscene.display_planner import DisplayPlanner
 from postcardscene.graphics.chromium import LaunchPending
-from postcardscene.runtime.playback_state import PlaybackState, valid_command
+from postcardscene.runtime.playback_state import PlaybackState
 from postcardscene.runtime.presentation import (
     Outcome,
     PlaybackStatus,
@@ -36,6 +36,27 @@ class RuntimeStop(Event):
         with self.mailbox:
             super().set()
             self.mailbox.notify_all()
+
+
+def valid_command(name, value):
+    if name in {
+        "activity",
+        "next",
+        "previous",
+        "pause",
+        "resume",
+        "toggle_pause",
+        "mute",
+        "unmute",
+    }:
+        return value is None
+    if name == "set_output_suppressed":
+        return type(value) is bool or value in ("hold", "screensaver")
+    if name == "set_volume":
+        return type(value) is int and 0 <= value <= 100
+    if name == "seek_relative":
+        return type(value) in (int, float) and abs(value) <= 3600
+    return False
 
 
 def _is_sleep(name, value):

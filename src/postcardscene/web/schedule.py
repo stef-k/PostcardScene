@@ -1,6 +1,9 @@
 """Authenticated schedule configuration; requests only read or write durable state."""
 
 import re
+import json
+from dataclasses import replace
+from hashlib import sha256
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -23,6 +26,7 @@ from wtforms import (
     FieldList,
     Form,
     FormField,
+    HiddenField,
     IntegerField,
     SelectField,
     StringField,
@@ -31,6 +35,9 @@ from wtforms.validators import InputRequired, NumberRange, Regexp, ValidationErr
 
 from postcardscene.operating_schedule import (
     MAX_OVERRIDE_MINUTES,
+    MODES,
+    conflicts,
+    next_change,
     MAX_WINDOWS,
     WeeklyWindow,
     clear_temporary_override,
@@ -56,7 +63,11 @@ def minute(value):
     return int(hour) * 60 + int(minute)
 
 
+CHOICES = [(m, m.title()) for m in MODES]
+
+
 class WindowForm(Form):
+    mode = SelectField("Mode", choices=CHOICES)
     weekday = SelectField("Weekday", choices=WEEKDAYS, coerce=int)
     start = StringField(
         "Start (HH:MM)",
@@ -78,13 +89,14 @@ class WindowForm(Form):
         if re.fullmatch(TIME_PATTERN, self.start.data or "") and re.fullmatch(
             TIME_PATTERN, field.data or ""
         ):
-            if minute(self.start.data) >= (minute(field.data) or 1440):
+            if minute(self.start.data) == (minute(field.data) or 1440):
                 raise ValidationError(
-                    "End must follow start. Enter overnight activity as two windows on adjacent days, ending the first at 00:00."
+                    "Choose different times or use 00:00 twice for a full day."
                 )
 
 
 class ScheduleForm(FlaskForm):
+    week = HiddenField()
     enabled = BooleanField("Enable weekly schedule")
     # Do not truncate submissions at max_entries: an oversized save must fail whole.
     windows = FieldList(FormField(WindowForm))
@@ -97,9 +109,8 @@ class ScheduleForm(FlaskForm):
 
 
 class OverrideForm(FlaskForm):
-    state = SelectField(
-        "Temporary state", choices=[("active", "Keep active"), ("sleep", "Sleep")]
-    )
+    authority = HiddenField()
+    state = SelectField("Temporary state", choices=CHOICES)
     duration_minutes = IntegerField(
         "Duration in minutes",
         default=60,
@@ -130,7 +141,7 @@ def change_draft(form, action):
                 form,
                 "Supply at most 64 weekly windows. Remove a window before adding another.",
             )
-        rows.append({"weekday": "0", "start": "", "end": ""})
+        rows.append({"mode": "presentation", "weekday": "0", "start": "", "end": ""})
     else:
         operation, separator, index = action.partition(":")
         if (
@@ -159,9 +170,11 @@ def saved_form(snapshot):
     return ScheduleForm(
         formdata=None,
         data=dict(
+            week=json.dumps(snapshot.week),
             enabled=snapshot.enabled,
             windows=[
                 dict(
+                    mode=w.mode,
                     weekday=w.weekday,
                     start=f"{w.start_minute // 60:02}:{w.start_minute % 60:02}",
                     end=f"{w.end_minute % 1440 // 60:02}:{w.end_minute % 60:02}",
@@ -172,9 +185,58 @@ def saved_form(snapshot):
     )
 
 
-def show_page(form=None, override_form=None, error=None):
+def checked_identity(name):
+    try:
+        values = json.loads(request.form[name])
+        if (
+            not isinstance(values, list)
+            or len(values) != (2 if name == "week" else 3)
+            or type(values[0]) != int
+        ):
+            abort(400)
+        return tuple(values)
+    except (ValueError, RecursionError):
+        abort(400)
+
+
+def confirm_sleep(saved, proposed):
+    if "postcardscene.visit" not in request.environ:
+        return
+    if evaluate_operating_schedule(proposed, utc_now()).mode != "sleep":
+        return
+    identity = sha256(repr((saved, proposed)).encode()).hexdigest()
+    if request.form.get("confirm_sleep") != identity:
+        from flask import g
+
+        g.sleep_confirmation = identity
+        raise ValueError(
+            "Sleep ends setup immediately. Save other edits before confirming."
+        )
+
+
+def summary(snapshot, now):
+    baseline = evaluate_operating_schedule(snapshot, now, override_already_expired=True)
+    decision = evaluate_operating_schedule(snapshot, now)
+    change = next_change(snapshot, now)
+    masked = (
+        change
+        and decision.reason == "override"
+        and change[0].timestamp() < snapshot.override_until_utc
+    )
+    return dict(
+        baseline=baseline,
+        decision=decision,
+        change=change,
+        masked=masked,
+        snapshot=snapshot,
+    )
+
+
+def show_page(form=None, override_form=None, error=None, overlaps=()):
     snapshot = get_operating_schedule(database())
-    decision = evaluate_operating_schedule(snapshot, utc_now())
+    from postcardscene.web.control import _playback
+
+    at_expiry = None
     expiry = None
     if snapshot.override_until_utc is not None:
         try:
@@ -183,16 +245,24 @@ def show_page(form=None, override_form=None, error=None):
                 .astimezone(ZoneInfo(snapshot.timezone))
                 .strftime("%Y-%m-%d %H:%M:%S %Z (%z)")
             )
-        except (OverflowError, OSError, ValueError) as cause:
-            raise DatabaseError("Override expiry cannot be displayed.") from cause
+            at_expiry = evaluate_operating_schedule(
+                snapshot, datetime.fromtimestamp(snapshot.override_until_utc, UTC)
+            ).mode
+        except (OverflowError, OSError, ValueError):
+            expiry = f"UTC Unix seconds {snapshot.override_until_utc}"
     return render_template(
         "schedule.html",
         form=form if form is not None else saved_form(snapshot),
         override_form=override_form
         if override_form is not None
-        else OverrideForm(formdata=None),
-        snapshot=snapshot,
-        decision=decision,
+        else OverrideForm(formdata=None, authority=json.dumps(snapshot.override)),
+        **summary(snapshot, utc_now()),
+        **_playback(database()),
+        overlaps=overlaps,
+        at_expiry=at_expiry,
+        resume_authority=request.form.get("authority")
+        if request.endpoint == "schedule.resume"
+        else json.dumps(snapshot.override),
         expiry=expiry,
         error=error,
         reasons={
@@ -208,6 +278,22 @@ def show_page(form=None, override_form=None, error=None):
 def index():
     if request.method == "GET":
         return show_page()
+    fields = set(request.form) - {
+        "enabled",
+        "csrf_token",
+        "action",
+        "week",
+        "confirm_sleep",
+    }
+    if len(fields) > MAX_WINDOWS * 4:
+        return show_page(error="Supply at most 64 weekly windows.")
+    if fields != {
+        f"windows-{i}-{key}"
+        for i in range(len(fields) // 4)
+        for key in ("weekday", "start", "end", "mode")
+    }:
+        abort(400)
+    expected = checked_identity("week")
     form = ScheduleForm()
     action = request.form.get("action", "save")
     if action != "save":
@@ -219,10 +305,29 @@ def index():
                 entry.weekday.data,
                 minute(entry.start.data),
                 minute(entry.end.data) or 1440,
+                entry.mode.data,
             )
             for entry in form.windows
         )
-        replace_operating_schedule(database(), form.enabled.data, windows)
+        overlaps = list(conflicts(windows))
+        if overlaps:
+            return show_page(
+                form=form,
+                overlaps=overlaps,
+                error="Resolve overlapping modes before saving.",
+            )
+        try:
+            replace_operating_schedule(
+                database(),
+                form.enabled.data,
+                windows,
+                expected=expected,
+                authorize=lambda s: confirm_sleep(
+                    s, replace(s, enabled=form.enabled.data, windows=windows)
+                ),
+            )
+        except ValueError as exc:
+            return show_page(form=form, error=str(exc))
         flash("Schedule saved.", "success")
         return redirect(url_for("schedule.index"))
     return show_page(form=form)
@@ -233,12 +338,26 @@ def index():
 def override():
     form = OverrideForm()
     if form.validate_on_submit():
-        set_temporary_override(
-            database(),
-            form.state.data == "active",
-            form.duration_minutes.data,
-            now=utc_now(),
-        )
+        try:
+            set_temporary_override(
+                database(),
+                form.state.data,
+                form.duration_minutes.data,
+                expected=checked_identity("authority"),
+                now=utc_now(),
+                authorize=lambda s: confirm_sleep(
+                    s,
+                    replace(
+                        s,
+                        enabled=False,
+                        windows=(),
+                        override_mode=form.state.data,
+                        override_until_utc=2**63 - 1,
+                    ),
+                ),
+            )
+        except ValueError as exc:
+            return show_page(override_form=form, error=str(exc))
         flash("Temporary override saved.", "success")
         return redirect(url_for("schedule.index"))
     return show_page(override_form=form)
@@ -247,6 +366,23 @@ def override():
 @schedule.post("/resume")
 @login_required
 def resume():
-    clear_temporary_override(database())
+    try:
+        clear_temporary_override(
+            database(),
+            expected=checked_identity("authority"),
+            authorize=lambda s: confirm_sleep(
+                s, replace(s, override_mode=None, override_until_utc=None)
+            ),
+        )
+    except ValueError as exc:
+        return show_page(error=str(exc))
     flash("Temporary override cleared.", "success")
     return redirect(url_for("schedule.index"))
+
+
+@schedule.before_request
+def single_values():
+    if request.method == "POST" and any(
+        len(request.form.getlist(k)) != 1 for k in request.form
+    ):
+        abort(400)
