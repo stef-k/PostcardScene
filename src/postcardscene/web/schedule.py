@@ -12,6 +12,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    g,
     redirect,
     render_template,
     request,
@@ -33,6 +34,7 @@ from wtforms import (
 )
 from wtforms.validators import InputRequired, NumberRange, Regexp, ValidationError
 
+from postcardscene import playback_client
 from postcardscene.operating_schedule import (
     MAX_OVERRIDE_MINUTES,
     MAX_WINDOWS,
@@ -199,19 +201,42 @@ def checked_identity(name):
         abort(400)
 
 
-def confirm_sleep(saved, proposed, duration=None):
+def sleep_authorization(*, duration=None, **changes):
+    """Sample the live visit before SQLite takes the write lock."""
     if "postcardscene.visit" not in request.environ:
-        return
-    if evaluate_operating_schedule(proposed, utc_now()).mode != "sleep":
-        return
-    identity = sha256(repr((saved, proposed, duration)).encode()).hexdigest()
-    if request.form.get("confirm_sleep") != identity:
-        from flask import g
+        return None
+    status = playback_client.read_status()
 
-        g.sleep_confirmation = identity
-        raise ValueError(
-            "Sleep ends setup immediately. Save other edits before confirming."
+    def authorize(saved):
+        proposed = replace(saved, **changes)
+        now = utc_now()
+        if evaluate_operating_schedule(proposed, now).mode != "sleep":
+            return
+        # A fresh Sleep override always preempts, even during continuous Sleep.
+        continuing = (
+            duration is None and evaluate_operating_schedule(saved, now).mode == "sleep"
         )
+        if continuing and status.phase == "maintenance":
+            return
+        if continuing:
+            consequence = "Sleep remains in effect. If maintenance is active, it continues until Return or expiry. Otherwise setup may end immediately."
+        elif duration is not None:
+            consequence = f"Temporary Sleep ({duration} min) ends setup immediately, including maintenance."
+        else:
+            consequence = (
+                "Switching to Sleep ends setup immediately."
+                if status.code == "setup" and status.phase == "ready"
+                else "Switching to Sleep may end setup immediately. Check the current mode before confirming."
+            )
+        identity = sha256(
+            repr((saved, proposed, duration, consequence)).encode()
+        ).hexdigest()
+        if request.form.get("confirm_sleep") != identity:
+            g.sleep_confirmation = identity
+            g.sleep_consequence = consequence
+            raise ValueError(consequence)
+
+    return authorize
 
 
 def summary(snapshot, now):
@@ -273,7 +298,7 @@ def show_page(form=None, override_form=None, error=None, overlaps=()):
         resume_authority=request.form.get("authority")
         if request.endpoint == "schedule.resume"
         else json.dumps(snapshot.override),
-        error=error,
+        error=None if g.get("sleep_confirmation") else error,
         reasons={
             "schedule_disabled": "schedule disabled",
             "schedule": "weekly schedule",
@@ -331,8 +356,8 @@ def index():
                 form.enabled.data,
                 windows,
                 expected=expected,
-                authorize=lambda s: confirm_sleep(
-                    s, replace(s, enabled=form.enabled.data, windows=windows)
+                authorize=sleep_authorization(
+                    enabled=form.enabled.data, windows=windows
                 ),
             )
         except ValueError as exc:
@@ -354,16 +379,12 @@ def override():
                 form.duration_minutes.data,
                 expected=checked_identity("authority"),
                 clock=utc_now,
-                authorize=lambda s: confirm_sleep(
-                    s,
-                    replace(
-                        s,
-                        enabled=False,
-                        windows=(),
-                        override_mode=form.state.data,
-                        override_until_utc=2**63 - 1,
-                    ),
-                    form.duration_minutes.data,
+                authorize=sleep_authorization(
+                    duration=form.duration_minutes.data,
+                    enabled=False,
+                    windows=(),
+                    override_mode=form.state.data,
+                    override_until_utc=2**63 - 1,
                 ),
             )
         except ValueError as exc:
@@ -380,9 +401,7 @@ def resume():
         clear_temporary_override(
             database(),
             expected=checked_identity("authority"),
-            authorize=lambda s: confirm_sleep(
-                s, replace(s, override_mode=None, override_until_utc=None)
-            ),
+            authorize=sleep_authorization(override_mode=None, override_until_utc=None),
         )
     except ValueError as exc:
         return show_page(error=str(exc))

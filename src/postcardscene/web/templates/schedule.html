@@ -3,6 +3,9 @@
 {% block title %}Schedule{% endblock %}
 {% set tasks = [('decision', 'Status'), ('weekly', 'Weekly hours'), ('override', 'Override')] %}
 {% block configuration %}
+  {% if local_setup and decision.mode == "sleep" %}
+  <p>{% if sample and sample.phase == "maintenance" %}Maintenance continues until Return or expiry while Sleep remains in effect.{% else %}If maintenance is active, it continues until Return or expiry while Sleep remains in effect. Otherwise Sleep can end setup immediately.{% endif %} A new Sleep override ends maintenance immediately.</p>
+  {% endif %}
 <section class="card"><div class="card-body">
   <h2 class="h4" id="decision">Schedule at page load</h2>
   <p>Application timezone: <strong>{{ snapshot.timezone }}</strong>. <a href="{{ url_for('settings.index') }}">Change in Settings</a>.</p>
@@ -25,7 +28,7 @@
       <p class="form-text">During daylight saving changes, skipped wall-clock minutes never occur; repeated minutes follow the same window both times.</p>
     </details>
     <h3 class="h6" id="sleep-recovery">Local recovery before choosing Sleep</h3>
-    <p>From Screensaver press F12 or move to the bottom edge, then choose Set up frame. Sleep ends setup and can lose unsaved changes. Keep remote access available. Attached-keyboard recovery is unqualified. Recovery status · {{ sample.recovery if sample else "unchecked" }}.</p>
+    <p>From Screensaver press F12 or move to the bottom edge, then choose Set up frame. Entering Sleep ends ordinary setup and can lose unsaved changes. Keep remote access available. Attached-keyboard recovery is unqualified. Recovery status · {{ sample.recovery if sample else "unchecked" }}.</p>
     <p>On an installed system with recovery available, start with both Shifts and F10 released on one attached USB keyboard. Press both Shifts within two seconds. Hold both through two complete F10 taps within three seconds of the second Shift. Release both Shifts within two seconds. Wait for login before typing. Sign in normally. Maintenance lasts at most 15 minutes including wake. Return follows current policy. If dark, check the keyboard, TV power and input, then use remote administration.</p>
     {{ checkbox(form.enabled) }}
     {% if error %}<p class="text-danger-emphasis" role="alert" tabindex="-1">{{ error }}</p>{% endif %}
@@ -54,7 +57,7 @@
 </form>
 <section class="card"><div class="card-body">
   <h2 class="h4" id="override">Temporary override</h2>
-  <p>Sleep closes setup and can discard unsaved changes. Keep remote access available. Attached-keyboard recovery is unqualified. <a href="#sleep-recovery">Check local recovery before choosing Sleep</a>.</p>
+  <p>A new Sleep override ends setup, including maintenance, and can discard unsaved changes. Keep remote access available. Attached-keyboard recovery is unqualified. <a href="#sleep-recovery">Check local recovery before choosing Sleep</a>.</p>
   {% if expiry %}
   <p>{{ 'Expired' if decision.override_expired else 'Current' }} override: <strong>{{ snapshot.override_mode|title }}</strong>. {{ 'Expired at' if decision.override_expired else 'Expires at' }} {{ expiry }} ({{ snapshot.timezone }}).{% if decision.override_expired %} It no longer affects the decision.{% endif %}</p>
   {% if at_expiry and not decision.override_expired %}<p>At expiry · {{ at_expiry|title }}</p>{% endif %}
@@ -63,9 +66,9 @@
   <p>Save or resume below acts on the saved configuration; it does not save an unsaved weekly draft.</p>
   <form method="post" action="{{ url_for('schedule.override') }}" aria-describedby="override-rules">
     {{ override_form.hidden_tag() }}
-    {% if request.endpoint=="schedule.override" %}{% include "confirm_sleep.html" %}{% endif %}
     {{ field(override_form.state) }}
     {{ field(override_form.duration_minutes) }}
+    {% if request.endpoint=="schedule.override" %}{% include "confirm_sleep.html" %}{% endif %}
     <button class="btn btn-primary" type="submit">{{ "Replace override" if snapshot.override_mode and not decision.override_expired else "Save temporary override" }}</button>
   </form>
   <form method="post" action="{{ url_for('schedule.resume') }}" class="mt-3">

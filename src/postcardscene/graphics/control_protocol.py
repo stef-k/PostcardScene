@@ -127,7 +127,7 @@ def buttons(state):
     if state.setup_only:
         return [(TrustedAction.SETUP, "Set up frame"), (TrustedAction.DISMISS, "Hide")]
     if state.trusted == "return":
-        result = [(TrustedAction.RETURN, "Return to presentation")]
+        result = [(TrustedAction.RETURN, "Return to frame")]
         if state.warning:
             return [(TrustedAction.CONTINUE, "Continue"), *result]
         return result + [(TrustedAction.DISMISS, "Hide")]

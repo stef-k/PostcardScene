@@ -401,13 +401,11 @@ def test_single_window_recovery(local):
     )
     assert editor.request.path.startswith("/local/presentations/")
     assert 'target="_blank"' not in editor.text
-    assert "Return to presentation" in editor.text
+    assert "Return to frame" in editor.text and "Draft saved" in editor.text
     assert 'href="/local/login"' in editor.text
     assert 'src="/local/static/photo-editor.js"' in editor.text
     other = remote.get(editor.request.path.removeprefix("/local"))
-    assert (
-        'target="_blank"' in other.text and "Return to presentation" not in other.text
-    )
+    assert 'target="_blank"' in other.text and "Return to frame" not in other.text
     assert visit.live
 
 
@@ -438,3 +436,60 @@ def test_old_show_completion_cannot_retire_replacement(
         assert get_playback_settings(visit.database).active_sequence_id == shared[0]
     finally:
         replacement.stop()
+
+
+def test_maintenance_week_and_new_sleep_override(local, monkeypatch):
+    from html import unescape
+
+    from postcardscene import playback_client
+    from postcardscene.operating_schedule import (
+        get_operating_schedule,
+        replace_operating_schedule,
+    )
+
+    _, client, _, visit = local
+    db = visit.database
+    replace_operating_schedule(db, True, ())
+    sample = playback_client.Observation(
+        "setup", desired="sleep", phase="maintenance", maintenance_seconds=500
+    )
+    monkeypatch.setattr(playback_client, "read_status", lambda: sample)
+    page = client.get("/local/schedule")
+    assert "Draft saved" not in page.text
+    token = field(page, "csrf_token")
+    week = dict(csrf_token=token, week=unescape(field(page, "week")), enabled="y")
+    week.update(
+        {
+            "windows-0-weekday": "6",
+            "windows-0-start": "09:00",
+            "windows-0-end": "12:00",
+            "windows-0-mode": "sleep",
+        }
+    )
+    saved = client.post("/local/schedule", data=week, follow_redirects=True)
+    assert (
+        "Schedule saved." in saved.text
+        and "Maintenance continues until Return or expiry" in saved.text
+    )
+    before = get_operating_schedule(db)
+    assert len(before.windows) == 1
+    data = dict(
+        csrf_token=token,
+        authority=unescape(field(saved, "authority")),
+        state="sleep",
+        duration_minutes=30,
+    )
+    path = "/local/schedule/override"
+    prompt = client.post(path, data=data)
+    override = prompt.text.split('action="/local/schedule/override"')[1].split(
+        "</form>"
+    )[0]
+    assert "ends setup immediately" in override and "Confirm Sleep" in override
+    assert "Current saved windows" not in prompt.text
+    data["confirm_sleep"] = field(prompt, "confirm_sleep")
+    data["duration_minutes"] = 15
+    assert "Confirm Sleep" in client.post(path, data=data).text
+    assert get_operating_schedule(db) == before
+    data["duration_minutes"] = 30
+    assert client.post(path, data=data).status_code == 302
+    assert get_operating_schedule(db).override_mode == "sleep"

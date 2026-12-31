@@ -127,7 +127,7 @@ owns scope and acceptance evidence.
 Offer **Set up frame** in trusted controls on awake Idle and ordinary playback.
 Make keyboard and pointer confirmation discoverable, with visible focus and
 time to act. Experimental input timings are not accessibility requirements.
-Keep **Return to presentation** reachable through trusted controls throughout,
+Keep **Return to frame** reachable through trusted controls throughout,
 including login, errors and fullscreen preview. Explain how to reveal it.
 
 Use the same login, editor, preview controls and permissions. **Save inactive**
@@ -323,7 +323,7 @@ nearby row in the same list if it disappeared. On narrow screens expand
 inline and collapse on return. Wrap full paths, names and
 actions at 320 CSS px. Aim for 44 px touch rows. No nested scrolling trap,
 hover-only action or second mobile editor. The appliance header explains
-how to reveal **Return to presentation**. Recovery links replace the current
+how to reveal **Return to frame**. Recovery links replace the current
 page. Warn before leaving pending edits in the single-window editor.
 Remote pages retain their new-tab recovery and never offer takeover.
 

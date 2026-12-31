@@ -4,6 +4,7 @@ from flask import (
     Blueprint,
     current_app,
     flash,
+    g,
     redirect,
     render_template,
     request,
@@ -133,21 +134,18 @@ def index():
             flash("Fallback dwell saved.")
             return redirect(url_for("settings.index"))
         elif request.endpoint == "settings.index" and form.validate_on_submit():
-            from dataclasses import replace
-
-            from postcardscene.web.schedule import confirm_sleep
+            from postcardscene.web.schedule import sleep_authorization
 
             try:
                 set_timezone(
                     database,
                     form.timezone.data,
                     expected=form.original_zone.data or "",
-                    authorize=lambda s: confirm_sleep(
-                        s, replace(s, timezone=form.timezone.data)
-                    ),
+                    authorize=sleep_authorization(timezone=form.timezone.data),
                 )
             except ValueError as exc:
-                form.timezone.errors.append(str(exc))
+                if not g.get("sleep_confirmation"):
+                    form.timezone.errors.append(str(exc))
             else:
                 flash("Settings saved.")
                 return redirect(url_for("settings.index"))

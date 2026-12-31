@@ -242,6 +242,15 @@ def test_fullscreen_warning_preserves_focused_draft(warning_page):
         )
 
     policy(None)
+    evaluate("""const field=editor.activeElement;
+        field.style.marginTop='150vh';
+        field.scrollIntoView({block:'end'});
+        field.setSelectionRange(1,4,'backward')""")
+    policy(12345)
+    assert evaluate("""editor.activeElement===field && field.selectionStart===1 &&
+        field.selectionEnd===4 && field.selectionDirection==='backward' &&
+        field.getBoundingClientRect().bottom<=editor.defaultView.innerHeight""")
+    policy(None)
     for attempt in range(2):
         evaluate("editor.querySelector('video').requestFullscreen()")
         if not attempt:

@@ -49,9 +49,10 @@
           </div>
         </nav>
         {% if local_setup %}
-        <p>Sleep can end setup immediately. Save before Return. Only acknowledged drafts are recoverable after signing in again.</p>
+        <p>Entering Sleep ends ordinary setup immediately. Unsaved changes can be lost.
+          {% block local_save %}Save changes before leaving.{% endblock %}</p>
         <p class="mt-3 mb-0">Press <kbd>F12</kbd> or move the pointer to the bottom edge, then choose
-          <strong>Return to presentation</strong>. {% if request.blueprint=="display" %}Save settings before leaving. Unsaved changes are discarded.{% elif request.blueprint=="connections" %}Save connection changes before leaving. Unsaved edits are discarded.{% else %}Wait for “Draft saved” before leaving. Pending edits may be lost.{% endif %}</p>
+          <strong>Return to frame</strong>. The frame follows the current schedule and override.</p>
         {% endif %}
       </div>
     </header>

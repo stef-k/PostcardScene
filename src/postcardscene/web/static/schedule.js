@@ -13,7 +13,6 @@ for (const row of weekly.querySelectorAll("fieldset")) {
     row.addEventListener("input", describe);
     describe();
 }
-document.querySelector("[role=alert][tabindex]")?.focus();
 for (const form of document.getElementById("override").parentElement.querySelectorAll("form")) {
     form.addEventListener("submit", event => {
         if (!dirty) return;

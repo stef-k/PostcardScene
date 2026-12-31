@@ -373,11 +373,17 @@ class AdministrationBrowser:
             if(!doc || !bar) return false;
             const [alert,timer]=bar.children;
             if(alert.textContent!==warning || timer.textContent!==countdown) {
+                const previousHeight=frame.clientHeight;
                 if(alert.textContent!==warning) alert.textContent=warning;
                 timer.textContent=countdown;
                 bar.hidden=!warning;
                 frame.style.marginTop=bar.offsetHeight+'px';
                 frame.style.height='calc(100vh - '+bar.offsetHeight+'px)';
+                const active=doc.activeElement;
+                if(frame.clientHeight<previousHeight && !document.fullscreenElement &&
+                   active && active!==doc.body) {
+                    active.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+                }
             }
             if(!doc.framePolicy){
                 doc.framePolicy=true;

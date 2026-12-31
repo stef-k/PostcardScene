@@ -14,6 +14,8 @@ for published builds.
   keep local edits open. Sleep can discard unsaved changes. Read the
   [local recovery instructions](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#recover-locally-before-choosing-continuous-sleep)
   before choosing continuous Sleep. A Sleep warning exits fullscreen preview.
+  Warnings keep the active field visible. Confirm Sleep beside the action
+  you chose. Return to frame follows the current mode.
   Schedule shows the last maintenance failure separately from keyboard status.
   Losing display readiness ends maintenance and withdraws setup status.
   Recovery during Sleep requires a fresh keyboard gesture. Physical
