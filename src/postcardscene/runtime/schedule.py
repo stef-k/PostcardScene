@@ -47,6 +47,7 @@ class ScheduleStatus:
         "starting"
     )
     observed_ns: int = field(default=0, compare=False, repr=False)
+    evaluated_ns: int = field(default=0, compare=False, repr=False)
     desired_mode: str | None = None
     applied_mode: str | None = None
     generation: int = 0
@@ -245,12 +246,23 @@ class ScheduleWorker:
                 maintenance_failure=m.failure,
             )
 
+    def _configuration_failed(self, evaluated_ns):
+        self._publish(
+            state="degraded",
+            reason="configuration",
+            sleep_at=None,
+            evaluated_ns=evaluated_ns,
+        )
+
     def _evaluate_pass(self, remaining):
+        # A late publication from an older read must not supersede a newer
+        # setup admission. Status-only publications retain this timestamp.
+        evaluated_ns = monotonic_ns()
         try:
             snapshot, decision = self._decision()
             revision = snapshot.override_revision
         except Exception:
-            self._publish(state="degraded", reason="configuration", sleep_at=None)
+            self._configuration_failed(evaluated_ns)
             return
         # A backward clock correction does not revive this save during cleanup.
         self._expired_override = revision if decision.override_expired else None
@@ -271,9 +283,7 @@ class ScheduleWorker:
                 try:
                     snapshot, decision = self._decision()
                 except Exception:
-                    self._publish(
-                        state="degraded", reason="configuration", sleep_at=None
-                    )
+                    self._configuration_failed(evaluated_ns)
                     return
         m = self.maintenance
         warning = self.sleep_warning(snapshot) if decision.active else None
@@ -284,14 +294,13 @@ class ScheduleWorker:
                     m.reconcile(self, snapshot, decision.mode)
                 except Exception:
                     m.cancel("unavailable")
-                    self._publish(
-                        state="degraded", reason="configuration", sleep_at=None
-                    )
+                    self._configuration_failed(evaluated_ns)
                     return
             previous = self.status
             changed = previous.desired_mode != decision.mode
             self._publish(
                 sleep_at=warning,
+                evaluated_ns=evaluated_ns,
                 maintenance_until=m.until if m else 0,
                 recovery=m.state if m else "unchecked",
                 desired_active=decision.active,

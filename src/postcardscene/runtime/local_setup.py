@@ -1,6 +1,6 @@
 """One private setup hold, serviced exclusively by the playback owner."""
 
-from time import monotonic, sleep
+from time import monotonic, monotonic_ns, sleep
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -336,12 +336,20 @@ class LocalSetup:
 
         worker = self.host.schedule_worker
         status = worker.status
-        if admission and status.desired_active:
-            status = replace(status, sleep_at=worker.sleep_warning(self._schedule))
+        if admission:
+            self._warning = status
+            if status.desired_active:
+                self._warning = replace(
+                    status,
+                    evaluated_ns=monotonic_ns(),
+                    sleep_at=worker.sleep_warning(self._schedule),
+                )
+        elif status.evaluated_ns >= self._warning.evaluated_ns:
+            self._warning = status
         visit.allow_video = status.desired_mode == "presentation"
         if hasattr(self.browser, "operating_policy"):
             self.browser.operating_policy(
-                status, self.maintenance.until, self._cancelled
+                self._warning, self.maintenance.until, self._cancelled
             )
         exposure = self.player._machine.static.exposure
         exposure.refresh()

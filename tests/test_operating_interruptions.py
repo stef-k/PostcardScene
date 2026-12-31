@@ -357,7 +357,7 @@ def test_revoked_visit_status_before_teardown(setup, held_poll, phase):
 
 
 @pytest.mark.parametrize("masked", [False, True])
-def test_admission_notice_survives_uncover(warning_page, setup, masked):
+def test_admission_notice_survives_uncover(warning_page, setup, masked, monkeypatch):
     from test_local_setup import confirm
 
     from postcardscene.graphics.chromium.administration import AdministrationBrowser
@@ -387,8 +387,12 @@ def test_admission_notice_survives_uncover(warning_page, setup, masked):
         replace_operating_schedule(worker.database, False, ())
     confirm(host, local, TrustedAction.SETUP)
     assert admin.open.wait(2)
+    worker._publish(recovery="unchecked")  # New status, same schedule evaluation.
     wait_for(lambda: len(seen) >= 3)
     assert all(("Sleep at" in notice) != masked for notice in seen), seen
     replace_operating_schedule(worker.database, masked, ())
     worker._tick(lambda: 15)
     wait_for(lambda: ("Sleep at" in seen[-1]) == masked)
+    monkeypatch.setattr(worker, "_decision", lambda: 1 / 0)
+    worker._tick(lambda: 15)
+    wait_for(lambda: "Sleep timing unavailable" in seen[-1])
