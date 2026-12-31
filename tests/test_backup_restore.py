@@ -42,6 +42,18 @@ def staging():
 def restorable(staging, built):
     scratch, path, _ = built
     database = Database(scratch / DB_NAME)
+    from postcardscene.operating_schedule import (
+        WeeklyWindow,
+        replace_operating_schedule,
+        set_temporary_override,
+    )
+
+    replace_operating_schedule(
+        database, True, (WeeklyWindow(6, 1320, 300, "screensaver"),)
+    )
+    set_temporary_override(
+        database, "sleep", 10, now=datetime(2026, 9, 10, tzinfo=timezone.utc)
+    )
     try:
         with database.transaction() as session:
             session.add(

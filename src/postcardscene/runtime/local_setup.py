@@ -223,6 +223,9 @@ class LocalSetup:
                 self.mailbox.wait(0.1)
             return
         peer = self.available()
+        if not peer:
+            sleep(0.1)
+            return
         with self.mailbox:
             if not peer or not grant.valid() or not grant.launch:
                 return
@@ -407,7 +410,7 @@ class LocalSetup:
         if self._interrupted() or not self._ready():
             self.player._cancel_launch()
             self.player._set_admission(None)
-            if machine.reason != "setup":
+            if machine.reason != "setup" and not machine.suppressed:
                 machine.clear(retire_owner=True)
                 machine.report("idle", "setup")
         with self.mailbox:
@@ -431,7 +434,8 @@ class LocalSetup:
             if self.player._pending_launch:
                 self.player._retry_launch(self._interrupted)
             else:
-                machine.retry_at = 0
+                if not machine.failures:
+                    machine.retry_at = 0
                 machine.static.setup_step = machine.current
                 machine.static.waking = machine.current is None
                 self.player._execute(machine.tick, self._interrupted)
@@ -441,11 +445,19 @@ class LocalSetup:
         # A failed deferred launch still needs a guarded retry.
         if (
             self.held
-            and machine.retry_at
+            and (
+                machine.retry_at
+                or (machine.scheduled_saver and machine.state == "degraded")
+            )
             and not self.player._pending_launch
             and not self._interrupted()
         ):
-            self._publish(lambda: self.player._set_admission("ordinary"), final=True)
+            self._publish(
+                lambda: self.player._set_admission(
+                    "scheduled" if machine.scheduled_saver else "ordinary"
+                ),
+                final=True,
+            )
 
     def _authorize(self, change, visit=None, scope=None):
         """Order cover release and first playback publication against Sleep."""

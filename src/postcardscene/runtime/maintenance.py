@@ -115,10 +115,11 @@ class Maintenance:
     def cancel(self, reason="unchecked"):
         self.close()
         with self.setup.mailbox:
+            reserved = self.until and not self.started
             self.until = 0
             self.launch = False
             self.state = reason
-            if not self.started and self.setup.visit is None:
+            if reserved and self.setup.visit is None:
                 self.setup.held = False
             self.setup.mailbox.notify_all()
 

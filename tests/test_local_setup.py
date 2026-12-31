@@ -402,3 +402,50 @@ def test_scheduled_saver_preserves_visit_pause_and_panel(setup):
         else:
             wait_for(lambda: player.status.state == "paused")
             assert player.status.scheduled_saver == (mode == "screensaver")
+
+
+def test_one_use_maintenance_reserves_before_wake_and_expires(
+    setup, monkeypatch, tmp_path
+):
+    import socket
+    from time import monotonic, monotonic_ns
+
+    from postcardscene.runtime import maintenance
+
+    host, local, admin = setup
+    worker = host.schedule_worker
+    grant = local.maintenance
+    worker.maintenance = grant
+    local.available = lambda: None
+    monkeypatch.setattr(maintenance, "session_id", lambda uid: "c1")
+    path = str(tmp_path / "arm")
+    monkeypatch.setattr(maintenance, "PATH", path)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        listener.bind(path)
+        listener.listen()
+        listener.settimeout(2)
+        set_temporary_override(worker.database, "sleep", 10)
+        worker._tick(lambda: 15)
+        assert host.playback_worker.status.output_suppressed
+        peer, _ = listener.accept()
+        with peer:
+            nonce = peer.recv(128)[:32]
+            peer.sendall(maintenance.REQUEST.pack(nonce, monotonic_ns()))
+            assert grant.receive(worker, 1)
+        before = monotonic()
+        worker._tick(lambda: 15)
+        assert grant.request is None and grant.peer is None
+        assert local.held and before + 900 <= grant.until <= monotonic() + 900
+        assert host.panel_coordinator.status.operating_active
+        local.available = lambda: 123
+        monkeypatch.setattr(local, "_peer_ready", lambda: True)
+        assert admin.open.wait(2)
+        assert not admin.visit.allow_video and admin.visit.deadline == grant.until
+        admin.visit.activity(monotonic())
+        assert admin.visit.deadline == grant.until
+        grant.until = monotonic() - 1
+        worker._tick(lambda: 15)
+        assert admin.closed.wait(2)
+        assert not host.panel_coordinator.status.operating_active
+        assert not grant.until and not local.live
+        grant.close()

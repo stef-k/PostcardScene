@@ -1,6 +1,5 @@
 """Join the one playback and panel owner without taking over their policies."""
 
-from functools import partial
 from time import monotonic
 
 from postcardscene.runtime.panel import Outcome as PanelOutcome
@@ -90,6 +89,8 @@ class ScheduleOperatingTarget:
         return OperatingResult.CLEANUP_FAILED
 
     def converge(self, worker, snapshot, mode, remaining):
+        if self._stop.is_set() or remaining() <= 0:
+            return OperatingResult.UNAVAILABLE
         m = worker.maintenance
         waking = bool(m and m.until)
         active = mode != "sleep" or waking
@@ -133,38 +134,9 @@ class ScheduleOperatingTarget:
             if result != OperatingResult.APPLIED:
                 return result
         if not ready or self._pending:
-            if self._pending is None or self._pending[0] != active:
-
-                def submit():
-                    if waking and not m.valid():
-                        return False
-                    future, notify = self._panel.reserve_operating(active)
-                    self._pending = active, future
-                    self._settled = None
-                    return notify
-
-                notify = worker.fence(snapshot, mode, submit)
-                if not notify:
-                    return OperatingResult.UNAVAILABLE
-                notify()
-            future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
-            if (
-                outcome == PanelOutcome.CLEANUP_FAILED
-                or self._panel.failure is not None
-            ):
-                return self._fatal()
-            if outcome != PanelOutcome.READY:
-                if waking and outcome is not None:
-                    m.cancel("failed")
-                return OperatingResult.UNAVAILABLE
-            self._settled = future
-            status = self._panel.status_for_intent(future)
-            if (
-                not status
-                or status.state != "ready"
-                or status.operating_active != active
-            ):
-                return OperatingResult.UNAVAILABLE
+            result = self._await_panel(worker, snapshot, mode, active, remaining)
+            if result != OperatingResult.APPLIED:
+                return result
         if waking:
             m.ready()
             return OperatingResult.APPLIED
@@ -174,54 +146,57 @@ class ScheduleOperatingTarget:
             return OperatingResult.APPLIED
 
         def authorize(release):
+            def handover():
+                release()
+                if setup:
+                    setup.held = True
+
+            def ready():
+                with self._playback._condition:
+                    return self._panel.release_if_ready(self._settled, handover)
+
             try:
                 return worker.fence(
                     snapshot,
                     mode,
-                    lambda: self._panel.release_if_ready(self._settled, release),
+                    ready,
                 )
             except Exception:
                 return False
 
         return self._set_suppressed(requested, remaining, release_if_ready=authorize)
 
-    def __call__(self, active, cancelled, remaining):
-        if cancelled() or remaining() <= 0:
-            return OperatingResult.UNAVAILABLE
-        if not active:
-            result = self._set_suppressed(True, remaining)
-            if result != OperatingResult.APPLIED:
-                return result
-        if cancelled() or remaining() <= 0:
-            return OperatingResult.UNAVAILABLE
+    def _await_panel(self, worker, snapshot, mode, active, remaining):
+        m = worker.maintenance
+        waking = bool(m and m.until)
+        if self._pending is None or self._pending[0] != active:
 
-        try:
-            future, outcome = self._panel_outcome(active, cancelled, remaining)
-        except Exception:
-            return OperatingResult.CLEANUP_FAILED
+            def submit():
+                if waking and not m.valid():
+                    return False
+                future, notify = self._panel.reserve_operating(active)
+                self._pending = active, future
+                self._settled = None
+                return notify
+
+            notify = worker.fence(snapshot, mode, submit)
+            if not notify:
+                return OperatingResult.UNAVAILABLE
+            notify()
+        future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
         if outcome == PanelOutcome.CLEANUP_FAILED or self._panel.failure is not None:
-            return OperatingResult.CLEANUP_FAILED
-        if cancelled() or outcome != PanelOutcome.READY:
+            return self._fatal()
+        if outcome != PanelOutcome.READY:
+            if waking and outcome is not None:
+                m.cancel("failed")
             return OperatingResult.UNAVAILABLE
-
+        self._settled = future
         status = self._panel.status_for_intent(future)
-        if (
-            status is None
-            or status.state != "ready"
-            or status.operating_active != active
-        ):
+        if not status or status.state != "ready" or status.operating_active != active:
             return OperatingResult.UNAVAILABLE
-        if active:
-            return self._set_suppressed(
-                False,
-                remaining,
-                release_if_ready=partial(self._panel.release_if_ready, future),
-            )
         return OperatingResult.APPLIED
 
     def _panel_outcome(self, active, cancelled, remaining):
-        if self._pending is None or self._pending[0] != active:
-            self._pending = active, self._panel.apply_operating(active)
         future = self._pending[1]
         outcome = _wait_for(future, cancelled, min(PANEL_WAIT_SECONDS, remaining()))
         if outcome is not None:
