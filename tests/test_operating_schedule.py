@@ -359,3 +359,44 @@ def test_next_change_across_athens_fold():
             timedelta(hours=offset),
             "screensaver",
         )
+
+
+@pytest.mark.parametrize(
+    "enabled,count,active,until",
+    [(0, 0, None, None), (1, 0, 1, 1), (1, 64, 0, 2**63 - 1)],
+)
+def test_upgrade_retains_binary_authority(tmp_path, enabled, count, active, until):
+    from alembic import command
+    from postcardscene.schema import migration_config
+
+    db = Database(tmp_path / "legacy.sqlite3", create=True)
+    with db.engine.begin() as conn:
+        command.upgrade(migration_config(conn), "0023_saver")
+        conn.exec_driver_sql(
+            "UPDATE application_settings SET timezone='Europe/Athens', schedule_enabled=?, schedule_override_active=?, schedule_override_until_utc=?, schedule_override_revision=17",
+            (enabled, active, until),
+        )
+        for i in range(count):
+            conn.exec_driver_sql(
+                "INSERT INTO operating_window VALUES (?,6,195,210)", (i + 10,)
+            )
+    upgrade_database(db.path)
+    saved = get_operating_schedule(db)
+    mode = {None: None, 1: "presentation", 0: "sleep"}[active]
+    assert saved == OperatingSchedule(
+        "Europe/Athens",
+        bool(enabled),
+        (WeeklyWindow(6, 195, 210),) * count,
+        mode,
+        until,
+        17,
+        0,
+    )
+    if count:
+        with (
+            db.engine.begin() as conn,
+            pytest.raises(IntegrityError, match="64 operating"),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO operating_window VALUES (90,6,195,210,'presentation')"
+            )
