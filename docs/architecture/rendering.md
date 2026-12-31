@@ -45,7 +45,7 @@ blanking and verified retirement. Never leave video/audio or an isolated web
 owner running behind the saver. A failing Canvas degrades to safe black and
 ordinary recovery, not another browser owner or a power command.
 
-Show local hour/minute, date and weekday in the configured application IANA
+For configured or fallback offline rows, show local hour/minute or date and weekday in the configured application IANA
 timezone, including date rollover and DST. Use the local system clock, packaged
 assets and fonts. The clock needs no network. Optional [Weather](weather.md#utility-presentation) uses only a local runtime snapshot and moves with the clock. Use a black background and a
 small, comfortably readable, muted information group. Keep the whole group
@@ -56,10 +56,8 @@ fixed bright marks, seconds display or ornamental animation. Icons, if used,
 follow the same dim treatment and move with the group. Motion and clock updates
 belong to the document, not a runtime render loop.
 
-Future Weather and Calendar support should reuse their ordinary presentation
-components and cached data providers inside this system-owned presentation.
-Missing or unusably stale optional data must not replace or obscure the clock
-and date. V0 adds no registry, widget schema, provider, credentials, or cache.
+The [ordered utility contract](utility-screensaver.md) owns fitting,
+movement, shared preview, label requirements and offline fallback.
 
 ## Image behavior
 

@@ -256,7 +256,7 @@ no subsystem document is standalone authority detached from this overview.
 | [Connections](architecture/connections.md) | V1.3 outbound access, provider keys, recovery, runtime refresh and acceptance. |
 | [Direct Immich and media selection](architecture/immich.md) | Approved V1.5 connection, V1 directory rules, delivery and qualification. |
 | [Weather](architecture/weather.md) | V1.4 provider choice, fallback, Widget, shared saver data and acceptance. |
-| [Configurable utility screensaver](architecture/utility-screensaver.md) | Proposed #329 ordered components, preview, fallback and migration. |
+| [Configurable utility screensaver](architecture/utility-screensaver.md) | Approved #329 ordered components, preview, fallback and migration. |
 | [Rich Scenes](architecture/rich-scenes.md) | V1.2 placement, migration, playback, isolation and acceptance changes to the V0 contracts. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |
 | [Runtime and scheduling](architecture/runtime-and-scheduling.md) | Runtime lifecycle, display-step planning, playback execution and operating schedules. |

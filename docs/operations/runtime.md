@@ -223,8 +223,8 @@ expires after 15 minutes. Search uses Open-Meteo even for Pirate Weather.
   **Refresh preview** reads local data only. Review at the intended size.
   If attribution cannot fit, enlarge the panel or move it above overlapping
   layers. **Save inactive** and **Show on frame** are separate decisions.
-- In **Display → Utility screensaver** select a Source and units, confirm
-  and choose **Save screensaver**. Off keeps the clock and date. To change
+- In [Display → Utility screensaver](display.md#choose-what-moves), add
+  Weather, choose a Source and units, then confirm and save. To change
   a shared destination, switch away from any selected show and detach the
   saver first. Do this after [restore](installation.md) before confirming
   the Source and entering a new key. Recheck draft references.

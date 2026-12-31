@@ -439,29 +439,10 @@ Moving group
 
 ## Utility presentation
 
-**Display → Utility screensaver → Weather** defaults to Off. Select one
-enabled reviewed Weather Source and °C or °F. Preview the moving group
-with a local snapshot. Confirm and **Save screensaver** separately from
-power policy. Explain immediate effect on a visible saver and that Off
-leaves clock/date and Source refresh intact. Bind by Source identity
-with a restrictive reference, revision-check settings and Source under
-the writer. Turning off or switching detaches the old dependency.
-Apply [selected graph protection](rich-scenes.md#selected-graph-protection)
-to saver use too. Rename refreshes the binding and invalidates old data.
-On removal races, restore review, disable or invalid configuration fail
-closed to clock/date. No automatic substitution.
-
-Extend the bundled `graphics/chromium/_utility.py` document through its
-existing controller with the same local reader, formatter and fit logic.
-Keep its hash CSP, no external loads. Stack Weather below the unchanged
-application-zone clock and date. Use default fields, muted like the clock.
-Reserve at most 60% of viewport width and 40% of height for Weather,
-reduce to remaining space inside the 7% inset. Keep at least 10% of each
-viewport axis free for travel inside that inset. Drop Weather first if
-necessary. Keep the 256-second loop and phase through updates, moving
-credit too. Missing or expired clears only Weather. Eligible stale shows
-Stale. Recovery or settings changes update in place by next local poll.
-Never wait on Weather for readiness or change the saver generation for it.
+The [utility screensaver contract](utility-screensaver.md) governs ordered
+bindings, Source protection, local sampling and fitting. Use this same
+Weather card with mandatory, complete labels whenever multiple Weather
+rows are configured. Never await a forecast for offline readiness.
 
 Preserve [#115 transitions](runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115).
 Idle stays black. Static expiry, Pause, deliberate Activity, navigation

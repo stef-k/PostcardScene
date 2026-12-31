@@ -8,6 +8,11 @@ for published builds.
 
 ### Added
 
+- Choose up to four moving Clock, Date and Weather rows in Display.
+  Preview the order, units and details before saving. Existing Weather
+  selections carry over. If no rows are available, the offline clock
+  and date appear automatically.
+
 - Connect directly to Immich 4.0.1 with a read-only key. Choose albums,
   individual assets, folders or named directories for photo and video
   layers. Review names, order and folder rules before saving. Check media

@@ -1,9 +1,8 @@
 # Configurable utility screensaver · V1 #329
 
-**Proposal for independent design review and owner approval** against
-`603f9accd00fe79ad9867568e084b2bb776af687`. Merge the approved contract
-before implementation. Read with the [architecture map](../architecture.md#architecture-map).
-For #329 this would replace the fixed clock/date plus single Weather slot
+**Approved in #335** against `603f9accd00fe79ad9867568e084b2bb776af687`.
+Read with the [architecture map](../architecture.md#architecture-map).
+This replaces the fixed clock/date plus single Weather slot
 and its layout in [Rendering](rendering.md#system-utility-presentation-115)
 and [Weather](weather.md#utility-presentation). Keep all other protections.
 

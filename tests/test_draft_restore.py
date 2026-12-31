@@ -288,7 +288,7 @@ def test_restore_draft_authority(
 
 
 @pytest.mark.parametrize("replacement", [False, True])
-def test_restored_immich_requires_review_and_fresh_key(
+def test_restored_connections_require_review_and_preserve_utility_links(
     managed, built, restorable, replacement, monkeypatch
 ):
     import os
@@ -311,9 +311,29 @@ def test_restored_immich_requires_review_and_fresh_key(
         origin="https://photos.example:443",
         originals=False,
     )
+    from test_weather import CONFIG
+
+    from postcardscene import saver
+
+    weather = records.prepare(None, "Berlin", True, CONFIG, b"")
+    options = dict(units="F", place=False, icon=True, today=False, humidity=True)
     saved = records.prepare(None, "Photos", True, config, b"fixture")
     with db.transaction(write=True) as session:
         records.save(session, None, saved)
+        records.save(session, None, weather)
+        saver.replace(
+            session,
+            saver.snapshot(session)["revision"],
+            [
+                dict(
+                    kind="weather",
+                    binding=weather.instance + weather.revision,
+                    options=options,
+                ),
+                dict(kind="date"),
+            ],
+        )
+        revision = saver.snapshot(session)["revision"]
     db.engine.dispose()
     archive = publish_snapshot(scratch, restorable)
     if replacement:
@@ -324,6 +344,15 @@ def test_restored_immich_requires_review_and_fresh_key(
     with db.transaction(write=True) as session:
         source = session.scalar(
             select(domain.Source).where(domain.Source.instance == saved.instance)
+        )
+        restored = saver.snapshot(session)
+        assert restored["revision"] != revision
+        row, date = restored["rows"]
+        assert row["identity"]["code"] == weather.instance and row["options"] == options
+        assert (
+            row["error"] == "review"
+            and not row["binding"]
+            and date == dict(kind="date")
         )
         old = records.snapshot(source, session.get(records.Binding, source.id))
         assert old.config == config and old.review and old.revision != saved.revision

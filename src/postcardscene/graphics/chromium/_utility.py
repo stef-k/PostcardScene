@@ -53,7 +53,7 @@ def _utility_page():
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<meta http-equiv="Content-Security-Policy" content="{policy}">'
         f"<title>PostcardScene utility</title><style>{_STYLE}</style>"
-        '<main><section></section></main>'
+        "<main><section></section></main>"
         f"<script>{_SCRIPT}</script></html>"
     )
     return "data:text/html;base64," + base64.b64encode(page.encode()).decode()
