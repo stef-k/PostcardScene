@@ -236,7 +236,7 @@ def test_retirement_orders(local, queued):
         pending = pool.submit(
             client.post,
             "/local/settings",
-            data=dict(csrf_token=csrf, timezone="Europe/Athens"),
+            data=dict(csrf_token=csrf, original_zone="UTC", timezone="Europe/Athens"),
         )
         try:
             assert entered.wait(3)

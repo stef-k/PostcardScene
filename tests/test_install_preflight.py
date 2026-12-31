@@ -22,6 +22,7 @@ def load_support(name):
 
 
 load_support("install_chrome")
+load_support("install_services")
 pf = load_support("install_preflight")
 
 

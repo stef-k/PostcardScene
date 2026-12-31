@@ -15,8 +15,10 @@ from pathlib import Path
 from postcardscene_install_command import ENV as ENV
 from postcardscene_install_command import command as command
 from postcardscene_install_services import (
+    ASSETS as ASSETS,
+)
+from postcardscene_install_services import (
     AUXILIARY_UNITS,
-    MAINTENANCE_UNITS,
     SERVICES,
     InstallError,
     require_auxiliary_installed,
@@ -26,25 +28,11 @@ from postcardscene_install_services import (
     stop_auxiliary,
     wheel_assets,
 )
+from postcardscene_install_services import (
+    MAINTENANCE_UNITS as MAINTENANCE_UNITS,
+)
 from postcardscene_install_services import require_stopped as require_stopped
 
-ASSETS = {
-    f"{name}/systemd/postcardscene-{name}.service": f"/etc/systemd/system/postcardscene-{name}.service"
-    for name in ("graphics", "runtime", "web")
-}
-ASSETS.update(
-    {
-        f"backup/systemd/{unit}": f"/etc/systemd/system/{unit}"
-        for unit in AUXILIARY_UNITS
-    }
-)
-ASSETS.update(
-    {
-        f"runtime/systemd/{unit}": f"/etc/systemd/system/{unit}"
-        for unit in MAINTENANCE_UNITS
-    }
-)
-ASSETS["graphics/pam.d/postcardscene-graphics"] = "/etc/pam.d/postcardscene-graphics"
 CONFIG = b"""# Managed initial configuration; trusted host Python, never web input.
 DATABASE_PATH = "/var/lib/postcardscene/postcardscene.sqlite3"
 SESSION_SECRET_PATH = "/var/lib/postcardscene-web/session.key"

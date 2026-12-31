@@ -337,6 +337,7 @@ class Controls:
                 visible=True,
                 keyboard=self._keyboard,
                 trusted="return" if offer.setup else "setup",
+                setup_only=snapshot.scheduled_saver and not offer.setup,
                 warning=offer.warning,
             )
         else:

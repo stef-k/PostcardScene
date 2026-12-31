@@ -58,6 +58,7 @@ class ControlState:
     muted: bool | None = None
     volume: int | None = None
     trusted: str | None = None
+    setup_only: bool = False
     keyboard: bool = False
     warning: bool = False
     covered: bool = False
@@ -74,6 +75,7 @@ class ControlState:
             type(value) is not bool
             for value in (
                 self.enabled,
+                self.setup_only,
                 self.visible,
                 self.paused,
                 self.seekable,
@@ -122,6 +124,8 @@ def decode_state(line):
 
 def buttons(state):
     """Ordered visible labels/actions; no content text crosses this boundary."""
+    if state.setup_only:
+        return [(TrustedAction.SETUP, "Set up frame"), (TrustedAction.DISMISS, "Hide")]
     if state.trusted == "return":
         result = [(TrustedAction.RETURN, "Return to presentation")]
         if state.warning:

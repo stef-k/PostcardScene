@@ -17,6 +17,25 @@ MAINTENANCE_UNITS = (
 AUXILIARY_UNITS = ("postcardscene-backup.service", "postcardscene-backup.timer")
 
 
+ASSETS = {
+    f"{name}/systemd/postcardscene-{name}.service": f"/etc/systemd/system/postcardscene-{name}.service"
+    for name in ("graphics", "runtime", "web")
+}
+ASSETS.update(
+    {
+        f"backup/systemd/{unit}": f"/etc/systemd/system/{unit}"
+        for unit in AUXILIARY_UNITS
+    }
+)
+ASSETS.update(
+    {
+        f"runtime/systemd/{unit}": f"/etc/systemd/system/{unit}"
+        for unit in MAINTENANCE_UNITS
+    }
+)
+ASSETS["graphics/pam.d/postcardscene-graphics"] = "/etc/pam.d/postcardscene-graphics"
+
+
 class InstallError(Exception):
     """Only fixed safe reasons cross the installer output boundary."""
 
