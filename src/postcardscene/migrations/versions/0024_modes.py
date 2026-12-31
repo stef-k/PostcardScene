@@ -41,12 +41,12 @@ def legacy(connection):
                 raise ValueError
     except (ValueError, TypeError) as error:
         raise DatabaseError("Damaged legacy operating schedule.") from error
-    return windows
+    return windows, (identity, zone, enabled, active, until, revision_number)
 
 
 def upgrade():
     connection = op.get_bind()
-    windows = legacy(connection)
+    windows, settings = legacy(connection)
     op.add_column(
         "application_settings", sa.Column("schedule_override_mode", sa.String())
     )
@@ -92,6 +92,13 @@ def upgrade():
         "SELECT * FROM operating_window ORDER BY id LIMIT 65"
     ).all() != [(*row, "presentation") for row in windows]:
         raise DatabaseError("Operating windows changed during migration.")
+    identity, zone, enabled, active, until, counter = settings
+    mapped = connection.exec_driver_sql(
+        "SELECT id,timezone,schedule_enabled,schedule_override_mode,schedule_override_until_utc,schedule_override_revision,weekly_revision FROM application_settings"
+    ).all()
+    mode = {None: None, 0: "sleep", 1: "presentation"}[active]
+    if mapped != [(identity, zone, enabled, mode, until, counter, 0)]:
+        raise DatabaseError("Operating settings changed during migration.")
     check_integrity(connection)
 
 

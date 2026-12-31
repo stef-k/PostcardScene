@@ -100,6 +100,8 @@ def unit_authority():
 
 def validate():
     identities = metadata.identities()
+    if state("systemd-logind.service").get("ActiveState") != "active":
+        raise BackupError("restore_host_invalid")
     immutable = immutable_authority()
     unit_authority()
     # These inspect only metadata. Damaged/empty current content is repairable.

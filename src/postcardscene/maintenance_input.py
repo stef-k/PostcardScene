@@ -2,6 +2,7 @@
 
 import ctypes
 import fcntl
+import grp
 import os
 import pwd
 import re
@@ -198,6 +199,17 @@ def watch(peer, uid, seat):
 
 
 def main():
+    # systemd assigns a transient UID and matching private GID. Refuse any
+    # fallback to a privileged or shared account before opening input.
+    uid = os.geteuid()
+    group = grp.getgrnam("input").gr_gid
+    if (
+        not 61184 <= uid <= 65519
+        or os.getegid() != uid
+        or group in (0, uid)
+        or set(os.getgroups()) - {uid} != {group}
+    ):
+        return
     with socket.socket(fileno=3) as listener:
         listener.settimeout(2)
         peer, _ = listener.accept()

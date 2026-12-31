@@ -64,6 +64,63 @@ def check_integrity(connection):
         raise DatabaseError("SQLite foreign-key integrity check failed.")
 
 
+def check_operating_schema(connection):
+    """Check the migrated scheduling contract before upgrade or restore succeeds."""
+    from sqlalchemy import CheckConstraint, inspect
+
+    from postcardscene.operating_schedule import OperatingWindow
+    from postcardscene.settings import ApplicationSettings
+
+    inspector = inspect(connection)
+    for model in (ApplicationSettings, OperatingWindow):
+        table = model.__table__
+        columns = {
+            column["name"]: column for column in inspector.get_columns(table.name)
+        }
+        for column in table.columns:
+            actual = columns.get(column.name)
+            if (
+                not actual
+                or actual["nullable"] != column.nullable
+                or bool(actual["primary_key"]) != column.primary_key
+                or str(actual["type"]) != str(column.type)
+            ):
+                raise DatabaseError("Incompatible operating settings columns.")
+        if set(columns) != set(table.columns.keys()):
+            raise DatabaseError("Unexpected operating settings columns.")
+        for column in table.columns:
+            if column.server_default is not None and str(
+                columns[column.name]["default"]
+            ).strip("'") != str(column.server_default.arg):
+                raise DatabaseError("Invalid operating settings default.")
+        checks = {
+            item["name"]: item["sqltext"]
+            for item in inspector.get_check_constraints(table.name)
+        }
+        for constraint in table.constraints:
+            if isinstance(constraint, CheckConstraint) and checks.get(
+                constraint.name
+            ) != str(constraint.sqltext):
+                raise DatabaseError("Incompatible operating settings constraints.")
+    keys = inspector.get_foreign_keys("application_settings")
+    if (
+        len(keys) != 1
+        or keys[0]["constrained_columns"] != ["active_sequence_id"]
+        or keys[0]["referred_table"] != "sequence"
+        or keys[0]["referred_columns"] != ["id"]
+        or keys[0]["options"].get("ondelete") != "SET NULL"
+    ):
+        raise DatabaseError("Invalid presentation selection reference.")
+    trigger = connection.exec_driver_sql(
+        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='operating_window_limit' AND tbl_name='operating_window'"
+    ).scalar_one_or_none()
+    expected = """CREATE TRIGGER operating_window_limit BEFORE INSERT ON operating_window
+        WHEN (SELECT count(*) FROM operating_window) >= 64
+        BEGIN SELECT RAISE(ABORT, 'At most 64 operating windows are allowed'); END"""
+    if not trigger or trigger.split() != expected.split():
+        raise DatabaseError("Incompatible operating window limit.")
+
+
 class Database:
     """Process-local engines; one connection/session per unit of work."""
 
@@ -145,6 +202,7 @@ class Database:
             check_integrity(connection)
             from postcardscene.operating_schedule import read_operating_schedule
 
+            check_operating_schema(connection)
             read_operating_schedule(connection)
         return DatabaseIdentity(
             "postcardscene", version("postcardscene"), APPLICATION_ID, SCHEMA_REVISION

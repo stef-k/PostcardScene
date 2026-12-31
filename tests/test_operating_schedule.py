@@ -50,6 +50,29 @@ def test_window_validation(values):
         WeeklyWindow(*values)
 
 
+@pytest.mark.parametrize("damage", ["trigger", "constraint", "column"])
+def test_check_refuses_damaged_schedule_schema(database, damage):
+    with database.engine.begin() as conn:
+        if damage == "column":
+            conn.exec_driver_sql(
+                "ALTER TABLE application_settings RENAME COLUMN timezone TO old_timezone"
+            )
+        elif damage == "trigger":
+            conn.exec_driver_sql("DROP TRIGGER operating_window_limit")
+        else:
+            from alembic.migration import MigrationContext
+            from alembic.operations import Operations
+
+            with Operations(MigrationContext.configure(conn)).batch_alter_table(
+                "application_settings"
+            ) as batch:
+                batch.drop_constraint(
+                    "ck_application_settings_weekly_revision", type_="check"
+                )
+    with pytest.raises(DatabaseError):
+        database.check()
+
+
 def test_atomic_replacement_defaults_and_reopen(database):
     assert get_operating_schedule(database) == OperatingSchedule("UTC")
     windows = (WeeklyWindow(0, 0, 1440),) * 64

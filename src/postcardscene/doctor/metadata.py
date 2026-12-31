@@ -50,6 +50,18 @@ def identities():
     web = pwd.getpwnam("postcardscene-web")
     shared = grp.getgrnam("postcardscene").gr_gid
     private = grp.getgrnam("postcardscene-web").gr_gid
+    input_group = grp.getgrnam("input").gr_gid
+    if (
+        input_group <= 0
+        or input_group in (shared, private)
+        or input_group in os.getgrouplist(runtime.pw_name, shared)
+        or any(
+            line.startswith("psc-maintenance:")
+            for name in ("passwd", "group")
+            for line in Path("/etc", name).read_text().splitlines()
+        )
+    ):
+        raise ValueError("Invalid maintenance identity.")
     if (
         runtime.pw_uid == web.pw_uid
         or min(runtime.pw_uid, web.pw_uid) <= 0

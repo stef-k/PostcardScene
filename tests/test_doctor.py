@@ -308,10 +308,21 @@ def test_identity_separation_rejects_extra_groups_and_root(monkeypatch):
     monkeypatch.setattr(
         metadata.grp,
         "getgrnam",
-        lambda name: SimpleNamespace(gr_gid=2001 if name == "postcardscene" else 2002),
+        lambda name: SimpleNamespace(
+            gr_gid={"postcardscene": 2001, "postcardscene-web": 2002, "input": 44}[name]
+        ),
     )
     monkeypatch.setattr(metadata.os, "getgrouplist", lambda *args: [2001])
     assert metadata.identities() == (2001, 2002, 2001, 2002)
+    with monkeypatch.context() as missing:
+        missing.setattr(
+            metadata.grp,
+            "getgrnam",
+            lambda name: SimpleNamespace(
+                gr_gid={"postcardscene": 2001, "postcardscene-web": 2002}[name]
+            ),
+        )
+        assert metadata.inspect("identities").state == "fatal"
     monkeypatch.setattr(metadata.os, "getgrouplist", lambda *args: [2001, 44])
     assert metadata.inspect("identities").state == "fatal"
     monkeypatch.setattr(metadata.os, "getgrouplist", lambda *args: [2001])

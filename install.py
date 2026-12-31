@@ -21,7 +21,7 @@ INPUT_HASHES = {
     "install_host.py": "ea24d2a43db472b363e4feff65ff7674ff185023a4ee56e0a6a57006997560ff",
     "install_home.py": "97b020ab11965d82b46b8fd17195afd6f89dbbb8bd59be955bed2fcd2999187e",
     "install_chrome.py": "e1985c09ca9b5b10f56351698f45441196cf4980a0cd547aa659491dbb2bd888",
-    "install_preflight.py": "5337e17008f84972bd08548f882eb07742f3ca29a73d41f995ef47bd5a1cb0bc",
+    "install_preflight.py": "a1000d38879a96ab95b9012be08e6bf32c5b6072a85f6e1788ca73c691fa683b",
     "install_update_state.py": "5979eea7b598c27b157e5f8f91230453d8d2430c1e2c613ea2f8ef3b53ece5d9",
     "install_update.py": "b113b7a578ba856d01a04ad632668f12ac9f706f06c69c05552388f9e2483954",
     "runtime-requirements.txt": "48b1419df2b8b88674a1a6203725471ddb822a5a1d9e01dc837834c327c05d10",
