@@ -25,6 +25,7 @@ class Gesture:
 
     def __init__(self, held=()):
         self.down = set(held)
+        self.last = 0
         self.reset()
 
     def reset(self):
@@ -35,7 +36,8 @@ class Gesture:
     def edge(self, key, value, stamp, now):
         if value == 2:
             return False
-        duplicate = (key in self.down) == bool(value)
+        duplicate = (key in self.down) == bool(value) or stamp < self.last
+        self.last = max(self.last, stamp)
         if value:
             self.down.add(key)
         else:
@@ -109,7 +111,12 @@ def keyboard(path):
         line.startswith("E:ID_SEAT=") and line != "E:ID_SEAT=seat0" for line in data
     ):
         return None
-    bits = int("".join((device / "capabilities/key").read_text().split()), 16)
+    # sysfs omits leading zeroes on each native word, including interior words.
+    words = (device / "capabilities/key").read_text().split()
+    bits = sum(
+        int(word, 16) << (i * struct.calcsize("L") * 8)
+        for i, word in enumerate(reversed(words))
+    )
     if all(bits & (1 << key) for key in KEYS):
         return info.st_ino, info.st_rdev, device
 
