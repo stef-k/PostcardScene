@@ -1,5 +1,7 @@
 """Single panel owner; no playback or scheduling policy."""
 
+import logging
+import sqlite3
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import replace
@@ -32,6 +34,13 @@ JOIN_SECONDS = 5.0
 
 class _HandoffUnavailable(Exception):
     pass
+
+
+def _storage_reason(stage, error):
+    code = getattr(getattr(error, "orig", error), "sqlite_errorcode", 0)
+    if code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return stage + "_busy"
+    return stage + "_unavailable"
 
 
 class PanelCoordinator:
@@ -313,7 +322,9 @@ class PanelCoordinator:
                     self._wake.unused_reservation = self._wake.unused_probe(
                         self._selection_choice, self._command_issued
                     )
-            raise _HandoffUnavailable from error
+            raise _HandoffUnavailable(
+                _storage_reason("acquire" if pending else "discharge", error)
+            ) from error
         self._policy = replace(self._policy, compatibility_handoff=int(pending))
         return not self._cancelled()
 
@@ -564,12 +575,11 @@ class PanelCoordinator:
             )
             return matched
 
-    def _settings_failed(self, generation):
+    def _settings_failed(self, generation, reason):
+        logging.getLogger(__name__).warning("Panel policy failure: %s", reason)
         with self._lock:
             self._wake.verified_at = None
-        self._publish(
-            generation=generation, state="degraded", reason="settings_unavailable"
-        )
+        self._publish(generation=generation, state="degraded", reason=reason)
         self._settle(generation, Outcome.DEGRADED)
 
     def _tick(self):
@@ -578,8 +588,8 @@ class PanelCoordinator:
             generation = self._generation
         try:
             settings = get_display_power_settings(self.database)
-        except Exception:
-            return self._settings_failed(generation)
+        except Exception as error:
+            return self._settings_failed(generation, _storage_reason("settings", error))
         self._policy = settings
         self._publish(configured_backend=settings.display_power_backend)
         with self._lock:
@@ -603,8 +613,8 @@ class PanelCoordinator:
                 if self._provisioning is not None and self._cancelled()
                 else self._reconcile(active, settings)
             )
-        except _HandoffUnavailable:
-            return self._settings_failed(generation)
+        except _HandoffUnavailable as error:
+            return self._settings_failed(generation, str(error))
         if self._cancelled():
             if self._clock() >= self._deadline:
                 with self._lock:

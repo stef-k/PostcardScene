@@ -2,6 +2,7 @@
 
 import logging
 import re
+from math import ceil
 from time import monotonic
 
 from postcardscene.playback_client import REQUEST, SOCKET_PATH, TIMEOUT, encode_layers
@@ -74,7 +75,9 @@ class PlaybackListener(PrivateListener):
                 schedule.generation
                 and (
                     phase != "ready"
-                    or not self.schedule.target.admitted(schedule.generation)
+                    or not self.schedule.target.admitted(
+                        schedule.generation, status.admission
+                    )
                     or desired != applied
                     or (desired == "screensaver") != status.scheduled_saver
                     or (desired == "sleep") != status.output_suppressed
@@ -82,16 +85,31 @@ class PlaybackListener(PrivateListener):
             ):
                 code = "waiting"
                 phase = "degraded" if phase == "degraded" else "starting"
-            seconds = max(0, int(schedule.maintenance_until - monotonic()))
+            seconds = max(0, ceil(schedule.maintenance_until - monotonic()))
+            if seconds and (
+                schedule is not self.schedule.status
+                or not status.output_suppressed
+                or not setup
+                or setup.maintenance.until != schedule.maintenance_until
+            ):
+                phase, code, seconds = "starting", "waiting", 0
             if seconds:
                 phase, code = "waking", "waiting"
+                observed = schedule.observed_ns
                 if (
                     setup
                     and setup.live
+                    and self.schedule.target.admitted(
+                        schedule.generation, status.admission
+                    )
                     and status.reason == "setup"
                     and schedule is self.schedule.status
                 ):
-                    phase = "maintenance" if setup.browser.authenticated else "login"
+                    phase = (
+                        "maintenance"
+                        if getattr(setup.browser, "authenticated", False)
+                        else "login"
+                    )
                     observed, code = status.observed_ns, "setup"
                 applied = "-"
             worker = schedule.observed_ns or observed
@@ -100,7 +118,7 @@ class PlaybackListener(PrivateListener):
             if observed and not self.stop_event.is_set():
                 packet = (
                     REQUEST
-                    + f" {observed} {worker} {desired} {applied} {phase} {schedule.reason} {int(status.paused)} {seconds} {schedule.recovery} {code}".encode(
+                    + f" {observed} {worker} {desired} {applied} {phase} {schedule.reason} {int(status.paused)} {seconds} {schedule.recovery} {schedule.maintenance_failure} {code}".encode(
                         "ascii"
                     )
                 )

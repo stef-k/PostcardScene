@@ -86,6 +86,10 @@ class Database:
         self._sessions = sessionmaker(self.engine, autoflush=False)
         # Connection setup itself can need a WAL lock, before BEGIN is emitted.
         self._nowait_sessions = sessionmaker(self._engine(url, 0), autoflush=False)
+        # Allow short competing writes to finish inside the panel pass budget.
+        self._panel_sessions = sessionmaker(
+            self._engine(url, min(timeout, 0.2)), autoflush=False
+        )
 
     def _engine(self, url, timeout):
         engine = create_engine(
@@ -118,7 +122,7 @@ class Database:
         )
 
     @contextmanager
-    def transaction(self, *, write=False, nowait=False):
+    def transaction(self, *, write=False, nowait=False, panel=False):
         """Commit success, roll back failure, always close; no implicit retries.
 
         write=True reserves SQLite's writer before reading a mutable snapshot.
@@ -126,6 +130,8 @@ class Database:
         nowait=True leaves lock contention to the caller's next periodic pass.
         """
         sessions = self._nowait_sessions if nowait else self._sessions
+        if panel and not nowait:
+            sessions = self._panel_sessions
         with sessions.begin() as session:
             require_schema(
                 session.connection(execution_options={"sqlite_write": write})

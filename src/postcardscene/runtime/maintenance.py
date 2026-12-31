@@ -134,6 +134,9 @@ class Maintenance:
             self.token = None
             if reason != "unchecked":
                 self.failure = reason
+                import logging
+
+                logging.getLogger(__name__).warning("Maintenance withdrawn: %s", reason)
             if reserved and self.setup.visit is None:
                 self.setup.held = False
             self.setup.mailbox.notify_all()

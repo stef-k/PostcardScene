@@ -57,7 +57,15 @@ class ScheduleStatus:
     desired_active: bool | None = None
     applied_active: bool | None = None
     reason: Literal[
-        "schedule", "override", "schedule_disabled", "unavailable", "cleanup_failed"
+        "schedule",
+        "override",
+        "schedule_disabled",
+        "unavailable",
+        "cleanup_failed",
+        "panel",
+        "configuration",
+        "retirement",
+        "expiry",
     ] = "unavailable"
 
 
@@ -229,7 +237,7 @@ class ScheduleWorker:
         self._evaluate_pass(remaining)
         m = self.maintenance
         if m:
-            if self.status.reason == "configuration":
+            if self.status.reason == "configuration" and m.until:
                 m.cancel("unavailable")
             self._publish(
                 maintenance_until=m.until,
@@ -312,7 +320,9 @@ class ScheduleWorker:
                 self._fatal("cleanup_failed")
                 return
             if result != OperatingResult.APPLIED:
-                self._publish(state="degraded", reason="panel")
+                self._publish(
+                    state="degraded", reason=getattr(self.target, "reason", "panel")
+                )
                 return
             self._target_unsettled = False
             self._publish(

@@ -19,7 +19,7 @@ _REPLY = re.compile(
     rb"(-|presentation|screensaver|sleep) (-|presentation|screensaver|sleep) "
     rb"(starting|ready|degraded|stopping|stopped|error|waking|login|maintenance) "
     rb"(schedule|override|schedule_disabled|unavailable|cleanup_failed|configuration|expiry|panel|retirement) "
-    rb"([01]) ([0-9]{1,3}) (unchecked|armed|missing|unavailable|timeout|failed) "
+    rb"([01]) ([0-9]{1,3}) (unchecked|armed|missing|unavailable) (none|timeout|failed|launch|unavailable|readiness) "
     rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([%s]{1,4}|\+[%s]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
     % (_CODES, _CODES + _PHOTOS)
 )
@@ -77,11 +77,39 @@ class Observation:
     paused: bool = False
     maintenance_seconds: int = 0
     recovery: str = "unchecked"
+    maintenance_failure: str = "none"
 
     @property
     def remaining_ms(self):
         if self.age_ns is not None:
             return (MAX_AGE_NS - self.age_ns) // 1_000_000
+
+
+def _coherent(phase, desired, applied, seconds, code, paused):
+    if phase in (b"waking", b"login", b"maintenance"):
+        return (
+            0 < seconds <= 900
+            and desired == b"sleep"
+            and applied == b"-"
+            and code == (b"waiting" if phase == b"waking" else b"setup")
+        )
+    if seconds:
+        return False
+    if phase != b"ready":
+        return code == b"waiting" or (
+            phase == b"starting" and desired == applied == b"-"
+        )
+    if desired != applied or desired == b"-":
+        return False
+    if desired == b"sleep":
+        return code == b"sleep"
+    if code in (b"sleep", b"waiting"):
+        return False
+    if desired == b"screensaver":
+        return code in (b"saver", b"paused_saver", b"setup", b"loading", b"unavailable")
+    if code in (b"playing", b"paused"):
+        return (code == b"paused") == (paused == b"1")
+    return True
 
 
 def read_status():
@@ -112,15 +140,14 @@ def read_status():
         paused,
         seconds,
         recovery,
+        maintenance_failure,
         media,
         instance,
         occurrence,
         codes,
         other,
     ) = match.groups()
-    if int(seconds) > 900 or (
-        phase == b"ready" and (desired != applied or desired == b"-")
-    ):
+    if not _coherent(phase, desired, applied, int(seconds), media or other, paused):
         return Observation("missing")
     if occurrence and occurrence.startswith(b"0"):
         return Observation("missing")
@@ -145,4 +172,5 @@ def read_status():
         paused == b"1",
         int(seconds),
         recovery.decode(),
+        maintenance_failure.decode(),
     )

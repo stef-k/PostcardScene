@@ -109,6 +109,7 @@ class StaticAttempt:
 
 @dataclass(frozen=True)
 class PlaybackStatus:
+    admission: object = field(default_factory=object, compare=False, repr=False)
     layers: tuple = ()
     state: str = "idle"
     reason: str = "idle"

@@ -272,7 +272,7 @@ def set_compatibility_handoff(
     authorize_clear: Callable[[], bool] | None = None,
 ) -> None:
     """Only the panel owner may clear, via an in-memory decision under the writer."""
-    with database.transaction(write=True, nowait=True) as session:
+    with database.transaction(write=True, panel=True) as session:
         current = read_display_power_settings(session)
         if current != expected:
             raise DatabaseError("Display policy changed during handoff.")

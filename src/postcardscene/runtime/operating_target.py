@@ -36,9 +36,15 @@ class ScheduleOperatingTarget:
         self._pending = None
         self._settled = None
         self._generation = 0
+        self._admission = None
         self._grant = None
 
     def _set_suppressed(self, suppressed, remaining, *, release_if_ready=None):
+        self.reason = (
+            "retirement"
+            if suppressed is True or suppressed == "hold"
+            else "configuration"
+        )
         if self._playback.failure is not None:
             return self._fatal()
         if self._stop.is_set() or remaining() <= 0:
@@ -90,18 +96,26 @@ class ScheduleOperatingTarget:
         self._stop.set()
         return OperatingResult.CLEANUP_FAILED
 
-    def admitted(self, generation):
+    def admitted(self, generation, admission):
         """Check the same paired admission, including subsequent panel withdrawal."""
         intent = self._settled
-        if intent is None or generation != self._generation:
+        if (
+            intent is None
+            or generation != self._generation
+            or admission is not self._admission
+        ):
             return False
         panel = self._panel.status_for_intent(intent)
         return bool(panel and panel.state == "ready" and intent is self._settled)
 
     def converge(self, worker, snapshot, mode, remaining):
+        self.reason = "panel"
         result = self._apply(worker, snapshot, mode, remaining)
         if result == OperatingResult.APPLIED:
             self._generation = worker.status.generation
+            self._admission = getattr(
+                getattr(self._playback, "status", None), "admission", None
+            )
         return result
 
     def _apply(self, worker, snapshot, mode, remaining):
@@ -141,7 +155,7 @@ class ScheduleOperatingTarget:
         ):
             m.arm(snapshot)
         if waking and m.started and not ready:
-            m.cancel("failed")
+            m.cancel("readiness")
             return OperatingResult.UNAVAILABLE
         if ready and waking:
             m.ready()
@@ -159,6 +173,7 @@ class ScheduleOperatingTarget:
             if result != OperatingResult.APPLIED:
                 return result
         if not ready or self._pending:
+            self.reason = "panel"
             result = self._await_panel(worker, snapshot, mode, active, remaining)
             if result != OperatingResult.APPLIED:
                 return result
@@ -210,9 +225,11 @@ class ScheduleOperatingTarget:
                 self._settled = None
                 return notify
 
+            self.reason = "configuration"
             notify = worker.fence(snapshot, mode, submit)
             if not notify:
                 return OperatingResult.UNAVAILABLE
+            self.reason = "panel"
             notify()
         future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
         if waking and not m.valid():

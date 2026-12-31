@@ -57,6 +57,7 @@ class PlaybackState:
         self.sequence_instance = None
         self.observed_ns = 0
         self.paused = False
+        self.generation = object()
         self.suppressed = False
         self.scheduled_saver = False
         self.holding = False
@@ -91,6 +92,7 @@ class PlaybackState:
             video = None
         self.publish(
             PlaybackStatus(
+                admission=self.generation,
                 state=self.state,
                 reason=self.reason,
                 paused=self.paused,
@@ -498,6 +500,7 @@ class PlaybackState:
                 return Outcome.OK
             self.admission(None)
             self.clear(retire_owner=True)
+            self.generation = object()
             self.suppressed = True
             self.scheduled_saver = False
             self.holding = value == "hold"
@@ -509,6 +512,7 @@ class PlaybackState:
             return Outcome.OK
 
         def release():
+            self.generation = object()
             self.suppressed = False
             self.holding = False
             self.scheduled_saver = value == "screensaver"

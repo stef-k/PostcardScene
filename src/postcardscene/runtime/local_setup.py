@@ -303,6 +303,7 @@ class LocalSetup:
                         if policy.desired_active:
                             machine.suppressed = False
                             visit.cap = float("inf")
+                        machine.generation = object()
                         machine.scheduled_saver = scheduled
                         machine.report()
                         self.mailbox.notify_all()
@@ -383,6 +384,8 @@ class LocalSetup:
             self.player._set_admission(None)
             self.pending = self._offer = None
             if self.maintenance.until:
+                if self.live and not self._ready() and self.maintenance.valid():
+                    self.maintenance.failure = "readiness"
                 self.maintenance.launch_failed = not self.live
                 self.maintenance.token = None
             self.live = False

@@ -51,7 +51,18 @@ class PanelStatus:
     physical: State = State.UNKNOWN
     signal: State = State.UNKNOWN
     evidence: Literal["physical", "signal_only", "cec_report", "none"] = "none"
-    reason: Reason | Literal["settings_unavailable", "wake_delay"] = Reason.UNAVAILABLE
+    reason: (
+        Reason
+        | Literal[
+            "settings_unavailable",
+            "settings_busy",
+            "acquire_busy",
+            "discharge_busy",
+            "acquire_unavailable",
+            "discharge_unavailable",
+            "wake_delay",
+        ]
+    ) = Reason.UNAVAILABLE
 
     def contradicted_by(self, result):
         """Check each capability against its own part of the last snapshot."""

@@ -219,6 +219,40 @@ def test_unenrolled_exit_requires_new_sleep_and_full_signal_delay(rig):
     assert not get_display_power_settings(worker.database).compatibility_handoff
 
 
+def test_short_writer_during_settled_wake_and_persistent_contention(rig):
+    start, signal, calls, _, now = rig
+    worker = start()
+    assert apply(worker, False).result() == Outcome.READY
+    active = apply(worker, True)
+    now[0] = 2
+    worker._tick()
+    assert active.result(0) == Outcome.READY
+    observed = Event()
+
+    def barrier(connection, cursor, statement, *args):
+        if statement == "BEGIN IMMEDIATE":
+            observed.set()
+
+    db = worker.database
+    with ThreadPoolExecutor(1) as pool:
+        with db.transaction(write=True):
+            event.listen(Engine, "before_cursor_execute", barrier)
+            try:
+                future = pool.submit(worker._tick)
+                assert observed.wait(1)
+                assert not future.done()
+            finally:
+                event.remove(Engine, "before_cursor_execute", barrier)
+        future.result(2)
+    assert worker.status.state == "ready"
+    before = list(calls)
+    with db.transaction(write=True):
+        worker._tick()
+        assert worker.status.reason == "acquire_busy" and calls == before
+    worker._tick()
+    assert worker.status.state == "ready" and calls.count("wake") == 1
+
+
 def test_busy_acquisition_and_racing_display_save_at_discharge(rig):
     start, signal, calls, _, now = rig
     worker = start()
@@ -391,7 +425,9 @@ def test_unused_startup_reservation(rig, race):
     try:
         active = apply(worker, True)
         assert active.result(0) == Outcome.DEGRADED
-        assert worker.status.reason == "settings_unavailable"
+        assert worker.status.reason == (
+            "discharge_busy" if race == "writer" else "discharge_unavailable"
+        )
         if race == "writer":
             worker._tick()
             worker._tick()
@@ -439,7 +475,7 @@ def test_sleep_orders_guard_discharge_across_restart(rig, stage, order):
             signal.hook = lambda *_: set_display_power_settings(other, "cec", 7, 700)
             worker._tick()
             signal.hook = None
-            assert worker.status.reason == "settings_unavailable"
+            assert worker.status.reason == "discharge_unavailable"
 
     paused, resume = Event(), Event()
 
