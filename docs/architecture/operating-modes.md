@@ -128,7 +128,11 @@ only from the table above. A protective saver never changes it.
    reversal. Missing retirement acknowledgement or uncertain cleanup is
    fatal. Stop the host, no replacement or new panel command. Preserve
    bounded shutdown and supervised restart.
-4. Recheck current intent after waits and before panel submission. Submit
+4. Recheck current intent after waits and before panel submission.
+   Use the same nonwaiting schedule comparison as for release below,
+   without requiring prior panel readiness. Order the in-memory intent
+   submission with that check. Reject stale queued backend actions at
+   dispatch against the current panel generation. Submit
    only the required binary intent through [the existing panel owner](graphics-and-panel.md#live-panel-ownership-113).
    Retain a pending wake across polls and P/S changes. Never manufacture
    a Sleep edge to retry wake. Supersede opposite intent, discard late
@@ -152,6 +156,10 @@ only from the table above. A protective saver never changes it.
    generation. A database save is consumed on reconciliation, never a
    synchronous hardware command. Retry partial work even if desired equals
    last applied. Same-mode settled polls must not restart output.
+   If a readiness or renderer failure occurs after admission, the existing
+   monitor and playback owner retry only the admitted mode. Withdraw
+   settled status on lost panel authority and reconcile even without an
+   edge. Preserve panel supervision while content is unavailable.
 
 ### Playback and controls
 
@@ -200,11 +208,15 @@ safe recovery or fresh permitted input. A scheduled exit is no Activity.
 
 Keep [static ages and exclusions](rich-scenes.md#static-exposure-and-recovery)
 through S, setup and failed transitions. Check elapsed monotonic time
-against each key before any automatic reveal, including partial overlap
+against each key on existing policy wakes and before automatic reveal,
+including partial overlap
 and paused recovery. Latch expiry through policy changes as in #115.
 Only confirmed completion of playback suppression for Z ends exposure
 under the Sleep rule, even if panel standby subsequently fails. A pending
 Sleep request alone cannot reset it. Retain ordinary #115 reset events.
+On S exit distinguish an unexpired held match from expired content even
+when the same utility is immediately needed for protection. Grant fresh
+protective controls only after P admission and confirmed fallback paint.
 Restart starts a fresh transient epoch, without saved Pause, history,
 setup, input, exposure or pending work. Reevaluate durable intent first.
 
@@ -236,6 +248,7 @@ folds. Scan real UTC minute boundaries for modern minute-aligned zones,
 including offset discontinuities as candidates. Skip touching like modes.
 Show “No change while disabled” or “No change in next 15 days” when applicable.
 Include local date, time, numeric offset and zone, seconds for expiry.
+The wireframes abbreviate dates and offsets for space.
 During override label masked changes and show baseline at expiry too.
 Refresh from saved state on reload or successful write. Never arm a timer
 to drive the appliance from the page.
@@ -300,7 +313,7 @@ Temporary Sleep until
 Mon 22:30:00 UTC+02:00
 Then Screensaver
 Target Sleep · Applied Sleep
-Playback silent · TV unknown
+Playback suppressed · TV unknown
 [Resume schedule now]
 Mode     [Presentation]
 Minutes  [30]
@@ -339,3 +352,91 @@ visible labels, keyboard focus, announced errors, touch targets, responsive
 stacking and both themes. Every write requires authenticated CSRF POST.
 Add/Remove are draft only. Enter must never remove a row. Enforce server
 bounds before binding and reject missing, duplicate or unknown row fields.
+
+## Installation and recovery
+
+Add one forward Alembic revision after `0023_saver` at this baseline.
+Advance packaged schema identity, models, fresh defaults and checks
+together. Never migrate on startup. Fresh installs remain disabled with
+no rows, no override and zero revisions.
+
+1. Before mutation validate the single settings row, timezone, raw integer
+   booleans, paired nullable fields, nonnegative signed SQLite expiry and
+   revision, old window limits and strictly day-local intervals. Do not
+   coerce damaged booleans or reinterpret corrupt earlier ends as overnight.
+2. In one transaction retain IDs, ordering, minutes and every old row as
+   Presentation. Keep enabled, timezone, override revision and UTC expiry
+   unchanged, even if expired. Replace override boolean with nullable
+   mode (1 → Presentation, 0 → Sleep, null → null). Initialize the new
+   weekly counter to zero. Never synthesize Sleep or Screensaver rows.
+   Preserve unrelated columns, checks, selection FK and deletion behavior,
+   indexes, triggers, saver, catalog, accounts and provider state.
+3. Enforce exact mode strings, null pairing, integer bounds, unequal
+   stored endpoints and the 64-row insert trigger in SQLite. Check full
+   shape, timezone and intersections on every complete write and detached
+   read, including disabled schedules. Bound reads to 65 rows. Verify
+   foreign keys, integrity, exact schema and mapped state before success.
+   A valid but unformattable distant expiry retains authority. Show its
+   UTC Unix seconds and keep Resume available.
+4. Reject malformed state in migration, target checks and restore candidate
+   validation before activation. Report a safe configuration error, block
+   schedule writes, retain evidence and direct to verified recovery.
+   Transaction failure rolls back. Never truncate, partially replace,
+   force awake or silently discard an override.
+
+Follow [managed update](installation-recovery-and-operations.md#forward-update-preparation-175)
+with verified old recovery point, mutation lock, quiescence, explicit
+upgrade and check. Fail stopped on uncertain or intermediate schema.
+Keep old assets on migration failure. No automatic downgrade, old binary
+on new schema or file-only rollback. Operator recovery uses matching
+package and verified pre-update archive, with loss of subsequent edits
+made explicit. [Backup and restore](installation-recovery-and-operations.md#backup-and-restore-boundary)
+keep schedules in the consistent whole database. Both restore paths
+preserve saved revisions and absolute expiry, revoke old sessions and
+forms, and start cold. Restore older archives with their matching package
+first, then upgrade. Never reset remaining minutes from backup time.
+
+## Implementation acceptance
+
+Require independent design PASS, owner approval and contract merge before
+implementation. Extend existing product tests where they catch these risks.
+
+- **Policy and persistence** — Compare pre/post upgrade decisions for a
+  disabled week, empty week, 64 overlapping rows, both override values
+  and expired saves. Exercise Sunday wrap, mixed conflict across midnight,
+  adjacency, full day and malformed input. In Europe/Athens on 29 March
+  2026 skip 03:00–04:00 and on 25 October apply 03:15–03:30 twice.
+  Verify next-change offsets, timezone edits and large clock jumps.
+  Race two editors, same-second replacement versus clear, cleanup contention,
+  rollback of the clock and restart. Inspect stored rows and authority.
+- **Runtime** — Drive all six edges with real coordinator seams and
+  controlled owner replies. Assert order, silence, panel command counts
+  and actual publication. Reverse P→S→P mid-retirement, Z→P→S during
+  wake and Z→S→Z before paint. Deliver stale input, ready, EOF and
+  provider results. Delay or fail retirement, panel and renderer separately.
+  Verify no false success, stale release, retry storm or shutdown hang.
+  Include startup read failure, lost readiness and cold restart into S.
+- **Playback** — Cross static expiry while paused in S, replace selection,
+  return to Idle and recover unavailable media. Observe at least one
+  ordinary recovery opportunity in S with eligible media. Verify movement,
+  offline fallback, live edits and cache reuse without media takeover.
+  Race setup entry, local activation either side of commit, Return and
+  deferred handback with S and Z. Check final selection and no preview leak.
+- **User and installation** — Exercise the wireframes in authenticated
+  rendered journeys, inspect both themes, keyboard and narrow containment,
+  conflict repair, stale forms, override expiry and failed transition
+  status. Verify strict socket compatibility rejection. Exercise fresh
+  installation, recovery-backed upgrade, failed migration and matching
+  in-place and clean-host restore. Update operator help and Unreleased
+  changelog with implementation.
+- **Representative Pi** — On an authorized installed Pi 5 and 1080p HDMI
+  display run a short weekly P→S→Z→P cycle and override P→Z→S→P.
+  Include audible video, paused return, an offline moving clock, native
+  setup interruption and restart during S. Record exact package/source,
+  zone, times, backend, readiness, command sequence and observed output.
+  Verify no intentional power edge on awake switches. Distinguish process
+  retirement from heard silence and signal evidence from seen standby,
+  wake and correct first picture. Record missing observations explicitly
+  for #315. Reuse unchanged #329 and backend evidence with revision and
+  limitations. Preserve media and backups and restore original settings.
+  No new 4K, brightness, provider or hardware support claim.
