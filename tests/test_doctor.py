@@ -473,7 +473,7 @@ def test_installed_assets_validate_dropin_directory_authority(
 @pytest.mark.parametrize(
     "enabled,zone,result,day,hour,state,reason",
     [
-        (False, "Missing/Zone", "failed", None, 3, "not_applicable", "backup_disabled"),
+        (False, "UTC", "failed", None, 3, "not_applicable", "backup_disabled"),
         (
             True,
             "Missing/Zone",
@@ -568,7 +568,8 @@ def test_backup_private_snapshot_mapping(
         monkeypatch.setattr(os, "stat", guarded_stat)
         check = data.database_check("backup", scratch)
         assert check == Check("backup", state, reason)
-        assert len(calls) == 1
+        # Invalid schedule timezone now fails the database check before backup.
+        assert len(calls) == (0 if zone == "Missing/Zone" else 1)
         assert installed_bytes(diagnostic_db) == before
         rendered = Report((check,)).render(structured=True)
         assert all(
