@@ -16,12 +16,33 @@ from postcardscene.runtime import RuntimeHost, cli
 
 def test_packaged_runtime_service_contract():
     assets = files("postcardscene.runtime").joinpath("systemd")
-    assert [asset.name for asset in assets.iterdir()] == [
-        "postcardscene-runtime.service"
-    ]
+    assert {asset.name for asset in assets.iterdir()} == {
+        "postcardscene-runtime.service",
+        "postcardscene-maintenance.socket",
+        "postcardscene-maintenance.service",
+    }
+    helper = ConfigParser(interpolation=None)
+    helper.read_string(assets.joinpath("postcardscene-maintenance.service").read_text())
+    isolated = helper["Service"]
+    assert isolated["User"] == "psc-maintenance" and isolated.getboolean("DynamicUser")
+    assert (
+        isolated["SupplementaryGroups"] == "input"
+        and isolated["DeviceAllow"] == "char-input r"
+    )
+    assert (
+        isolated["RestrictAddressFamilies"] == "AF_UNIX"
+        and isolated["ProtectSystem"] == "strict"
+    )
+    helper.read_string(assets.joinpath("postcardscene-maintenance.socket").read_text())
+    assert (
+        helper["Socket"]["SocketUser"] == "postcardscene"
+        and helper["Socket"]["SocketMode"] == "0600"
+    )
     unit = ConfigParser(interpolation=None)
     unit.optionxform = str
-    unit.read_string(assets.joinpath("postcardscene-runtime.service").read_text())
+    raw = assets.joinpath("postcardscene-runtime.service").read_text()
+    assert "Wants=postcardscene-maintenance.socket\n" in raw
+    unit.read_string(raw.replace("Wants=postcardscene-maintenance.socket\n", ""))
     assert {section: dict(unit[section]) for section in unit.sections()} == {
         "Unit": {
             "Description": "PostcardScene runtime",
