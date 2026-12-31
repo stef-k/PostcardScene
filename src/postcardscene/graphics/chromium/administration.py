@@ -18,8 +18,12 @@ from ._visit_profile import VisitProfile
 # A fixed outer document stays in the only tab. Frame CSP and sandbox apply
 # before navigation, including paths that never pass through the network.
 _SHELL = """<!doctype html><title>Frame setup</title>
-<style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}</style>
-<div id="notice" style="position:fixed;top:0;width:100%;background:#402900;color:white;font:22px sans-serif;text-align:center;z-index:10"><span role="alert"></span><span aria-live="off"></span></div>
+<style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}
+#notice{position:fixed;top:0;width:100%;box-sizing:border-box;padding:5vh 5vw 1rem;
+background:#402900;color:white;font:600 clamp(20px,2.4vh,42px)/1.35 sans-serif;
+text-align:center;z-index:10;border-bottom:4px solid #ffc44d}
+</style>
+<div id="notice" hidden><span role="alert"></span><span aria-live="off"></span></div>
 <iframe title="Frame administration" sandbox="allow-scripts allow-same-origin allow-forms"
  allowfullscreen src="/local/"></iframe>"""
 
@@ -371,6 +375,7 @@ class AdministrationBrowser:
             if(alert.textContent!==warning || timer.textContent!==countdown) {
                 if(alert.textContent!==warning) alert.textContent=warning;
                 timer.textContent=countdown;
+                bar.hidden=!warning;
                 frame.style.marginTop=bar.offsetHeight+'px';
                 frame.style.height='calc(100vh - '+bar.offsetHeight+'px)';
             }
