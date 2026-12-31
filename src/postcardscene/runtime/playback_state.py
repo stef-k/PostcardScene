@@ -497,6 +497,7 @@ class PlaybackState:
             self.holding = value == "hold"
             if self.static and not self.holding:
                 self.static.reset()
+                self.retry_at = 0.0
             self.report("idle", "suppressed")
             return Outcome.OK
         if not self.suppressed:

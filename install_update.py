@@ -122,7 +122,10 @@ def stored_release(version):
     wheel = host.read_regular(release / name, 32 * 1024 * 1024)
     # The installed predecessor can predate the current target's Python floor.
     identity = inputs.inspect_wheel(
-        wheel, name, host.ASSETS, allow_previous_python_range=True
+        wheel,
+        name,
+        host.wheel_assets(wheel, host.ASSETS),
+        allow_previous_python_range=True,
     )
     host.metadata(release / "runtime-requirements.txt")
     if not host.read_regular(release / "runtime-requirements.txt", 32 * 1024 * 1024):
@@ -199,6 +202,11 @@ def recognize_current(target, preflight):
     host.installed_authority(
         version, wheel, extra_releases=extra_releases, extra_roots=extra_roots
     )
+    for source, path in host.ASSETS.items():
+        if source not in host.wheel_assets(wheel, host.ASSETS) and os.path.lexists(
+            path
+        ):
+            raise InstallError("update_asset_unknown")
     host.conflict_record(preflight)
     host.service_authority(preflight)
     if state is None:

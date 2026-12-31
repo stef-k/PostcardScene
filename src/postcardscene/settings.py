@@ -112,9 +112,9 @@ def get_timezone(database) -> str:
 
 def set_timezone(database, value: str, *, expected=None, authorize=None) -> None:
     from postcardscene.operating_schedule import (
-        read_operating_schedule,
-        increment,
         check_revision,
+        increment,
+        read_operating_schedule,
     )
 
     validate_timezone(value)

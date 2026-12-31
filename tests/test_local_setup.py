@@ -364,3 +364,41 @@ def test_uncertain_administration_stop_prevents_panel_sleep(
     assert host.playback_worker.failure == "cleanup_failed"
     assert not admin.visit.live and local.held
     assert "off" not in signal.calls and not admin.web.url
+
+
+def test_scheduled_saver_preserves_visit_pause_and_panel(setup):
+    host, local, admin = setup
+    player = host.playback_worker
+    worker = host.schedule_worker
+    panel = host.panel_coordinator
+    initial = panel._generation
+    assert player.submit("pause").result(2) == Outcome.OK
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    for mode in ("screensaver", "presentation", "screensaver"):
+        set_temporary_override(worker.database, mode, 1)
+        worker._tick(lambda: 15)
+        assert worker.status.applied_mode == mode
+        assert local.live and not admin.closed.is_set()
+    confirm(host, local, TrustedAction.RETURN)
+    assert admin.closed.wait(2)
+    wait_for(lambda: player.status.scheduled_saver and player.status.state == "paused")
+    assert player.submit("resume").result(2) == Outcome.REJECTED
+    assert panel._generation == initial
+    for mode in (
+        "presentation",
+        "screensaver",
+        "sleep",
+        "screensaver",
+        "presentation",
+        "sleep",
+        "presentation",
+    ):
+        set_temporary_override(worker.database, mode, 1)
+        worker._tick(lambda: 15)
+        assert worker.status.applied_mode == mode
+        if mode == "sleep":
+            assert player.status.output_suppressed
+        else:
+            wait_for(lambda: player.status.state == "paused")
+            assert player.status.scheduled_saver == (mode == "screensaver")

@@ -90,7 +90,9 @@ class ScheduleOperatingTarget:
         return OperatingResult.CLEANUP_FAILED
 
     def converge(self, worker, snapshot, mode, remaining):
-        active = mode != "sleep"
+        m = worker.maintenance
+        waking = bool(m and m.until)
+        active = mode != "sleep" or waking
         requested = {
             "presentation": False,
             "screensaver": "screensaver",
@@ -102,6 +104,22 @@ class ScheduleOperatingTarget:
             else None
         )
         ready = status and status.state == "ready" and status.operating_active == active
+        if not active and m and m.setup.held and self._suppressed is True:
+            with m.setup.mailbox:
+                if not m.setup.mailbox.wait_for(
+                    lambda: not m.setup.held, timeout=min(4, remaining())
+                ):
+                    return self._fatal()
+        if (
+            not active
+            and m
+            and self._suppressed is True
+            and self._panel.status.operating_active is False
+        ):
+            m.arm(snapshot)
+        if ready and waking:
+            m.ready()
+            return OperatingResult.APPLIED
         if ready and self._suppressed == requested and not self._pending:
             return OperatingResult.APPLIED
         setup = self._playback.setup
@@ -118,6 +136,8 @@ class ScheduleOperatingTarget:
             if self._pending is None or self._pending[0] != active:
 
                 def submit():
+                    if waking and not m.valid():
+                        return False
                     future, notify = self._panel.reserve_operating(active)
                     self._pending = active, future
                     self._settled = None
@@ -134,6 +154,8 @@ class ScheduleOperatingTarget:
             ):
                 return self._fatal()
             if outcome != PanelOutcome.READY:
+                if waking and outcome is not None:
+                    m.cancel("failed")
                 return OperatingResult.UNAVAILABLE
             self._settled = future
             status = self._panel.status_for_intent(future)
@@ -143,7 +165,12 @@ class ScheduleOperatingTarget:
                 or status.operating_active != active
             ):
                 return OperatingResult.UNAVAILABLE
+        if waking:
+            m.ready()
+            return OperatingResult.APPLIED
         if not active:
+            if m:
+                m.arm(snapshot)
             return OperatingResult.APPLIED
 
         def authorize(release):

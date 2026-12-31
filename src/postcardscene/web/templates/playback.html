@@ -17,6 +17,7 @@
       </p>
     {% endif %}
     <h3 class="h6">Observed by the player</h3>
+    {% include "mode_summary.html" %}
     {% if sample %}
     <div {% if sample.age_ns is not none %}data-sample-ms="{{ sample.remaining_ms }}"{% endif %}>
       <p class="mb-1"><strong>{{ state }}</strong>{% if sample.instance %} · {{ observed or 'Presentation missing from this list' }}{% endif %}</p>

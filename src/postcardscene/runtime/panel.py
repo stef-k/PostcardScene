@@ -16,11 +16,11 @@ from postcardscene.power import (
     Transmission,
 )
 from postcardscene.runtime.panel_state import (
-    intent_notification,
     CecWake,
     Outcome,
     PanelStatus,
     WakeState,
+    intent_notification,
     matches,
     signal_readiness,
 )

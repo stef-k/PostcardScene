@@ -8,20 +8,24 @@ from pathlib import Path
 from time import monotonic_ns
 
 SOCKET_PATH = Path("/run/postcardscene/playback.sock")
-REQUEST = b"playback/2"
-LIMIT = 128
+REQUEST = b"playback/3"
+LIMIT = 256
 TIMEOUT = 0.1
 MAX_AGE_NS = 30_000_000_000
 _CODES = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"
 _PHOTOS = b"efghijklmnopqrstuvwxyz0123456789"
 _REPLY = re.compile(
-    rb"playback/2 ([1-9][0-9]{0,18}) "
+    rb"playback/3 ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) "
+    rb"(-|presentation|screensaver|sleep) (-|presentation|screensaver|sleep) "
+    rb"(starting|ready|degraded|stopping|stopped|error|waking|login|maintenance) "
+    rb"(schedule|override|schedule_disabled|unavailable|cleanup_failed|configuration|expiry|panel|retirement) "
+    rb"([01]) ([0-9]{1,3}) (unchecked|armed|missing|unavailable|timeout|failed) "
     rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([%s]{1,4}|\+[%s]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
     % (_CODES, _CODES + _PHOTOS)
 )
 
 
-# One bounded byte per position. Enumeration order belongs to playback/2.
+# One bounded byte per position. Enumeration order belongs to playback/3.
 LAYERS = tuple(
     (kind, state)
     for kind in (
@@ -35,7 +39,7 @@ LAYERS = tuple(
     for state in ("ready", "partial", "unavailable", "truncated", "covered")
 )
 
-# Append without changing the existing playback/2 codes.
+# Append without changing the existing playback/3 codes.
 PHOTO_QUALITY = tuple(
     source + suffix
     for source in ("fullsize", "original", "preview", "mixed")
@@ -66,6 +70,13 @@ class Observation:
     age_ns: int | None = None
     membership: int | None = None
     layers: tuple = ()
+    desired: str | None = None
+    applied: str | None = None
+    phase: str = "starting"
+    reason: str = "unavailable"
+    paused: bool = False
+    maintenance_seconds: int = 0
+    recovery: str = "unchecked"
 
     @property
     def remaining_ms(self):
@@ -91,15 +102,35 @@ def read_status():
     match = _REPLY.fullmatch(packet)
     if not match:
         return Observation("missing")
-    timestamp, media, instance, occurrence, codes, other = match.groups()
+    (
+        timestamp,
+        worker,
+        desired,
+        applied,
+        phase,
+        reason,
+        paused,
+        seconds,
+        recovery,
+        media,
+        instance,
+        occurrence,
+        codes,
+        other,
+    ) = match.groups()
+    if int(seconds) > 900 or (
+        phase == b"ready" and (desired != applied or desired == b"-")
+    ):
+        return Observation("missing")
     if occurrence and occurrence.startswith(b"0"):
         return Observation("missing")
     if codes and codes.startswith(b"+"):
         codes = codes[1:]
         if not any(c in _PHOTOS for c in codes):
             return Observation("missing")
-    age = monotonic_ns() - int(timestamp)
-    if not 0 <= age < MAX_AGE_NS:
+    now = monotonic_ns()
+    age = max(now - int(timestamp), now - int(worker))
+    if now < max(int(timestamp), int(worker)) or not 0 <= age < MAX_AGE_NS:
         return Observation("stale")
     return Observation(
         (media or other).decode(),
@@ -107,4 +138,11 @@ def read_status():
         age,
         int(occurrence, 16) if occurrence else None,
         tuple(LAYERS[(_CODES + _PHOTOS).index(c)] for c in codes or b""),
+        desired.decode() if desired != b"-" else None,
+        applied.decode() if applied != b"-" else None,
+        phase.decode(),
+        reason.decode(),
+        paused == b"1",
+        int(seconds),
+        recovery.decode(),
     )

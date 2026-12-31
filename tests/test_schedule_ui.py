@@ -1,7 +1,7 @@
 """Authenticated schedule configuration over real SQLite, sessions and CSRF."""
 
-import re
 import json
+import re
 from datetime import UTC, datetime
 from importlib import import_module
 

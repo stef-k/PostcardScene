@@ -18,6 +18,7 @@ from ._visit_profile import VisitProfile
 # before navigation, including paths that never pass through the network.
 _SHELL = """<!doctype html><title>Frame setup</title>
 <style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}</style>
+<div id="notice" role="alert" style="position:fixed;top:0;width:100%;background:#402900;color:white;font:22px sans-serif;text-align:center;z-index:10"></div>
 <iframe title="Frame administration" sandbox="allow-scripts allow-same-origin allow-forms"
  allowfullscreen src="/local/"></iframe>"""
 
@@ -207,6 +208,8 @@ class _AdministrationPage(PageControl):
                 ],
                 "body": base64.b64encode(_SHELL.encode()).decode(),
             }
+        if event["resourceType"] == "Media" and not self.visit.allow_video:
+            return "failRequest", {"errorReason": "BlockedByClient"}
         document = event["resourceType"] == "Document"
         if not document and url.startswith(self.origin + "/favicon.ico"):
             return "failRequest", {"errorReason": "BlockedByClient"}
@@ -340,6 +343,57 @@ class AdministrationBrowser:
             self._page.open(deadline)
         except (KeyError, TypeError, OSError, ValueError, ElementTree.ParseError):
             raise ChromiumError(Failure.CDP_STARTUP) from None
+
+    def operating_policy(self, status, until, cancelled):
+        """Keep a trusted warning outside the editor and acknowledge silence."""
+        notice = ""
+        if until:
+            left = max(0, int(until - monotonic()))
+            notice = f"Maintenance · {left // 60}:{left % 60:02} remaining. Save before exit."
+        elif status.sleep_at:
+            notice = "Sleep soon. Save now. Unsaved changes will be lost. Continue cannot delay Sleep."
+        elif status.state == "degraded":
+            notice = "Sleep timing unavailable. Save unfinished work."
+        elif status.desired_mode == "screensaver":
+            notice = "Screensaver deferred · Video preview paused"
+        policy = json.dumps([not self._page.visit.allow_video, notice])
+        expression = (
+            """(([blocked,warning])=>{
+            const bar=document.getElementById('notice');
+            const frame=document.querySelector('iframe');
+            const doc=frame.contentDocument;
+            if(!doc || !bar) return false;
+            if(bar.textContent!==warning) {
+                bar.textContent=warning;
+                frame.style.marginTop=bar.offsetHeight+'px';
+                frame.style.height='calc(100vh - '+bar.offsetHeight+'px)';
+            }
+            if(!doc.framePolicy){
+                doc.framePolicy=true;
+                const stop=e=>{
+                    if(doc.blocked && e.target instanceof frame.contentWindow.HTMLMediaElement){
+                        e.target.pause();
+                        e.target.muted=true;
+                    }
+                };
+                for(const name of ['play','playing','volumechange']) doc.addEventListener(name,stop,true);
+            }
+            doc.blocked=blocked;
+            if(!blocked) return true;
+            if(doc.fullscreenElement) doc.exitFullscreen();
+            return Array.from(doc.querySelectorAll('video,audio')).every(media=>{
+                media.pause();
+                media.muted=true;
+                return media.paused && media.muted;
+            });
+        })("""
+            + policy
+            + ")"
+        )
+        _require(
+            self._page.evaluate(expression, Deadline(1, cancelled), Failure.CDP_FAILED)
+            is True
+        )
 
     def poll(self, cancelled):
         try:

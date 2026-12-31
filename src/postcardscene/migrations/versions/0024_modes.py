@@ -22,20 +22,20 @@ def legacy(connection):
         validate_timezone(zone)
         if (
             identity != 1
-            or type(enabled) != int
+            or type(enabled) is not int
             or enabled not in (0, 1)
             or len(windows) > 64
         ):
             raise ValueError
-        if active is not None and (type(active) != int or active not in (0, 1)):
+        if active is not None and (type(active) is not int or active not in (0, 1)):
             raise ValueError
         if (active is None) != (until is None):
             raise ValueError
         for counter in (revision_number, until if until is not None else 0):
-            if type(counter) != int or counter < 0:
+            if type(counter) is not int or counter < 0:
                 raise ValueError
         for _, day, start, end in windows:
-            if any(type(n) != int for n in (day, start, end)) or not (
+            if any(type(n) is not int for n in (day, start, end)) or not (
                 0 <= day <= 6 and 0 <= start < end <= 1440
             ):
                 raise ValueError

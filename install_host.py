@@ -16,6 +16,7 @@ from postcardscene_install_command import ENV as ENV
 from postcardscene_install_command import command as command
 from postcardscene_install_services import (
     AUXILIARY_UNITS,
+    MAINTENANCE_UNITS,
     SERVICES,
     InstallError,
     require_auxiliary_installed,
@@ -23,6 +24,7 @@ from postcardscene_install_services import (
     service_authority,
     service_state,
     stop_auxiliary,
+    wheel_assets,
 )
 from postcardscene_install_services import require_stopped as require_stopped
 
@@ -34,6 +36,12 @@ ASSETS.update(
     {
         f"backup/systemd/{unit}": f"/etc/systemd/system/{unit}"
         for unit in AUXILIARY_UNITS
+    }
+)
+ASSETS.update(
+    {
+        f"runtime/systemd/{unit}": f"/etc/systemd/system/{unit}"
+        for unit in MAINTENANCE_UNITS
     }
 )
 ASSETS["graphics/pam.d/postcardscene-graphics"] = "/etc/pam.d/postcardscene-graphics"
@@ -402,7 +410,7 @@ def asset_bytes(wheel):
     with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
         assets = {
             Path(target): archive.read("postcardscene/" + source)
-            for source, target in ASSETS.items()
+            for source, target in wheel_assets(wheel, ASSETS).items()
         }
     assets.update({p / "permissions.conf": b"[Service]\nUMask=0007\n" for p in DROPINS})
     assets[TMPFILES] = b"d /run/postcardscene 0750 postcardscene postcardscene -\n"

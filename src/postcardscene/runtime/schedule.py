@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from threading import Lock, Thread
 from time import monotonic, monotonic_ns
@@ -50,6 +50,9 @@ class ScheduleStatus:
     desired_mode: str | None = None
     applied_mode: str | None = None
     generation: int = 0
+    sleep_at: float | None = None
+    maintenance_until: float = 0
+    recovery: str = "unchecked"
     desired_active: bool | None = None
     applied_active: bool | None = None
     reason: Literal[
@@ -79,6 +82,7 @@ class ScheduleWorker:
         self._lock = Lock()
         self._status = ScheduleStatus()
         self._connection_epoch = 0
+        self.maintenance = None
         self._failure = None
         self._target_unsettled = False
         self._expired_override = None
@@ -199,7 +203,36 @@ class ScheduleWorker:
                 return apply()
         return False
 
+    def sleep_warning(self, snapshot):
+        now = self._clock()
+        limit = now + timedelta(seconds=120)
+        minute = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        candidates = [minute, minute + timedelta(minutes=1)]
+        expiry = snapshot.override_until_utc
+        if expiry and now.timestamp() < expiry <= limit.timestamp():
+            candidates.append(datetime.fromtimestamp(expiry, UTC))
+        for at in sorted(candidates):
+            if (
+                evaluate_operating_schedule(
+                    snapshot,
+                    at,
+                    override_already_expired=snapshot.override_revision
+                    == self._expired_override,
+                ).mode
+                == "sleep"
+            ):
+                return at.timestamp()
+        return None
+
     def _tick(self, remaining):
+        self._evaluate_pass(remaining)
+        m = self.maintenance
+        if m:
+            if self.status.reason == "unavailable":
+                m.cancel("unavailable")
+            self._publish(maintenance_until=m.until, recovery=m.state)
+
+    def _evaluate_pass(self, remaining):
         try:
             snapshot, decision = self._decision()
             revision = snapshot.override_revision
@@ -227,9 +260,19 @@ class ScheduleWorker:
                 except Exception:
                     self._publish(state="degraded", reason="unavailable")
                     return
+        m = self.maintenance
+        if m:
+            try:
+                m.reconcile(self, snapshot, decision.mode)
+            except Exception:
+                m.cancel("unavailable")
+                self._publish(state="degraded", reason="unavailable")
+                return
         previous = self.status
         changed = previous.desired_mode != decision.mode
         self._publish(
+            sleep_at=self.sleep_warning(snapshot) if decision.active else None,
+            maintenance_until=m.until if m else 0,
             desired_active=decision.active,
             desired_mode=decision.mode,
             generation=previous.generation + int(changed),
@@ -256,10 +299,13 @@ class ScheduleWorker:
                 self._fatal("cleanup_failed")
                 return
             if result != OperatingResult.APPLIED:
-                self._publish(state="degraded", reason="unavailable")
+                self._publish(state="degraded", reason="panel")
                 return
             self._target_unsettled = False
-            self._publish(applied_active=decision.active, applied_mode=decision.mode)
+            self._publish(
+                applied_active=decision.active,
+                applied_mode=decision.mode if not m or not m.until else None,
+            )
         self._publish(
             state="degraded" if cleanup_unavailable else "ready",
             reason="unavailable" if cleanup_unavailable else decision.reason,
@@ -276,8 +322,13 @@ class ScheduleWorker:
                 self._tick(remaining)
                 # Account for bounded operation time; never replay missed ticks.
                 if not self.stop_event.is_set():
-                    self._wait(remaining())
+                    if self.maintenance:
+                        self.maintenance.wait(self, remaining())
+                    else:
+                        self._wait(remaining())
         except BaseException:
             self._fatal("worker_failed")
         finally:
+            if self.maintenance:
+                self.maintenance.close()
             self._publish(state="stopped")

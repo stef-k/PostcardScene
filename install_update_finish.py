@@ -61,7 +61,10 @@ def recognize(target, preflight):
     coherent = assets.inspect_link(state)
     # Old bytes are needed only for unfinished asset convergence. Once every
     # asset and link is target-exact, interrupted retirement needs no old wheel.
-    all_target = all(host.read_regular(p) == b for p, b in target_assets.items())
+    all_target = all(
+        os.path.lexists(p) and host.read_regular(p) == b
+        for p, b in target_assets.items()
+    )
     if coherent and all_target and home_state != "ready":
         raise InstallError("managed_home_authority_invalid")
     old_assets = {}

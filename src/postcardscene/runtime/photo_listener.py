@@ -73,7 +73,10 @@ class PhotoListener(PrivateListener):
                 if visit is None:
                     return
                 offset = len(LOCAL_MEDIA)
-                reader = visit.reader(packet[offset : offset + 16])
+                reader = visit.reader(
+                    packet[offset : offset + 16],
+                    video=packet[offset + 16 :].startswith(PREFIX),
+                )
                 packet = packet[offset + 16 :]
             if not packet or len(packet) > REQUEST_LIMIT:
                 return

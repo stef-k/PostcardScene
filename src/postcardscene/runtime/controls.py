@@ -40,7 +40,9 @@ class ControlsCleanupError(RuntimeError):
 
 
 def control_state(status):
-    enabled = not status.output_suppressed and status.state not in {
+    enabled = (
+        not status.output_suppressed or status.reason == "setup"
+    ) and status.state not in {
         "stopping",
         "stopped",
         "error",

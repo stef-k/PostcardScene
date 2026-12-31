@@ -1,0 +1,30 @@
+[Unit]
+Description=PostcardScene attached keyboard recovery
+PartOf=postcardscene-runtime.service
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=psc-maintenance
+SupplementaryGroups=input
+ExecStart=/opt/postcardscene/venv/bin/python -IB -m postcardscene.maintenance_input
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+DevicePolicy=closed
+DeviceAllow=char-input r
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+InaccessiblePaths=-/etc/postcardscene -/var/lib/postcardscene -/var/lib/postcardscene-web -/run/postcardscene -/var/cache/postcardscene
+LimitCORE=0
+TimeoutStopSec=2
+StandardOutput=null
+StandardError=null

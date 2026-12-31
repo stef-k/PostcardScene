@@ -102,7 +102,18 @@ def release():
     return (("version", version),)
 
 
+MAINTENANCE_UNITS = (
+    "postcardscene-maintenance.socket",
+    "postcardscene-maintenance.service",
+)
+
+
 def assets():
+    for unit in MAINTENANCE_UNITS:
+        path = Path("/etc/systemd/system") / unit
+        metadata(path, 0, 0, 0o644)
+        if read_regular(path) != read_regular(PACKAGE / "runtime/systemd" / unit):
+            raise ValueError("Invalid maintenance authority.")
     for name in ("graphics", "runtime", "web"):
         metadata(Path(f"/etc/systemd/system/postcardscene-{name}.service"), 0, 0, 0o644)
     metadata(Path("/etc/pam.d/postcardscene-graphics"), 0, 0, 0o644)

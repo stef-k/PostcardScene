@@ -134,6 +134,7 @@ def index():
             return redirect(url_for("settings.index"))
         elif request.endpoint == "settings.index" and form.validate_on_submit():
             from dataclasses import replace
+
             from postcardscene.web.schedule import confirm_sleep
 
             try:

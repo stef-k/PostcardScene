@@ -246,11 +246,12 @@ def test_operating_supersession_does_not_inherit_lost_wake_interval(
     worker._tick(lambda: 15)
     assert panel.status.reason == "wake_delay"
     superseding = []
-    apply = type(panel).apply_operating
 
     def interrupt(args, env, cancelled):
         if not args and not superseding:
-            superseding.append(apply(panel, True))
+            result, notify = type(panel).reserve_operating(panel, True)
+            notify()
+            superseding.append(result)
             assert cancelled()
             raise PowerError(Reason.TIMEOUT)
         return wlopm(args, env, cancelled)

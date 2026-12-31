@@ -1,10 +1,10 @@
 """Authenticated schedule configuration; requests only read or write durable state."""
 
-import re
 import json
+import re
 from dataclasses import replace
-from hashlib import sha256
 from datetime import UTC, datetime
+from hashlib import sha256
 from zoneinfo import ZoneInfo
 
 from flask import (
@@ -35,14 +35,14 @@ from wtforms.validators import InputRequired, NumberRange, Regexp, ValidationErr
 
 from postcardscene.operating_schedule import (
     MAX_OVERRIDE_MINUTES,
-    MODES,
-    conflicts,
-    next_change,
     MAX_WINDOWS,
+    MODES,
     WeeklyWindow,
     clear_temporary_override,
+    conflicts,
     evaluate_operating_schedule,
     get_operating_schedule,
+    next_change,
     replace_operating_schedule,
     set_temporary_override,
 )
@@ -191,7 +191,7 @@ def checked_identity(name):
         if (
             not isinstance(values, list)
             or len(values) != (2 if name == "week" else 3)
-            or type(values[0]) != int
+            or type(values[0]) is not int
         ):
             abort(400)
         return tuple(values)

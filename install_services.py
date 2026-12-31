@@ -5,9 +5,14 @@ import re
 import signal
 import subprocess
 import time
+from pathlib import Path
 
 SERVICES = tuple(
     f"postcardscene-{name}.service" for name in ("graphics", "runtime", "web")
+)
+MAINTENANCE_UNITS = (
+    "postcardscene-maintenance.socket",
+    "postcardscene-maintenance.service",
 )
 AUXILIARY_UNITS = ("postcardscene-backup.service", "postcardscene-backup.timer")
 
@@ -25,16 +30,21 @@ def service_state(preflight, unit):
 
 def service_authority(preflight):
     observer = preflight.Host()
-    if preflight.unit_names(observer) - set((*SERVICES, *AUXILIARY_UNITS)):
+    names = preflight.unit_names(observer)
+    if names - set((*SERVICES, *AUXILIARY_UNITS, *MAINTENANCE_UNITS)):
         raise InstallError("managed_service_authority_invalid")
-    for unit in (*SERVICES, *AUXILIARY_UNITS):
+    for unit in (*SERVICES, *AUXILIARY_UNITS, *MAINTENANCE_UNITS):
+        if unit in MAINTENANCE_UNITS and unit not in names:
+            continue
         status, output = observer.command(
             ("/usr/bin/systemctl", "show", unit, "--property=FragmentPath,DropInPaths")
         )
         values = dict(line.split("=", 1) for line in output.splitlines())
         expected = (
             []
-            if unit == SERVICES[0] or unit in AUXILIARY_UNITS
+            if unit == SERVICES[0]
+            or unit in AUXILIARY_UNITS
+            or unit in MAINTENANCE_UNITS
             else [f"/etc/systemd/system/{unit}.d/permissions.conf"]
         )
         if (
@@ -169,3 +179,14 @@ def require_stopped(preflight):
     for unit in SERVICES:
         if service_state(preflight, unit)["ActiveState"] != "inactive":
             raise InstallError("services_must_be_stopped")
+
+
+def wheel_assets(wheel, assets):
+    """Old installed wheels predate maintenance. Target validation always requires both units."""
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
+        if "postcardscene/migrations/versions/0024_modes.py" in archive.namelist():
+            return assets
+    return {k: v for k, v in assets.items() if Path(v).name not in MAINTENANCE_UNITS}

@@ -23,6 +23,14 @@ def sync(directory):
 
 def inspect_file(path, target, old=None):
     host.trusted_parent(path)
+    if (
+        path.name in host.MAINTENANCE_UNITS
+        and old is None
+        and not os.path.lexists(path)
+    ):
+        if os.path.lexists(scratch(path)):
+            host.validate_asset(scratch(path), target)
+        return False
     host.metadata(path)
     content = host.read_regular(path)
     if content != target and (old is None or content != old):

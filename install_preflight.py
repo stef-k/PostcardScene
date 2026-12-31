@@ -47,6 +47,10 @@ BASE_PACKAGES = tuple(p for p, _ in TOOLS) + (
     "libpam-systemd",
     "libseat1",
 )
+MAINTENANCE_UNITS = (
+    "postcardscene-maintenance.socket",
+    "postcardscene-maintenance.service",
+)
 UNITS = (
     "postcardscene-runtime.service",
     "postcardscene-web.service",
@@ -471,7 +475,7 @@ def service_check(host, seat, installation="clean"):
         ):
             raise Rejected("existing_installation_unrecognized")
     # systemd can retain inactive not-found entries after daemon-reload.
-    allowed = set(UNITS) if installation != "clean" else set()
+    allowed = set((*UNITS, *MAINTENANCE_UNITS)) if installation != "clean" else set()
     if unit_names(host) - allowed:
         raise Rejected("existing_service_unrecognized")
     for unit in UNITS:

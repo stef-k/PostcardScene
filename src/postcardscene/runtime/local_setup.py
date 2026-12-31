@@ -21,6 +21,11 @@ class LocalSetup:
         self.browser = browser
         self.available = available
         self.mailbox = host.stop_event.mailbox
+        from postcardscene.runtime.maintenance import Maintenance
+
+        self.maintenance = Maintenance(self)
+        if available:
+            host.schedule_worker.maintenance = self.maintenance
         self.live = False
         self.held = False
         self._recheck_entry = False
@@ -74,14 +79,19 @@ class LocalSetup:
         return True
 
     def _can_handover(self):
-        snapshot = self.host.schedule_worker.active_now()
+        snapshot = (
+            self.maintenance.snapshot
+            if self.maintenance.valid()
+            else self.host.schedule_worker.active_now()
+        )
         return snapshot if snapshot and self._peer_ready() else None
 
     def _active_output(self):
         output = self.host.output_monitor.status
         return (
             (
-                self.host.schedule_worker.active
+                self.maintenance.valid()
+                or self.host.schedule_worker.active
                 or (self.live and self.host.schedule_worker.status.desired_active)
             )
             and self.host.output_monitor.readiness is not None
@@ -178,6 +188,9 @@ class LocalSetup:
             pending = self.pending
             if not self.held and not pending:
                 return False
+        if self.held and self.maintenance.until:
+            self._maintenance_entry()
+            return True
         if self.held:
             self._reconcile()
             return True
@@ -199,9 +212,38 @@ class LocalSetup:
         self._run()
         return True
 
+    def _maintenance_entry(self):
+        grant = self.maintenance
+        if (
+            not grant.launch
+            or not self._ready()
+            or not self.host.controls.status.available
+        ):
+            with self.mailbox:
+                self.mailbox.wait(0.1)
+            return
+        peer = self.available()
+        with self.mailbox:
+            if not peer or not grant.valid() or not grant.launch:
+                return
+            self.browser.compositor_pid = peer
+            self._output = self.host.output_monitor.readiness
+            self._schedule = grant.snapshot
+            grant.started = True
+            grant.launch = False
+        self._run()
+        with self.mailbox:
+            if self.player._machine.suppressed:
+                self.held = False
+            self.mailbox.notify_all()
+
     def _run(self):
         machine = self.player._machine
         visit = self.visit = self._new_visit()
+        if self.maintenance.until:
+            visit.deadline = self.maintenance.until
+            visit.cap = self.maintenance.until
+        visit.allow_video = not (machine.scheduled_saver or self.maintenance.until)
         machine.account_time()
         self.player._cancel_launch()
         machine.clear(retire_owner=True)
@@ -226,6 +268,7 @@ class LocalSetup:
             if self._cancelled() or not self._can_handover():
                 return
             self.browser.start(visit, self._cancelled)
+            self._policy(visit)
             if self._cancelled() or not self._authorize(
                 controls.cover.clear, visit, scope
             ):
@@ -233,12 +276,19 @@ class LocalSetup:
             self.live = True
             next_sample = monotonic() + 15
             while not self._cancelled():
+                self._policy(visit)
                 self.browser.poll(self._cancelled)
                 scheduled = (
                     self.host.schedule_worker.status.desired_mode == "screensaver"
                 )
-                if scheduled != machine.scheduled_saver:
+                if scheduled != machine.scheduled_saver or (
+                    machine.suppressed
+                    and self.host.schedule_worker.status.desired_active
+                ):
                     with self.mailbox:
+                        if self.host.schedule_worker.status.desired_active:
+                            machine.suppressed = False
+                            visit.cap = float("inf")
                         machine.scheduled_saver = scheduled
                         machine.report()
                         self.mailbox.notify_all()
@@ -254,11 +304,23 @@ class LocalSetup:
         finally:
             self._retire()
 
+    def _policy(self, visit):
+        status = self.host.schedule_worker.status
+        visit.allow_video = status.desired_mode == "presentation"
+        if hasattr(self.browser, "operating_policy"):
+            self.browser.operating_policy(
+                status, self.maintenance.until, self._cancelled
+            )
+        exposure = self.player._machine.static.exposure
+        exposure.refresh()
+        exposure.check()
+
     def _cancelled(self):
         with self.mailbox:
             visit = self.visit
             if (
-                self.player.local_snapshot()[2] is None
+                (self.maintenance.until and not self.maintenance.valid())
+                or self.player.local_snapshot()[2] is None
                 or self._offer is None
                 or not visit.live
                 or not self._ready()
@@ -284,7 +346,11 @@ class LocalSetup:
                 self.mailbox.wait_for(
                     lambda: (
                         not self.live
-                        or self.player.status.scheduled_saver == (mode == "screensaver")
+                        or (
+                            not self.player.status.output_suppressed
+                            and self.player.status.scheduled_saver
+                            == (mode == "screensaver")
+                        )
                     ),
                     timeout=min(4, remaining()),
                 )
@@ -407,7 +473,19 @@ class LocalSetup:
         if not self._interrupted() and self._peer_ready():
             try:
                 with schedule.database.transaction(write=True, nowait=True) as session:
-                    if schedule.still_active(session, self._schedule):
+                    if self.maintenance.valid():
+                        from postcardscene.operating_schedule import (
+                            read_operating_schedule,
+                        )
+
+                        saved = read_operating_schedule(session)
+                        allowed = (
+                            saved == self._schedule
+                            and schedule._evaluate(saved).mode == "sleep"
+                        )
+                    else:
+                        allowed = schedule.still_active(session, self._schedule)
+                    if allowed:
                         with self.mailbox:
                             self.host.panel_coordinator.while_active(apply)
             except (DatabaseError, SQLAlchemyError):

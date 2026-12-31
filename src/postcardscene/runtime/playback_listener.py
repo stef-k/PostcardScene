@@ -2,6 +2,7 @@
 
 import logging
 import re
+from time import monotonic
 
 from postcardscene.playback_client import REQUEST, SOCKET_PATH, TIMEOUT, encode_layers
 from postcardscene.runtime.private_listener import PrivateListener
@@ -60,9 +61,40 @@ class PlaybackListener(PrivateListener):
         try:
             if not self._authorized(client) or client.recv(len(REQUEST) + 1) != REQUEST:
                 return
-            observed, code = _sample(self.player.status, self.schedule.status)
+            schedule = self.schedule.status
+            status = self.player.status
+            observed, code = _sample(status, schedule)
+            desired = schedule.desired_mode or "-"
+            applied = schedule.applied_mode or "-"
+            phase = schedule.state
+            if schedule is not self.schedule.status or (
+                schedule.generation
+                and (
+                    phase != "ready"
+                    or desired != applied
+                    or (desired == "screensaver") != status.scheduled_saver
+                    or (desired == "sleep") != status.output_suppressed
+                )
+            ):
+                code = "waiting"
+                phase = "degraded" if phase == "degraded" else "starting"
+            seconds = max(0, int(schedule.maintenance_until - monotonic()))
+            if seconds:
+                phase = "maintenance" if status.reason == "setup" else "waking"
+                code = "setup" if phase == "maintenance" else "waiting"
+                applied = "-"
+            worker = schedule.observed_ns or observed
+            if phase == "ready" and desired == "-":
+                phase = "starting"
             if observed and not self.stop_event.is_set():
-                client.sendall(REQUEST + f" {observed} {code}".encode("ascii"))
+                packet = (
+                    REQUEST
+                    + f" {observed} {worker} {desired} {applied} {phase} {schedule.reason} {int(status.paused)} {seconds} {schedule.recovery} {code}".encode(
+                        "ascii"
+                    )
+                )
+                if len(packet) <= 256:
+                    client.sendall(packet)
         except (OSError, ValueError):
             pass
 
