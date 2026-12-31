@@ -94,6 +94,8 @@ recompute the current mode without replay. The next weekly change ignores
 overrides. Choose any temporary mode for 1–10080 minutes. Replacing it
 starts a fresh duration. The absolute expiry survives restart.
 **Resume schedule now** clears it. Neither action saves weekly edits.
+On the frame, **Cancel** at either Sleep prompt keeps your weekly edits
+open. **Discard draft** reloads the saved week.
 Allow 15 seconds for reconciliation and extra time for display readiness.
 
 ### Recover locally before choosing continuous Sleep

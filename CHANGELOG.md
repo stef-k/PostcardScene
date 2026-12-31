@@ -11,7 +11,8 @@ for published builds.
 - Schedule Presentation, silent Screensaver or Sleep in one weekly editor.
   Enter overnight hours in one row and temporarily override any mode.
   Existing active hours become Presentation. Gaps still sleep. Awake changes
-  keep local edits open. Sleep can discard unsaved changes. Read the
+  keep local edits open. Cancelling a Sleep override request keeps weekly
+  edits open. Sleep can discard unsaved changes. Read the
   [local recovery instructions](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#recover-locally-before-choosing-continuous-sleep)
   before choosing continuous Sleep. A Sleep warning exits fullscreen preview.
   Warnings keep the active field visible. Confirm Sleep beside the action
