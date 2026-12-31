@@ -253,7 +253,13 @@ def test_saver_scope_is_checked_before_cancellation_and_after_queueing(
             worker.submit_local("next", None, scope=None, video_ticket=None).result()
             == Outcome.REJECTED
         )
+        deadline = state.retry_at
         assert worker.set_output_suppressed(False).result(3) == Outcome.OK
+        # The protective retry clock keeps running while output is suppressed.
+        with worker._condition:
+            assert state.retry_at == deadline > now[0]
+            now[0] = deadline
+            worker._condition.notify_all()
         wait_for(lambda: worker.local_snapshot()[2] is not None)
         assert targets(rendering) == [url, url] and worker.status.paused
         with worker._condition:

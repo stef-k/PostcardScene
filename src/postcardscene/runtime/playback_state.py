@@ -496,8 +496,7 @@ class PlaybackState:
             self.scheduled_saver = False
             self.holding = value == "hold"
             if self.static and not self.holding:
-                self.static.reset()
-                self.retry_at = 0.0
+                self.static.exposure.reset()
             self.report("idle", "suppressed")
             return Outcome.OK
         if not self.suppressed:

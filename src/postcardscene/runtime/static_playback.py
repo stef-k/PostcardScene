@@ -401,6 +401,10 @@ class StaticPlayback:
         if not self.selection(owner):
             return
         if self.setup_step is not None and self.setup_step is owner.current:
+            if owner.remaining == 0 and not owner.paused:
+                self.setup_step = None
+                self.advance(owner, "next", cancelled, automatic=True)
+                return
             match = "held" if self.exposure.key is not None else "either"
             outcome = self.present(owner, owner.current, cancelled, match=match)
             if outcome != Outcome.UNAVAILABLE or cancelled():

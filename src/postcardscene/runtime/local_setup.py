@@ -437,8 +437,6 @@ class LocalSetup:
             if self.player._pending_launch:
                 self.player._retry_launch(self._interrupted)
             else:
-                if not machine.failures:
-                    machine.retry_at = 0
                 machine.static.setup_step = machine.current
                 machine.static.waking = machine.current is None
                 self.player._execute(machine.tick, self._interrupted)
