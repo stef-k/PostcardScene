@@ -1,8 +1,40 @@
 """Attached-keyboard admission uses monotonic source timestamps, never text."""
 
+import pytest
+from test_install_preflight import FixtureHost, pf
+
 from postcardscene.maintenance_input import F10, SECOND, Gesture
 
 EDGES = [(42, 1), (54, 1), (F10, 1), (F10, 0), (F10, 1), (F10, 0), (54, 0), (42, 0)]
+
+
+@pytest.mark.parametrize("installation", ["clean", "installed_managed"])
+def test_input_helper_requires_separate_dynamic_identity(installation):
+    host = FixtureHost()
+    host.files["/etc/group"] = "root:x:0:\n"
+    with pytest.raises(pf.Rejected, match="maintenance_identity"):
+        pf.service_check(host, None, installation)
+    host.files["/etc/group"] += "input:x:101:\n"
+    host.files["/etc/passwd"] += "psc-maintenance:x:105:105::/:/bin/bash\n"
+    with pytest.raises(pf.Rejected, match="maintenance_identity"):
+        pf.service_check(host, None, installation)
+
+
+def test_upgrade_rejects_masked_input_service():
+    host = FixtureHost()
+    unit = pf.services.MAINTENANCE_UNITS[1]
+    host.overrides[
+        (
+            "/usr/bin/systemctl",
+            "show",
+            unit,
+            "--no-pager",
+            "--all",
+            "--property=LoadState,ActiveState,UnitFileState",
+        )
+    ] = (0, "LoadState=masked\nActiveState=inactive\nUnitFileState=masked\n")
+    with pytest.raises(pf.Rejected, match="maintenance_service"):
+        pf.service_check(host, None, "installed_managed")
 
 
 def test_two_complete_taps_and_releases_at_source_deadlines():

@@ -381,6 +381,18 @@ class AdministrationBrowser:
             }
             if(!doc.framePolicy){
                 doc.framePolicy=true;
+                doc.addEventListener('focusin',event=>{
+                    if(!doc.fullscreenElement) doc.editorFocus=event.target;
+                },true);
+                doc.exitPreview=()=>{
+                    if(!doc.forceNotice || !document.fullscreenElement || doc.exiting) return;
+                    doc.exiting=true;
+                    const editor=doc.editorFocus;
+                    document.exitFullscreen().then(()=>{
+                        if(editor?.isConnected && doc.activeElement===doc.body) editor.focus();
+                    }).catch(()=>{}).finally(()=>{doc.exiting=false;});
+                };
+                doc.addEventListener("fullscreenchange",doc.exitPreview);
                 const stop=e=>{
                     if(doc.blocked && e.target instanceof frame.contentWindow.HTMLMediaElement){
                         e.target.pause();
@@ -391,7 +403,8 @@ class AdministrationBrowser:
             }
             doc.blocked=blocked;
             const phase=doc.body?.hasAttribute("data-local-login") ? "setup" : "login";
-            if((blocked || warning) && document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+            doc.forceNotice=blocked || Boolean(warning);
+            doc.exitPreview();
             if(!blocked) return phase;
             return Array.from(doc.querySelectorAll('video,audio')).every(media=>{
                 media.pause();

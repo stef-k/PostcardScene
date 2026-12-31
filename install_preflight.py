@@ -459,39 +459,9 @@ def unit_names(host):
     return names
 
 
-def maintenance_check(host, installation):
-    # DynamicUser would silently reuse a static account of the same name.
-    accounts = host.read("/etc/passwd").splitlines()
-    groups = host.read("/etc/group").splitlines()
-    inputs = [line.split(":") for line in groups if line.startswith("input:")]
-    if (
-        any(line.startswith("psc-maintenance:") for line in accounts + groups)
-        or len(inputs) != 1
-        or len(inputs[0]) != 4
-        or not inputs[0][2].isdigit()
-        or int(inputs[0][2]) <= 0
-        or {"postcardscene", "postcardscene-web", "psc-maintenance"}.intersection(
-            inputs[0][3].split(",")
-        )
-    ):
-        raise Rejected("maintenance_identity_unavailable")
-    # Old releases have neither unit. Never adopt a partial or masked pair.
-    states = [service_state(host, unit) for unit in services.MAINTENANCE_UNITS]
-    loads = {s["LoadState"] for s in states}
-    if loads == {"not-found"} and all(
-        s["ActiveState"] == "inactive" and not s["UnitFileState"] for s in states
-    ):
-        return
-    if (
-        installation != "installed_managed"
-        or loads != {"loaded"}
-        or any(s["UnitFileState"] != "static" for s in states)
-    ):
-        raise Rejected("maintenance_service_unavailable")
-
-
 def service_check(host, seat, installation="clean"):
-    maintenance_check(host, installation)
+    if error := services.maintenance_error(host, installation, service_state):
+        raise Rejected(error)
     for path in ("/etc/passwd", "/etc/group"):
         if installation == "clean" and any(
             line.split(":", 1)[0] in ("postcardscene", "postcardscene-web")

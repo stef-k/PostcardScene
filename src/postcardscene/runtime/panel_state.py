@@ -1,10 +1,18 @@
 """Panel intent outcomes and the status-only observation contract."""
 
+import sqlite3
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Literal
 
 from postcardscene.power import Kind, PowerResult, Reason, State, Status, Transmission
+
+
+def storage_reason(stage, error):
+    code = getattr(getattr(error, "orig", error), "sqlite_errorcode", 0)
+    if code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return stage + "_busy"
+    return stage + "_unavailable"
 
 
 def intent_notification(result, previous, outcome, changed):
@@ -198,6 +206,20 @@ class WakeState:
         if self.cec and applied == "signal_cec" and self.cec.signal_only is None:
             self.cec.signal_only = settings.display_power_backend == "signal"
         return self.cec
+
+    def can_replace(self, status, applied, issued, settings, result, active):
+        """Keep pending signal and durable obligations with their current owner."""
+        if self.pending or status.signal_sleep_owned or settings.compatibility_handoff:
+            return False
+        if not active and applied == "signal_cec":
+            return False
+        choice = settings.display_power_backend
+        if result.backend == Kind.SIGNAL:
+            return self.can_replace_signal(applied, choice, result, active, issued)
+        return (not issued or (active and matches(result, True))) and (
+            choice != applied
+            or (choice == "auto" and not issued and result.status == Status.UNAVAILABLE)
+        )
 
     def can_replace_signal(self, applied, choice, result, active, issued):
         """Evaluate Signal selection only after excluding durable and pending holds."""

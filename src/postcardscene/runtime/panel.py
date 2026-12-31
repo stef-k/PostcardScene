@@ -1,7 +1,6 @@
 """Single panel owner; no playback or scheduling policy."""
 
 import logging
-import sqlite3
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import replace
@@ -25,6 +24,7 @@ from postcardscene.runtime.panel_state import (
     intent_notification,
     matches,
     signal_readiness,
+    storage_reason,
 )
 from postcardscene.settings import get_display_power_settings, set_compatibility_handoff
 
@@ -34,13 +34,6 @@ JOIN_SECONDS = 5.0
 
 class _HandoffUnavailable(Exception):
     pass
-
-
-def _storage_reason(stage, error):
-    code = getattr(getattr(error, "orig", error), "sqlite_errorcode", 0)
-    if code & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-        return stage + "_busy"
-    return stage + "_unavailable"
 
 
 class PanelCoordinator:
@@ -323,7 +316,7 @@ class PanelCoordinator:
                         self._selection_choice, self._command_issued
                     )
             raise _HandoffUnavailable(
-                _storage_reason("acquire" if pending else "discharge", error)
+                storage_reason("acquire" if pending else "discharge", error)
             ) from error
         self._policy = replace(self._policy, compatibility_handoff=int(pending))
         return not self._cancelled()
@@ -375,31 +368,14 @@ class PanelCoordinator:
         self._wake.hold_signal_for_sleep(self._status)
 
     def _can_replace(self, settings, result, active):
-        choice = settings.display_power_backend
         with self._lock:
-            if (
-                self._pass_cancelled(self._clock())
-                or self._wake.pending
-                or self._status.signal_sleep_owned
-            ):
-                return False
-            if settings.compatibility_handoff or (
-                not active and self._selection_choice == "signal_cec"
-            ):
-                return False
-            if result.backend == Kind.SIGNAL:
-                return self._wake.can_replace_signal(
-                    self._selection_choice, choice, result, active, self._command_issued
-                )
-            return (
-                not self._command_issued or (active and matches(result, True))
-            ) and (
-                choice != self._selection_choice
-                or (
-                    choice == "auto"
-                    and not self._command_issued
-                    and result.status == Status.UNAVAILABLE
-                )
+            return not self._pass_cancelled(self._clock()) and self._wake.can_replace(
+                self._status,
+                self._selection_choice,
+                self._command_issued,
+                settings,
+                result,
+                active,
             )
 
     def _observation_cancelled(self, result, active, now):
@@ -589,7 +565,7 @@ class PanelCoordinator:
         try:
             settings = get_display_power_settings(self.database)
         except Exception as error:
-            return self._settings_failed(generation, _storage_reason("settings", error))
+            return self._settings_failed(generation, storage_reason("settings", error))
         self._policy = settings
         self._publish(configured_backend=settings.display_power_backend)
         with self._lock:

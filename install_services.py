@@ -47,6 +47,37 @@ def service_state(preflight, unit):
         raise InstallError("service_state_unavailable") from None
 
 
+def maintenance_error(host, installation, service_state):
+    # DynamicUser would silently reuse a static account of the same name.
+    accounts = host.read("/etc/passwd").splitlines()
+    groups = host.read("/etc/group").splitlines()
+    inputs = [line.split(":") for line in groups if line.startswith("input:")]
+    if (
+        any(line.startswith("psc-maintenance:") for line in accounts + groups)
+        or len(inputs) != 1
+        or len(inputs[0]) != 4
+        or not inputs[0][2].isdigit()
+        or int(inputs[0][2]) <= 0
+        or {"postcardscene", "postcardscene-web", "psc-maintenance"}.intersection(
+            inputs[0][3].split(",")
+        )
+    ):
+        return "maintenance_identity_unavailable"
+    # Old releases have neither unit. Never adopt a partial or masked pair.
+    states = [service_state(host, unit) for unit in MAINTENANCE_UNITS]
+    loads = {s["LoadState"] for s in states}
+    if loads == {"not-found"} and all(
+        s["ActiveState"] == "inactive" and not s["UnitFileState"] for s in states
+    ):
+        return
+    if (
+        installation != "installed_managed"
+        or loads != {"loaded"}
+        or any(s["UnitFileState"] != "static" for s in states)
+    ):
+        return "maintenance_service_unavailable"
+
+
 def service_authority(preflight):
     observer = preflight.Host()
     names = preflight.unit_names(observer)

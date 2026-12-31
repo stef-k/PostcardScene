@@ -628,35 +628,6 @@ def test_read_only_mount_and_missing_installed_chrome_launcher():
     assert pf.preflight(host).reasons == ("tool_unavailable",)
 
 
-@pytest.mark.parametrize("installation", ["clean", "installed_managed"])
-def test_input_helper_requires_separate_dynamic_identity(installation):
-    host = FixtureHost()
-    host.files["/etc/group"] = "root:x:0:\n"
-    with pytest.raises(pf.Rejected, match="maintenance_identity"):
-        pf.service_check(host, None, installation)
-    host.files["/etc/group"] += "input:x:101:\n"
-    host.files["/etc/passwd"] += "psc-maintenance:x:105:105::/:/bin/bash\n"
-    with pytest.raises(pf.Rejected, match="maintenance_identity"):
-        pf.service_check(host, None, installation)
-
-
-def test_masked_input_service_is_not_an_upgrade_prerequisite():
-    host = FixtureHost()
-    unit = pf.services.MAINTENANCE_UNITS[1]
-    host.overrides[
-        (
-            "/usr/bin/systemctl",
-            "show",
-            unit,
-            "--no-pager",
-            "--all",
-            "--property=LoadState,ActiveState,UnitFileState",
-        )
-    ] = (0, "LoadState=masked\nActiveState=inactive\nUnitFileState=masked\n")
-    with pytest.raises(pf.Rejected, match="maintenance_service"):
-        pf.service_check(host, None, "installed_managed")
-
-
 def test_internal_preserved_mode_retains_platform_policy_and_cli_default():
     host = FixtureHost()
     host.files["/etc/passwd"] += (
