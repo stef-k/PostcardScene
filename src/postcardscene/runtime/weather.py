@@ -5,8 +5,6 @@ from time import monotonic
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import saver
-from postcardscene.connections import weather
-from postcardscene.connections.records import Fault
 from postcardscene.connections.rounds import WeatherEntry
 from postcardscene.persistence import DatabaseError
 
@@ -16,80 +14,40 @@ class UtilityView:
         self.database = database
         self.owner = owner
         self.poll_at = 0
-        self.retry = False
-
-    def settings(self):
-        try:
-            with self.database.transaction(nowait=True) as db:
-                return saver.snapshot(db)
-        except (DatabaseError, SQLAlchemyError):
-            if not self.retry:
-                raise BlockingIOError from None
-            return dict(rows=saver.DEFAULT, revision=None)
-        except (ValueError, TypeError):
-            return dict(rows=saver.DEFAULT, revision=None)
+        self.busy_until = 0
 
     def current_receipts(self, packets):
         """Fence the whole local round against intervening refusal or replacement."""
         if not self.owner.lock.acquire(False):
-            if not self.retry:
-                raise BlockingIOError
-            return {}
+            raise BlockingIOError
         try:
             if self.owner.epoch() is None:
                 return {}
-            valid = {}
-            for key, packet in packets.items():
-                entry = self.owner.entries.get(key[:64])
-                if (
-                    not isinstance(entry, WeatherEntry)
-                    or entry.saved.revision != key[64:]
-                ):
-                    continue
-                if (
-                    entry.observed != packet["receipt"]
-                    or entry.weather != packet["weather"]
-                ):
-                    continue
-                if entry.weather["supplier"] == weather.PIRATE:
-                    try:
-                        entry.saved.secret()
-                    except Fault:
-                        continue
-                if entry.reason != "ok":
-                    packet["fresh"] = 0
-                valid[key] = packet
-            return valid
+            return {
+                key: packet
+                for key, packet in packets.items()
+                if isinstance(entry := self.owner.entries.get(key[:64]), WeatherEntry)
+                and entry.confirm(key[64:], packet)
+            }
         finally:
             self.owner.lock.release()
 
-    def update(self, browser, cancelled):
-        now = monotonic()
-        if now < self.poll_at or cancelled():
-            return
-        self.poll_at = now + 1
-        try:
-            self.publish(browser, cancelled, now)
-        except BlockingIOError:
-            # Yield once to a concurrent scan. Never renew the previous authority lease.
-            self.retry = True
-            self.poll_at = now + 0.075
-        else:
-            self.retry = False
-
-    def publish(self, browser, cancelled, now):
-        view = self.settings()
+    def read(self, cancelled):
+        # Share the first read transaction across the local cache lookups. No IPC.
         packets = {}
-        for row in view["rows"]:
-            key = row.get("binding")
-            if key and self.owner and not cancelled():
-                data = self.owner.local(key[:64], key[64:], report_busy=not self.retry)
-                if data and data.get("weather"):
-                    packets[key] = {
-                        k: data[k] for k in ("weather", "fresh", "remaining", "receipt")
-                    }
-        # Never attach a result to a replacement, including a rename or review hold.
-        current = self.settings()
+        with self.database.transaction(nowait=True) as db:
+            view = saver.snapshot(db)
+            for row in view["rows"]:
+                key = row.get("binding")
+                if key and self.owner and not cancelled():
+                    data = self.owner.local(key[:64], key[64:], session=db)
+                    if data and data.get("weather"):
+                        packets[key] = {
+                            k: data[k]
+                            for k in ("weather", "fresh", "remaining", "receipt")
+                        }
+        with self.database.transaction(nowait=True) as db:
+            current = saver.snapshot(db)
         if current["revision"] != view["revision"]:
             packets.clear()
         elif packets:
@@ -97,8 +55,29 @@ class UtilityView:
         for row in current["rows"]:
             row.pop("name", None)
             row["packet"] = packets.get(row.get("binding"))
+        return current
+
+    def update(self, browser, cancelled):
+        now = monotonic()
+        if now < self.poll_at or cancelled():
+            return
+        view = dict(rows=saver.DEFAULT, revision=None)
+        try:
+            view = self.read(cancelled)
+        except (DatabaseError, SQLAlchemyError, BlockingIOError):
+            # Yield to the existing scan without publishing a partial view or
+            # extending the previous document lease. Persistent contention fails closed.
+            if not self.busy_until:
+                self.busy_until = now + 0.3
+            if now < self.busy_until:
+                self.poll_at = now + 0.075
+                return
+        except (ValueError, TypeError):
+            pass
+        self.busy_until = 0
+        self.poll_at = now + 1
         if not cancelled():
-            browser.weather(None, current, now, cancelled=cancelled)
+            browser.weather(None, view, now, cancelled=cancelled)
 
 
 class VisibleWeather:

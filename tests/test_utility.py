@@ -180,3 +180,69 @@ def test_location_identity_survives_loss_and_refit(browser):
     assert len(paint(long, b)) == 1
     assert not paint(long, row("W" * 120 + "Y", "DE", 8))
     assert evaluate(controller, "!!document.querySelector('time + #date')")
+
+
+def test_saver_rechecks_pending_receipts_and_never_renews_a_busy_lease(
+    catalog, monkeypatch
+):
+    import time
+    from threading import Event
+
+    from test_weather import CONFIG, observation
+
+    from postcardscene import saver
+    from postcardscene.connections import records, weather
+    from postcardscene.runtime import weather as delivery
+    from postcardscene.runtime.connections import Connections
+
+    db = catalog[0]
+    saved = records.prepare(None, "Berlin", True, CONFIG, b"")
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+        row = dict(
+            kind="weather",
+            binding=saved.instance + saved.revision,
+            options=dict(
+                units="C", place=True, icon=False, today=False, humidity=False
+            ),
+        )
+        saver.replace(session, saver.snapshot(session)["revision"], [row])
+    owner = Connections(db, Event())
+    owner.grants = {}
+    owner.scan(time.monotonic())
+    entry = owner.entries[saved.instance]
+    entry.tried = [weather.OPEN]
+    entry.complete(
+        dict(reason="ok", weather=observation()), time.monotonic(), time.time()
+    )
+    view = delivery.UtilityView(db, owner)
+    now = 0
+    monkeypatch.setattr(delivery, "monotonic", lambda: now)
+    frames = []
+
+    class Screen:
+        def weather(self, url, packet, started, *, cancelled):
+            frames.append(packet["rows"])
+
+    screen = Screen()
+    view.update(screen, lambda: False)
+    assert frames[0][0]["packet"]["weather"]
+    now = 1
+    with owner.lock:
+        view.update(screen, lambda: False)
+        assert len(frames) == 1
+    now = view.poll_at
+    view.update(screen, lambda: False)
+    assert frames[-1][0]["packet"]["weather"]
+    local = owner.local
+
+    def detach(*args, **kwargs):
+        packet = local(*args, **kwargs)
+        with db.transaction(write=True) as session:
+            saver.replace(session, saver.snapshot(session)["revision"], [])
+        return packet
+
+    monkeypatch.setattr(owner, "local", detach)
+    now = view.poll_at
+    view.update(screen, lambda: False)
+    assert frames[-1] == [] and not owner.jobs

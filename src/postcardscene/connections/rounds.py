@@ -134,6 +134,23 @@ class WeatherEntry(Entry):
             if self.weather and self.weather["supplier"] == name:
                 self.discard()
 
+    def confirm(self, revision, packet):
+        """Reject a superseded local receipt even if the temperature is identical."""
+        if (
+            self.saved.revision != revision
+            or self.observed != packet["receipt"]
+            or self.weather != packet["weather"]
+        ):
+            return False
+        if self.weather["supplier"] == PIRATE:
+            try:
+                self.saved.secret()
+            except Fault:
+                return False
+        if self.reason != "ok":
+            packet["fresh"] = 0
+        return True
+
     def snapshot(self, now, utc):
         data = super().snapshot(now, utc)
 
