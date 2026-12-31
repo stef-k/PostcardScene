@@ -263,26 +263,62 @@ def test_photo_and_saver(catalog, browser):
     assert evaluate(controller, "document.querySelector('time').textContent")
 
 
-def test_scoped_search_save_and_restore(sources_ui, monkeypatch):
-    import re
-
-    from postcardscene.connections import ipc
-    from postcardscene.runtime import connections
-
+@pytest.fixture
+def weather_ui(sources_ui, monkeypatch):
     app, client, db, _, _ = sources_ui
     base = "http://127.0.0.1:8080"
-    path = "/sources/connections"
     client.set_cookie(
         app.config["SESSION_COOKIE_NAME"],
         client.get_cookie(app.config["SESSION_COOKIE_NAME"]).value,
         domain="127.0.0.1",
     )
+    monkeypatch.setattr(records.files, "key", lambda: bytes(32))
+    return client, db, base
+
+
+@pytest.mark.parametrize(
+    "providers", [[w.PIRATE], [w.PIRATE, w.OPEN], [w.OPEN, w.PIRATE]]
+)
+def test_reopen_weather_provider_order(weather_ui, providers):
+    import re
+
+    client, db, base = weather_ui
+    saved = records.prepare(
+        None,
+        "Weather",
+        True,
+        w.configuration(PLACE, providers, 15),
+        b"synthetic-marker",
+    )
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+
+    page = client.get(f"/sources/connections/{saved.instance}", base_url=base)
+    assert page.status_code == 200
+    assert "synthetic-marker" not in page.text
+    for index, role in enumerate(("primary", "backup")):
+        options = re.search(
+            f'<select[^>]*name="{role}"[^>]*>(.*?)</select>', page.text, re.S
+        )[1]
+        assert (
+            re.findall(r'<option value="([^"]+)"\s+selected', options)
+            == providers[index : index + 1]
+        )
+
+
+def test_scoped_search_save_and_restore(weather_ui, monkeypatch):
+    import re
+
+    from postcardscene.connections import ipc
+    from postcardscene.runtime import connections
+
+    client, db, base = weather_ui
+    path = "/sources/connections"
     page = client.get(path + "/weather", base_url=base)
     fields = {
         name: re.search(f'name="{name}"[^>]*value="([^"]+)"', page.text)[1]
         for name in ("csrf_token", "nonce")
     }
-    monkeypatch.setattr(records.files, "key", lambda: bytes(32))
     owner = Connections(db, threading.Event())
     owner.grants = {}
     sent = []

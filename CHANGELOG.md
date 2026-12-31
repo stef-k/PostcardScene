@@ -71,6 +71,10 @@ for published builds.
 
 ### Fixed
 
+- Weather Sources reopen with the saved primary and backup providers.
+  If either uses Pirate Weather, you can replace or re-enter the API key
+  without reselecting the provider.
+
 - Immich videos keep playing when Chrome temporarily stops reading because
   it has buffered enough of the clip.
   Refreshing an unchanged selection keeps authorized photos and videos
