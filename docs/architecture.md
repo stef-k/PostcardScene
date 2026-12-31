@@ -209,6 +209,7 @@ The general control-plane/runtime IPC mechanism remains intentionally open. #113
 adds only the narrow local [panel status socket](architecture/control-plane-and-security.md#local-panel-control-113).
 #240 adds a separate [playback observation socket](architecture/control-plane-and-security.md#playback-observations-240)
 for authenticated Overview. It projects [worker evidence](architecture/runtime-and-scheduling.md#playback-execution-worker-89)
+including [Immich photo quality](architecture/immich.md#photo-quality)
 without extending panel v3 or granting playback commands.
 For guided setup #235 adds a separate [read-only photo socket](architecture/control-plane-and-security.md#remote-photo-setup-235).
 The [grouped photo service](architecture/composition-and-catalog.md#grouped-photo-presentations-244)
@@ -253,7 +254,7 @@ no subsystem document is standalone authority detached from this overview.
 | --- | --- |
 | [Composition and catalog](architecture/composition-and-catalog.md) | Composition persistence, filesystem authority, catalog reconciliation and later provider context/cache boundaries. |
 | [Connections](architecture/connections.md) | V1.3 outbound access, provider keys, recovery, runtime refresh and acceptance. |
-| [Direct Immich and media selection](architecture/immich.md) | Proposed V1.5 connection, V1 directory rules, delivery and qualification. |
+| [Direct Immich and media selection](architecture/immich.md) | Approved V1.5 connection, V1 directory rules, delivery and qualification. |
 | [Weather](architecture/weather.md) | V1.4 provider choice, fallback, Widget, shared saver data and acceptance. |
 | [Rich Scenes](architecture/rich-scenes.md) | V1.2 placement, migration, playback, isolation and acceptance changes to the V0 contracts. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |

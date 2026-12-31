@@ -317,15 +317,16 @@ on this host. Both service accounts can read it. Keep every other account
 out of their shared group and do not grant extra file access through ACLs.
 Never use the configuration directory as media storage.
 
-For a private GitLab server, verify its addresses with the service operator.
+For a private GitLab or Immich server, verify its addresses with the service operator.
 Install a valid certificate trusted by the host. Stop the runtime, then
 replace `/etc/postcardscene/provider-origins` atomically. Use a regular
 file owned by root, group postcardscene, mode 0640, like the provider key.
 For example, prepare a file called `approved` containing this line with
-your own server and address.
+your own server and address. For Immich use the second line only.
 
 ```text
 project_issues https://git.example.org:443 10.1.1.5
+immich https://photos.example.org:443 10.1.1.5
 ```
 
 Use one exact address per line, single spaces and a final newline. Include
@@ -362,6 +363,42 @@ units and restarts them after installing the new key.
 Normal removal and reinstall preserve the key. Purge removes it with the
 database and keeps operator approvals. Revoke old tokens separately.
 Historical backups and SQLite free space may retain encrypted records.
+
+## Connect Immich
+
+The V1.5 development build targets Immich **4.0.1**. Open Sources over
+the secure control address. Choose Immich and enter the HTTPS origin
+without a path. Create a dedicated key with `user.read`, `album.read`,
+`asset.read` and `asset.view`. Only add `asset.download` if you enable
+original photos. Test the connection and save it. The server sees the
+frame address and requested media. **Immich may show an unedited photo
+while edits are processing or missing. A crop cannot hide private details
+reliably.**
+
+In Presentations choose an album, individual items or an owned library
+folder. A named directory selection matches exact directory components
+below the selected folder, including case. Use Advanced for strips, video
+or mixed Scenes. Selected names describe the choice when saved. A rename
+does not change which item plays. If browsing is busy or the connection
+drops, **Retry** continues from your page within the original 30 seconds.
+After expiry or loss of access, restart browsing to check access again.
+Picks stay in the open picker. Choose **Use selected items** to apply them.
+Save keeps the show inactive. Review its media and confirm Show while
+the checks are current. After Sleep, retry checks when the frame wakes.
+If a pick is missing, check its position and name. Restore access, edit
+a copy to remove or replace it, or confirm with the available items when
+offered. If checks fail, review the indicated Scene and layer. For a strip, at
+least one photo must fit the remaining Scene budget and open successfully.
+Overview reports reduced detail when the frame uses an Immich preview
+or scales a photo up. Editor thumbnails do not predict display quality.
+
+Switch away from the show before disabling the Source or removing its
+key. Revoke compromised keys in Immich too. For repair or after restore,
+check private approvals, enter a fresh key for the same account, review
+and save. Re-enable the Source and review the show again. A new account
+or server needs a new Source and new selections. Protect backups because
+they contain selection names, paths and IDs. Media and runtime indexes stay
+outside backups.
 
 <a id="managed-same-version-restore-170"></a>
 

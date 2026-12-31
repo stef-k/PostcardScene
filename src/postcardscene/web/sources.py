@@ -102,7 +102,7 @@ def index():
             list(
                 session.execute(
                     select(Source.instance, Source.name, Source.enabled, Source.kind)
-                    .where(Source.kind.in_(("project_issues", "weather")))
+                    .where(Source.kind.in_(("project_issues", "weather", "immich")))
                     .order_by(Source.id)
                 )
             )
@@ -285,5 +285,6 @@ def return_to_editor():
             scene=request.args.get("scene", 0, type=int),
             layer=request.args.get("layer", 0, type=int),
             revision=request.args.get("revision"),
+            guided="immich" if request.args.get("guided") == "immich" else None,
         )
     return url_for("sources.index")

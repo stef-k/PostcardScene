@@ -285,3 +285,57 @@ def test_restore_draft_authority(
         resumed = fresh.resume(targeted.summary.id)
         review = guided.preview(fresh, resumed.summary)
         assert guided.save(fresh, resumed.summary, review.proof)[0] == sequence_id
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+def test_restored_immich_requires_review_and_fresh_key(
+    managed, built, restorable, replacement, monkeypatch
+):
+    import os
+
+    from sqlalchemy import select
+
+    from postcardscene.connections import records
+
+    scratch = built[0]
+    db = Database(scratch / DB_NAME)
+    key = os.urandom(32)
+    monkeypatch.setattr(records.files, "key", lambda: key)
+    config = dict(
+        kind="immich",
+        account="00000000-0000-0000-0000-000000000001",
+        network="public",
+        auth="token",
+        minutes=15,
+        version=1,
+        origin="https://photos.example:443",
+        originals=False,
+    )
+    saved = records.prepare(None, "Photos", True, config, b"fixture")
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    db.engine.dispose()
+    archive = publish_snapshot(scratch, restorable)
+    if replacement:
+        initialize_replacement(managed[0])
+        key = os.urandom(32)
+    engine.restore_archive(archive)
+    db = Database(capture.DATABASE)
+    with db.transaction(write=True) as session:
+        source = session.scalar(
+            select(domain.Source).where(domain.Source.instance == saved.instance)
+        )
+        old = records.snapshot(source, session.get(records.Binding, source.id))
+        assert old.config == config and old.review and old.revision != saved.revision
+        assert old.envelope == (None, None, None)
+        with pytest.raises(records.Fault, match="review"):
+            old.authorize({})
+        with pytest.raises(records.Fault, match="token"):
+            records.prepare(old, old.name, True, config, b"", confirmed=True)
+        fresh = records.prepare(old, old.name, True, config, b"fresh", confirmed=True)
+        records.save(session, old, fresh)
+    with db.transaction() as session:
+        result = records.current(session, saved.instance, fresh.revision)[2]
+        result.authorize({})
+        assert result.secret() == b"fresh"
+    db.engine.dispose()

@@ -8,6 +8,27 @@ for published builds.
 
 ### Added
 
+- Connect directly to Immich 4.0.1 with a read-only key. Choose albums,
+  individual assets, folders or named directories for photo and video
+  layers. Review names, order and folder rules before saving. Check media
+  identifies missing picks before you confirm Show. Retry from the same page
+  after a temporary outage or busy response. Restart expired browsing
+  without losing your choices. If the
+  frame sleeps during verification, retry after wake. Re-enter any new
+  key and confirm the show again. If Immich access changes, the frame
+  removes affected layers and keeps available local content on screen.
+  Local photos can load while an Immich video starts. A missing video
+  drops out of every selection, while loss of access to one album leaves
+  other authorized albums available. Browse all authorized albums, even
+  beyond page 32. Overview reports when Immich uses a preview or enlarges
+  a photo for display. Show identifies the Scene and layer to repair.
+  A failed folder query suspends that selection while independent albums
+  remain available. A folder move leaves independent album access intact,
+  and late failures cannot remove a refreshed selection. Show and playback
+  skip unreadable local photo headers before allocating space to later
+  strip cells. Conflicting Immich pages, including filename changes for
+  the same asset, leave the last authorized selection intact until expiry.
+
 - Choose a place and show Weather beside photos or under the moving
   screensaver clock. Widgets and the saver share one forecast. Choose
   Open-Meteo or Pirate Weather and optionally authorize the other for
@@ -41,6 +62,11 @@ for published builds.
   arrangements from **Saved** with a direct link to **Advanced → Sequences**.
 
 ### Fixed
+
+- Immich videos keep playing when Chrome temporarily stops reading because
+  it has buffered enough of the clip.
+  Refreshing an unchanged selection keeps authorized photos and videos
+  on screen while the frame checks access again.
 
 - Overview now reports playing and paused scenes with Weather, including
   when a Weather layer is unavailable.

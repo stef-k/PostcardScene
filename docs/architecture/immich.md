@@ -1,7 +1,6 @@
 # Direct Immich media and V1 selection
 
-**Proposed for independent review and owner approval.** No implementation
-authorization. Read with the [architecture map](../architecture.md#architecture-map),
+**Approved V1.5 design.** Implementation qualification is tracked in #313. Read with the [architecture map](../architecture.md#architecture-map),
 [connections](connections.md), [composition](composition-and-catalog.md),
 [rich Scenes](rich-scenes.md), [rendering](rendering.md) and
 [runtime](runtime-and-scheduling.md). Preserve their limits unless explicitly
@@ -17,7 +16,7 @@ Source families before V1 acceptance.
   filesystem conventions with picker, video and overlap work and integrates
   cross-provider editing and preview.
 - [#309](https://github.com/stef-k/PostcardScene/issues/309) requires both
-  and verifies parity for final V1 acceptance. Design still requires review.
+  and verifies parity for final V1 acceptance.
 
 ## Connection and data ownership
 
@@ -85,7 +84,11 @@ and schedules unchanged. No backfill into new modes. Unknown versions
 remain unplayable and untouched. Treat selected paths and IDs as private
 durable configuration in the protected backup. Apply V1.3 restore review,
 key re-entry and account check before any request with restored selections.
-Exclude all discovery, media, proofs and playback state from backup.
+An album or individual pick may include its chosen display label (up to
+255 printable characters) as private selection text. It describes the choice
+at selection time, even if later renamed or missing. Never use labels for
+lookup, authorization or membership. Older choices without labels remain
+valid. Exclude discovery results, media, proofs and playback state from backup.
 
 ## Bounded upstream operations
 
@@ -488,7 +491,9 @@ in upstream order, 24 visible at once, keeping a single upstream page and
 back cursors for up to 32 pages, then offer restart. Distinguish shared
 albums, whole album and ordered individual picks. Show type, disabled
 reason, selected count, remove and reorder, folder examples and matching
-scope. Preserve selections across pages, failure, Retry and Back. Show
+scope. Preserve selections across pages, failure, Retry and Back. Keep the
+confirmed page and history on transient failure. Retry the same move with
+fresh access checks within the original 30-second browsing session. Show
 limited discovery, empty library, empty album, no matches, missing pick,
 refused access, unsupported version, unavailable server and pending refresh
 separately. Offer narrower scope on limits and repair or Retry on failure.

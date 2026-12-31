@@ -27,6 +27,11 @@
       <p>Observed occurrence {{ sample.membership }} · back to front</p>
       <ol>{% for kind, reason in sample.layers %}
         <li>{{ kind|replace('_',' ') }} · {% if reason=='ready' %}Ready
+          {% elif kind in ('image','photo_strip','portrait_image_pair') and reason not in ('partial','covered','unavailable') %}
+            {{ 'Reduced detail' if 'preview' in reason or 'upscaled' in reason else 'Ready' }} ·
+            {% if 'preview' in reason %}Immich preview fallback{% elif 'mixed' in reason %}Full size and original{% elif 'original' in reason %}Original{% else %}Full size{% endif %}
+            {% if 'upscaled' in reason %} · upscaled to fit the placement{% endif %}
+            {% if 'partial' in reason %} · missing cells{% endif %}
           {% elif reason=='covered' %}Degraded · covered. Move the layer forward or reduce opacity above it.
           {% elif reason=='truncated' %}Degraded · text shortened. Enlarge the panel.
           {% elif kind=='weather' %}{{ 'Degraded · partial' if reason=='partial' else 'Unavailable' }} · check the panel size, credit visibility and <a href="{{ url_for('sources.index') }}">Weather Source</a>.

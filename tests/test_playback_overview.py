@@ -348,9 +348,18 @@ def test_observed_occurrence_and_layer_repairs(sources_ui, player):
             (("weather", "partial"), ("weather", "truncated"), ("weather", "covered")),
             "acd",
         ),
+        (
+            "playing",
+            (
+                ("image", "ready"),
+                ("image", "fullsize"),
+                ("photo_strip", "partial_preview_upscaled"),
+            ),
+            "+Ae7",
+        ),
     ],
 )
-def test_weather_playback_status(sources_ui, player, state, layers, codes):
+def test_provider_playback_status(sources_ui, player, state, layers, codes):
     _, client, _, _, _ = sources_ui
     owner, _ = player
     owner.status = PlaybackStatus(
@@ -369,11 +378,17 @@ def test_weather_playback_status(sources_ui, player, state, layers, codes):
     assert f"<strong>{state.title()}</strong>" in page
     if codes == "Ub":
         assert "weather · Unavailable" in page and "Weather Source" in page
+    elif codes == "+Ae7":
+        assert (
+            "Immich preview fallback" in page
+            and "upscaled" in page
+            and "missing cells" in page
+        )
     elif codes == "acd":
         assert "weather · Degraded · partial" in page
 
 
-@pytest.mark.parametrize("codes", ["Ae", "A[", "AZZZZ"])
+@pytest.mark.parametrize("codes", ["Ae", "+A", "A[", "AZZZZ"])
 def test_invalid_layer_reply_is_rejected(player, monkeypatch, codes):
     owner, _ = player
     owner.status = PlaybackStatus(

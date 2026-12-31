@@ -16,6 +16,7 @@ from PIL import Image
 
 from postcardscene.filesystem_source import SourceUnavailable, open_image_item
 from postcardscene.graphics.chromium._publication import GATE
+from postcardscene.immich.delivery import Movie, PhotoRoute, Seeks
 from postcardscene.mounted_source import _check_open_mount, _cleanup_worker
 from postcardscene.video_delivery import _MIME, VideoDelivery, VideoError, VideoFailure
 from postcardscene.video_file import _open_selected
@@ -68,8 +69,11 @@ class Request(VideoRequest):
             self._headers(200, len(server.page), "text/html; charset=utf-8")
             self.wfile.write(server.page)
         elif self.path == server.page_path + "media" and server.video:
-            with server.video_lock:
-                self._video()
+            if isinstance(server.video, Movie):
+                server.video.serve(self)
+            else:
+                with server.video_lock:
+                    self._video()
         elif self.path in server.assets and monotonic() < server.end:
             with server.stills:
                 asset = server.assets.pop(self.path, None)
@@ -77,6 +81,16 @@ class Request(VideoRequest):
                     self._still(*asset)
                 else:
                     self._headers(404)
+        else:
+            self._headers(404)
+
+    def do_HEAD(self):
+        if (
+            self._valid_request()
+            and self.path == self.server.page_path + "media"
+            and isinstance(self.server.video, Movie)
+        ):
+            self.server.video.serve(self)
         else:
             self._headers(404)
 
@@ -97,8 +111,12 @@ class Request(VideoRequest):
     def _still(self, image, channel):
         with channel:
             channel.send_bytes(b"read")
-            mime = mimetypes.types_map.get(
-                Path(image.relative_path).suffix.lower(), "application/octet-stream"
+            mime = (
+                image.mime
+                if isinstance(image, PhotoRoute)
+                else mimetypes.types_map.get(
+                    Path(image.relative_path).suffix.lower(), "application/octet-stream"
+                )
             )
             remaining = image.size_bytes
             while remaining and monotonic() < self.server.end:
@@ -116,9 +134,6 @@ def _read_still(channel, image, source, policy, end):
     # failed transfer cannot leave bytes for another request.
     with channel:
         try:
-            if channel.recv_bytes(4) != b"read":
-                return
-            end = min(end, monotonic() + 3)
             with open_image_item(
                 source.kind,
                 source.configuration,
@@ -135,6 +150,11 @@ def _read_still(channel, image, source, policy, end):
                         w, h = h, w
                 if (w, h) != (image.display_width, image.display_height):
                     return
+                # Pin the validated file while remote admission is still pending.
+                channel.send_bytes(b"ready")
+                if channel.recv_bytes(4) != b"read":
+                    return
+                end = min(end, monotonic() + 3)
                 stream.seek(0)
                 remaining = image.size_bytes
                 while remaining and monotonic() < end:
@@ -179,6 +199,7 @@ def serve(channel, token, policy, layers, assets, video, fade, end):
         server.assets = {server.page_path + key: value for key, value in assets.items()}
         server.stills = BoundedSemaphore(2)
         server.video_lock = Lock()
+        server.seeks = Seeks()
         server.video = video
         server.descriptor = None
         server.end = end
@@ -191,18 +212,43 @@ class RichDelivery(VideoDelivery):
     def __init__(self):
         super().__init__()
         self._reader = None
+        self._pipes = ExitStack()
+        self._routes = {}
+
+    def prepare_local(self, policy, assets, deadline):
+        ctx = multiprocessing.get_context("spawn")
+        self._routes = self._stills(self._pipes, ctx, policy, assets, deadline.end - 2)
 
     def _stills(self, stack, ctx, policy, assets, end):
         routes = {}
         readers = []
         for path, (image, source) in assets.items():
+            if isinstance(image, PhotoRoute):
+                routes[path] = (image, source)
+                continue
             channel, peer = ctx.Pipe()
             routes[path] = (image, stack.enter_context(channel))
             readers.append((stack.enter_context(peer), image, source))
         if readers:
             self._reader = ctx.Process(target=read_stills, args=(readers, policy, end))
             self._reader.start()
+            # EOF signals a failed open/header. Only the child may own this end.
+            for peer, _, _ in readers:
+                peer.close()
         return routes
+
+    def header_ready(self, path, deadline, cutoff):
+        """Consume the pinned reader's verdict before passing its pipe to HTTP."""
+        _, channel = self._routes[path]
+        try:
+            while not channel.poll(0):
+                left = cutoff - monotonic()
+                if left <= 0:
+                    return False
+                channel.poll(min(deadline.check(), left))
+            return channel.recv_bytes(5) == b"ready"
+        except (EOFError, OSError):
+            return False
 
     def finish_stills(self):
         """Reap even a blocked mount read before publishing a surviving video."""
@@ -218,6 +264,7 @@ class RichDelivery(VideoDelivery):
         try:
             super().close()
         finally:
+            self._pipes.close()
             self.finish_stills()
 
     def launch(self, policy, layers, assets, video, fade, deadline):
@@ -225,8 +272,13 @@ class RichDelivery(VideoDelivery):
         ctx = multiprocessing.get_context("spawn")
         self._channel, sender = ctx.Pipe(duplex=False)
         try:
-            with sender, ExitStack() as stack:
-                routes = self._stills(stack, ctx, policy, assets, deadline.end - 2)
+            with sender, self._pipes:
+                routes = {
+                    path: asset
+                    if isinstance(asset[0], PhotoRoute)
+                    else self._routes[path]
+                    for path, asset in assets.items()
+                }
                 self._process = ctx.Process(
                     target=serve,
                     args=(

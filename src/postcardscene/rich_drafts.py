@@ -97,7 +97,7 @@ def baseline(session, original):
     return rich.digest([digest.hexdigest(), selection_identity(session)])
 
 
-def create(book, kind, key, *, instance=None):
+def create(book, kind, key, *, instance=None, guided=False):
     with book.writer() as (session, owner, _):
         if kind is not None:
             if kind not in ("sequence", "scene") or not rich.number(key, 1, 2**63 - 1):
@@ -142,6 +142,14 @@ def create(book, kind, key, *, instance=None):
             scenes.append(dict(key=str(i), scene=scene))
         if not scenes:
             scenes = [dict(key="0", scene=blank())]
+            if guided:
+                scenes[0]["scene"]["layers"][0]["widget"] = dict(
+                    kind="image",
+                    name="Photos",
+                    source=None,
+                    configuration={},
+                    picks=None,
+                )
         data = dict(
             version=1,
             original=original,
@@ -186,6 +194,9 @@ def validate(show, complete=False):
             widget = layer["widget"]
             if widget and widget["source"]:
                 sources.add(widget["source"])
+                remote = widget["configuration"].get("immich")
+                if remote and remote["mode"] == "individual":
+                    count += len(remote["values"]["picks"])
             if widget and widget["picks"]:
                 count += len(widget["picks"])
                 path_bytes += pick_bytes(widget["picks"])
@@ -271,7 +282,7 @@ def review(book, session, row, data):
     for scene in scenes:
         for layer in scene["layers"]:
             source = sources.get(layer["widget"]["source"])
-            if source and source.kind not in ("web_url", "weather"):
+            if source and source.kind not in ("web_url", "weather", "immich"):
                 if len(approved_folder(session, source.id, book.policy).path) > 4096:
                     raise ValueError("Choose a Source path of up to 4096 characters.")
                 if not ready(session.get(MediaCatalogState, source.id)):

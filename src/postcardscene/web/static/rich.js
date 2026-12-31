@@ -1,3 +1,6 @@
+import { selectionSummary } from "./immich-selection.js";
+import { remoteSamples } from "./immich-preview.js";
+import { guided, sourceControls } from "./rich-sources.js";
 import { showFolder } from "./rich-picker.js";
 import { snapshots, weatherKeys } from "./weather-preview.js";
 import { preview } from "./rich-preview.js";
@@ -49,6 +52,7 @@ const save = autosave(
   refresh,
   openScene,
   () => geometryTools.busy() || !!trial || !!editor.querySelector(":invalid"),
+  (i, j) => i === index && samples[j]?.warning,
 );
 function button(text, active, action) {
   const b = document.createElement("button");
@@ -75,6 +79,7 @@ function draw() {
   if (!trial) geometryTools.render(...target);
 }
 async function refresh() {
+  const end = performance.now() + 5000;
   if (save.pending() || trial || geometryTools.busy()) return;
   stop();
   weather.load(weatherKeys(layers()));
@@ -84,6 +89,16 @@ async function refresh() {
     if (ticket === current && !save.pending()) {
       samples = reply.layers;
       draw();
+      await remoteSamples(
+        editor,
+        state.revision,
+        layers(),
+        index,
+        samples,
+        () => ticket === current && !save.pending(),
+        draw,
+        end,
+      );
     }
   } catch {
     if (ticket === current)
@@ -194,7 +209,13 @@ function render() {
         $(id)[id === "units" ? "value" : "checked"] = w.configuration[id];
     $("bodyLabel").hidden = !text;
     $("audio").hidden = w.kind !== "video";
-    $("photos").hidden = forecast || web || w.kind === "video";
+    const remote = "immich" in w.configuration;
+    if ($("addImmich")) $("addImmich").hidden = web || forecast;
+    $("remoteMedia").hidden = !remote;
+    $("video").hidden = remote;
+    $("remoteSummary").textContent =
+      selectionSummary(w.configuration.immich);
+    $("photos").hidden = remote || forecast || web || w.kind === "video";
     $("body").value = w.configuration.body || "";
     $("chosen").textContent = w.picks
       ? w.picks.length + " selected"
@@ -450,32 +471,16 @@ for (const id of [
     draw();
   };
 }
-$("source").onchange = async () => {
-  if (blockChange($("source"), widget().source || "")) return;
-  if (
-    widget().picks &&
-    !(await ask(
-      "Change Source and replace the selected photos with the whole new folder?",
-      "Change Source",
-    ))
-  ) {
-    $("source").value = widget().source;
-    return;
-  }
-  widget().source = $("source").value || null;
-  if (widget().kind === "weather") weather.clear();
-  widget().picks = null;
-  change();
-};
-$("whole").onclick = async () => {
-  if (
-    !widget().picks ||
-    (await ask("Replace picks with the whole folder?", "Use whole folder"))
-  ) {
-    widget().picks = null;
-    change();
-  }
-};
+sourceControls(
+  widget,
+  change,
+  save,
+  blockChange,
+  state,
+  weather,
+  () => index,
+  () => pos,
+);
 $("pick").onclick = () => pick(null);
 async function pick(folder) {
   if (!(await save.flush())) return;
@@ -495,26 +500,6 @@ async function pick(folder) {
     save.changed();
   });
 }
-$("newSource").onclick = async (e) => {
-  e.preventDefault();
-  if (!(await save.flush())) return;
-  const path =
-    widget().kind === "weather"
-      ? $("newSource").dataset.weather
-      : widget().kind === "web_view"
-        ? $("newSource").dataset.web
-        : $("newSource").pathname;
-  save.go(
-    path +
-      "?" +
-      new URLSearchParams({
-        draft: location.pathname.split("/").pop(),
-        scene: index,
-        layer: pos,
-        revision: state.revision,
-      }),
-  );
-};
 $("target").onchange = () => {
   $("confirmSave").hidden = true;
   weather.load(weatherKeys(layers()));
@@ -580,9 +565,20 @@ window.addEventListener("unhandledrejection", (e) =>
 for (const b of document.querySelectorAll("button:not([class])"))
   b.className = "btn btn-theme";
 render();
+guided(show, query);
 editor.disabled = false;
 notify("Draft loaded");
 const returned = query.get("weather");
+const fromImmich = query.get("immich");
+if (
+  fromImmich &&
+  widget() &&
+  state.sources.some((s) => s.immich && s.key === fromImmich)
+) {
+  $("source").value = fromImmich;
+  $("source").dispatchEvent(new Event("change"));
+  $("browseImmich").focus();
+}
 if (
   returned &&
   widget()?.kind === "weather" &&

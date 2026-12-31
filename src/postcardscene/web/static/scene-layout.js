@@ -107,6 +107,7 @@ const SceneLayout = (() => {
         cw / width,
         ch / height,
       );
+      layer.cells[i].upscaled = scale > 1;
       position(element, [
         (cw - width * scale) / 2,
         (ch - height * scale) / 2,

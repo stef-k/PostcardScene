@@ -38,13 +38,15 @@ def failure(error):
 @editor.post("")
 @login_required
 def create():
+    guided = request.form.get("guided") == "immich" and not request.form.get("kind")
     key = drafts.create(
         book_for_request(),
         request.form.get("kind"),
         request.form.get("key", type=int),
         instance=request.form.get("instance"),
+        guided=guided,
     )
-    return redirect(url_for(".edit", key=key))
+    return redirect(url_for(".edit", key=key, guided="immich" if guided else None))
 
 
 def options(session):
@@ -67,9 +69,15 @@ def options(session):
         blank=drafts.blank(),
         widgets=widgets,
         sources=[
-            dict(name=s.name, key=rich.binding(s), web=s.kind == "web_url")
+            dict(
+                name=s.name,
+                key=rich.binding(s),
+                web=s.kind == "web_url",
+                immich=s.kind == "immich",
+            )
             for s in d.list_sources(session)
-            if s.enabled and s.kind in d.SOURCE_KINDS
+            if s.enabled
+            and (s.kind in d.SOURCE_KINDS or (secure() and s.kind == "immich"))
         ]
         + (
             [
@@ -253,6 +261,20 @@ def show(identity):
     if identity > 2**63 - 1:
         raise ValueError("Invalid presentation.")
     if request.method == "POST":
+        if "action" in request.form:
+            from .immich import show_command
+
+            try:
+                return show_command(book, identity)
+            except ValueError as error:
+                from .connection_feedback import MESSAGES
+
+                return dict(
+                    error=MESSAGES.get(
+                        str(error),
+                        "Check every placement and review again. Playback was not changed.",
+                    )
+                ), 409
         rich_review.activate(book, identity, request.form.get("proof"))
         flash("Selection saved. Check observed playback on Overview.")
         return redirect(url_for("presentations.index"))
@@ -264,6 +286,11 @@ def show(identity):
         labels = descriptions(session, d.list_sequences(session), current)
         return render_template(
             "rich_show.html",
+            remote=any(
+                "immich" in layer["widget"]["configuration"]
+                for scene, _ in plans
+                for layer in scene["layers"]
+            ),
             proposed=labels[identity],
             selected=labels.get(current, "Unavailable") if current else "None / Idle",
             proof=proof,

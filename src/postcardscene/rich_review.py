@@ -1,6 +1,7 @@
 """Bounded representative catalog choices and fresh reviewed activation."""
 
 from contextlib import closing
+from hashlib import sha256
 from time import monotonic
 
 from sqlalchemy import select
@@ -45,7 +46,12 @@ def choices(session, source, widget):
     return items
 
 
-def plan(book, session, scene):
+def cell_id(cell):
+    """Match the runtime representative without exposing local paths over IPC."""
+    return sha256(repr(cell).encode()).hexdigest()
+
+
+def plan(book, session, scene, *, mixed=False):
     remaining = 24000000
     result = []
     sources = {rich.binding(s): s for s in d.list_sources(session) if s.enabled}
@@ -55,6 +61,9 @@ def plan(book, session, scene):
             result.append(None)
             continue
         source = sources.get(widget["source"])
+        if source and source.kind == "immich":
+            result.append(("Immich · Check availability before Show", None, []))
+            continue
         if not source or not ready(session.get(MediaCatalogState, source.id)):
             result.append(("missing or catalog pending", None, []))
             continue
@@ -64,7 +73,7 @@ def plan(book, session, scene):
         reason = "empty or missing picks" if not items else ""
         groups = [[i] for i in items] if widget["kind"] == "photo_strip" else [items]
         for group in groups:
-            if widget["kind"] != "video":
+            if not mixed and widget["kind"] != "video":
                 budget = reserve(group, remaining)
                 if budget is None:
                     reason = "32 MiB file or 24 MP Scene limit"
@@ -130,7 +139,7 @@ def probe(scene, planned, deadline, *, client=None):
     return results
 
 
-def activation(book, session, key):
+def activation(book, session, key, *, mixed=False):
     book.owner(session)
     show = d.get_sequence(session, key)
     members = d.list_sequence_memberships(session, key)
@@ -151,7 +160,7 @@ def activation(book, session, key):
         rich.resolve_sources(session, [scene])
         if not all(d.get_widget(session, key).enabled for key in ids):
             raise ValueError("Replace disabled Widgets first.")
-        plans.append((scene, plan(book, session, scene)))
+        plans.append((scene, plan(book, session, scene, mixed=mixed)))
     # Consent binds configuration. Only the short activation operation pins
     # representative files, so catalog recovery can happen after review.
     return _sign(book, "rich-show", saved_baseline(session, key, full=True)), plans

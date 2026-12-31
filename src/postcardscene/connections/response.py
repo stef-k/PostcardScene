@@ -59,7 +59,7 @@ def issue(data):
     raise ValueError
 
 
-def body(raw):
+def body(raw, limit=LIMIT):
     headers = raw.headers
     length = headers.get("Content-Length")
     coding = headers.get("Transfer-Encoding")
@@ -70,10 +70,10 @@ def body(raw):
             raise ValueError
     elif not length or not re.fullmatch("[0-9]+", length):
         raise ValueError
-    elif int(length) > LIMIT:
+    elif int(length) > limit:
         raise Oversize
-    data = raw.read(LIMIT + 1, decode_content=False)
-    if len(data) > LIMIT:
+    data = raw.read(limit + 1, decode_content=False)
+    if len(data) > limit:
         raise Oversize
     if length and len(data) != int(length):
         raise ValueError

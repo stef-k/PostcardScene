@@ -214,11 +214,15 @@ def list_widgets(session):
     return session.scalars(select(Widget).order_by(Widget.id)).all()
 
 
-def _validate_source_id(session, source_id):
+def _widget_source(session, source_id, fields):
+    from postcardscene.immich.selection import validate_binding
+
+    source = None
     if source_id is not None:
         if type(source_id) is not int or source_id < 1:
             raise DomainError("Source identity must be a positive integer or None.")
-        get_source(session, source_id)
+        source = get_source(session, source_id)
+    validate_binding(source, fields)
 
 
 def _first_gap(candidate, ordered_ids):
@@ -273,7 +277,7 @@ def create_source(session, *, name, kind, configuration, enabled=True):
 def update_source(session, source_id, *, name, kind, configuration, enabled):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = get_source(session, source_id)
-    if source.kind in ("project_issues", "weather"):
+    if source.kind in ("project_issues", "weather", "immich"):
         raise DomainError("Edit connections in Sources.")
     if _changes(source, fields):
         guard_dependency(session, Source, source_id)
@@ -303,7 +307,7 @@ def update_source(session, source_id, *, name, kind, configuration, enabled):
 
 def create_widget(session, *, name, kind, configuration, enabled=True, source_id=None):
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
-    _validate_source_id(session, source_id)
+    _widget_source(session, source_id, fields)
     identity = _next_composition_id(
         session, Widget.id, ScenePlacement.widget_id, WidgetPhoto.widget_id
     )
@@ -315,7 +319,7 @@ def create_widget(session, *, name, kind, configuration, enabled=True, source_id
 
 def update_widget(session, widget_id, *, name, kind, configuration, enabled, source_id):
     fields = _validated_fields(name, kind, configuration, enabled, WIDGET_KINDS)
-    _validate_source_id(session, source_id)
+    _widget_source(session, source_id, fields)
     widget = get_widget(session, widget_id)
     if _changes(widget, dict(fields, source_id=source_id)):
         guard_dependency(session, Widget, widget_id)
@@ -545,7 +549,7 @@ class Sequence(Base):
 def _assign_instance(mapper, connection, target):
     if (
         isinstance(target, Source)
-        and target.kind in ("project_issues", "weather")
+        and target.kind in ("project_issues", "weather", "immich")
         and target.instance
     ):
         return

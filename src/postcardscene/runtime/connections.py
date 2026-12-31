@@ -25,6 +25,10 @@ from postcardscene.connections.records import (
 )
 from postcardscene.connections.rounds import Budget, WeatherEntry
 from postcardscene.domain import Source
+from postcardscene.immich import activation
+from postcardscene.immich.admission import observe, publish_observations
+from postcardscene.immich.index import Pages
+from postcardscene.immich.schedule import Schedule, finish_turn, graph
 from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
@@ -32,15 +36,21 @@ DB_ERRORS = (DatabaseError, SQLAlchemyError)
 
 
 class Connections(PrivateListener):
-    def __init__(self, database, stop, schedule=None, owner=None):
+    def __init__(self, database, stop, schedule=None, owner=None, *, policy=None):
         path = owner.path.with_name("connections.sock") if owner else ipc.PATH
         super().__init__(stop, path, name="connection-control", directory_owner=owner)
         self.database = database
+        self.policy = policy
         self.schedule = schedule
         self.lock = threading.Lock()
         self.budget = Budget()
+        self.pages = Pages()
+        self.embargoes = {}
+        self.review = None
+        self.widgets = {}
         self.entries = {}
         self.jobs = {}
+        self.browse = None
         self.test = None
         self.poller = threading.Thread(target=self.run, name="connections", daemon=True)
 
@@ -97,9 +107,38 @@ class Connections(PrivateListener):
             return current(db, fields["instance"], fields["revision"])[2]
 
     def command(self, op, fields, token):
+        if op in ("poll", "chunk") and self.schedule and self.epoch() is None:
+            self.cancel_test()
+            raise Fault("sleep")
+        if op == "chunk":
+            from postcardscene.immich.samples import chunk
+
+            return chunk(self, fields)
+        if op == "show":
+            return activation.command(self, fields)
         if op in ("poll", "cancel"):
             return self.poll(op, fields)
         saved = self.saved(fields) if fields["instance"] else None
+        if op == "preview":
+            from postcardscene.immich.preview import begin
+
+            return begin(self, saved, fields)
+        if op == "browse":
+            from postcardscene.immich.discovery import begin
+
+            epoch = self.epoch()
+            if epoch is None:
+                raise Fault("sleep")
+            return begin(self, saved, fields, epoch)
+        if op == "immich":
+            from postcardscene.immich.enrollment import begin
+
+            epoch = self.epoch()
+            if epoch is None:
+                raise Fault("sleep")
+            return begin(self, saved, fields, token, epoch)
+        if op == "test" and saved and saved.config.get("kind") == "immich":
+            raise Fault("configuration")
         if saved:
             saved.authorize(self.grants)
         if op == "status":
@@ -140,6 +179,8 @@ class Connections(PrivateListener):
         with self.database.transaction(nowait=True) as db:
             if current(db, saved.instance, saved.revision)[2] != saved:
                 raise Fault("conflict")
+            if isinstance(entry, Schedule):
+                return entry.status(time.monotonic())
             return entry.snapshot(time.monotonic(), time.time()) | dict(
                 asleep=self.epoch() is None, running=saved.instance in self.jobs
             )
@@ -163,6 +204,8 @@ class Connections(PrivateListener):
         if self.test or "" in self.jobs:
             raise Fault("busy")
         config = dict(fields["config"])
+        if config.get("kind") == "immich":
+            raise Fault("configuration")
         member = config.pop("operation", None)
         if member:
             return self.weather_test(saved, fields, config, member, token, epoch)
@@ -255,6 +298,22 @@ class Connections(PrivateListener):
             self.cancel_test()
             raise Fault("expired")
         if self.test["result"]:
+            if "sample" in self.test:
+                from postcardscene.immich.samples import first
+
+                if "offset" in self.test:
+                    raise Fault("expired")
+                return first(self)
+            if "discovery" in self.test:
+                from postcardscene.immich.discovery import complete
+
+                test, self.test = self.test, None
+                return complete(self, test)
+            if "enroll" in self.test:
+                from postcardscene.immich.enrollment import consume
+
+                test, self.test = self.test, None
+                return consume(self, test)
             reason = self.test["result"]
             self.test = None
             return reason if isinstance(reason, dict) else dict(reason=reason)
@@ -272,9 +331,21 @@ class Connections(PrivateListener):
                         or self.test["epoch"] != self.epoch()
                     ):
                         self.cancel_test()
+                    if self.browse and (
+                        self.browse.expires <= now or self.browse.epoch != self.epoch()
+                    ):
+                        self.browse = None
                     if now >= next_scan:
                         next_scan = now + 1
                         self.scan(now)
+                    if self.epoch() is None:
+                        for job in self.jobs.values():
+                            job.cancel.set()
+                        for key, entry in list(self.entries.items()):
+                            if isinstance(entry, Schedule):
+                                entry.discard()
+                                del self.entries[key]
+                    activation.maintain(self)
                     self.collect()
                     if self.epoch() is not None:
                         self.dispatch(now)
@@ -298,21 +369,49 @@ class Connections(PrivateListener):
                 for s, b in db.execute(
                     select(Source, Binding)
                     .join(Binding)
-                    .where(Source.kind.in_(("project_issues", "weather")))
+                    .where(Source.kind.in_(("project_issues", "weather", "immich")))
                     .limit(32)
                 ):
                     try:
                         rows[s.instance] = snapshot(s, b)
                     except Fault:
                         continue
+                try:
+                    widgets = (
+                        graph(db)
+                        if any(s.config.get("kind") == "immich" for s in rows.values())
+                        else {}
+                    )
+                except ValueError:
+                    widgets = {}
         except DB_ERRORS:
             return
+        self.embargoes = {
+            k: v for k, v in self.embargoes.items() if k in rows and v > now
+        }
+        self.widgets = widgets
         for job in self.jobs.values():
             if job.saved and rows.get(job.saved.instance) != job.saved:
                 job.cancel.set()
         entries = {}
         for key, saved in rows.items():
             if not saved.enabled or saved.review:
+                continue
+            if saved.config.get("kind") == "immich":
+                items = tuple(
+                    dict.fromkeys(i for i in widgets.values() if i.instance == key)
+                )
+                if items and self.epoch() is not None:
+                    old = self.entries.get(key)
+                    if (
+                        isinstance(old, Schedule)
+                        and old.saved == saved
+                        and old.items == items
+                    ):
+                        entries[key] = old
+                        old.membership.expire(now)
+                    else:
+                        entries[key] = Schedule(saved, items, self.pages, now)
                 continue
             entry = self.entries.get(key)
             if not entry or entry.saved != saved:
@@ -331,6 +430,11 @@ class Connections(PrivateListener):
             ):
                 entry.discard()
             entries[key] = entry
+        for key, prior in self.entries.items():
+            if isinstance(prior, Schedule) and entries.get(key) is not prior:
+                prior.discard()
+                if key in self.jobs:
+                    self.jobs[key].cancel.set()
         self.entries = entries
         if self.test and self.test["saved"]:
             target = self.test["saved"]
@@ -338,16 +442,31 @@ class Connections(PrivateListener):
                 self.cancel_test()
 
     def dispatch(self, now):
+        entries = dict(self.entries)
+        if self.review and self.review.alive() and self.review.state == "checking":
+            entries.update(
+                {
+                    "@" + k: v
+                    for k, v in self.review.entries.items()
+                    if not v.failures_present()
+                }
+            )
         for key, entry in sorted(
-            self.entries.items(), key=lambda item: (item[1].due, item[0])
+            entries.items(), key=lambda item: (item[1].due, item[0])
         ):
             if len(self.jobs.keys() - {""}) >= 2 or entry.due > now:
                 return
-            if key in self.jobs:
+            instance = key.removeprefix("@")
+            if (
+                instance in self.jobs
+                or "@" + instance in self.jobs
+                or self.embargoes.get(instance, 0) > now
+            ):
                 continue
-            self.dispatch_one(key, entry, now)
+            peer = entries.get(instance if key.startswith("@") else "@" + instance)
+            self.dispatch_one(key, entry, now, peer)
 
-    def dispatch_one(self, key, entry, now):
+    def dispatch_one(self, key, entry, now, peer):
         saved = entry.saved
         epoch = self.epoch()
         if epoch is None:
@@ -358,7 +477,12 @@ class Connections(PrivateListener):
             saved.authorize(self.grants)
             if self.saved(vars(saved)) != saved:
                 return
-            if isinstance(entry, WeatherEntry):
+            if isinstance(entry, Schedule):
+                token = saved.secret()
+                config = entry.turn(now)
+                if config is None:
+                    return
+            elif isinstance(entry, WeatherEntry):
                 member = entry.next_leg(now, epoch)
                 if not member:
                     return
@@ -368,7 +492,7 @@ class Connections(PrivateListener):
             else:
                 token = saved.secret()
         except Fault as error:
-            entry.complete(dict(reason=str(error)), now, time.time())
+            self.finish(key, entry, dict(reason=str(error)), now, time.time())
             return
         except DB_ERRORS:
             return
@@ -377,10 +501,25 @@ class Connections(PrivateListener):
         entry.started = now
         entry.attempted = time.time()
         self.launch(key, saved, config, approved, token, epoch)
+        if isinstance(entry, Schedule):
+            self.jobs[key].schedule = entry
+        if isinstance(peer, Schedule) and peer.saved == saved and peer.due <= now:
+            if reservation := peer.join(config, now):
+                self.jobs[key].joined = (peer, reservation)
 
     def collect(self):
         for key, job in list(self.jobs.items()):
-            if job.thread.is_alive():
+            running = job.thread.is_alive()
+            if (
+                not key
+                and self.test
+                and getattr(job, "losses", None)
+                and not job.cancel.is_set()
+                and self.epoch() == job.epoch
+            ):
+                while job.losses:
+                    observe(self, job.saved, *job.losses.popleft(), started=job.started)
+            if running:
                 continue
             if job.receipt is None:
                 job.receipt = time.monotonic(), time.time()
@@ -416,18 +555,61 @@ class Connections(PrivateListener):
                 job.cancel.set()
             if not key and not job.valid():
                 self.cancel_test()
+            self.pages.free += getattr(job, "reserved", 0)
             del self.jobs[key]
+
+    def schedules(self, instance, saved):
+        entries = [(instance, self.entries.get(instance))]
+        if self.review:
+            entries.append(("@" + instance, self.review.entries.get(instance)))
+        for key, entry in entries:
+            if isinstance(entry, Schedule) and entry.saved == saved:
+                yield key, entry
+
+    def finish(self, key, entry, result, now, utc):
+        if not isinstance(entry, Schedule):
+            entry.complete(result, now, utc)
+            return
+        finish_turn(self, key, entry, result, now, utc)
 
     def publish(self, key, job):
         result = job.result
         if key:
             entry = self.entries.get(key)
-            if entry and entry.saved == job.saved:
-                entry.complete(result, *job.receipt)
+            # collect already holds schedule admission and checked the job epoch.
+            if key.startswith("@") and self.review and self.review.accepts(job.epoch):
+                entry = self.review.entries.get(key[1:])
+            if (
+                entry
+                and entry.saved == job.saved
+                and getattr(job, "schedule", entry) is entry
+            ):
+                if joined := getattr(job, "joined", None):
+                    peer, reservation = joined
+                    if any(
+                        other is peer
+                        for _, other in self.schedules(job.saved.instance, job.saved)
+                    ) and peer.consume(reservation, entry.started):
+                        self.finish(
+                            ("@" if not key.startswith("@") else "")
+                            + job.saved.instance,
+                            peer,
+                            result,
+                            *job.receipt,
+                        )
+                self.finish(key, entry, result, *job.receipt)
         elif self.test:
             now = time.monotonic()
             reason = result["reason"]
-            if "weather" in result or "choices" in result:
+            if "sample" in self.test or "discovery" in self.test:
+                publish_observations(self, job)
+            if (
+                "sample" in self.test
+                or "discovery" in self.test
+                or "enroll" in self.test
+                or "weather" in result
+                or "choices" in result
+            ):
                 self.test["result"] = result
                 self.test["expires"] = now + 30
                 return

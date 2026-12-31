@@ -181,3 +181,71 @@ def test_completion_waiting_for_local_controls_rechecks_stop(catalog):
     assert not controls.is_alive() and not collector.is_alive()
     assert stop.is_set() and not owner.jobs
     assert draft["result"] is None and owner.test is None
+
+
+@pytest.mark.parametrize("first", ["completion", "sleep", "cancel"])
+def test_show_completion_with_schedule_and_sleep(catalog, monkeypatch, first):
+    from test_immich import ALBUM, prepare_immich
+
+    from postcardscene.connections.attempt import Attempt
+    from postcardscene.immich.activation import Review, maintain
+    from postcardscene.immich.schedule import Schedule
+    from postcardscene.immich.selection import Selection
+    from postcardscene.runtime.schedule import ScheduleWorker
+
+    db, stop = catalog[0], threading.Event()
+    schedule = ScheduleWorker(db, None, stop)
+    schedule._publish(state="ready", desired_active=True, applied_active=True)
+    owner = Connections(db, stop, schedule)
+    owner.grants = {}
+    saved = prepare_immich(monkeypatch)
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+
+    def unauthorized(attempt, packet):
+        attempt.result = dict(reason="auth")
+
+    monkeypatch.setattr(Attempt, "run", unauthorized)
+    fields = dict(owner="editor", login="session", show="1", digest="draft")
+    review = owner.review = Review(owner, fields)
+    item = Selection(saved.instance, "IMAGE", "album", album=ALBUM)
+    now = time.monotonic()
+    entry = review.entries[item.instance] = Schedule(saved, [item], owner.pages, now)
+    active = owner.entries[item.instance] = Schedule(
+        saved, [item], owner.pages, now + 60
+    )
+    owner.dispatch(now)
+    job = owner.jobs["@" + item.instance]
+    job.thread.join(1)
+    assert job.result == dict(reason="auth")
+
+    # The worker has finished, but its result still needs final admission.
+    if first == "sleep":
+        schedule._publish(desired_active=False)
+        schedule._publish(desired_active=True)
+    elif first == "cancel":
+        owner.command("show", dict(fields, action="cancel", handle=review.handle), b"")
+        maintain(owner)
+        assert job.cancel.is_set() and owner.review is None
+        owner.review = Review(owner, fields)
+        owner.review.entries[item.instance] = Schedule(saved, [item], owner.pages, now)
+
+    collector = threading.Thread(target=owner.collect, daemon=True)
+    collector.start()
+    collector.join(1)
+    assert not collector.is_alive()
+    assert not owner.jobs
+    if first != "completion":
+        assert active.timers[item].reason == entry.timers[item].reason == "pending"
+        assert owner.review.state == "checking"
+        return
+    assert entry.timers[item].reason == "auth"
+    assert active.timers[item].reason == "auth"
+    assert review.state == "unavailable"
+    schedule._publish(desired_active=False)
+    fields.update(action="confirm", handle=review.handle)
+    with pytest.raises(records.Fault, match="sleep"):
+        owner.command("show", fields, b"")
+    schedule._publish(desired_active=True)
+    with pytest.raises(records.Fault, match="expired"):
+        owner.command("show", fields, b"")

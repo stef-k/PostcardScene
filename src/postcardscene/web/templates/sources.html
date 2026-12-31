@@ -5,12 +5,12 @@
 {% call heading("Sources") %}
 <a class="btn btn-primary" href="{{ url_for('sources.edit') }}">Add Source</a>
 <a class="btn btn-primary" href="{{ url_for('sources.new_web') }}">Add web Source</a>
-{% if allowed %}<a class="btn btn-primary" href="{{ url_for('connections.edit',instance='new') }}">Add connection</a><a class="btn btn-theme" href="{{ url_for('connections.edit',instance='weather') }}">Add Weather Source</a>{% endif %}
+{% if allowed %}<a class="btn btn-primary" href="{{ url_for('connections.edit',instance='new') }}">Add connection</a><a class="btn btn-theme" href="{{ url_for('connections.edit',instance='weather') }}">Add Weather Source</a><a class="btn btn-theme" href="{{ url_for('connections.edit',instance='immich') }}">Add Immich Source</a>{% endif %}
 {% endcall %}
 <h2 id="connections" tabindex="-1" class="h4">Connections</h2>
 {% if not allowed %}<p>Manage connections through the configured HTTPS proxy or a loopback-only control address.</p>{% endif %}
 {% for instance,name,enabled,kind in connections %}
-<p><a id="connection-{{ instance }}" class="text-break" href="{{ url_for('connections.edit',instance=instance) }}">{{ name }}</a> · {{ "Weather" if kind=="weather" else "Project issues (JSON)" }} · {{ "Enabled" if enabled else "Disabled" }}</p>
+<p><a id="connection-{{ instance }}" class="text-break" href="{{ url_for('connections.edit',instance=instance) }}">{{ name }}</a> · {{ "Weather" if kind=="weather" else "Immich" if kind=="immich" else "Project issues (JSON)" }} · {{ "Enabled" if enabled else "Disabled" }}</p>
 {% else %}{% if allowed %}<p>Connect a GitLab project to read its latest open issue number.</p>{% endif %}{% endfor %}
 <h2 class="h4">Folders and web pages</h2>
 {% for category, message in get_flashed_messages(with_categories=true) %}<p class="alert alert-{{ category }}" role="status"{% if loop.first %} tabindex="-1" autofocus{% endif %}>{{ message }}</p>{% endfor %}

@@ -13,11 +13,34 @@ from .response import unique
 PATH = Path("/run/postcardscene/connections.sock")
 LIMIT = 16384
 FIELDS = {
+    "preview": {
+        "draft",
+        "version",
+        "scene",
+        "position",
+        "cell",
+        "owner",
+        "instance",
+        "revision",
+        "login",
+    },
+    "chunk": {"owner", "handle", "offset"},
+    "show": {"action", "owner", "handle", "digest", "show", "login"},
+    "browse": {
+        "instance",
+        "revision",
+        "owner",
+        "view",
+        "album",
+        "direction",
+        "session",
+    },
     "poll": {"handle", "owner"},
     "cancel": {"handle", "owner"},
     "status": {"instance", "revision"},
     "retry": {"instance", "revision"},
     "test": {"instance", "revision", "config", "owner"},
+    "immich": {"instance", "revision", "config", "owner"},
 }
 
 
@@ -43,7 +66,7 @@ def unpack(packet):
     ):
         raise ValueError
     op = message.pop("op")
-    if set(message) != FIELDS[op] or (token and op != "test"):
+    if set(message) != FIELDS[op] or (token and op not in ("test", "immich")):
         raise ValueError
     if any(type(value) is not str for key, value in message.items() if key != "config"):
         raise ValueError

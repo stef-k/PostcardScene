@@ -356,7 +356,7 @@ def test_rounded_video_removal_never_rejoins(catalog, browser):
 
 
 def test_strip_redistributes_only_decoded_oriented_cells(
-    catalog, browser, book, listener
+    catalog, browser, book, listener, monkeypatch
 ):
     from PIL import Image
     from test_catalog import scan
@@ -419,6 +419,16 @@ def test_strip_redistributes_only_decoded_oriented_cells(
         rich_review.activate(book, key, proof)
     (root / "c.jpg.missing").rename(root / "c.jpg")
     rich_review.activate(book, key, proof)
+    from postcardscene.rich_delivery import RichDelivery
+
+    launch = RichDelivery.launch
+
+    def leased_strip(delivery, policy, layers, *args):
+        if layers[0]["kind"] == "photo_strip":
+            layers = [dict(layers[0], remote=True), *layers[1:]]
+        return launch(delivery, policy, layers, *args)
+
+    monkeypatch.setattr(RichDelivery, "launch", leased_strip)
     state = machine_at(db, policy, surfaces, [0.0])
     assert action(state, "next") == Outcome.OK
     assert state.content.layers == (("photo_strip", "partial"),)
@@ -430,6 +440,14 @@ def test_strip_redistributes_only_decoded_oriented_cells(
         )
         == [[40, 60]] * 2
     )
+    # Revocation must remove decoded pixels even on an incremental layout.
+    assert evaluate(
+        controller, "window.postcardWeather({leases:{0:0}},performance.now())"
+    )
+    assert evaluate(controller, "document.images.length") == 0
+    assert evaluate(controller, "window.postcardScene('status').states") == [
+        "unavailable"
+    ]
     (root / "missing").rename(root / "a.jpg")
     assert action(state, "next") == Outcome.OK
     assert state.content.layers == (("text_panel", "ready"),)

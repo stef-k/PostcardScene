@@ -56,7 +56,27 @@ const readers = layers.map(
       if (settled) layout(true);
     }),
 );
+function revoke(layer) {
+  // Incremental weather layouts otherwise retain the last painted media node.
+  layer.node.replaceChildren();
+  layer.previousState = "unavailable";
+  layer.enabled = false;
+  layer.cells = [];
+  if (layer === movie) detach();
+  if (settled) layout(true);
+}
 window.postcardWeather = (packets, base) => {
+  if (packets.leases) {
+    for (const [i, seconds] of Object.entries(packets.leases)) {
+      const layer = layers[i];
+      if (!layer.remote || !layer.enabled) continue;
+      clearTimeout(layer.timer);
+      const left = base + seconds * 1000 - performance.now();
+      if (left <= 0) revoke(layer);
+      else layer.timer = setTimeout(() => revoke(layer), left);
+    }
+    return true;
+  }
   for (const [index, packet] of Object.entries(packets))
     readers[index](packet, base);
   return true;
@@ -133,6 +153,14 @@ if (movie && movie.enabled) {
 }
 if (!jobs) settle();
 setTimeout(settle, plan.ms);
+function quality(layer) {
+  if (!layer.cells[0]?.rendition) return null;
+  const kinds = new Set(layer.cells.map((cell) => cell.rendition));
+  const source = kinds.has("preview")
+    ? "preview"
+    : kinds.size === 1 ? layer.cells[0].rendition : "mixed";
+  return source + (layer.cells.some((cell) => cell.upscaled) ? "_upscaled" : "");
+}
 window.postcardScene = (action) => {
   if (action === "settle") settle();
   if (action === "detach" && !retired) {
@@ -147,6 +175,7 @@ window.postcardScene = (action) => {
     retired,
     states,
     visible,
+    quality: layers.map(quality),
     ids: layers.map((l) => l.cells.map((c) => c.path || "video")),
   };
 };

@@ -164,6 +164,8 @@ class PlaybackWorker:
 
     def bind_connections(self, owner):
         self._machine.presenter.bind_connections(owner)
+        if isinstance(self._machine.planner, DisplayPlanner):
+            self._machine.planner.connections = owner
 
     def start(self, *, initially_suppressed=False):
         if initially_suppressed and self.thread.ident is None:

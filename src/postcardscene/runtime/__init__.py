@@ -153,6 +153,7 @@ class RuntimeHost:
                 self.stop_event,
                 self.schedule_worker,
                 self.panel_control or self.photos,
+                policy=policy,
             )
             if database is not None
             else None

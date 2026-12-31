@@ -512,7 +512,14 @@ lowercase hex without leading zeros and one to four ASCII letters in paint
 order. A–Y encode the ordered product of image, portrait pair, strip, text,
 video with ready, partial, unavailable, truncated, covered. Weather uses
 `Z` (ready), `a` (partial), `b` (unavailable), `c` (truncated) and `d` (covered).
-Reject other letters and versions. Fields use single spaces. Other codes are `idle`, `sleep`,
+Only when reporting Immich photo quality, prefix the layer field with
+`+` and permit the additional codes `e–z` followed by `0–9`. In order,
+four groups of eight represent image, portrait pair, strip and partial
+strip. Each group reports full size, original, preview or mixed full
+size and original, each at normal scale then upscaled. Any preview or
+upscaling flags the placement. Reject unmarked extensions, a marker
+without quality data, other codes and other versions.
+Fields use single spaces. Other codes are `idle`, `sleep`,
 `setup`, `loading`, `waiting`, `saver`, `paused_saver` and `unavailable`.
 Allow at most 128 bytes and 100 ms per socket operation, without retries.
 Reject invalid data. No names, media, paths, input authority or commands cross

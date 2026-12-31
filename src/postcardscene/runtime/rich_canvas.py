@@ -1,5 +1,6 @@
 """Prepare and publish one ordered graph on the trusted Chromium surface."""
 
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from time import monotonic, sleep
 
@@ -17,9 +18,9 @@ from postcardscene.image_selection import (
     get_selected_image,
 )
 from postcardscene.persistence import DatabaseError
+from postcardscene.playback_client import PHOTO_QUALITY
 from postcardscene.playback_configuration import Eligibility, read_active_sequence
 from postcardscene.rich_delivery import RichDelivery
-from postcardscene.rich_review import reserve
 from postcardscene.runtime.canvas_video import (
     _CANVAS,
     CanvasVideo,
@@ -54,8 +55,8 @@ class Target:
     fade: bool
     video: tuple | None = None
     volume: int | None = None
-    remaining: int = 24000000
     bindings: dict = field(default_factory=dict)
+    remote: dict = field(default_factory=dict)
 
     def stills(self, session, choice, layer):
         selected = [
@@ -72,10 +73,9 @@ class Target:
                 return
             groups = [frame.images]
         for group in groups:
-            budget = reserve(group, self.remaining)
-            if budget is None:
+            # Pixel admission waits for verified remote headers in paint order.
+            if any(image.size_bytes > 32 << 20 for image in group):
                 continue
-            self.remaining = budget
             source = capture_image_source(
                 session, ImageFrame(tuple(group), layer["fit"])
             )
@@ -103,7 +103,11 @@ class Target:
         if not choice or not widget.enabled or choice.kind != widget.kind:
             return
         try:
-            if widget.kind == "weather":
+            if "immich" in widget.configuration:
+                self.remote[len(self.layers) - 1] = choice
+                if widget.kind == "video" and widget.configuration.get("audio_enabled"):
+                    self.volume = widget.configuration.get("volume", 50)
+            elif widget.kind == "weather":
                 key = spec["widget"]["source"]
                 layer["configuration"] = widget.configuration
                 self.bindings[len(self.layers) - 1] = (
@@ -150,6 +154,15 @@ def read_target(database, step, observe):
         raise PresentationError(Outcome.UNAVAILABLE) from None
 
 
+VISIBLE = (
+    "ready",
+    "partial",
+    "truncated",
+    *PHOTO_QUALITY,
+    *("partial_" + q for q in PHOTO_QUALITY),
+)
+
+
 def observations(layers, status):
     """Report Canvas visibility without reselecting media or resetting exposure."""
     for i, (kind, enabled) in enumerate(layers):
@@ -160,6 +173,10 @@ def observations(layers, status):
             state = "unavailable"
         elif kind == "photo_strip" and state == "ready" and len(status["ids"][i]) < 3:
             state = "partial"
+        if state in ("ready", "partial") and status.get("quality"):
+            quality = status["quality"][i]
+            if quality in PHOTO_QUALITY:
+                state = ("partial_" if state == "partial" else "") + quality
         yield kind, state
 
 
@@ -188,19 +205,38 @@ def survivors(config, target, step, status, paused, observed):
             keys.update(("photo", identity) for identity in media)
             choice = replace(choice, media=media)
         accepted.append(choice)
-    if not accepted or not any(
-        state in ("ready", "partial", "truncated") for _, state in observed
-    ):
+    if not accepted or not any(state in VISIBLE for _, state in observed):
         raise PresentationError(Outcome.UNAVAILABLE)
     return step.surviving(accepted), frozenset(keys) or None
 
 
 class RichCanvas(CanvasVideo):
     connections = None
+    remote = None
+
+    def _close(self):
+        try:
+            if self.remote:
+                self.remote.retire()
+        finally:
+            try:
+                super()._close()
+            finally:
+                # A range handler may have checked its lease just before
+                # retirement. Reap the only writer before the final read.
+                if self.remote:
+                    self.remote.check_movie()
 
     def show_scene(self, step, read, policy, paused, cancelled, attempt):
         deadline = Deadline(10, cancelled)
+        from postcardscene.immich.admission import Admission
+
         config, target = read()
+        expected = (config, deepcopy(target))
+        admission = Admission(self.connections, deadline)
+        if self.remote:
+            self._close()
+        self.remote = admission
         self._end = None
         self._paused = paused
         self._audio_armed = self._audio_verified = False
@@ -209,6 +245,8 @@ class RichCanvas(CanvasVideo):
                 _CANVAS, retire_delivery=self._close
             ) as browser:
                 self._delivery = RichDelivery()
+                self._delivery.prepare_local(policy, target.assets, deadline)
+                admission.apply(target, self._delivery)
                 fade = (
                     target.fade
                     and not paused
@@ -221,18 +259,8 @@ class RichCanvas(CanvasVideo):
                 browser.navigate_frame(
                     self.url, cancelled=cancelled, timeout_seconds=_remaining(deadline)
                 )
-                status = self._settle(browser, deadline)
-                self._delivery.finish_stills()
-                self.weather = VisibleWeather(self.connections, target.bindings)
-                if target.bindings:
-                    self.weather.update(browser, self.url, cancelled)
-                    status = browser.scene_state(
-                        self.url, "status", cancelled=cancelled
-                    )
-                self._layers = tuple(
-                    (layer["kind"], layer["enabled"]) for layer in target.layers
-                )
-                self.layers = tuple(observations(self._layers, status))
+                admission.finish_probe()
+                status = self._prepare_layers(browser, target, deadline)
                 actual, key = survivors(
                     config, target, step, status, paused, self.layers
                 )
@@ -248,7 +276,7 @@ class RichCanvas(CanvasVideo):
                     attempt,
                     key,
                     read,
-                    (config, target),
+                    expected,
                     actual,
                     status,
                 )
@@ -273,6 +301,28 @@ class RichCanvas(CanvasVideo):
             raise
         except (ChromiumError, CapabilityError) as error:
             raise _mapped(error) from None
+
+        finally:
+            admission.close()
+
+    def _prepare_layers(self, browser, target, deadline):
+        status = self._settle(browser, deadline)
+        self._delivery.finish_stills()
+        self.remote.close()
+        self.weather = VisibleWeather(self.connections, target.bindings)
+        if target.bindings:
+            self.weather.update(browser, self.url, deadline.cancelled)
+        if self.remote.pins:
+            self.remote.recheck(deadline, status["detached"])
+            self.remote.update(browser, self.url, deadline.cancelled)
+        if target.bindings or self.remote.pins:
+            # Lease withdrawal can uncover local layers or detach the movie.
+            status = self._settle(browser, deadline)
+        self._layers = tuple(
+            (layer["kind"], layer["enabled"]) for layer in target.layers
+        )
+        self.layers = tuple(observations(self._layers, status))
+        return status
 
     def _settle(self, browser, deadline):
         while True:
@@ -309,6 +359,7 @@ class RichCanvas(CanvasVideo):
                 read() != expected
                 or browser.scene_state(self.url, "status", cancelled=deadline.cancelled)
                 != status
+                or not self.remote.can_reveal()
             ):
                 raise PresentationError(Outcome.UNAVAILABLE)
             deadline.check()
@@ -344,13 +395,12 @@ class RichCanvas(CanvasVideo):
         try:
             with self._surfaces.operation(_CANVAS) as browser:
                 self.weather.update(browser, self.url, cancelled)
+                self.remote.update(browser, self.url, cancelled)
                 action = "pause" if command == VideoCommand.PAUSE else "status"
                 state = browser.scene_state(self.url, action, cancelled=cancelled)
                 self.layers = tuple(observations(self._layers, state))
                 if self._delivery is None:
-                    if not any(
-                        s in ("ready", "partial", "truncated") for _, s in self.layers
-                    ):
+                    if not any(s in VISIBLE for _, s in self.layers):
                         raise VideoError(VideoFailure.DECODE)
                     return ContentSnapshot(layers=self.layers)
                 if state["retired"]:
@@ -393,7 +443,7 @@ class RichCanvas(CanvasVideo):
             sleep(deadline.check())
         self.layers = tuple(observations(self._layers, status))
         if not any(
-            kind != "video" and state in ("ready", "partial", "truncated", "covered")
+            kind != "video" and state in (*VISIBLE, "covered")
             for kind, state in self.layers
         ):
             raise VideoError(VideoFailure.DECODE)

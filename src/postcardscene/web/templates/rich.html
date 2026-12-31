@@ -11,6 +11,8 @@
 <label>Order<select id="mode"><option value="ordered">Ordered</option><option value="shuffle">Shuffle</option></select></label>
 <button id="closeDraft">Close draft</button><button id="deleteDraft">Delete draft</button>
 </div>
+<div id="simple" hidden><p>Choose an Immich Source and photos, then review and save. For video, strips or mixed layouts, keep these choices and open Advanced.</p>
+<button id="advanced">Open Advanced</button></div>
 <h2 class="h4 mt-4">Scenes</h2>
 <div id="scenes" class="tools"></div>
 <div class="tools"><button id="addScene">Add Scene</button><button id="earlier">Earlier</button><button id="later">Later</button><button id="removeScene">Remove Scene</button></div>
@@ -50,6 +52,8 @@
 <label>Widget name<input id="widgetName" maxlength="128"></label>
 <div id="folder"><label>Source<select id="source"></select></label>
 <a id="newSource" data-weather="{{ url_for('connections.edit',instance='weather') }}" href="{{ url_for('sources.edit') }}" data-web="{{ url_for('sources.new_web') }}">Add Source</a>
+{% if state.weather %}<a id="addImmich" href="{{ url_for('connections.edit',instance='immich') }}">Add Immich Source</a>{% endif %}
+<div id="remoteMedia" hidden><button id="browseImmich">Choose Immich media</button><p id="remoteSummary"></p></div>
 <div id="photos"><button id="pick">Choose photos</button><button id="whole">Use whole folder</button><p id="chosen"></p><div id="picks"></div></div></div>
 <div id="weatherOptions" hidden><label>Units<select id="units"><option value="C">°C</option><option value="F">°F</option></select></label>
 {% for name in ['place','icon','today','humidity'] %}<label><input id="{{ name }}" type="checkbox"> {{ name|title }}</label>{% endfor %}
@@ -81,4 +85,7 @@
 <script src="{{ url_for('static',filename='weather-card.js') }}"></script>
 <script src="{{ url_for('static',filename='scene-layout.js') }}"></script>
 <script type="module" src="{{ url_for('static',filename='rich.js') }}"></script>
+<dialog id="immichPicker" class="bg-body text-body border rounded p-3 text-break" aria-label="Immich media">
+<button id="immichCancel">Cancel</button> <button id="immichAlbums">Albums</button> <button id="immichLibrary">Library and folders</button>
+<p id="immichMessage" role="status"></p><div id="immichPicks"></div><div id="immichItems"></div></dialog>
 {% endblock %}

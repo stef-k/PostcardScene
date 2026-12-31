@@ -3,6 +3,14 @@
 from datetime import datetime
 
 MESSAGES = {
+    "short_sample": "No further eligible sample for this layout.",
+    "no_matches": "No matching media.",
+    "missing": "Media missing or access withdrawn. Check the selection.",
+    "changed": "Media changed. Refresh and retry.",
+    "unavailable": "Check the selected media and retry.",
+    "version": "Immich 4.0.1 is required. No key was sent.",
+    "account": "Use the same server and account or create a new Source.",
+    "permissions": "Grant the listed read permissions and try again.",
     "place": "Check the saved place and settings.",
     "query": "Enter a place or postal code of 2 to 80 characters.",
     "permission": "Acknowledge Search before finding places.",
@@ -23,7 +31,7 @@ MESSAGES = {
     "capacity": "All 32 connection slots are used. Remove an unused connection first.",
     "busy": "Another test is in progress. Try again shortly.",
     "pending": "Unverified. Waiting for the runtime.",
-    "sleep": "Refresh paused. Try again when the frame is awake.",
+    "sleep": "Asleep · retry after wake.",
     "offline": "Runtime unavailable. Check frame status and try again.",
     "disabled": "Disabled. Enable refresh to see saved results.",
     "queued": "Retry requested for saved settings.",
@@ -51,12 +59,48 @@ MESSAGES = {
 }
 
 
+def selection_status(selection, stamp):
+    count = selection["matches"]
+    reason = selection["reason"]
+    status = (
+        f"Refreshing · {selection['requests']} requests"
+        if selection["requests"] is not None
+        else {
+            "capacity": "Index full. Narrow the selection.",
+            "incomplete": "Refresh limit reached. Try an album or individual picks.",
+            "query": "Check album access or change the selection.",
+            "ok": "Current" if count is not None else "Expired",
+            "pending": "Waiting for first refresh",
+        }.get(reason, MESSAGES.get(reason, "Check access and retry."))
+    )
+    lines = [status]
+    if count is not None:
+        lines.append(f"{count} matches" if count else "No matches")
+    if selection["missing"]:
+        missing = selection["missing"]
+        lines.append(
+            f"{missing} pick missing" if missing == 1 else f"{missing} picks missing"
+        )
+    if selection["stale"]:
+        lines.append("Stale")
+    lines.append("Last completed " + stamp(selection["last"]))
+    if selection["retry"] is not None:
+        lines.append(f"Next check in {selection['retry']} s")
+    return " · ".join(lines)
+
+
 def summary(data, zone):
     def stamp(value):
         return (
             datetime.fromtimestamp(value, zone).strftime("%d %b %Y %H:%M:%S %Z")
             if value
             else "Never"
+        )
+
+    if "selections" in data:
+        return " / ".join(
+            f"{i}. {selection_status(item, stamp)}"
+            for i, item in enumerate(data["selections"], 1)
         )
 
     state = data["state"]

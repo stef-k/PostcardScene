@@ -22,6 +22,7 @@ class Binding(Base):
     source_id: Mapped[int] = mapped_column(
         ForeignKey("source.id", ondelete="CASCADE"), primary_key=True
     )
+    immich_account: Mapped[str | None] = mapped_column(String(36))
     revision: Mapped[str] = mapped_column(String(32))
     approved: Mapped[list] = mapped_column(JSON)
     review: Mapped[bool]
@@ -47,6 +48,20 @@ class Saved:
 
     def aad(self):
         c = self.config
+        if c.get("kind") == "immich":
+            return json.dumps(
+                [
+                    1,
+                    self.instance,
+                    "immich",
+                    c["origin"],
+                    c["account"],
+                    c["network"],
+                    self.approved,
+                    c["auth"],
+                ],
+                separators=(",", ":"),
+            ).encode()
         if "providers" in c:
             return json.dumps(
                 weather.binding(self.instance, c), separators=(",", ":")
@@ -92,21 +107,34 @@ def validate_token(token):
         raise Fault("token")
 
 
-def validate(c, grants):
+def provider(c):
+    if c.get("kind") == "immich":
+        return "immich"
+    return "weather" if "providers" in c else KIND
+
+
+def validate(c, grants, *, enrolling=False):
     if isinstance(c, dict) and "providers" in c:
         try:
             return weather.authority(c)
         except (KeyError, TypeError, ValueError, OverflowError):
             raise Fault("configuration") from None
-    if not isinstance(c, dict) or set(c) != {
-        "version",
-        "origin",
-        "network",
-        "project",
-        "auth",
-        "minutes",
-    }:
+    if not isinstance(c, dict):
         raise Fault("configuration")
+    immich = provider(c) == "immich"
+    specific = {"kind", "account", "originals"} if immich else {"project"}
+    if set(c) != {"version", "network", "minutes", "origin", "auth"} | specific:
+        raise Fault("configuration")
+    if immich:
+        from postcardscene.immich.selection import identity
+
+        if type(c["originals"]) is not bool or c["auth"] != "token":
+            raise Fault("configuration")
+        try:
+            if not enrolling or c["account"] is not None:
+                identity(c["account"])
+        except ValueError:
+            raise Fault("account") from None
     if (
         type(c["version"]) is not int
         or c["version"] != 1
@@ -114,7 +142,7 @@ def validate(c, grants):
         or c["network"] not in ("public", "private")
     ):
         raise Fault("configuration")
-    if type(c["project"]) is not int or not 1 <= c["project"] <= MAX:
+    if not immich and (type(c["project"]) is not int or not 1 <= c["project"] <= MAX):
         raise Fault("project")
     if type(c["minutes"]) is not int or not 5 <= c["minutes"] <= 1440:
         raise Fault("minutes")
@@ -128,16 +156,24 @@ def validate(c, grants):
         if target.port != 443:
             raise Fault("origin")
         return []
-    if not grants.get(target.url):
+    key = "immich " + target.url if immich else target.url
+    if not grants.get(key):
         raise Fault("approval")
-    return grants[target.url]
+    return grants[key]
 
 
 def snapshot(source, b):
     if (
         not isinstance(source.configuration, dict)
-        or source.kind != ("weather" if "providers" in source.configuration else KIND)
+        or source.kind != provider(source.configuration)
         or b is None
+        or (
+            source.kind == "immich"
+            and (
+                not b.immich_account
+                or source.configuration.get("account") != b.immich_account
+            )
+        )
     ):
         raise Fault("configuration")
     return Saved(
@@ -168,8 +204,14 @@ def current(session, instance, revision):
 def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
     if not 1 <= len(name.strip()) <= 128:
         raise Fault("name")
-    if old and ("providers" in old.config) != ("providers" in config):
+    if old and provider(old.config) != provider(config):
         raise Fault("configuration")
+    if (
+        old
+        and provider(config) == "immich"
+        and any(old.config[k] != config[k] for k in ("account", "origin"))
+    ):
+        raise Fault("account")
     grants = files.available() if config["network"] == "private" else {}
     approved = validate(config, grants)
     draft = Saved(
@@ -231,7 +273,7 @@ def save(session, old, draft):
         if session.scalar(select(func.count()).select_from(Binding)) >= 32:
             raise Fault("capacity")
         source = domain.Source(
-            kind="weather" if "providers" in draft.config else KIND,
+            kind=provider(draft.config),
             instance=draft.instance,
         )
         session.add(source)
@@ -244,7 +286,8 @@ def save(session, old, draft):
         session.flush()
         b = Binding(source_id=source.id)
         session.add(b)
-    b.revision, b.approved, b.review = draft.revision, draft.approved, False
+    b.immich_account = draft.config.get("account")
+    b.revision, b.approved, b.review = draft.revision, draft.approved, draft.review
     b.version, b.nonce, b.ciphertext = draft.envelope
     session.flush()
 

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 
 from .response import MAX
 
@@ -29,7 +30,8 @@ def queued_notice(stdout, data):
 
 class Attempt:
     def __init__(self, saved, config, approved, token, epoch, admitted):
-        self.deadline = time.monotonic() + 10
+        self.started = time.monotonic()
+        self.deadline = self.started + (5 if "preview" in config else 10)
         self.saved = saved
         self.epoch = epoch
         self.admitted = admitted
@@ -37,6 +39,7 @@ class Attempt:
         self.result = None
         self.receipt = None
         self.failed = False
+        self.losses = deque()
         packet = (
             json.dumps(
                 [config, approved, self.deadline], separators=(",", ":")
@@ -71,6 +74,7 @@ class Attempt:
 
     def receive(self, process, packet):
         data = b""
+        offset = 0
         while self.valid():
             left = self.deadline - time.monotonic()
             if left <= 0:
@@ -79,6 +83,7 @@ class Attempt:
                 data, _ = process.communicate(packet, timeout=min(left, 0.05))
             except subprocess.TimeoutExpired as error:
                 data = error.output or b""
+                offset = self.notices(data, offset)
                 packet = None
                 continue
             now = time.monotonic()
@@ -87,6 +92,7 @@ class Attempt:
             break
 
         self.result = dict(reason="timeout" if self.receipt is None else "network")
+        data = data[self.notices(data, offset) :]
         if self.receipt is None:
             data = queued_notice(process.stdout, data)
         if not data.startswith(b"{"):
@@ -102,6 +108,15 @@ class Attempt:
             self.result["delay"] = delay
         if self.receipt is not None:
             self.result.update(json.loads(data))
+
+    def notices(self, data, offset):
+        while data.startswith(b"!", offset):
+            end = data.find(b"\n", offset)
+            if end < 0:
+                break
+            self.losses.append(json.loads(data[offset + 1 : end]))
+            offset = end + 1
+        return offset
 
     def retire(self, process):
         try:

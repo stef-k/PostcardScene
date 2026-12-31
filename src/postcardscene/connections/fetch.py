@@ -21,10 +21,15 @@ CA = "/etc/ssl/certs/ca-certificates.crt"
 
 
 class Pinned(requests.adapters.HTTPAdapter):
-    def __init__(self, address):
+    def __init__(self, address, connected=None):
         super().__init__()
 
         class Connection(urllib3.connection.HTTPSConnection):
+            def connect(self):
+                super().connect()
+                if connected:
+                    connected(self.sock)
+
             def _new_conn(self):
                 family = socket.AF_INET if address.version == 4 else socket.AF_INET6
                 sock = socket.socket(family, socket.SOCK_STREAM)
@@ -46,9 +51,18 @@ class Pinned(requests.adapters.HTTPAdapter):
         return pool
 
 
+def report_loss(event):
+    # Flush before attempting another sample, even if the worker later times out.
+    print("!" + json.dumps(event), flush=True)
+
+
 def fetch(config, approved, token, deadline, report_delay=None):
     try:
         start = time.time()
+        if config.get("kind") == "immich":
+            from postcardscene.immich.api import check
+
+            return check(config, approved, token, deadline, report=report_loss)
 
         headers = {
             "Accept": "application/json",
