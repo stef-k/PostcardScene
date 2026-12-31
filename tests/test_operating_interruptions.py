@@ -194,7 +194,6 @@ def warning_page(browser):
 
     from postcardscene.graphics.chromium.administration import (
         _SHELL,
-        AdministrationBrowser,
     )
 
     controller, _, _ = browser
@@ -351,9 +350,11 @@ def test_revoked_visit_status_before_teardown(setup, held_poll, phase):
             "login",
             "maintenance",
         ), (absent, recovered)
+    retiring = []
+    admin.retiring = lambda: retiring.append(playback_client.read_status().code)
     held_poll.set()
-    assert playback_client.read_status().code == "waiting"
     assert admin.closed.wait(2)
+    assert retiring == ["waiting"]
 
 
 @pytest.mark.parametrize("masked", [False, True])

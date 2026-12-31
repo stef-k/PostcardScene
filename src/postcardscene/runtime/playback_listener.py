@@ -66,8 +66,6 @@ class PlaybackListener(PrivateListener):
             status = self.player.status
             observed, code = _sample(status, schedule)
             setup = getattr(self.player, "setup", None)
-            if code == "setup" and setup and not setup.live:
-                code = "waiting"
             desired = schedule.desired_mode or "-"
             applied = schedule.applied_mode or "-"
             phase = schedule.state
@@ -118,6 +116,12 @@ class PlaybackListener(PrivateListener):
                     )
                     observed, code = status.observed_ns, "setup"
                 applied = "-"
+            if code == "setup" and (
+                not setup
+                or not setup.visit_current(status)
+                or schedule is not self.schedule.status
+            ):
+                phase, code, seconds = "starting", "waiting", 0
             worker = schedule.observed_ns or observed
             if phase == "ready" and (desired == "-" or code == "waiting"):
                 phase = "starting"

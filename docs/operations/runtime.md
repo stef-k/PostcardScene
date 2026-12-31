@@ -117,7 +117,9 @@ relying on a dark TV. Signal alone may leave the TV in standby.
    reconnect the keyboard and check Schedule from another device. Check
    [installation health](installation.md#check-the-installation) and the
    maintenance socket. Ordinary input and repeated wake requests cannot
-   repair an unavailable display.
+   repair an unavailable display. If the frame loses display readiness
+   during maintenance, the visit ends. After recovery, repeat the keyboard
+   gesture to open a new login if the frame is still asleep.
 
 Awake changes keep your local editor open. Moving previews stop in
 Screensaver and maintenance. Play again explicitly in Presentation.

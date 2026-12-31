@@ -15,7 +15,9 @@ for published builds.
   [local recovery instructions](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#recover-locally-before-choosing-continuous-sleep)
   before choosing continuous Sleep. A Sleep warning exits fullscreen preview.
   Schedule shows the last maintenance failure separately from keyboard status.
-  Physical recovery remains unqualified.
+  Losing display readiness ends maintenance and withdraws setup status.
+  Recovery during Sleep requires a fresh keyboard gesture. Physical
+  recovery remains unqualified.
 
 - Choose up to four moving Clock, Date and Weather rows in Display.
   Preview the order, units and details before saving. Existing Weather

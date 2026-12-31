@@ -72,6 +72,17 @@ class PanelStatus:
         ]
     ) = Reason.UNAVAILABLE
 
+    def pending(self, kind):
+        return replace(
+            self,
+            active_backend=kind,
+            state="starting",
+            reason=Reason.UNAVAILABLE,
+            physical=State.UNKNOWN,
+            signal=State.UNKNOWN,
+            evidence="none",
+        )
+
     def contradicted_by(self, result):
         """Check each capability against its own part of the last snapshot."""
         if self.state != "ready" and self.evidence == "none":

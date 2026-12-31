@@ -289,15 +289,7 @@ class PanelCoordinator:
     def _mark_pending(self, kind):
         # Called with the status lock before another probe or command can run.
         self._withdraw_ready()
-        self._status = replace(
-            self._status,
-            active_backend=kind,
-            state="starting",
-            reason=Reason.UNAVAILABLE,
-            physical=State.UNKNOWN,
-            signal=State.UNKNOWN,
-            evidence="none",
-        )
+        self._status = self._status.pending(kind)
 
     def _change_handoff(self, pending, wake=None, *, retry=False):
         if self._policy.compatibility_handoff == pending:

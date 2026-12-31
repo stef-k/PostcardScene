@@ -356,19 +356,30 @@ class LocalSetup:
         exposure.check()
         return status
 
+    def _visit_authorized(self):
+        return (
+            self.visit is not None
+            and self.visit.live
+            and self._output is self.host.output_monitor.readiness
+            and not (self._ready_lost and self._ready_lost.is_set())
+            and (not self.maintenance.until or self.maintenance.valid())
+            and self.player.local_snapshot()[2] is not None
+            and self._offer is not None
+            and self._ready()
+            and self.host.controls.status.available
+        )
+
+    def visit_current(self, status):
+        """Check the sampled playback report against the uncovered visit."""
+        with self.mailbox:
+            return (
+                self.live and status is self.player.status and self._visit_authorized()
+            )
+
     def _cancelled(self):
         with self.mailbox:
             visit = self.visit
-            if (
-                self._output is not self.host.output_monitor.readiness
-                or (self._ready_lost and self._ready_lost.is_set())
-                or (self.maintenance.until and not self.maintenance.valid())
-                or self.player.local_snapshot()[2] is None
-                or self._offer is None
-                or not visit.live
-                or not self._ready()
-                or not self.host.controls.status.available
-            ):
+            if not self._visit_authorized():
                 return True
             if self.pending:
                 action = self._claim()
