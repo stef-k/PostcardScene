@@ -12,7 +12,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.pool import NullPool
 
 APPLICATION_ID = 0x5053434E  # PSCN, SQLite file identity (not a release number).
-SCHEMA_REVISION = "0023_saver"
+SCHEMA_REVISION = "0024_modes"
 DEFAULT_DATABASE_PATH = Path("/var/lib/postcardscene/postcardscene.sqlite3")
 
 
@@ -137,6 +137,9 @@ class Database:
         with self.engine.connect() as connection:
             require_schema(connection)
             check_integrity(connection)
+            from postcardscene.operating_schedule import read_operating_schedule
+
+            read_operating_schedule(connection)
         return DatabaseIdentity(
             "postcardscene", version("postcardscene"), APPLICATION_ID, SCHEMA_REVISION
         )

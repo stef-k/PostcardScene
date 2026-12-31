@@ -66,7 +66,18 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
             for table, rows in before.items():
                 if table == "application_settings":
                     rows = [
-                        (*row, 0, 0) for row in rows
+                        (
+                            *(
+                                v
+                                for k, v in row._mapping.items()
+                                if k != "schedule_override_active"
+                            ),
+                            0,
+                            0,
+                            "sleep",
+                            0,
+                        )
+                        for row in rows
                     ]  # Override revision and handoff.
                 assert (
                     connection.exec_driver_sql(f'SELECT * FROM "{table}"').all() == rows

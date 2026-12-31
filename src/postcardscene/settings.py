@@ -14,6 +14,10 @@ from postcardscene.persistence import Base, Database, DatabaseError
 class ApplicationSettings(Base):
     __tablename__ = "application_settings"
     __table_args__ = (
+        CheckConstraint(
+            "typeof(weekly_revision) = 'integer' AND weekly_revision >= 0",
+            name="weekly_revision",
+        ),
         CheckConstraint("id = 1", name="single_settings"),
         CheckConstraint(
             "typeof(compatibility_handoff) = 'integer' AND compatibility_handoff IN (0, 1)",
@@ -38,15 +42,15 @@ class ApplicationSettings(Base):
             name="schedule_enabled_bool",
         ),
         CheckConstraint(
-            "schedule_override_active IS NULL OR (typeof(schedule_override_active) = 'integer' AND schedule_override_active IN (0, 1))",
-            name="schedule_override_bool",
+            "schedule_override_mode IN ('presentation','screensaver','sleep')",
+            name="schedule_override_mode",
         ),
         CheckConstraint(
             "schedule_override_until_utc IS NULL OR (typeof(schedule_override_until_utc) = 'integer' AND schedule_override_until_utc >= 0)",
             name="schedule_override_expiry",
         ),
         CheckConstraint(
-            "(schedule_override_active IS NULL) = (schedule_override_until_utc IS NULL)",
+            "(schedule_override_mode IS NULL) = (schedule_override_until_utc IS NULL)",
             name="schedule_override_pair",
         ),
         CheckConstraint(
@@ -73,7 +77,8 @@ class ApplicationSettings(Base):
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     schedule_enabled: Mapped[bool] = mapped_column(default=False, server_default="0")
-    schedule_override_active: Mapped[bool | None]
+    schedule_override_mode: Mapped[str | None]
+    weekly_revision: Mapped[int] = mapped_column(server_default="0")
     schedule_override_until_utc: Mapped[int | None]
     schedule_override_revision: Mapped[int] = mapped_column(server_default="0")
     timezone: Mapped[str] = mapped_column(String(255))
@@ -105,13 +110,25 @@ def get_timezone(database) -> str:
         return settings.timezone
 
 
-def set_timezone(database, value: str) -> None:
+def set_timezone(database, value: str, *, expected=None, authorize=None) -> None:
+    from postcardscene.operating_schedule import (
+        read_operating_schedule,
+        increment,
+        check_revision,
+    )
+
     validate_timezone(value)
     with database.transaction(write=True) as session:
         settings = session.get(ApplicationSettings, 1)
         if settings is None:
             raise DatabaseError("Application settings row is missing.")
-        settings.timezone = value
+        saved = read_operating_schedule(session)
+        check_revision(saved.timezone, expected)
+        if authorize:
+            authorize(saved)
+        if saved.timezone != value:
+            settings.weekly_revision = increment(saved.weekly_revision)
+            settings.timezone = value
 
 
 @dataclass(frozen=True)

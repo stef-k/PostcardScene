@@ -42,7 +42,6 @@ def database(tmp_path):
         (0, 0, 1441),
         (0, 0, 0),
         (0, 60, 60),
-        (0, 120, 60),
         (0, 0.5, 60),
     ],
 )
@@ -70,7 +69,9 @@ def test_atomic_replacement_defaults_and_reopen(database):
     finally:
         other.engine.dispose()
     replace_operating_schedule(database, False, ())
-    assert get_operating_schedule(database) == OperatingSchedule("UTC")
+    assert get_operating_schedule(database) == OperatingSchedule(
+        "UTC", weekly_revision=2
+    )
 
 
 @pytest.mark.parametrize(
@@ -220,9 +221,9 @@ def test_naive_non_utc_and_invalid_snapshot_rejected(database):
         with pytest.raises(ValueError):
             set_temporary_override(database, True, 1, now=now)
     for values in (
-        {"override_active": True},
+        {"override_mode": True},
         {"override_until_utc": 100},
-        {"override_active": False, "override_until_utc": -1},
+        {"override_mode": False, "override_until_utc": -1},
         {"timezone": "Mars/Olympus"},
     ):
         with pytest.raises(ValueError):
@@ -233,9 +234,9 @@ def test_naive_non_utc_and_invalid_snapshot_rejected(database):
     "assignment",
     [
         "schedule_enabled=2",
-        "schedule_override_active=2, schedule_override_until_utc=10",
-        "schedule_override_active=1",
-        "schedule_override_active=0, schedule_override_until_utc=-1",
+        "schedule_override_mode=2, schedule_override_until_utc=10",
+        "schedule_override_mode=1",
+        "schedule_override_mode=0, schedule_override_until_utc=-1",
         "timezone='Mars/Olympus'",
     ],
 )
@@ -257,7 +258,6 @@ def test_malformed_persisted_settings_fail_closed(database, assignment):
         (0, 0, 1441),
         (0, 0, 0),
         (0, 60, 60),
-        (0, 120, 60),
         (0, 0.5, 60),
     ],
 )
@@ -275,11 +275,11 @@ def test_database_rejects_invalid_windows(database, values):
     [
         "schedule_enabled=2",
         "schedule_enabled=0.5",
-        "schedule_override_active=2, schedule_override_until_utc=10",
-        "schedule_override_active=1",
+        "schedule_override_mode=2, schedule_override_until_utc=10",
+        "schedule_override_mode=1",
         "schedule_override_until_utc=10",
-        "schedule_override_active=0, schedule_override_until_utc=-1",
-        "schedule_override_active=0, schedule_override_until_utc=1.5",
+        "schedule_override_mode=0, schedule_override_until_utc=-1",
+        "schedule_override_mode=0, schedule_override_until_utc=1.5",
     ],
 )
 def test_database_rejects_invalid_override_settings(database, assignment):
@@ -318,3 +318,44 @@ def test_missing_settings_and_damaged_window_fail_closed(database):
         connection.exec_driver_sql("DELETE FROM application_settings")
     with pytest.raises(DatabaseError, match="missing"):
         get_operating_schedule(database)
+
+
+def test_saver_wrap_conflict_and_stale_edits(database):
+    original = get_operating_schedule(database)
+    rows = (
+        WeeklyWindow(6, 1320, 300, "screensaver"),
+        WeeklyWindow(0, 300, 420, "sleep"),
+    )
+    replace_operating_schedule(database, True, rows, expected=original.week)
+    saved = get_operating_schedule(database)
+    assert (
+        evaluate_operating_schedule(saved, instant("2026-09-07T04:59")).mode
+        == "screensaver"
+    )
+    assert (
+        evaluate_operating_schedule(saved, instant("2026-09-07T05:00")).mode == "sleep"
+    )
+    with pytest.raises(ValueError, match="changed"):
+        replace_operating_schedule(database, False, (), expected=original.week)
+    with pytest.raises(ValueError, match="Monday"):
+        replace_operating_schedule(database, False, (*rows, WeeklyWindow(0, 290, 300)))
+    assert saved == get_operating_schedule(database)
+    set_temporary_override(database, "screensaver", 10, expected=saved.override)
+    with pytest.raises(ValueError, match="changed"):
+        clear_temporary_override(database, expected=saved.override)
+
+
+def test_next_change_across_athens_fold():
+    from postcardscene.operating_schedule import next_change
+
+    saved = OperatingSchedule(
+        "Europe/Athens", True, (WeeklyWindow(6, 195, 210, "screensaver"),)
+    )
+    for hour, offset in [(0, 3), (1, 2)]:
+        at, mode = next_change(saved, instant(f"2026-10-25T0{hour}:00"))
+        assert (at.hour, at.minute, at.utcoffset(), mode) == (
+            3,
+            15,
+            timedelta(hours=offset),
+            "screensaver",
+        )

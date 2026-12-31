@@ -269,7 +269,8 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
             if revision != "0008_catalog_requests"
             else 30,
             "schedule_enabled": 1 if revision == "0010_operating_schedule" else 0,
-            "schedule_override_active": 0
+            "weekly_revision": 0,
+            "schedule_override_mode": "sleep"
             if revision == "0010_operating_schedule"
             else None,
             "schedule_override_until_utc": 2000000000
@@ -333,5 +334,7 @@ def test_sequence_backfill_is_atomic(tmp_path, monkeypatch):
         instance = connection.exec_driver_sql("SELECT instance FROM scene").scalar_one()
         before["scene"] = [(*row, "legacy", None, instance) for row in before["scene"]]
         for table, rows in before.items():
+            if table == "application_settings":
+                rows = [(*row[:5], *row[6:], None, 0) for row in rows]
             assert connection.exec_driver_sql(f"SELECT * FROM {table}").all() == rows
     db.engine.dispose()
