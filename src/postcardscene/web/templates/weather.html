@@ -47,7 +47,14 @@
 <h2 class="h4">Forecast providers</h2>
 <p>Test sends one request. Enabled refresh runs even off screen and after discarding a draft. If the primary fails, the backup takes over automatically. The frame tries the primary again after two intervals or longer limits. Results expire after three intervals.</p>
 {% for role in ['primary','backup'] %}
-<label>{{ role|title }}<select class="form-select" name="{{ role }}">{% if loop.index0 %}<option value="">Off</option>{% endif %}{% for k,v in names.items() %}<option value="{{ k }}" {% if order[loop.index0]==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+{% set provider = order[loop.index0] %}
+<label>{{ role|title }}
+<select class="form-select" name="{{ role }}">
+{% if role == 'backup' %}<option value="">Off</option>{% endif %}
+{% for k,v in names.items() %}
+<option value="{{ k }}"{% if provider == k %} selected{% endif %}>{{ v }}</option>
+{% endfor %}
+</select></label>
 {% endfor %}
 <p class="mt-3">Forecasts are estimates. Rounding, condition mapping and unit conversions are adaptations.
 {{ credit('https://open-meteo.com/','Open-Meteo') }} receives public IP, coordinates and zone under the terms above · {{ credit('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0') }}.</p>
