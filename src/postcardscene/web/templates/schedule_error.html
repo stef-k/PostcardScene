@@ -5,7 +5,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='control.css') }}">
   </head>
   <body><main class="container py-5"><h1>Schedule unavailable</h1>
-    <p role="alert">Configuration could not be loaded or saved. Check database health and try again.</p>
+    <p role="alert">Configuration could not be loaded or saved. Reload after checking database health. If the problem persists, use a verified backup and its matching package for recovery.</p>
     <a href="{{ url_for('schedule.index') }}">Retry Schedule</a>
   </main></body>
 </html>

@@ -460,7 +460,7 @@ Scheduling has two related but distinct responsibilities.
 
 ### Display operating schedule
 
-See [#331](operating-modes.md) for the proposed V1 replacement of binary intent and its effects on setup, recovery and local controls.
+See [#331](operating-modes.md) for the approved V1 replacement of binary intent and its effects on setup, recovery and local controls.
 
 #101 implements the durable configuration and pure current-instant evaluator in
 `postcardscene.operating_schedule`. Migration `0010_operating_schedule` preserves

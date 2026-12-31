@@ -498,14 +498,14 @@ See [wire protocol and operations](../reference/display.md#live-panel-runtime-an
 
 ## Playback observations (#240)
 
-Only authenticated Overview reads this optional status. With playback and
+Authenticated Overview and Schedule read this optional status. [Operating modes](operating-modes.md#status-and-journeys) supersedes the binary observation contract below. With playback and
 panel power enabled, RuntimeHost owns a separate sibling socket at
 `/run/postcardscene/playback.sock`. Reuse the [panel listener](#local-panel-control-113)
 directory lock, cleanup, permissions and peer checks. Web also requires the
 peer UID to match the non-root runtime directory owner. Keep panel v3 unchanged.
 
-One Linux seqpacket connection takes only the ASCII packet `playback/2`.
-The reply repeats that prefix followed by monotonic nanoseconds, a fixed code
+One Linux seqpacket connection takes only the ASCII packet `playback/3`.
+The reply repeats that prefix followed by output and worker monotonic nanoseconds, desired and applied modes, phase, reason, Pause, remaining maintenance seconds, recovery state, a fixed code
 and, only for `playing` or `paused`, the 64 lowercase hex characters of the
 Sequence instance. For a trusted rich Scene append the membership ID in
 lowercase hex without leading zeros and one to four ASCII letters in paint
@@ -521,7 +521,7 @@ upscaling flags the placement. Reject unmarked extensions, a marker
 without quality data, other codes and other versions.
 Fields use single spaces. Other codes are `idle`, `sleep`,
 `setup`, `loading`, `waiting`, `saver`, `paused_saver` and `unavailable`.
-Allow at most 128 bytes and 100 ms per socket operation, without retries.
+Allow at most 256 bytes and 100 ms per socket operation, without retries.
 Reject invalid data. No names, media, paths, input authority or commands cross
 this boundary. No database transaction spans the socket read.
 

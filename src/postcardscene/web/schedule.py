@@ -223,19 +223,6 @@ def summary(snapshot, now):
         and decision.reason == "override"
         and change[0].timestamp() < snapshot.override_until_utc
     )
-    return dict(
-        baseline=baseline,
-        decision=decision,
-        change=change,
-        masked=masked,
-        snapshot=snapshot,
-    )
-
-
-def show_page(form=None, override_form=None, error=None, overlaps=()):
-    snapshot = get_operating_schedule(database())
-    from postcardscene.web.control import _playback
-
     at_expiry = None
     expiry = None
     if snapshot.override_until_utc is not None:
@@ -250,6 +237,30 @@ def show_page(form=None, override_form=None, error=None, overlaps=()):
             ).mode
         except (OverflowError, OSError, ValueError):
             expiry = f"UTC Unix seconds {snapshot.override_until_utc}"
+    local = now.astimezone(ZoneInfo(snapshot.timezone))
+    minute = local.hour * 60 + local.minute
+    gap = snapshot.enabled and not any(
+        day == local.weekday() and start <= minute < end
+        for row in snapshot.windows
+        for day, start, end in row.pieces()
+    )
+    return dict(
+        expiry=expiry,
+        at_expiry=at_expiry,
+        gap=gap,
+        local=local,
+        baseline=baseline,
+        decision=decision,
+        change=change,
+        masked=masked,
+        snapshot=snapshot,
+    )
+
+
+def show_page(form=None, override_form=None, error=None, overlaps=()):
+    snapshot = get_operating_schedule(database())
+    from postcardscene.web.control import _playback
+
     return render_template(
         "schedule.html",
         form=form if form is not None else saved_form(snapshot),
@@ -259,11 +270,9 @@ def show_page(form=None, override_form=None, error=None, overlaps=()):
         **summary(snapshot, utc_now()),
         **_playback(database()),
         overlaps=overlaps,
-        at_expiry=at_expiry,
         resume_authority=request.form.get("authority")
         if request.endpoint == "schedule.resume"
         else json.dumps(snapshot.override),
-        expiry=expiry,
         error=error,
         reasons={
             "schedule_disabled": "schedule disabled",

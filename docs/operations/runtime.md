@@ -8,11 +8,11 @@ administrator account you created during installation.
 
 ## Setup on the appliance
 
-On an awake frame, press **F12** or move the pointer to the bottom edge.
+During Presentation or scheduled Screensaver, press **F12** or move the pointer to the bottom edge.
 Choose **Set up frame** with a fresh Enter, Space or click. Tab changes focus
 and Escape hides controls. Sign in with the normal administrator account.
 Playback pauses while you work. Open **Presentations** to prepare photos or
-preview a recording. Video starts muted. Use its controls to unmute or seek.
+preview a recording. Video starts muted. Use its controls to unmute or seek during Presentation.
 
 Wait for **Draft saved** before leaving. **Save inactive** preserves the
 selection. Reveal controls again and choose **Return to presentation** even
@@ -63,53 +63,68 @@ if status remains unavailable after startup.
 
 ## Weekly schedule and temporary overrides
 
-Open **Schedule** after logging in. On narrow screens, expand **Menu** or
-the current section beside **Presentations**. The page shows the saved configuration’s
-current Active/Sleep decision at page load, evaluated in the application timezone.
-Change that single IANA timezone in **Settings**; Schedule has no separate zone.
-Check **Overview** for playback and **Display** for power status.
+In the development build, open **Menu → Schedule**. Set the application
+timezone in **Settings**. The baseline uses saved weekly hours. A temporary
+override takes precedence. Check the target against the runtime observation
+on **Overview** and check **Display** for power evidence. Applied means the
+player admitted the mode and the panel policy was ready. It cannot confirm
+what you see or hear.
 
-- **Disabled** means normally active all the time, preserving any saved windows.
-- **Enabled** means active inside any matching weekly window and asleep outside.
-- **Enabled with no windows** intentionally means sleep all the time.
+- **Presentation** plays your selection with its audio settings. Disabled
+  scheduling uses this mode and keeps your rows.
+- **Screensaver** shows the moving [utility display](display.md) silently,
+  even with Idle selected. A paused photo can reach its static limit while
+  hidden. Returning to Presentation keeps Pause. Video may restart.
+- **Sleep** silences playback and requests your configured power policy.
+  Gaps sleep. Enabling an empty week means continuous Sleep.
 
-Use **Add window** and **Remove window** to edit a draft of up to 64 weekday rows.
-Multiple spans per day and overlaps are allowed; any matching span means active.
-**Save schedule** replaces enablement and the complete window list together.
-Invalid rows leave the saved configuration intact. **Discard draft** reloads the
-saved state. Draft changes do not affect the displayed current decision.
+Use **Add window** or **Remove window** to edit up to 64 rows. Save the whole
+week together. For example, choose Monday 07:00–22:00 Presentation and
+Monday 22:00–05:00 Screensaver. The second row ends Tuesday. With no
+other windows, Sleep starts Tuesday at 05:00. Repeat both rows on each
+start day for a daily pattern. End 00:00 means midnight. Use 00:00–00:00
+for a whole day. Like modes can overlap. Different modes can touch but
+cannot share minutes, including explicit Sleep. Follow the links to repair
+conflicting rows. If someone saved first, review their values, copy any
+changes you need and reload before editing again.
 
-Enter local times as `HH:MM`, from `00:00` through `23:59`. An **end of `00:00`**
-means end of that day (`24:00`), so `00:00` to `00:00` is a full local day.
-A window includes its start minute and excludes its end. Overnight activity needs
-two explicit rows: for example Monday `22:00` to `00:00`, then Tuesday `00:00`
-to `06:00`. A single `22:00` to `06:00` row is rejected. Sunday overnight activity
-continues in a Monday row. Windows are never automatically merged or split.
+The later row owns a shared boundary. Skipped daylight-saving minutes
+never occur. Repeated minutes follow the rule twice. Clock or zone changes
+recompute the current mode without replay. The next weekly change ignores
+overrides. Choose any temporary mode for 1–10080 minutes. Replacing it
+starts a fresh duration. The absolute expiry survives restart.
+**Resume schedule now** clears it. Neither action saves weekly edits.
+Allow 15 seconds for reconciliation and extra time for display readiness.
 
-Daylight saving follows the local wall-clock minutes that actually occur:
-spring-forward skipped minutes never match; repeated fall-back minutes obey the
-same window in both occurrences. Timezone changes and clock corrections cause a
-fresh current-state evaluation, without replaying missed transitions.
+### Recover locally before choosing continuous Sleep
 
-The separate **Temporary override** form offers **Keep active** or **Sleep** for
-an integer **1–10080 minutes** (at most seven days). It replaces any prior override,
-persists across web/runtime restarts, and leaves weekly windows and enablement
-unchanged. Expiry is stored as an absolute UTC instant and displayed in the
-application timezone, including its UTC offset. Expired overrides no longer affect
-the decision. **Resume schedule now** clears the override and returns to the saved
-baseline. These actions do not save an unsaved weekly draft. There is no indefinite
-override. Keep active leaves the selected show unchanged.
+Keep remote administration available. Attached-keyboard recovery is pending
+physical qualification. Test a short override with automatic expiry before
+relying on a dark TV. Signal alone may leave the TV in standby.
 
-Allow up to 15 seconds for the player to check changes. Sleep stops playback
-and audio before requesting standby. The display can take longer to wake.
-Pause survives sleep and wake, though a video may restart. A blank screen
-does not confirm that the TV is off.
+1. For Screensaver press **F12** or move to the bottom edge. Separately
+   confirm **Set up frame** and sign in. No transport is available.
+2. During Sleep use one USB keyboard attached to the running appliance.
+   Start with both Shift keys and F10 released. Press both Shifts within
+   two seconds. Hold both through two complete F10 presses and releases
+   within three seconds of pressing the second Shift. Release both Shifts
+   within two seconds of the second tap.
+3. Wait for login before typing. Sign in normally. Maintenance lasts at
+   most 15 minutes **including wake and launch**. Activity cannot extend
+   it. Return follows current policy. Change the schedule or override if
+   you want to stay awake. A new Sleep override ends maintenance.
+4. If login does not appear within 90 seconds, check TV power and HDMI input,
+   reconnect the keyboard and check Schedule from another device. Check
+   [installation health](installation.md#check-the-installation) and the
+   maintenance socket. Ordinary input and repeated wake requests cannot
+   repair an unavailable display.
 
-For example, set **Settings → Application timezone** to `Europe/Athens`,
-choose **Save timezone**, then add a Saturday window from `08:00` to
-`20:00`. If this is the only window and you enable the schedule, the frame
-sleeps the rest of the week. For guests on Saturday evening, choose
-**Keep active** for 120 minutes at 20:00.
+Awake changes keep your local editor open. Moving previews stop in
+Screensaver and maintenance. Play again explicitly in Presentation.
+Save before Return. A scheduled Sleep warning cannot be dismissed with
+Continue. Immediate Sleep can end setup without warning or saving anything.
+After signing in again, reopen acknowledged drafts and check revisions.
+Browser-only fields, credentials and changes still being saved can be lost.
 
 <a id="video-hdmi-audio-76"></a>
 

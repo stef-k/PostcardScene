@@ -1,5 +1,5 @@
 const weekly = document.getElementById("weekly").closest("form");
-let dirty = weekly.querySelector("[role=alert][tabindex]") !== null || location.hash.startsWith("#window-");
+let dirty = weekly.hasAttribute("data-draft");
 weekly.addEventListener("input", () => { dirty = true; });
 for (const row of weekly.querySelectorAll("fieldset")) {
     const day = row.querySelector("select");
@@ -16,6 +16,15 @@ for (const row of weekly.querySelectorAll("fieldset")) {
 document.querySelector("[role=alert][tabindex]")?.focus();
 for (const form of document.getElementById("override").parentElement.querySelectorAll("form")) {
     form.addEventListener("submit", event => {
-        if (dirty && !window.confirm("Discard your unsaved weekly edits?")) event.preventDefault();
+        if (!dirty) return;
+        event.preventDefault();
+        const dialog = document.getElementById("discard-week");
+        dialog.addEventListener("close", () => {
+            if (dialog.returnValue !== "discard") return;
+            dirty = false;
+            form.requestSubmit(event.submitter);
+        }, {once: true});
+        dialog.returnValue = "";
+        dialog.showModal();
     });
 }

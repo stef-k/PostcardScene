@@ -223,7 +223,7 @@ def read_operating_schedule(session) -> OperatingSchedule:
     # Raw values preserve malformed SQLite booleans instead of ORM coercion to True.
     row = session.execute(
         text(
-            "SELECT timezone, schedule_enabled, schedule_override_mode, "
+            "SELECT id,timezone, schedule_enabled, schedule_override_mode, "
             "schedule_override_until_utc, schedule_override_revision, weekly_revision "
             "FROM application_settings LIMIT 2"
         )
@@ -231,8 +231,8 @@ def read_operating_schedule(session) -> OperatingSchedule:
     if not row:
         raise DatabaseError("Application settings row is missing.")
     try:
-        ((timezone, enabled, active, until, revision, weekly),) = row
-        if type(enabled) is not int or enabled not in (0, 1):
+        ((identity, timezone, enabled, active, until, revision, weekly),) = row
+        if identity != 1 or type(enabled) is not int or enabled not in (0, 1):
             raise ValueError
         windows = tuple(
             WeeklyWindow(*values)

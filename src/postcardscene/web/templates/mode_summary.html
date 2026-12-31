@@ -1,6 +1,7 @@
 {% if snapshot %}
-<p>Baseline · {{ baseline.mode|title }} {% if not snapshot.enabled %}(disabled){% elif baseline.mode=='sleep' %}(Sleep window or gap){% endif %}
-  · Target <strong>{{ decision.mode|title }}</strong>{% if decision.reason=='override' %} (temporary override){% endif %}</p>
+<p>{{ local.strftime('%a %Y-%m-%d %H:%M %z') }} · {{ snapshot.timezone }}</p>
+<p>Baseline · {{ baseline.mode|title }} {% if not snapshot.enabled %}(disabled){% elif gap %}(gap){% else %}(matching window){% endif %}
+  · Target <strong>{{ decision.mode|title }}</strong>{% if decision.reason=='override' %} (temporary override until {{ expiry }} · {{ at_expiry|title if at_expiry else "check baseline" }} at expiry){% endif %}</p>
 <p>Next weekly change · {% if change %}{{ change[0].strftime('%a %Y-%m-%d %H:%M %z') }} {{ snapshot.timezone }} · {{ change[1]|title }}{% if masked %} · Skipped during override{% endif %}{% elif snapshot.enabled %}No change in next 15 days{% else %}No change while disabled{% endif %}</p>
 {% endif %}
 {% if sample and sample.desired %}
@@ -10,7 +11,7 @@
 {% else %}
  · Last applied {{ sample.applied|title if sample.applied else "unknown" }} · {{ sample.phase }}
 {% endif %}
-{% if sample.code=='setup' %} · Setup · {{ 'Screensaver deferred' if sample.desired=='screensaver' else 'Presentation held' }}
+{% if sample.code=='setup' and not sample.maintenance_seconds %} · Setup · {{ 'Screensaver deferred' if sample.desired=='screensaver' else 'Presentation held' }}
 {% elif sample.code in ('saver','paused_saver') %} · {{ 'Scheduled' if sample.desired=='screensaver' else 'Protective' }} screensaver
 {% endif %}{% if sample.paused %} · Pause retained{% endif %}</p>
 <p>Local keyboard recovery · {{ sample.recovery }}. Applied describes panel policy and playback admission. Check Display for physical evidence.</p>

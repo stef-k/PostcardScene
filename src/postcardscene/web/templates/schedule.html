@@ -14,7 +14,7 @@
   <p class="mt-3 mb-0"><a href="{{ url_for('control.index', _anchor='playback') }}">Check playback status</a> or review <a href="{{ url_for('display.index') }}">Display power and wake settings</a>.
     {% if not local_setup %}<a href="https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#weekly-schedule-and-temporary-overrides" rel="noreferrer">Schedule help</a>{% endif %}</p>
 </div></section>
-<form method="post" action="{{ url_for('schedule.index') }}" class="card" aria-describedby="schedule-rules time-rules">
+<form method="post" action="{{ url_for('schedule.index') }}" class="card" {% if request.method=='POST' and request.endpoint=='schedule.index' %}data-draft{% endif %} aria-describedby="schedule-rules time-rules">
   {{ form.hidden_tag() }}
   <div class="card-body">
     <h2 class="h4" id="weekly">Weekly windows</h2>
@@ -75,5 +75,12 @@
   </form>
 <a href="{{ url_for('display.index') }}">Edit screensaver</a>
 </div></section>
+<dialog id="discard-week" class="bg-body text-body rounded border p-4" aria-labelledby="discard-title">
+  <h2 class="h5" id="discard-title">Discard unsaved weekly edits?</h2>
+  <form method="dialog" class="d-flex flex-wrap gap-2">
+    <button class="btn btn-secondary" value="cancel" autofocus>Keep editing</button>
+    <button class="btn btn-danger" value="discard">Discard and continue</button>
+  </form>
+</dialog>
 <script defer src="{{ url_for('static',filename='schedule.js') }}"></script>
 {% endblock %}

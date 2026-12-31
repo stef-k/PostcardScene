@@ -8,6 +8,13 @@ for published builds.
 
 ### Added
 
+- Schedule Presentation, silent Screensaver or Sleep in one weekly editor.
+  Enter overnight hours in one row and temporarily override any mode.
+  Existing active hours become Presentation. Gaps still sleep. Awake changes
+  keep local edits open. Sleep can discard unsaved changes. Read the
+  [local recovery instructions](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#recover-locally-before-choosing-continuous-sleep)
+  before choosing continuous Sleep. Physical recovery remains unqualified.
+
 - Choose up to four moving Clock, Date and Weather rows in Display.
   Preview the order, units and details before saving. Existing Weather
   selections carry over. Slow or interrupted Weather checks leave other locations
