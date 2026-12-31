@@ -1,14 +1,17 @@
 """Authenticated Display in Chrome with controlled local cache replies."""
 
+import json
+from threading import Event
 from urllib.parse import urlsplit
 
 import pytest
+from flask import Response, request
 from test_weather import CONFIG, PLACE, observation
 
 from postcardscene import saver
 from postcardscene.connections import records
 
-pytest.importorskip("playwright.sync_api")
+browser = pytest.importorskip("playwright.sync_api")
 pytest_plugins = ["test_photo_recovery"]
 
 
@@ -36,6 +39,64 @@ def display(page, journey):
     page.goto("/display")
     page.clock.pause_at(1800000010)
     return rows[0]["binding"]
+
+
+def test_interrupted_sample_body(page, display, journey, monkeypatch):
+    body = json.dumps(dict(weather=observation(), fresh=60, remaining=90)).encode()
+    release = Event()
+
+    def interrupted():
+        yield body[:55]
+        release.wait(5)
+
+    def sample():
+        if request.form["binding"] != display:
+            return Response(body, mimetype="application/json")
+        return next(athens)
+
+    # Real HTTP 200 headers, then a short stream and invalid JSON on separate rounds.
+    short = Response(interrupted(), mimetype="application/json")
+    short.content_length = len(body)
+    athens = iter(
+        [
+            short,
+            Response(body, mimetype="application/json"),
+            Response(b"{", mimetype="application/json"),
+            Response(body, mimetype="application/json"),
+        ]
+    )
+    monkeypatch.setitem(
+        journey[0].application.view_functions, "connections.command", sample
+    )
+    cards = page.locator("#motion canvas")
+    with page.expect_event("requestfailed") as failure:
+        page.evaluate("document.querySelector('#preview').click()")
+        try:
+            browser.expect(cards).to_have_count(1)
+            label = cards.get_attribute("aria-label")
+            assert label.startswith("Berlin, DE")
+            assert (
+                "Forecast · open-meteo.com · creativecommons.org/licenses/by/4.0/"
+                in label
+            )
+            assert (
+                "adapted · Place · open-meteo.com / GeoNames · geonames.org/export/"
+                in label
+            )
+        finally:
+            release.set()
+    assert "ERR_CONTENT_LENGTH_MISMATCH" in failure.value.failure
+    for attempt in range(2):
+        if attempt:
+            page.clock.run_for(1000)
+        browser.expect(page.locator("#observation-0")).to_contain_text(
+            "cache check failed"
+        )
+        assert page.is_visible("#projection") and page.is_enabled("#save-saver")
+        assert cards.get_attribute("aria-label") == label
+        page.clock.run_for(1000)
+        browser.expect(cards).to_have_count(2)
+        assert cards.first.get_attribute("aria-label").startswith("Athens, GR")
 
 
 def test_independent_observations(page, display):

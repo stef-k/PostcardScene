@@ -32,13 +32,15 @@ async function post(op, fields, signal) {
   let response;
   try {
     response = await fetch(form.action, request);
+    if (op === "sample" && response.type === "opaqueredirect")
+      return { error: "expired" };
+    // Headers can succeed even when the sample stream ends prematurely.
+    return await response.json();
   } catch (error) {
-    if (op !== "sample" || signal.aborted) throw error;
+    if (op !== "sample" || signal.aborted || (response && !response.ok))
+      throw error;
     return { message: "Local cache check failed" };
   }
-  if (op === "sample" && response.type === "opaqueredirect")
-    return { error: "expired" };
-  return response.json();
 }
 function error(text) {
   status.setAttribute("role", "alert");
