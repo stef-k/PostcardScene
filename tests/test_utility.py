@@ -234,6 +234,24 @@ def test_saver_rechecks_pending_receipts_and_never_renews_a_busy_lease(
     now = view.poll_at
     view.update(screen, lambda: False)
     assert frames[-1][0]["packet"]["weather"]
+    with db.transaction(write=True) as session:
+        saver.replace(
+            session, saver.snapshot(session)["revision"], [{"kind": "date"}, row]
+        )
+    with owner.lock:
+        for _ in range(2):
+            now = view.poll_at
+            count = len(frames)
+            view.update(screen, lambda: False)
+            assert len(frames) == count
+            now += 0.34
+            view.update(screen, lambda: False)
+            date, unavailable = frames[-1]
+            assert date["kind"] == "date"
+            assert unavailable["kind"] == "weather" and unavailable["packet"] is None
+    now = view.poll_at
+    view.update(screen, lambda: False)
+    assert frames[-1][1]["packet"]["weather"]
     local = owner.local
 
     def detach(*args, **kwargs):

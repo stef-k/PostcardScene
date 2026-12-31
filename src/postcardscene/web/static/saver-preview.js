@@ -15,10 +15,10 @@ export function preview(rows, settings, post, block) {
   const surface = Utility.mount(group, report);
   let generation = 0,
     controller,
-    base = 0,
     interval,
-    cache = new Map(),
     sampled = "";
+  const cache = new Map(),
+    pending = new Set();
   function report(notes, live) {
     $("omissions").textContent = notes
       .map((n, i) => n && (i < rows.length ? "Row " + (i + 1) + " · " : "") + n)
@@ -49,7 +49,6 @@ export function preview(rows, settings, post, block) {
       w,
       h,
       zone: settings.zone,
-      base,
       rows: rows.map((r) => ({ ...r, packet: cache.get(r.binding) })),
     });
     $("sample-time").textContent = sampled + " · " + settings.zone;
@@ -58,6 +57,7 @@ export function preview(rows, settings, post, block) {
   function invalidate() {
     generation++;
     controller?.abort();
+    pending.clear();
     for (const key of cache.keys())
       if (!rows.some((r) => r.binding === key)) cache.delete(key);
     draw();
@@ -65,6 +65,7 @@ export function preview(rows, settings, post, block) {
   function stop() {
     generation++;
     controller?.abort();
+    pending.clear();
     clearInterval(interval);
     surface.clear();
     cache.clear();
@@ -72,51 +73,55 @@ export function preview(rows, settings, post, block) {
     for (const state of document.querySelectorAll("[id^=observation-]"))
       state.textContent = "Preview to check availability.";
   }
-  async function poll() {
-    controller?.abort();
-    controller = new AbortController();
-    const id = ++generation,
-      start = performance.now();
-    const keys = [...new Set(rows.map((r) => r.binding).filter(Boolean))];
-    if (!keys.length) keys.push("");
-    const next = new Map();
-    await Promise.all(
-      keys.map(async (binding) => {
-        try {
-          const data = await post("sample", { binding }, controller.signal);
-          if (id !== generation) return;
-          if (["conflict", "expired"].includes(data.error)) {
-            close();
-            block("Settings or access changed. Reload before saving.");
-            return;
-          }
-          if (data.zone) settings.zone = data.zone;
-          if (!data.weather) {
-            data.message =
-              "Unavailable · " +
-              (data.reason === "auth"
-                ? "access refused"
-                : data.success
-                  ? "expired"
-                  : data.error === "pending" || data.reason === "pending"
-                    ? "waiting for first observation"
-                    : data.message || "check Sources");
-          }
-          next.set(binding, data);
-        } catch {
-          if (id !== generation) return;
-          close();
-          block("Preview stopped. Check your session and reload.");
-        }
-      }),
-    );
+  async function sample(binding, id, start, signal) {
+    let data;
+    try {
+      data = await post("sample", { binding }, signal);
+    } catch {
+      if (id !== generation) return;
+      close();
+      block("Preview stopped. Check your session and reload.");
+      return;
+    }
     if (id !== generation) return;
-    base = start;
-    cache = next;
+    if (["conflict", "expired"].includes(data.error)) {
+      close();
+      block("Settings or access changed. Reload before saving.");
+      return;
+    }
+    if (performance.now() - start >= 1000) return;
+    pending.delete(binding);
+    if (data.zone) settings.zone = data.zone;
+    if (!data.weather) {
+      data.message =
+        "Unavailable · " +
+        (data.reason === "auth"
+          ? "access refused"
+          : data.success
+            ? "expired"
+            : data.error === "pending" || data.reason === "pending"
+              ? "waiting for first observation"
+              : data.message || "check Sources");
+    }
+    cache.set(binding, { ...data, checkedAt: start });
     sampled =
       "Sampled " +
       new Date().toLocaleTimeString("en-GB", { timeZone: settings.zone });
     draw();
+  }
+  function poll() {
+    controller?.abort();
+    controller = new AbortController();
+    const id = ++generation,
+      start = performance.now();
+    // Only unfinished checks missed the deadline. Keep timely peers visible.
+    for (const binding of pending)
+      cache.set(binding, { message: "Unavailable · check overdue" });
+    if (pending.size) draw();
+    pending.clear();
+    for (const row of rows) if (row.binding) pending.add(row.binding);
+    if (!pending.size) pending.add("");
+    for (const binding of pending) sample(binding, id, start, controller.signal);
   }
   function pause(paused) {
     if (paused) surface.motion.pause();

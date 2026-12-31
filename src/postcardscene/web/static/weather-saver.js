@@ -31,6 +31,7 @@ async function post(op, fields, signal) {
   return response.json();
 }
 function error(text) {
+  status.setAttribute("role", "alert");
   status.textContent = text;
   status.className = "alert alert-warning";
   status.focus();
@@ -59,6 +60,7 @@ function edit() {
   dirty = true;
   ack.checked = false;
   if (!blocked) {
+    status.removeAttribute("role");
     status.textContent = "";
     status.className = "";
   }

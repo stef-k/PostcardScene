@@ -32,7 +32,7 @@ class UtilityView:
         finally:
             self.owner.lock.release()
 
-    def read(self, cancelled):
+    def read(self, cancelled, *, retry_busy):
         # Share the first read transaction across the local cache lookups. No IPC.
         packets = {}
         with self.database.transaction(nowait=True) as db:
@@ -40,7 +40,12 @@ class UtilityView:
             for row in view["rows"]:
                 key = row.get("binding")
                 if key and self.owner and not cancelled():
-                    data = self.owner.local(key[:64], key[64:], session=db)
+                    try:
+                        data = self.owner.local(key[:64], key[64:], session=db)
+                    except BlockingIOError:
+                        if retry_busy:
+                            raise
+                        continue
                     if data and data.get("weather"):
                         packets[key] = {
                             k: data[k]
@@ -51,7 +56,12 @@ class UtilityView:
         if current["revision"] != view["revision"]:
             packets.clear()
         elif packets:
-            packets = self.current_receipts(packets)
+            try:
+                packets = self.current_receipts(packets)
+            except BlockingIOError:
+                if retry_busy:
+                    raise
+                packets.clear()
         for row in current["rows"]:
             row.pop("name", None)
             row["packet"] = packets.get(row.get("binding"))
@@ -63,7 +73,9 @@ class UtilityView:
             return
         view = dict(rows=saver.DEFAULT, revision=None)
         try:
-            view = self.read(cancelled)
+            view = self.read(
+                cancelled, retry_busy=not self.busy_until or now < self.busy_until
+            )
         except (DatabaseError, SQLAlchemyError, BlockingIOError):
             # Yield to the existing scan without publishing a partial view or
             # extending the previous document lease. Persistent contention fails closed.

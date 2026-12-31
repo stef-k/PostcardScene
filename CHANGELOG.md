@@ -10,7 +10,9 @@ for published builds.
 
 - Choose up to four moving Clock, Date and Weather rows in Display.
   Preview the order, units and details before saving. Existing Weather
-  selections carry over. If no rows are available, the offline clock
+  selections carry over. A slow Weather Source leaves other locations
+  visible in Preview. Saved Clock and Date choices still apply while
+  Weather is unavailable. If no rows are available, the offline clock
   and date appear automatically.
 
 - Connect directly to Immich 4.0.1 with a read-only key. Choose albums,
