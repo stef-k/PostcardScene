@@ -4,7 +4,11 @@
 {% set tasks = [('decision', 'Status'), ('weekly', 'Weekly hours'), ('override', 'Override')] %}
 {% block configuration %}
   {% if local_setup and decision.mode == "sleep" %}
-  <p>{% if sample and sample.phase == "maintenance" %}Maintenance continues until Return or expiry while Sleep remains in effect.{% else %}If maintenance is active, it continues until Return or expiry while Sleep remains in effect. Otherwise Sleep can end setup immediately.{% endif %} A new Sleep override ends maintenance immediately.</p>
+  <p>{% if sample and sample.phase == "maintenance" %}
+    Maintenance continues until Return or expiry if weekly edits keep Sleep in effect and you haven’t set a new Sleep override.
+  {% else %}
+    If maintenance is active, it can continue until Return or expiry while Sleep remains in effect. Otherwise Sleep can end setup immediately.
+  {% endif %} A new Sleep override ends maintenance immediately.</p>
   {% endif %}
 <section class="card"><div class="card-body">
   <h2 class="h4" id="decision">Schedule at page load</h2>

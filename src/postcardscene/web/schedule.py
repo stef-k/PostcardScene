@@ -389,7 +389,13 @@ def override():
             )
         except ValueError as exc:
             return show_page(override_form=form, error=str(exc))
-        flash("Temporary override saved.", "success")
+        if form.state.data == "sleep" and "postcardscene.visit" in request.environ:
+            flash(
+                "Temporary Sleep saved. Setup ends now, including maintenance.",
+                "warning",
+            )
+        else:
+            flash("Temporary override saved.", "success")
         return redirect(url_for("schedule.index"))
     return show_page(override_form=form)
 

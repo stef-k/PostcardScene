@@ -466,6 +466,18 @@ def test_maintenance_week_and_new_sleep_override(local, monkeypatch):
             "windows-0-mode": "sleep",
         }
     )
+    with monkeypatch.context() as unavailable:
+        unavailable.setattr(
+            playback_client,
+            "read_status",
+            lambda: playback_client.Observation("missing"),
+        )
+        warning = client.post("/local/schedule", data=week)
+        assert (
+            "If maintenance is active" in warning.text
+            and "Confirm Sleep" in warning.text
+        )
+        assert not get_operating_schedule(db).windows
     saved = client.post("/local/schedule", data=week, follow_redirects=True)
     assert (
         "Schedule saved." in saved.text
