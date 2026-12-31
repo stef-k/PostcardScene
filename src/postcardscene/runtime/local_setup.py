@@ -21,6 +21,7 @@ class LocalSetup:
         self.browser = browser
         self.available = available
         self.mailbox = host.stop_event.mailbox
+        self.live = False
         self.held = False
         self._recheck_entry = False
         self._output = self._schedule = None
@@ -79,7 +80,10 @@ class LocalSetup:
     def _active_output(self):
         output = self.host.output_monitor.status
         return (
-            self.host.schedule_worker.active
+            (
+                self.host.schedule_worker.active
+                or (self.live and self.host.schedule_worker.status.desired_active)
+            )
             and self.host.output_monitor.readiness is not None
             and output.state == "running"
             and output.display
@@ -226,9 +230,18 @@ class LocalSetup:
                 controls.cover.clear, visit, scope
             ):
                 return
+            self.live = True
             next_sample = monotonic() + 15
             while not self._cancelled():
                 self.browser.poll(self._cancelled)
+                scheduled = (
+                    self.host.schedule_worker.status.desired_mode == "screensaver"
+                )
+                if scheduled != machine.scheduled_saver:
+                    with self.mailbox:
+                        machine.scheduled_saver = scheduled
+                        machine.report()
+                        self.mailbox.notify_all()
                 if monotonic() >= next_sample:
                     machine.report()
                     next_sample = monotonic() + 15
@@ -264,10 +277,26 @@ class LocalSetup:
                 self._offer = ControlOffer(setup=True, warning=warning)
             return False
 
+    def rebind(self, mode, remaining):
+        with self.mailbox:
+            self.mailbox.notify_all()
+            return (
+                self.mailbox.wait_for(
+                    lambda: (
+                        not self.live
+                        or self.player.status.scheduled_saver == (mode == "screensaver")
+                    ),
+                    timeout=min(4, remaining()),
+                )
+                and self.live
+            )
+
     def _retire(self):
         with self.mailbox:
             self.player._set_admission(None)
             self.pending = self._offer = None
+            self.live = False
+            self.mailbox.notify_all()
             visit, self.visit = self.visit, None
         if visit is None:
             return
@@ -295,8 +324,9 @@ class LocalSetup:
             return
         try:
             if self.player._pending_launch is None:
-                machine.configuration()
-                machine.discard_stale_epoch()
+                if not machine.scheduled_saver:
+                    machine.configuration()
+                    machine.discard_stale_epoch()
                 self._output = self.host.output_monitor.readiness
                 self._schedule = self._can_handover()
             if self._ready() and not self._interrupted():

@@ -265,6 +265,12 @@ class Controls:
         if value in TRUSTED_ACTIONS:
             self._admit(value, self._eligible(snapshot, current, saver))
             return
+        if snapshot.scheduled_saver and snapshot.reason != "setup":
+            if value in (POINTER_ENTER, Action.ACTIVITY) and self._eligible(
+                snapshot, current, saver
+            ):
+                self._show()
+            return
         if (
             self._painted_offer
             and self._painted_offer.setup
@@ -318,7 +324,9 @@ class Controls:
         if not state.enabled:
             self._hide_at = None
         visible = self._hide_at is not None and self.clock() < self._hide_at
-        if offer and offer.setup:
+        if snapshot.scheduled_saver and not offer:
+            visible = False
+        if offer and (offer.setup or snapshot.scheduled_saver):
             state = ControlState(enabled=True)
             visible |= offer.warning
         if visible and offer:

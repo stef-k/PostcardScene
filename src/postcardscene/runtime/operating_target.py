@@ -35,6 +35,7 @@ class ScheduleOperatingTarget:
         self._stop = stop_event
         self._suppressed = initially_suppressed
         self._pending = None
+        self._settled = None
 
     def _set_suppressed(self, suppressed, remaining, *, release_if_ready=None):
         if self._playback.failure is not None:
@@ -87,6 +88,75 @@ class ScheduleOperatingTarget:
     def _fatal(self):
         self._stop.set()
         return OperatingResult.CLEANUP_FAILED
+
+    def converge(self, worker, snapshot, mode, remaining):
+        active = mode != "sleep"
+        requested = {
+            "presentation": False,
+            "screensaver": "screensaver",
+            "sleep": True,
+        }[mode]
+        status = (
+            self._panel.status_for_intent(self._settled)
+            if self._settled is not None
+            else None
+        )
+        ready = status and status.state == "ready" and status.operating_active == active
+        if ready and self._suppressed == requested and not self._pending:
+            return OperatingResult.APPLIED
+        setup = self._playback.setup
+        if ready and active and setup and setup.live:
+            if setup.rebind(mode, remaining):
+                self._suppressed = requested
+                return OperatingResult.APPLIED
+            return OperatingResult.UNAVAILABLE
+        if self._suppressed is not True:
+            result = self._set_suppressed("hold" if active else True, remaining)
+            if result != OperatingResult.APPLIED:
+                return result
+        if not ready or self._pending:
+            if self._pending is None or self._pending[0] != active:
+
+                def submit():
+                    future, notify = self._panel.reserve_operating(active)
+                    self._pending = active, future
+                    self._settled = None
+                    return notify
+
+                notify = worker.fence(snapshot, mode, submit)
+                if not notify:
+                    return OperatingResult.UNAVAILABLE
+                notify()
+            future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
+            if (
+                outcome == PanelOutcome.CLEANUP_FAILED
+                or self._panel.failure is not None
+            ):
+                return self._fatal()
+            if outcome != PanelOutcome.READY:
+                return OperatingResult.UNAVAILABLE
+            self._settled = future
+            status = self._panel.status_for_intent(future)
+            if (
+                not status
+                or status.state != "ready"
+                or status.operating_active != active
+            ):
+                return OperatingResult.UNAVAILABLE
+        if not active:
+            return OperatingResult.APPLIED
+
+        def authorize(release):
+            try:
+                return worker.fence(
+                    snapshot,
+                    mode,
+                    lambda: self._panel.release_if_ready(self._settled, release),
+                )
+            except Exception:
+                return False
+
+        return self._set_suppressed(requested, remaining, release_if_ready=authorize)
 
     def __call__(self, active, cancelled, remaining):
         if cancelled() or remaining() <= 0:

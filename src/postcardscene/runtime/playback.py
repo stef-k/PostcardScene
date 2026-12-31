@@ -39,7 +39,7 @@ class RuntimeStop(Event):
 
 
 def _is_sleep(name, value):
-    return name == "set_output_suppressed" and value is True
+    return name == "set_output_suppressed" and (value is True or value == "hold")
 
 
 class PlaybackWorker:
@@ -207,6 +207,7 @@ class PlaybackWorker:
                 self._closed
                 or self.stop_event.is_set()
                 or (self.setup and self.setup.held and not _is_sleep(name, value))
+                or (self._status.scheduled_saver and name != "set_output_suppressed")
                 or not valid_command(name, value)
                 or not self._admitted(scope)
                 or (scope is not _INTERNAL and name == "set_output_suppressed")

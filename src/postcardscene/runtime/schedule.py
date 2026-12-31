@@ -47,6 +47,9 @@ class ScheduleStatus:
         "starting"
     )
     observed_ns: int = field(default=0, compare=False, repr=False)
+    desired_mode: str | None = None
+    applied_mode: str | None = None
+    generation: int = 0
     desired_active: bool | None = None
     applied_active: bool | None = None
     reason: Literal[
@@ -158,7 +161,13 @@ class ScheduleWorker:
         """Return the active snapshot for later comparison, without consuming it."""
         try:
             snapshot, decision = self._decision()
-            return snapshot if decision.active and self.active else None
+            return (
+                snapshot
+                if decision.active
+                and self.active
+                and decision.mode == self.status.applied_mode
+                else None
+            )
         except Exception:
             return None
 
@@ -167,7 +176,9 @@ class ScheduleWorker:
         try:
             snapshot = read_operating_schedule(session)
             return (
-                snapshot == expected and self._evaluate(snapshot).active and self.active
+                snapshot == expected
+                and self._evaluate(snapshot).mode == self.status.applied_mode
+                and self.active
             )
         except Exception:
             return False
@@ -175,6 +186,18 @@ class ScheduleWorker:
     @property
     def active(self):
         return self.connection_epoch is not None
+
+    def fence(self, expected, mode, apply):
+        """Compare and issue only a nonblocking permission under the writer."""
+        with self.database.transaction(write=True, nowait=True) as session:
+            current = read_operating_schedule(session)
+            if (
+                current == expected
+                and self._evaluate(current).mode == mode
+                and not self.stop_event.is_set()
+            ):
+                return apply()
+        return False
 
     def _tick(self, remaining):
         try:
@@ -185,7 +208,7 @@ class ScheduleWorker:
             return
         # A backward clock correction does not revive this save during cleanup.
         self._expired_override = revision if decision.override_expired else None
-        self._publish(desired_active=decision.active)
+
         cleanup_unavailable = False
         if (
             decision.override_expired
@@ -199,14 +222,34 @@ class ScheduleWorker:
             else:
                 # Either cleared or replaced before the atomic update.
                 self._expired_override = None
+                try:
+                    snapshot, decision = self._decision()
+                except Exception:
+                    self._publish(state="degraded", reason="unavailable")
+                    return
+        previous = self.status
+        changed = previous.desired_mode != decision.mode
+        self._publish(
+            desired_active=decision.active,
+            desired_mode=decision.mode,
+            generation=previous.generation + int(changed),
+            reason=decision.reason,
+            state="starting" if changed else previous.state,
+        )
         if self.stop_event.is_set():
             return
-        if self._target_unsettled or self.status.applied_active != decision.active:
+        live = getattr(self.target, "converge", None)
+        if live or self._target_unsettled or self.status.applied_mode != decision.mode:
             # A partly applied transition can change an owner before failing.
             # Even a reversal to the last successful intent must reconcile it.
             self._target_unsettled = True
             try:
-                result = self.target(decision.active, self.stop_event.is_set, remaining)
+                if live:
+                    result = live(self, snapshot, decision.mode, remaining)
+                else:
+                    result = self.target(
+                        decision.active, self.stop_event.is_set, remaining
+                    )
             except Exception:
                 result = OperatingResult.UNAVAILABLE
             if result == OperatingResult.CLEANUP_FAILED:
@@ -216,7 +259,7 @@ class ScheduleWorker:
                 self._publish(state="degraded", reason="unavailable")
                 return
             self._target_unsettled = False
-            self._publish(applied_active=decision.active)
+            self._publish(applied_active=decision.active, applied_mode=decision.mode)
         self._publish(
             state="degraded" if cleanup_unavailable else "ready",
             reason="unavailable" if cleanup_unavailable else decision.reason,

@@ -114,6 +114,7 @@ class PlaybackStatus:
     reason: str = "idle"
     paused: bool = False
     output_suppressed: bool = False
+    scheduled_saver: bool = False
     sequence_id: int | None = None
     membership_id: int | None = None
     scene_id: int | None = None
@@ -127,12 +128,17 @@ class PlaybackStatus:
     @property
     def allows_setup(self) -> bool:
         """Ordinary loading retains setup eligibility within the same input scope."""
-        return not self.output_suppressed and self.state in {
-            "idle",
-            "presenting",
-            "playing",
-            "paused",
-        }
+        return (
+            self.scheduled_saver
+            or not self.output_suppressed
+            and self.state
+            in {
+                "idle",
+                "presenting",
+                "playing",
+                "paused",
+            }
+        )
 
 
 class Presenter(Protocol):

@@ -150,6 +150,12 @@ class PanelCoordinator:
         return previous
 
     def apply_operating(self, active: bool) -> Future[Outcome]:
+        result, notify = self.reserve_operating(active)
+        notify()
+        return result
+
+    def reserve_operating(self, active):
+        """Order intent now, wake the backend only after releasing the DB writer."""
         if type(active) is not bool:
             raise ValueError("Panel intent must be boolean")
         result = Future()
@@ -160,14 +166,17 @@ class PanelCoordinator:
             else:
                 previous = self._transition_intent(active, result)
                 outcome = None
+
         # Future callbacks may reenter the coordinator; never run them under lock.
-        if outcome is not None:
-            result.set_result(outcome)
-        else:
-            if previous is not None:
-                previous.set_result(Outcome.SUPERSEDED)
-            self._changed.set()
-        return result
+        def notify():
+            if outcome is not None:
+                result.set_result(outcome)
+            else:
+                if previous is not None:
+                    previous.set_result(Outcome.SUPERSEDED)
+                self._changed.set()
+
+        return result, notify
 
     def start(self):
         self.thread.start()

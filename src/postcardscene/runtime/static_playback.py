@@ -60,6 +60,21 @@ class StaticPlayback:
             return False
         return True
 
+    def scheduled_tick(self, owner, cancelled):
+        self.exposure.refresh()
+        self.exposure.check()
+        self.show_saver(owner, cancelled)
+        owner.report()
+        if not self.saver:
+            self.admission("scheduled")
+            return 5.0
+        delay = (
+            owner.presenter.saver_delay()
+            if hasattr(owner.presenter, "saver_delay")
+            else 5
+        )
+        return max(0.05, min(5, delay, self.exposure.policy_at - owner.clock()))
+
     def show_saver(self, owner, cancelled):
         policy = self.exposure.policy
         if self.saver:
@@ -69,7 +84,8 @@ class StaticPlayback:
                 owner.presenter.update_saver(policy[1], cancelled=cancelled)
                 self.timezone = policy[1]
             return
-        self.admission(None)
+        if not owner.scheduled_saver:
+            self.admission(None)
         if policy is None:
             owner.clear()
             owner.report("degraded", "unavailable")
@@ -87,7 +103,7 @@ class StaticPlayback:
             self.saver = True
             self.timezone = policy[1]
             owner.report("paused" if owner.paused else "playing", "ready")
-            self.admission("saver")
+            self.admission("scheduled" if owner.scheduled_saver else "saver")
 
         self._commit(ready)
 
@@ -99,7 +115,7 @@ class StaticPlayback:
                 ready()
 
     def _retry_saver(self, owner, cancelled):
-        if not cancelled() and self.selection(owner):
+        if not cancelled() and (owner.scheduled_saver or self.selection(owner)):
             self.show_saver(owner, cancelled)
         # Resume normal fallback timing, including the next policy check.
         return Outcome.CANCELLED if cancelled() else Outcome.UNAVAILABLE
