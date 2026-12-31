@@ -57,24 +57,59 @@ provider defaults, no rotation or extra options. No raw fields, markup,
 images, expressions or links. Hide and reject these kinds until supported.
 No Calendar, generic registry, media, scripts, web or new provider work.
 
+## Weather location identity
+
+Count Weather rows in the full draft for Preview and in the full saved
+list for output, before availability or fitting. With one Weather row,
+keep the ordinary optional Place behavior. With two or more, **every
+visible Weather card must identify its location**, even if only one
+survives. Retain each Place preference for single-row use. Explain beside
+each disabled Place control that multiple Weather rows always show labels,
+even when Place is off. Show the effective label beside the Source.
+
+Resolve labels identically for both surfaces from the bound Sources'
+[confirmed places](weather.md#search-and-selection), independent of observations. Use isolated
+plain text. Compare complete labels after Unicode NFKC normalization,
+case folding and collapsing whitespace. Apply each step to **all** members
+of a collision, including the first.
+
+1. Start with **name, country code**. For matching names within a country,
+   insert the saved region (admin1) before the country where available.
+2. For remaining duplicates append **GeoNames #** and the full saved place
+   ID. Distinct Sources can use the very same place. For those also append
+   **Source** and the shortest common-length unique prefix of their
+   immutable instance codes (at least four hex digits). Show this same
+   distinction in the Source picker. Never use coordinates, editable
+   nicknames, suppliers, list positions or arrival order as identity.
+3. Fix these choices for the configured bindings. Reordering, withdrawal,
+   expiry, recovery and fit retries cannot change a survivor's label.
+   Keep unavailable bindings in comparisons. Resolve from configuration
+   even on cold start, never exposing withdrawn rows on the moving surface.
+   Omit any row whose identity is missing or remains ambiguous.
+   Include the effective label and whether it is mandatory in paint updates.
+
 ## Display journey
 
 Use the [shared forms](../ui-design.md#task-layout) in Display, separately
 from power and exposure. Show saved summary above the draft. Illustrative
-desktop view with Preview open and one failed read follows.
+desktop view with Athens expired and Berlin still visible follows.
 
 ```text
 Utility screensaver                         Saved · Clock, Date
-Components · 3 of 4                         Preview · 1920×1080 [Change]
-1 Clock       [Down] [Remove]               ┌──────────────────────────┐
-2 Weather     [Up] [Down] [Remove]          │        17:08             │
-  Source [Athens ▾]  Units [°C ▾]           │ Tuesday 29 December 2026 │
-  [x] Place [x] Icon [x] Today              │                          │
-  [ ] Humidity                              └──────────────────────────┘
-  Expired · omitted  [Manage Sources]       [Pause motion] [Close preview]
-3 Date        [Up] [Remove]
+Components · 3 of 4                         Preview · 1440×1080 [Change]
+1 Weather     [Down] [Remove]               ┌──────────────────────────┐
+  Source [Athens ▾]  Units [°C ▾]           │        Berlin, DE        │
+  [ ] Place (off) · Athens, GR required     │        18°C Clear        │
+  [x] Icon [x] Today [ ] Humidity           │        Credit*           │
+  Expired · omitted  [Manage Sources]       │        17:08             │
+2 Weather     [Up] [Down] [Remove]          └──────────────────────────┘
+  Source [Berlin ▾]  Units [°C ▾]           [Pause motion] [Close preview]
+  [ ] Place (off) · Berlin, DE required
+  [x] Icon [x] Today [ ] Humidity           * Full forecast and place credit.
+  Multiple Weather rows always show location labels, even with Place off.
+3 Clock       [Up] [Remove]
 [Add component ▾]   [Preview]
-[ ] Apply to the visible screensaver immediately
+[ ] I understand saving updates a visible screensaver immediately.
 [Save screensaver] [Cancel]
 ```
 
@@ -89,9 +124,10 @@ Preview · Portrait               Athens · Fresh    │ Athens  18°C      │
 │ Tuesday 29 December│                             │ GeoNames · adapted│
 │        2026        │                             │ CC BY 4.0 URL*    │
 └────────────────────┘                             └───────────────────┘
-Components · 0 of 4              [Confirm change] [Save screensaver]
-Offline clock and date
-will appear. [Add component]     * Full required credit on real output.
+Components · 0 of 4              [ ] I understand saving updates
+Offline clock and date           a visible screensaver immediately.
+will appear. [Add component]     [Save screensaver]
+                                 * Full required credit on real output.
 [Back to preview]
 ```
 
@@ -116,8 +152,9 @@ will appear. [Add component]     * Full required credit on real output.
    Distinguish cold cache, expiry, access refusal and review. Offer Preview
    to recheck and Sources for Retry or repair. Never fill gaps with examples.
 5. Explain immediate application when visible and continued Source refresh
-   after removal. Require explicit confirmation for every Save, clear it on
-   edits. Preview is optional. Cancel discards and rereads saved state.
+   after removal. Require users to check the acknowledgement before
+   every Save. Start unchecked and clear it on edits. No deferred apply option.
+   Preview is optional. Cancel discards and rereads saved state.
    Warn before ordinary dirty navigation including Sources. No autosave.
    In [local setup](runtime-and-scheduling.md#local-setup-hold-239) keep
    Return and timeout warning reachable. Saving stays in setup. Return,
@@ -217,7 +254,7 @@ centered vertical stack in list order on black, clock/date #777 and muted
 cards #888, no stationary credits, badges or controls. One column preserves
 order across aspect ratios and leaves full width for credit.
 
-- Bound the stack to 76% W × 76% H. Separate rows by 1% S. Use system
+- Bound the stack to 76% W × 76% H. Separate rows by 1% S (round up). Use system
   sans-serif, tabular clock digits, 1.35 line height. Start Date at 2.4% S
   and Clock at 1.65 times that. Center each, break Date at spaces, reserve
   measured heights including ink. Reduce each by whole pixels only for
@@ -226,14 +263,22 @@ order across aspect ratios and leaves full width for credit.
 - Split remaining height equally among available data rows, each at most
   40% H and 60% W wide, centered. Give each the full capped width.
   Reuse [Weather card](weather.md#shared-weather-card) geometry, font
-  floors, grapheme handling and omission sequence with S as reference.
-  Temperature with unit, full attribution, Backup and Stale when due must
-  fit together. For future text use the same secondary sizes and ink
+  floors and grapheme handling with S as reference. Keep temperature
+  with unit, complete forecast and place attribution, Backup and Stale
+  when due, and any mandatory location label together on the same card.
+  Follow the shared omission order except that mandatory labels never
+  drop or take an ellipsis. In that case retry sizes after each removal
+  in order — humidity, daily condition, Today, icon and finally current
+  condition. Measure the full single-line label including qualifiers.
+  If the mandatory fields cannot fit together, fail the card
+  and report the reason in Display. Never shorten two names to a shared
+  prefix or use credit to identify the place.
+- For future text use the same secondary sizes and ink
   checks, up to two title lines with grapheme ellipsis, or complete label
   and scalar with unit. Retain all mandatory credit and state.
 - If any card fails, remove the **last failing** card and recompute from
-  original fields, at most four passes with data. When remaining space
-  is nonpositive, omit all data. If offline rows alone
+  original fields with unchanged labels, at most four passes with data.
+  When remaining space is nonpositive, omit all data. If offline rows alone
   overflow or nothing survives, fit built-in Clock and Date, scaling the
   pair uniformly down only as needed for exceptional tiny viewports.
   If even a pixel per glyph cannot fit, use safe black until resize.
@@ -281,6 +326,29 @@ Both restore paths retain links and options, rotate saver revision and
 apply [connection invalidation](connections.md#recovery-and-removal).
 No restored data before review and explicit repair. Keep ordinary rollback
 on failure. Never archive previews, cache or motion state.
+
+### Weather acceptance in Chromium
+
+Compare draft Preview and actual saved output at the same logical size,
+cache state and time, including the painted text and omissions. At
+1440×1080 use four Weather rows with Athens and Berlin first, both Place
+preferences explicitly off. Use stale Pirate Weather backup observations
+at 18°C with Clear, no daily data and full credits.
+
+- In four 864×196 slots verify **Athens, GR** and **Berlin, DE** remain
+  with temperature, Stale, Backup and both credits. Drop Clear for space.
+  With three Weather rows (864×266 each) verify both labels and Clear fit.
+- Expire Athens, let Berlin move up, recover Athens and reverse the order.
+  Check Berlin's label throughout, including with all other reads failed.
+  Check the Place explanation and saved off preference, then remove all
+  but Berlin in the draft and verify optional Place resumes.
+- Compare Athens in GR and US, then two Springfields in different US
+  regions. Repeat with absent or identical regions, distinct place IDs
+  and two Sources for one place. Verify the same qualifiers after reorder,
+  outage and restart. Include case and whitespace variants.
+- Use long names differing only beyond the old ellipsis point. Verify
+  whole labels or omission, last failing card removed first, refit from
+  original fields, and Clock then Date if no row survives.
 
 ### Implementation acceptance
 
