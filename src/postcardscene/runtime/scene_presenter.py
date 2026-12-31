@@ -311,19 +311,22 @@ class ScenePresenter:
             )
         return ContentSnapshot()
 
+    def saver_delay(self):
+        from time import monotonic
+
+        return max(0, self._saver.poll_at - monotonic())
+
     def poll_saver(self, *, cancelled):
-        if not self._rich.connections:
-            return
         try:
             with self._surfaces.operation(ContentClass.TRUSTED_IMAGE) as browser:
-                self._saver.update(browser, None, cancelled)
+                self._saver.update(browser, cancelled)
         except (ChromiumError, CapabilityError) as error:
             self._presentation_failed(error)
 
     def show_saver(self, timezone, *, cancelled, authorize=None):
-        from .weather import VisibleWeather
+        from .weather import UtilityView
 
-        self._saver = VisibleWeather(self._rich.connections)
+        self._saver = UtilityView(self._database, self._rich.connections)
         self._require_usable()
         _check_cancelled(cancelled)
         try:
@@ -333,6 +336,7 @@ class ScenePresenter:
                     browser.show_utility(
                         timezone, cancelled=cancelled, authorize=authorize
                     )
+                    self._saver.update(browser, cancelled)
                 _check_cancelled(cancelled)
         except (ChromiumError, CapabilityError) as error:
             self._presentation_failed(error)

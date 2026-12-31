@@ -300,7 +300,7 @@ def test_populated_weather_upgrade_rolls_back_after_column_add(tmp_path):
             "INSERT INTO provider_connection(source_id,revision,approved,review) VALUES(1,?,'[]',0)",
             ("b" * 32,),
         )
-        conn.exec_driver_sql("UPDATE utility_weather SET source_id=1")
+        conn.exec_driver_sql("UPDATE utility_weather SET source_id=1, units='F'")
         conn.exec_driver_sql(
             "CREATE TRIGGER interrupt BEFORE UPDATE ON alembic_version BEGIN SELECT RAISE(ABORT,'interrupted'); END"
         )
@@ -321,6 +321,14 @@ def test_populated_weather_upgrade_rolls_back_after_column_add(tmp_path):
         conn.exec_driver_sql("drop trigger interrupt")
     upgrade_database(db.path)
     with db.engine.connect() as conn:
+        rows = conn.exec_driver_sql(
+            "SELECT kind, instance, options FROM utility_component ORDER BY position"
+        ).all()
+        assert [r.kind for r in rows] == ["clock", "date", "weather"]
+        assert rows[2].instance == "a" * 64
+        assert json.loads(rows[2].options) == dict(
+            units="F", place=True, icon=True, today=True, humidity=False
+        )
         assert conn.exec_driver_sql(
             "select revision,immich_account from provider_connection"
         ).one() == ("b" * 32, None)

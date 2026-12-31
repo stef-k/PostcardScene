@@ -157,7 +157,7 @@ class Connections(PrivateListener):
             entry.retry(time.monotonic())
         return dict(reason="queued")
 
-    def read(self, saved):
+    def read(self, saved, *, session=None):
         if not saved:
             raise Fault("conflict")
         if not saved.enabled:
@@ -176,7 +176,11 @@ class Connections(PrivateListener):
             if isinstance(entry, WeatherEntry):
                 entry.complete(dict(reason="credential"), time.monotonic(), time.time())
             raise
-        with self.database.transaction(nowait=True) as db:
+        with (
+            nullcontext(session)
+            if session is not None
+            else self.database.transaction(nowait=True)
+        ) as db:
             if current(db, saved.instance, saved.revision)[2] != saved:
                 raise Fault("conflict")
             if isinstance(entry, Schedule):
@@ -185,17 +189,27 @@ class Connections(PrivateListener):
                 asleep=self.epoch() is None, running=saved.instance in self.jobs
             )
 
-    def local(self, instance, revision):
+    def local(self, instance, revision, *, session=None):
         """One local snapshot for the current trusted placement. Fail closed on contention."""
-        if self.stop_event.is_set() or not self.lock.acquire(False):
+        if not self.lock.acquire(False):
+            if session is not None:
+                raise BlockingIOError
             return None
         try:
-            saved = self.saved(dict(instance=instance, revision=revision))
+            saved = (
+                current(session, instance, revision)[2]
+                if session is not None
+                else self.saved(dict(instance=instance, revision=revision))
+            )
             saved.authorize(self.grants)
             if self.stop_event.is_set():
                 return None
-            return self.read(saved)
-        except (Fault, DatabaseError, SQLAlchemyError):
+            return self.read(saved, session=session)
+        except Fault:
+            return None
+        except DB_ERRORS:
+            if session is not None:
+                raise BlockingIOError from None
             return None
         finally:
             self.lock.release()

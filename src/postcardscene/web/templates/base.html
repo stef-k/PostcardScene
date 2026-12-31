@@ -50,7 +50,7 @@
         </nav>
         {% if local_setup %}
         <p class="mt-3 mb-0">Press <kbd>F12</kbd> or move the pointer to the bottom edge, then choose
-          <strong>Return to presentation</strong>. {% if request.blueprint=="connections" %}Save connection changes before leaving. Unsaved edits are discarded.{% else %}Wait for “Draft saved” before leaving. Pending edits may be lost.{% endif %}</p>
+          <strong>Return to presentation</strong>. {% if request.blueprint=="display" %}Save settings before leaving. Unsaved changes are discarded.{% elif request.blueprint=="connections" %}Save connection changes before leaving. Unsaved edits are discarded.{% else %}Wait for “Draft saved” before leaving. Pending edits may be lost.{% endif %}</p>
         {% endif %}
       </div>
     </header>

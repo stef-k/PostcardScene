@@ -41,6 +41,14 @@ def binding(source):
     return digest([source.instance, source.kind, source.configuration])
 
 
+def weather_options(config):
+    fields(config, "units place icon today humidity")
+    if config["units"] not in ("C", "F") or any(
+        type(config[k]) is not bool for k in ("place", "icon", "today", "humidity")
+    ):
+        raise ValueError("Check Weather units and fields.")
+
+
 def fields(value, keys):
     if type(value) is not dict or set(value) != set(keys.split()):
         raise ValueError("Unexpected or missing fields. Reload the draft.")
@@ -152,12 +160,7 @@ def validate_content(widget, complete):
                 d.validate_configuration(config)
             config = {k: v for k, v in config.items() if k != "immich"}
         if kind == "weather":
-            fields(config, "units place icon today humidity")
-            if config["units"] not in ("C", "F") or any(
-                type(config[k]) is not bool
-                for k in ("place", "icon", "today", "humidity")
-            ):
-                raise ValueError("Check Weather units and fields.")
+            weather_options(config)
         elif kind in STILLS:
             validate_image_configuration(kind, config)
         elif kind == "video":

@@ -180,7 +180,7 @@ def main():
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
         assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
-        assert candidate["schema"]["alembic_head"] == "0022_immich"
+        assert candidate["schema"]["alembic_head"] == "0023_saver"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.

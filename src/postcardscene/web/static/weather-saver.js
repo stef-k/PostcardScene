@@ -1,94 +1,279 @@
-import { snapshots } from "./weather-preview.js";
-const form = document.getElementById("saver-form"),
-  f = form.elements;
-const group = document.getElementById("group"),
-  status = document.getElementById("saver-status");
-const [clock, date, panel] = group.children;
-const cache = snapshots(form.action, f.csrf_token.value, draw);
-const frame = group.parentElement;
-const wrapper = frame.parentElement;
-Object.assign(frame.style, {
-  width: "1920px",
-  height: "1080px",
-  position: "absolute",
-  transformOrigin: "top left",
-});
-Object.assign(wrapper.style, { aspectRatio: "16/9" });
-Object.assign(group.style, {
-  position: "absolute",
-  width: "max-content",
-  textAlign: "center",
-  color: "#888",
-  transformOrigin: "top left",
-  font: "26px/1.35 sans-serif",
-});
-clock.style.fontSize = "43px";
-function resize() {
-  frame.style.scale = wrapper.clientWidth / 1920;
+import { preview } from "./saver-preview.js";
+const $ = (id) => document.getElementById(id);
+const form = $("saver-form"),
+  ack = form.elements.confirm,
+  add = $("add"),
+  status = $("saver-status");
+const settings = JSON.parse(form.dataset.settings),
+  { rows, choices, revision } = settings;
+const picker = Utility.labels(choices);
+const title = (s) => s[0].toUpperCase() + s.slice(1);
+let dirty = false,
+  blocked = false;
+function item(tag, text, cls = "") {
+  const el = document.createElement(tag);
+  el.className = cls;
+  el.textContent = text;
+  return el;
 }
-new ResizeObserver(resize).observe(wrapper);
-group.animate(
-  [
-    { left: "7%", top: "7%", translate: "0 0" },
-    { left: "93%", top: "22%", translate: "-100% -18%" },
-    { left: "77%", top: "93%", translate: "-82% -100%" },
-    { left: "7%", top: "77%", translate: "0 -82%" },
-    { left: "7%", top: "7%", translate: "0 0" },
-  ],
-  { duration: 256000, iterations: Infinity },
-);
-function draw() {
-  const key = f.binding.value;
-  const e = key ? cache.get({ source: key }) : null;
-  panel.replaceChildren();
-  const l = {
-    weather: e?.value,
-    muted: true,
-    configuration: { ...WeatherCard.defaults, units: f.units.value },
+async function post(op, fields, signal) {
+  const request = {
+    method: "POST",
+    body: new URLSearchParams({
+      op,
+      revision,
+      csrf_token: form.elements.csrf_token.value,
+      ...fields,
+    }),
+    // Distinguish a login redirect from a single failed cache request.
+    redirect: op === "sample" ? "manual" : "error",
+    signal,
   };
-  WeatherCard.paint(panel, l, [0, 0, 1152, 432], 1080, []);
-  status.textContent = [e?.message, l.warning].filter(Boolean).join(" · ");
+  let response;
+  try {
+    response = await fetch(form.action, request);
+    if (op === "sample" && response.type === "opaqueredirect")
+      return { error: "expired" };
+    // Headers can succeed even when the sample stream ends prematurely.
+    return await response.json();
+  } catch (error) {
+    if (op !== "sample" || signal.aborted || (response && !response.ok))
+      throw error;
+    return { message: "Local cache check failed" };
+  }
 }
-function tick() {
-  const now = new Date(),
-    timeZone = form.dataset.zone;
-  clock.textContent = now.toLocaleTimeString("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
+function error(text) {
+  status.setAttribute("role", "alert");
+  status.textContent = text;
+  status.className = "alert alert-warning";
+  status.focus();
+}
+function block(text) {
+  blocked = true;
+  $("save-saver").disabled = true;
+  $("reload").hidden = false;
+  error(text);
+}
+const invalidate = preview(rows, settings, post, block);
+const weather = () => rows.filter((r) => r.kind === "weather");
+const taken = (b) => rows.some((r) => r.binding === b);
+const summary = rows.map((r, i) =>
+  r.kind === "weather"
+    ? "Weather · " +
+      (Utility.labels(rows)[i] || r.name) +
+      " °" +
+      (r.options?.units || "?")
+    : title(r.kind),
+);
+$("saved-summary").textContent =
+  "Saved · " +
+  (summary.join(" → ") || "No components · built-in Clock and Date");
+function edit() {
+  dirty = true;
+  ack.checked = false;
+  if (!blocked) {
+    status.removeAttribute("role");
+    status.textContent = "";
+    status.className = "";
+  }
+  invalidate();
+}
+function change(index, message) {
+  render();
+  edit();
+  const row = $("rows").children[Math.min(index, rows.length - 1)];
+  (row?.querySelector("select") || row || add).focus();
+  $("changes").textContent = message;
+}
+function action(text, disabled, onClick) {
+  const button = item("button", text, "btn btn-outline-secondary");
+  button.type = "button";
+  button.disabled = disabled;
+  button.onclick = onClick;
+  return button;
+}
+function weatherFields(box, row, i, name) {
+  const label = item("label", "Source", "d-block");
+  const select = item("select", "", "form-select");
+  select.required = true;
+  select.add(new Option("Choose a Weather Source", ""));
+  choices.forEach((c, j) => {
+    const option = new Option(c.name + " · " + picker[j], c.binding);
+    option.disabled = taken(c.binding) && c.binding !== row.binding;
+    select.add(option);
   });
-  date.textContent = now.toLocaleDateString("en-GB", {
-    timeZone,
-    dateStyle: "full",
+  select.value = row.binding;
+  select.onchange = () => {
+    const source = choices.find((c) => c.binding === select.value);
+    rows[i] = {
+      kind: "weather",
+      binding: "",
+      options: row.options || { ...WeatherCard.defaults },
+      ...source,
+    };
+    change(i, "Weather Source changed.");
+  };
+  label.append(select);
+  box.append(label);
+  if (row.error)
+    box.append(
+      item(
+        "p",
+        row.name +
+          " · Unavailable (" +
+          row.error +
+          "). Remove or replace this row, save, then repair in Sources.",
+        "text-warning-emphasis",
+      ),
+    );
+  if (name) box.append(item("bdi", name, "d-block my-2"));
+  if (!row.options) return;
+  const units = item("label", "Units", "d-block my-2"),
+    scale = item("select", "", "form-select");
+  for (const u of ["C", "F"]) scale.add(new Option("°" + u, u));
+  scale.value = row.options.units;
+  scale.onchange = () => {
+    row.options.units = scale.value;
+    edit();
+  };
+  units.append(scale);
+  box.append(units);
+  const switches = item("div", "", "d-flex flex-wrap gap-2");
+  for (const k of ["place", "icon", "today", "humidity"]) {
+    const check = item("input", "", "form-check-input me-2");
+    check.type = "checkbox";
+    check.checked = row.options[k];
+    check.disabled = k === "place" && weather().length > 1;
+    check.onchange = () => {
+      row.options[k] = check.checked;
+      edit();
+    };
+    const line = item("label", title(k), "py-2");
+    line.prepend(check);
+    switches.append(line);
+  }
+  box.append(switches);
+  if (weather().length > 1)
+    box.append(
+      item(
+        "p",
+        "Multiple Weather rows always show location labels, even with Place off.",
+      ),
+    );
+  if (row.binding) {
+    const note = item("p", "Preview to check availability.", "mb-0");
+    note.id = "observation-" + i;
+    box.append(note);
+  }
+}
+function render() {
+  const names = Utility.labels(rows);
+  $("components").textContent = "Components · " + rows.length + " of 4";
+  $("rows").replaceChildren();
+  rows.forEach((r, i) => {
+    const box = item("fieldset", "", "border rounded p-2 mb-3");
+    box.tabIndex = -1;
+    box.append(
+      item("legend", i + 1 + ". " + title(r.kind), "fs-6 fw-semibold"),
+    );
+    const controls = item("div", "", "d-flex flex-wrap gap-2 mb-2");
+    function move(to) {
+      rows.splice(to, 0, ...rows.splice(i, 1));
+      change(to, "Moved to position " + (to + 1));
+    }
+    controls.append(
+      action("Up", !i, () => move(i - 1)),
+      action("Down", i === rows.length - 1, () => move(i + 1)),
+      action("Remove", false, () => {
+        rows.splice(i, 1);
+        change(i, "Component removed.");
+      }),
+    );
+    box.append(controls);
+    if (r.kind === "weather") weatherFields(box, r, i, names[i]);
+    $("rows").append(box);
   });
+  add.value = "";
+  for (const option of add.options) {
+    option.disabled =
+      option.value === "weather"
+        ? weather().filter((r) => !r.error).length >= choices.length
+        : rows.some((r) => r.kind === option.value);
+  }
+  add.disabled =
+    rows.length === 4 || [...add.options].slice(1).every((o) => o.disabled);
+  $("capacity").textContent = [
+    !rows.length && "The built-in Clock and Date will appear.",
+    rows.length === 4 && "Full. Remove a row to add another.",
+    "Use Clock, Date and each Weather Source once.",
+    !choices.length &&
+      "No eligible Weather Sources. Add or repair one in Sources.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
-tick();
-setInterval(tick, 1000);
-function refresh() {
-  f.confirm.checked = false;
-  cache.load([f.binding.value]);
-  draw();
-}
-refresh();
-f.binding.onchange = () => {
-  cache.clear();
-  refresh();
+add.onchange = () => {
+  const kind = add.value;
+  if (!kind) return;
+  rows.push(
+    kind === "weather"
+      ? { kind, binding: "", options: { ...WeatherCard.defaults } }
+      : { kind },
+  );
+  change(rows.length - 1, title(kind) + " added.");
 };
-f.units.onchange = refresh;
+function reload() {
+  dirty = false;
+  location.hash = "saver";
+  location.reload();
+}
+$("reload").onclick = $("cancel-saver").onclick = reload;
+window.addEventListener("beforeunload", (e) => {
+  if (dirty) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+});
 form.onsubmit = async (e) => {
   e.preventDefault();
+  if (blocked || !ack.checked) return;
+  const data = rows.map(({ kind, options, binding }) => ({
+    kind,
+    options,
+    binding,
+  }));
+  const controls = [...form.querySelectorAll("button,select,input")].filter(
+    (el) => !el.disabled,
+  );
+  controls.forEach((el) => (el.disabled = true));
+  ack.checked = false;
   try {
-    const reply = await fetch(form.action, {
-      method: "POST",
-      body: new URLSearchParams(new FormData(form)),
-      redirect: "error",
-    });
-    const result = await reply.json();
-    if (result.location) {
-      location.hash = "saver";
-      location.reload();
-    } else status.textContent = result.message;
+    const reply = await post(
+      "saver",
+      { rows: JSON.stringify(data), confirm: "yes" },
+      AbortSignal.timeout(8000),
+    );
+    if (reply.location) {
+      reload();
+      return;
+    }
+    controls.forEach((el) => (el.disabled = false));
+    if (reply.error === "conflict")
+      block("Settings or a Source changed. Compare your draft, then reload.");
+    else error(reply.message || "Check each Source and try again.");
   } catch {
-    status.textContent = "Save uncertain. Reload and verify settings.";
+    controls.forEach((el) => (el.disabled = false));
+    block("Save uncertain · reload to verify.");
   }
 };
+ack.checked = false;
+render();
+if (status.textContent) {
+  // Wait for the reload to restore its scroll position and fragment.
+  window.addEventListener("pageshow", () => {
+    requestAnimationFrame(() => {
+      status.focus({ preventScroll: true });
+      status.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+  });
+}

@@ -8,6 +8,14 @@ for published builds.
 
 ### Added
 
+- Choose up to four moving Clock, Date and Weather rows in Display.
+  Preview the order, units and details before saving. Existing Weather
+  selections carry over. Slow or interrupted Weather checks leave other locations
+  visible in Preview. Saved Clock and Date choices still apply while
+  Weather is unavailable. Display confirms saves beside the controls and
+  explains when the built-in Clock and Date appear temporarily without
+  changing your saved list.
+
 - Connect directly to Immich 4.0.1 with a read-only key. Choose albums,
   individual assets, folders or named directories for photo and video
   layers. Review names, order and folder rules before saving. Check media

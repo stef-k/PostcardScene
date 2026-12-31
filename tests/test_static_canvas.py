@@ -594,6 +594,12 @@ def test_clock_uses_offline_local_date_and_stays_inside_responsive_safe_regions(
             "Emulation.setDeviceMetricsOverride",
             {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
         )
+        wait_for(
+            lambda: evaluate(
+                controller,
+                f"parseFloat(getComputedStyle(document.querySelector('time')).fontSize) === Math.ceil({min(width, height)}*.024*1.65)",
+            )
+        )
         if width == 1920:
             clock, date = evaluate(
                 controller,

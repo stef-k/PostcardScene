@@ -2,14 +2,14 @@
 
 import secrets
 
-from flask import current_app, render_template, request, url_for
+from flask import current_app, flash, render_template, request, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import select
 
 from postcardscene import domain as d
 from postcardscene.connections import ipc, records
 from postcardscene.connections import weather as w
-from postcardscene.connections.records import Fault, UtilityWeather
+from postcardscene.connections.records import Component, Fault
 
 
 def scope(owner, identity):
@@ -33,13 +33,17 @@ def page(db, saved, links, form, owner):
 
     nonce = secrets.token_hex(16)
     choice = ""
-    used = False
+    used = bool(
+        saved
+        and db.scalar(
+            select(Component.source_id).where(Component.instance == saved.instance)
+        )
+    )
     demand = 0
     for s in db.scalars(
         select(d.Source).where(d.Source.kind == "weather", d.Source.enabled)
     ):
         if saved and s.instance == saved.instance:
-            used = db.get(UtilityWeather, 1).source_id == s.id
             continue
         try:
             c = records.weather_source(db, s).config
@@ -146,34 +150,75 @@ def options(db):
     return result
 
 
-def utility(op, database):
-    raw = request.form
-    if op == "sample":
-        key = raw["binding"]
-        with database.transaction() as db:
+def check_user(db):
+    from flask_login import current_user
+
+    from postcardscene.accounts import Administrator
+
+    if visit := request.environ.get("postcardscene.visit"):
+        visit.check()
+    if not db.scalar(
+        select(Administrator.id).where(Administrator.session_id == current_user.id)
+    ):
+        raise Fault("expired")
+
+
+def sample(database, key, revision):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from postcardscene.settings import ApplicationSettings
+
+    def check(db):
+        check_user(db)
+        if (
+            revision is not None
+            and db.get(records.UtilitySettings, 1).revision != revision
+        ):
+            raise Fault("conflict")
+        if key:
             source, _, _ = records.current(db, key[:64], key[64:])
             records.weather_source(db, source)
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
 
-        from postcardscene.settings import get_timezone
+    with database.transaction() as db:
+        check(db)
+    data = ipc.call("status", instance=key[:64], revision=key[64:]) if key else {}
+    with database.transaction() as db:
+        check(db)
+        zone = db.get(ApplicationSettings, 1).timezone
+        if data.get("weather", {}) and data["weather"]["supplier"] == w.PIRATE:
+            records.current(db, key[:64], key[64:])[2].secret()
+    if data.get("success"):
+        data["last"] = datetime.fromtimestamp(data["success"], ZoneInfo(zone)).strftime(
+            "%d %b %H:%M %Z"
+        )
+    return data | dict(zone=zone)
 
-        data = ipc.call("status", instance=key[:64], revision=key[64:])
-        if data.get("success"):
-            data["last"] = datetime.fromtimestamp(
-                data["success"], ZoneInfo(get_timezone(database))
-            ).strftime("%d %b %H:%M %Z")
-        return data
-    if raw.get("confirm") != "yes":
-        raise Fault("review")
+
+def utility(op, database):
+    import json
+
+    from postcardscene import saver
+
+    raw = request.form
+    if op == "sample":
+        return sample(database, raw.get("binding", ""), raw.get("revision"))
     with database.transaction(write=True) as db:
-        from flask_login import current_user
-
-        from postcardscene.accounts import Administrator
-
-        if not db.scalar(
-            select(Administrator.id).where(Administrator.session_id == current_user.id)
+        check_user(db)
+        if raw.get("confirm") != "yes":
+            raise Fault("review")
+        if set(raw) != {"op", "csrf_token", "revision", "rows", "confirm"} or any(
+            len(raw.getlist(k)) != 1 for k in raw
         ):
-            raise Fault("expired")
-        records.set_saver(db, raw["revision"], raw["binding"], raw["units"])
+            raise Fault("configuration")
+        try:
+            saver.replace(db, raw["revision"], json.loads(raw["rows"]))
+        except Fault:
+            raise
+        except (ValueError, RecursionError):
+            raise Fault("configuration") from None
+    flash(
+        "Screensaver saved. A visible screensaver updates on its next check. Output has not been verified.",
+        "saver",
+    )
     return dict(location=url_for("display.index", _anchor="saver"))

@@ -4,31 +4,107 @@ from time import monotonic
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from postcardscene.connections.records import Fault, saver_binding
+from postcardscene import saver
+from postcardscene.connections.rounds import WeatherEntry
 from postcardscene.persistence import DatabaseError
 
 
+class UtilityView:
+    def __init__(self, database, owner):
+        self.database = database
+        self.owner = owner
+        self.poll_at = 0
+        self.busy_until = 0
+
+    def current_receipts(self, packets):
+        """Fence the whole local round against intervening refusal or replacement."""
+        if not self.owner.lock.acquire(False):
+            raise BlockingIOError
+        try:
+            if self.owner.epoch() is None:
+                return {}
+            return {
+                key: packet
+                for key, packet in packets.items()
+                if isinstance(entry := self.owner.entries.get(key[:64]), WeatherEntry)
+                and entry.confirm(key[64:], packet)
+            }
+        finally:
+            self.owner.lock.release()
+
+    def read(self, cancelled, *, retry_busy):
+        # Share the first read transaction across the local cache lookups. No IPC.
+        packets = {}
+        with self.database.transaction(nowait=True) as db:
+            view = saver.snapshot(db)
+            for row in view["rows"]:
+                key = row.get("binding")
+                if key and self.owner and not cancelled():
+                    try:
+                        data = self.owner.local(key[:64], key[64:], session=db)
+                    except BlockingIOError:
+                        if retry_busy:
+                            raise
+                        continue
+                    if data and data.get("weather"):
+                        packets[key] = {
+                            k: data[k]
+                            for k in ("weather", "fresh", "remaining", "receipt")
+                        }
+        with self.database.transaction(nowait=True) as db:
+            current = saver.snapshot(db)
+        if current["revision"] != view["revision"]:
+            packets.clear()
+        elif packets:
+            try:
+                packets = self.current_receipts(packets)
+            except BlockingIOError:
+                if retry_busy:
+                    raise
+                packets.clear()
+        for row in current["rows"]:
+            row.pop("name", None)
+            row["packet"] = packets.get(row.get("binding"))
+        return current
+
+    def update(self, browser, cancelled):
+        now = monotonic()
+        if now < self.poll_at or cancelled():
+            return
+        view = dict(rows=saver.DEFAULT, revision=None)
+        try:
+            view = self.read(
+                cancelled, retry_busy=not self.busy_until or now < self.busy_until
+            )
+        except (DatabaseError, SQLAlchemyError, BlockingIOError):
+            # Yield to the existing scan without publishing a partial view or
+            # extending the previous document lease. Persistent contention fails closed.
+            if not self.busy_until:
+                self.busy_until = now + 0.3
+            if now < self.busy_until:
+                self.poll_at = now + 0.075
+                return
+        except (ValueError, TypeError):
+            pass
+        self.busy_until = 0
+        self.poll_at = now + 1
+        if not cancelled():
+            browser.weather(None, view, now, cancelled=cancelled)
+
+
 class VisibleWeather:
-    def __init__(self, owner, bindings=None):
+    def __init__(self, owner, bindings):
         self.owner = owner
         self.bindings = bindings
         self.signature = None
         self.poll_at = 0
-
-    def utility(self):
-        try:
-            with self.owner.database.transaction(nowait=True) as db:
-                binding = saver_binding(db)
-            return {0: binding}
-        except (Fault, DatabaseError, SQLAlchemyError):
-            return {0: None}
 
     def update(self, browser, url, cancelled, *, force=False):
         now = monotonic()
         if not self.owner or (not force and now < self.poll_at):
             return
         self.poll_at = now + 1
-        bindings = self.bindings if self.bindings is not None else self.utility()
+        bindings = self.bindings
         packets = {}
         reads = {}
         for i, key in bindings.items():

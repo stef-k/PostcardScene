@@ -95,6 +95,9 @@ class Browser:
     def browser_exited(self):
         return self.dead
 
+    def weather(self, url, packets, started, *, cancelled):
+        assert self.url == "utility" and url is None and "rows" in packets
+
     def show_utility(self, timezone, *, cancelled, authorize=None):
         assert self.url is None
         if authorize is not None:

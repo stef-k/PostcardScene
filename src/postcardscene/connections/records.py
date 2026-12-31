@@ -293,6 +293,8 @@ def save(session, old, draft):
 
 
 def revoke(session, *, all_connections):
+    if all_connections:
+        session.get(UtilitySettings, 1).revision = secrets.token_hex(16)
     for source, b in session.execute(select(domain.Source, Binding).join(Binding)):
         if (
             all_connections
@@ -305,14 +307,21 @@ def revoke(session, *, all_connections):
             b.revision = secrets.token_hex(16)
 
 
-class UtilityWeather(Base):
-    __tablename__ = "utility_weather"
+class UtilitySettings(Base):
+    __tablename__ = "utility_settings"
     id: Mapped[int] = mapped_column(primary_key=True)
-    source_id: Mapped[int | None] = mapped_column(
-        ForeignKey("source.id", ondelete="RESTRICT")
-    )
     revision: Mapped[str] = mapped_column(String(32))
-    units: Mapped[str] = mapped_column(String(1))
+
+
+class Component(Base):
+    __tablename__ = "utility_component"
+    position: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    kind: Mapped[str] = mapped_column(String(8))
+    instance: Mapped[str | None] = mapped_column(String(64), unique=True)
+    options: Mapped[dict] = mapped_column(JSON)
+    source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("source.id", ondelete="RESTRICT"), unique=True
+    )
 
 
 def weather_source(session, source):
@@ -321,26 +330,3 @@ def weather_source(session, source):
     saved = snapshot(source, session.get(Binding, source.id))
     saved.authorize({})
     return saved
-
-
-def saver_binding(session):
-    setting = session.get(UtilityWeather, 1)
-    if not setting.source_id or setting.units not in ("C", "F"):
-        return None
-    saved = weather_source(session, session.get(domain.Source, setting.source_id))
-    return saved.instance, saved.revision, setting.units, setting.revision
-
-
-def set_saver(session, revision, key, units):
-    setting = session.get(UtilityWeather, 1)
-    if setting.revision != revision or units not in ("C", "F"):
-        raise Fault("conflict")
-    if key:
-        source, _, _ = current(session, key[:64], key[64:])
-        weather_source(session, source)
-        setting.source_id = source.id
-    else:
-        setting.source_id = None
-    setting.revision = secrets.token_hex(16)
-    setting.units = units
-    session.flush()
