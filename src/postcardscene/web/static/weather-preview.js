@@ -79,7 +79,7 @@ export function snapshots(endpoint, csrf, draw) {
   }
   return { load, get, clear, cancel };
 }
-function describe(b, data) {
+export function describe(b, data) {
   const day = b.daily?.[WeatherCard.today(b.zone)];
   return [
     b.place,

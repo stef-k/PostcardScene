@@ -331,6 +331,7 @@ class ScenePresenter:
                     browser.show_utility(
                         timezone, cancelled=cancelled, authorize=authorize
                     )
+                    self._saver.update(browser, cancelled)
                 _check_cancelled(cancelled)
         except (ChromiumError, CapabilityError) as error:
             self._presentation_failed(error)

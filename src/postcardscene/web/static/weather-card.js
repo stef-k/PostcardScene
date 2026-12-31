@@ -207,9 +207,10 @@ const WeatherCard = (() => {
       "condition",
       null,
     ]) {
+      if (drop === "place" && layer.mandatory) continue;
       if (drop && !info[drop]) continue;
       for (const ellipsis of [false, true]) {
-        if (ellipsis && !info.place) break;
+        if (ellipsis && (layer.mandatory || !info.place)) break;
         const min = Math.ceil(short * 0.02),
           max = Math.ceil(short * 0.03);
         for (
@@ -246,7 +247,10 @@ const WeatherCard = (() => {
         info[drop] = null;
       }
     }
-    layer.warning = "Weather or credit cannot fit. Resize or reorder.";
+    canvas.width = 0;
+    layer.warning = layer.mandatory
+      ? "Full location, temperature and credits cannot fit."
+      : "Weather or credit cannot fit. Resize or reorder.";
     return "unavailable";
   }
   // A monotonic deadline belongs to this receipt, even for an identical forecast.

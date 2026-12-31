@@ -2,7 +2,7 @@
 
 import secrets
 
-from flask import current_app, render_template, request, url_for
+from flask import current_app, flash, render_template, request, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
 from sqlalchemy import select
 
@@ -180,10 +180,10 @@ def sample(database, key, revision):
             source, _, _ = records.current(db, key[:64], key[64:])
             records.weather_source(db, source)
 
-    with database.transaction(nowait=True) as db:
+    with database.transaction() as db:
         check(db)
     data = ipc.call("status", instance=key[:64], revision=key[64:]) if key else {}
-    with database.transaction(nowait=True) as db:
+    with database.transaction() as db:
         check(db)
         zone = db.get(ApplicationSettings, 1).timezone
         if data.get("weather", {}) and data["weather"]["supplier"] == w.PIRATE:
@@ -217,4 +217,7 @@ def utility(op, database):
             raise
         except (ValueError, RecursionError):
             raise Fault("configuration") from None
+    flash(
+        "Screensaver saved. A visible screensaver updates on its next check. Output has not been verified."
+    )
     return dict(location=url_for("display.index", _anchor="saver"))

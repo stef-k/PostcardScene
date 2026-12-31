@@ -1,20 +1,46 @@
-<section id="saver" class="card"><div class="card-body">
+<section id="saver" class="card"><div class="card-body text-break">
 <h2 class="h4">Utility screensaver</h2>
 {% if saver %}
-<p>Weather appears below the moving clock and date. Saving applies immediately to a visible saver. Off keeps the clock and Source refresh running.</p>
-<form id="saver-form" data-zone="{{ saver.zone }}" action="{{ url_for('connections.command') }}" method="post">
-<input type="hidden" name="op" value="saver"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="revision" value="{{ saver.revision }}">
-<label>Weather<select class="form-select" name="binding"><option value="">Off</option>
-{% if saver.source and saver.source not in saver.options|map(attribute='id') %}<option selected disabled>Needs review · detach first</option>{% endif %}
-{% for s in saver.options %}<option value="{{ s.key }}" {% if s.id==saver.source %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
-<label>Units<select class="form-select" name="units"><option value="C">°C</option><option value="F" {% if saver.units=='F' %}selected{% endif %}>°F</option></select></label>
-<p class="mt-2">Preview · 1920 × 1080</p>
-<div id="motion" class="bg-black position-relative overflow-hidden"><div><div id="group"><strong></strong><div></div><div></div></div></div></div>
-<p role="status" id="saver-status"></p>
-<label><input required name="confirm" type="checkbox" value="yes"> Confirm screensaver change</label>
-<button class="btn btn-primary" type="submit">Save screensaver</button>
+<p id="saved-summary"></p>
+<p>The dim, moving display appears when playback needs a break or has no available items. Idle stays black. Removing Weather here leaves Source refresh running.</p>
+{% if local_setup %}<p>Save before using Return to presentation. Return, timeout and Sleep discard unsaved changes.</p>{% endif %}
+<form id="saver-form" data-settings="{{ saver|tojson|forceescape }}" action="{{ url_for('connections.command') }}" method="post" autocomplete="off">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="row g-3">
+<div class="col-12 col-lg-6 order-lg-last">
+<a href="#components" class="d-lg-none">Jump to components</a>
+<div id="preview-tools" class="sticky-lg-top pt-2" tabindex="-1">
+<button id="preview" type="button" class="btn btn-outline-primary my-2">Preview</button>
+<div id="projection" hidden>
+<label class="d-block mb-2">Assumed preview size<select id="target" class="form-select">
+<option>1920×1080</option><option>1440×1080</option><option>900×1200</option><option>3840×2160</option>
+</select></label>
+<div id="motion" class="position-relative overflow-hidden bg-black"><div class="position-absolute"><div></div></div></div>
+<p id="sample-time" class="my-2"></p>
+<div class="d-flex gap-2 flex-wrap"><button id="pause" class="btn btn-outline-secondary" type="button">Pause motion</button>
+<button id="close-preview" class="btn btn-outline-secondary" type="button">Close preview</button></div>
+<p id="omissions" class="mt-2"></p>
+</div>
+<p>Preview checks the local cache only. Use <a href="{{ url_for('sources.index',_anchor='connections') }}">Manage Sources</a> to add, retry or repair Weather. Return here and reload choices.</p>
+</div></div>
+<div class="col-12 col-lg-6">
+<h3 class="h5" tabindex="-1" id="components"></h3>
+<p id="capacity"></p>
+<div id="rows"></div>
+<label class="d-block">Add component<select class="form-select" id="add"><option value="">Choose…</option><option value="clock">Clock</option><option value="date">Date</option><option value="weather">Weather</option></select></label>
+<a class="d-lg-none d-inline-block py-2" href="#preview-tools">Back to preview</a>
+<div role="status" id="changes" class="visually-hidden"></div>
+</div></div>
+<label class="my-3"><input class="form-check-input" required name="confirm" type="checkbox" value="yes"> I understand saving updates a visible screensaver immediately.</label>
+<p id="saver-status" role="alert" tabindex="-1"></p>
+<div class="d-flex flex-wrap gap-2">
+<button id="save-saver" class="btn btn-primary" type="submit">Save screensaver</button>
+<button id="cancel-saver" class="btn btn-outline-secondary" type="button">Cancel</button>
+<button id="reload" class="btn btn-outline-primary" type="button" hidden>Reload</button>
+</div>
 </form>
 <script src="{{ url_for('static',filename='weather-card.js') }}"></script>
+<script src="{{ url_for('static',filename='utility.js') }}"></script>
 <script type="module" src="{{ url_for('static',filename='weather-saver.js') }}"></script>
-{% else %}<p>Manage Weather through HTTPS or a loopback-only control address.</p>{% endif %}
+{% else %}<p>Manage the screensaver through HTTPS or a loopback-only control address.</p>{% endif %}
 </div></section>

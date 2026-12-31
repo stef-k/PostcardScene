@@ -5,6 +5,9 @@ from time import monotonic
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import saver
+from postcardscene.connections import weather
+from postcardscene.connections.records import Fault
+from postcardscene.connections.rounds import WeatherEntry
 from postcardscene.persistence import DatabaseError
 
 
@@ -20,6 +23,38 @@ class UtilityView:
                 return saver.snapshot(db)
         except (ValueError, TypeError, DatabaseError, SQLAlchemyError):
             return dict(rows=saver.DEFAULT, revision=None)
+
+    def current_receipts(self, packets):
+        """Fence the whole local round against intervening refusal or replacement."""
+        if not packets or not self.owner.lock.acquire(False):
+            return {}
+        try:
+            if self.owner.epoch() is None:
+                return {}
+            valid = {}
+            for key, packet in packets.items():
+                entry = self.owner.entries.get(key[:64])
+                if (
+                    not isinstance(entry, WeatherEntry)
+                    or entry.saved.revision != key[64:]
+                ):
+                    continue
+                if (
+                    entry.observed != packet["receipt"]
+                    or entry.weather != packet["weather"]
+                ):
+                    continue
+                if entry.weather["supplier"] == weather.PIRATE:
+                    try:
+                        entry.saved.secret()
+                    except Fault:
+                        continue
+                if entry.reason != "ok":
+                    packet["fresh"] = 0
+                valid[key] = packet
+            return valid
+        finally:
+            self.owner.lock.release()
 
     def update(self, browser, cancelled):
         now = monotonic()
@@ -40,6 +75,8 @@ class UtilityView:
         current = self.settings()
         if current["revision"] != view["revision"]:
             packets.clear()
+        elif packets:
+            packets = self.current_receipts(packets)
         for row in current["rows"]:
             row.pop("name", None)
             row["packet"] = packets.get(row.get("binding"))
