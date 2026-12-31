@@ -17,7 +17,7 @@ function item(tag, text, cls = "") {
   return el;
 }
 async function post(op, fields, signal) {
-  const response = await fetch(form.action, {
+  const request = {
     method: "POST",
     body: new URLSearchParams({
       op,
@@ -25,9 +25,19 @@ async function post(op, fields, signal) {
       csrf_token: form.elements.csrf_token.value,
       ...fields,
     }),
-    redirect: "error",
+    // Distinguish a login redirect from a single failed cache request.
+    redirect: op === "sample" ? "manual" : "error",
     signal,
-  });
+  };
+  let response;
+  try {
+    response = await fetch(form.action, request);
+  } catch (error) {
+    if (op !== "sample" || signal.aborted) throw error;
+    return { message: "Local cache check failed" };
+  }
+  if (op === "sample" && response.type === "opaqueredirect")
+    return { error: "expired" };
   return response.json();
 }
 function error(text) {

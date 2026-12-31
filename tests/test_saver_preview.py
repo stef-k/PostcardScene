@@ -45,7 +45,9 @@ def test_independent_observations(page, display):
         let round = 0;
         window.fetch = async (_, {body}) => {
             if (body.get("binding") === athens) {
-                if (++round > 1) await new Promise(resolve => setTimeout(resolve,1300));
+                round++;
+                if (round === 4) throw new TypeError("Failed to fetch");
+                if (round > 1) await new Promise(resolve => setTimeout(resolve,1300));
             } else if (round === 2) return Response.json({reason:"auth"});
             return Response.json({weather, fresh:60, remaining:90});
         };
@@ -60,10 +62,14 @@ def test_independent_observations(page, display):
     assert cards.count() == 1 and cards.get_attribute("aria-label").startswith(
         "Athens, GR"
     )
-    page.clock.run_for(2200)
+    page.clock.run_for(1100)
+    assert "overdue" in page.inner_text("#observation-0")
     assert cards.count() == 1 and cards.get_attribute("aria-label").startswith(
         "Berlin, DE"
     )
+    page.clock.run_for(1100)
+    assert "cache check failed" in page.inner_text("#observation-0")
+    page.clock.run_for(1000)
     page.evaluate("document.querySelector('#rows button:nth-of-type(2)').click()")
     page.clock.run_for(950)
     assert cards.count() == 1 and "Fresh" in page.inner_text("#observation-0")
@@ -72,15 +78,16 @@ def test_independent_observations(page, display):
     assert not cards.count()
 
 
-def test_error_focus(page, display):
+@pytest.mark.parametrize("expired", [False, True])
+def test_error_focus(page, display, journey, expired):
     assert page.evaluate("document.activeElement.id") != "saver-status"
-    page.evaluate("""() => {
-        window.fetch = async () => Response.json({error:'conflict'});
-        document.querySelector('#preview').click();
-    }""")
-    assert (
-        page.locator("#saver-status[role=alert]:focus")
-        .inner_text()
-        .startswith("Settings")
-    )
+    if expired:
+        page.context.clear_cookies()
+    else:
+        with journey[2].transaction(write=True) as db:
+            saver.replace(db, saver.snapshot(db)["revision"], [])
+    page.evaluate("document.querySelector('#preview').click()")
+    message = page.locator("#saver-status[role=alert]:focus").inner_text()
+    assert "reload" in message.lower()
     assert page.is_hidden("#projection")
+    assert page.is_disabled("#save-saver")
