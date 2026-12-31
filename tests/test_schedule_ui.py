@@ -119,6 +119,26 @@ def test_window_limit_and_draft_removal(schedule_ui):
     assert post(action="remove:999").status_code == 400
 
 
+def test_override_samples_after_writer_acquisition(schedule_ui, monkeypatch):
+    from postcardscene import operating_schedule
+
+    _, _, db, post = schedule_ui
+    now = datetime(2026, 9, 7, 21, 30, 59, tzinfo=UTC)
+    monkeypatch.setattr(
+        import_module("postcardscene.web.schedule"), "utc_now", lambda: now
+    )
+    compare = operating_schedule.check_revision
+
+    def delayed(actual, expected):
+        nonlocal now
+        compare(actual, expected)
+        now = now.replace(minute=31, second=0)
+
+    monkeypatch.setattr(operating_schedule, "check_revision", delayed)
+    post("/schedule/override", state="screensaver", duration_minutes=1)
+    assert get_operating_schedule(db).override_until_utc == int(now.timestamp()) + 60
+
+
 def test_timezone_decision_override_expiry_and_clear(schedule_ui, monkeypatch):
     _, client, db, post = schedule_ui
     now = datetime(2026, 9, 7, 21, 30, tzinfo=UTC)

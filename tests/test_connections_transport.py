@@ -168,6 +168,12 @@ def test_pinned_request(tmp_path, monkeypatch, address):
 
 
 def test_address_gate(monkeypatch):
+    from types import SimpleNamespace
+
+    interface = SimpleNamespace(family=socket.AF_INET, address="10.1.1.3")
+    monkeypatch.setattr(
+        destination.psutil, "net_if_addrs", lambda: {"test": [interface]}
+    )
     allowed = "project_issues https://git.example:8443 10.1.1.1\n"
     target = destination.origin("https://git.example:8443")
     grant = destination.grants(allowed.encode())[target.url]
@@ -195,3 +201,6 @@ def test_address_gate(monkeypatch):
     with pytest.raises(destination.Refused):
         destination.destination(target, [])
     assert str(destination.destination(target, grant)) == "10.1.1.1"
+    interface.address = "10.1.1.1"
+    with pytest.raises(destination.Refused):
+        destination.destination(target, grant)

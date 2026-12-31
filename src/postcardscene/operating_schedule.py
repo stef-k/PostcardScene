@@ -306,6 +306,7 @@ def set_temporary_override(
     duration_minutes: int,
     *,
     now: datetime | None = None,
+    clock=lambda: datetime.now(UTC),
     expected=None,
     authorize=None,
 ) -> None:
@@ -326,8 +327,7 @@ def set_temporary_override(
         if authorize:
             authorize(saved)
         until = (
-            floor(_utc_seconds(datetime.now(UTC) if now is None else now))
-            + duration_minutes * 60
+            floor(_utc_seconds(clock() if now is None else now)) + duration_minutes * 60
         )
         _validate_override(active, until)
         session.execute(

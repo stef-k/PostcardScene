@@ -353,7 +353,7 @@ def override():
                 form.state.data,
                 form.duration_minutes.data,
                 expected=checked_identity("authority"),
-                now=utc_now(),
+                clock=utc_now,
                 authorize=lambda s: confirm_sleep(
                     s,
                     replace(
