@@ -74,7 +74,9 @@ def owners():
         from types import SimpleNamespace
 
         worker = SimpleNamespace(
-            maintenance=None, fence=lambda snapshot, mode, apply: apply()
+            status=SimpleNamespace(generation=1),
+            maintenance=None,
+            fence=lambda snapshot, mode, apply: apply(),
         )
         return target.converge(
             worker, None, "presentation" if active else "sleep", remaining

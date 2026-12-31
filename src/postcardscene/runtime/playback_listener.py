@@ -64,6 +64,9 @@ class PlaybackListener(PrivateListener):
             schedule = self.schedule.status
             status = self.player.status
             observed, code = _sample(status, schedule)
+            setup = getattr(self.player, "setup", None)
+            if code == "setup" and setup and not setup.live:
+                code = "waiting"
             desired = schedule.desired_mode or "-"
             applied = schedule.applied_mode or "-"
             phase = schedule.state
@@ -71,6 +74,7 @@ class PlaybackListener(PrivateListener):
                 schedule.generation
                 and (
                     phase != "ready"
+                    or not self.schedule.target.admitted(schedule.generation)
                     or desired != applied
                     or (desired == "screensaver") != status.scheduled_saver
                     or (desired == "sleep") != status.output_suppressed
@@ -80,8 +84,15 @@ class PlaybackListener(PrivateListener):
                 phase = "degraded" if phase == "degraded" else "starting"
             seconds = max(0, int(schedule.maintenance_until - monotonic()))
             if seconds:
-                phase = "maintenance" if status.reason == "setup" else "waking"
-                code = "setup" if phase == "maintenance" else "waiting"
+                phase, code = "waking", "waiting"
+                if (
+                    setup
+                    and setup.live
+                    and status.reason == "setup"
+                    and schedule is self.schedule.status
+                ):
+                    phase = "maintenance" if setup.browser.authenticated else "login"
+                    observed, code = status.observed_ns, "setup"
                 applied = "-"
             worker = schedule.observed_ns or observed
             if phase == "ready" and desired == "-":

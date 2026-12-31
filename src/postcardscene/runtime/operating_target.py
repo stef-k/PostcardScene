@@ -35,6 +35,7 @@ class ScheduleOperatingTarget:
         self._suppressed = initially_suppressed
         self._pending = None
         self._settled = None
+        self._generation = 0
 
     def _set_suppressed(self, suppressed, remaining, *, release_if_ready=None):
         if self._playback.failure is not None:
@@ -88,7 +89,21 @@ class ScheduleOperatingTarget:
         self._stop.set()
         return OperatingResult.CLEANUP_FAILED
 
+    def admitted(self, generation):
+        """Check the same paired admission, including subsequent panel withdrawal."""
+        intent = self._settled
+        if intent is None or generation != self._generation:
+            return False
+        panel = self._panel.status_for_intent(intent)
+        return bool(panel and panel.state == "ready" and intent is self._settled)
+
     def converge(self, worker, snapshot, mode, remaining):
+        result = self._apply(worker, snapshot, mode, remaining)
+        if result == OperatingResult.APPLIED:
+            self._generation = worker.status.generation
+        return result
+
+    def _apply(self, worker, snapshot, mode, remaining):
         if self._stop.is_set() or remaining() <= 0:
             return OperatingResult.UNAVAILABLE
         m = worker.maintenance

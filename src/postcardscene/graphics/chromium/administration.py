@@ -292,6 +292,7 @@ class AdministrationBrowser:
         self.keyboard = local_input.setup_keyboard(local_input.EMITTER)
         self.origin = local_origin(config)
         self.profile = VisitProfile(session, command)
+        self.authenticated = False
         self._page = None
         self._profile_lock = Lock()
 
@@ -384,21 +385,23 @@ class AdministrationBrowser:
                 for(const name of ['play','playing','volumechange']) doc.addEventListener(name,stop,true);
             }
             doc.blocked=blocked;
-            if(!blocked) return true;
+            const phase=doc.body?.hasAttribute("data-local-login") ? "setup" : "login";
+            if(!blocked) return phase;
             if(doc.fullscreenElement) doc.exitFullscreen();
             return Array.from(doc.querySelectorAll('video,audio')).every(media=>{
                 media.pause();
                 media.muted=true;
                 return media.paused && media.muted;
-            });
+            }) ? phase : false;
         })("""
             + policy
             + ")"
         )
-        _require(
-            self._page.evaluate(expression, Deadline(1, cancelled), Failure.CDP_FAILED)
-            is True
+        phase = self._page.evaluate(
+            expression, Deadline(1, cancelled), Failure.CDP_FAILED
         )
+        _require(phase in ("setup", "login"))
+        self.authenticated = phase == "setup"
 
     def poll(self, cancelled):
         try:
@@ -410,4 +413,5 @@ class AdministrationBrowser:
     def stop(self):
         with self._profile_lock:
             self.profile.stop()
+        self.authenticated = False
         self._page = None
