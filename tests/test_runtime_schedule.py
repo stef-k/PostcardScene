@@ -36,6 +36,12 @@ def scheduled_host(
     catalog, managed_configuration, endpoints, tmp_path, monkeypatch, request
 ):
     database, _, _, policy = catalog
+    from postcardscene.graphics.output import DisplayStatus
+
+    monkeypatch.setattr(
+        "postcardscene.runtime.output.reconcile_display",
+        lambda *a, **kw: DisplayStatus(True, "ready", "ready"),
+    )
     _, ready = managed_configuration
     ready.set()
     _web_scenes(database, 1)
@@ -533,6 +539,12 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
         future.result = wait
         return future
 
+    from postcardscene.graphics.output import DisplayStatus
+    from postcardscene.runtime.output import OutputMonitorStatus
+
+    host.output_monitor.status = OutputMonitorStatus(
+        "running", "running", DisplayStatus(True, "ready", "ready")
+    )
     playback.start(initially_suppressed=True)
     panel.start()
     try:
@@ -557,3 +569,51 @@ def test_sleep_acknowledges_retirement_after_mailbox_delay(
         unblock_retirement.set()
         playback.join()
         panel.join()
+
+
+@pytest.mark.parametrize("mode", ["presentation", "screensaver"])
+@pytest.mark.parametrize("loss", ["sleep", "output"])
+def test_deferred_publication_without_administration(
+    scheduled_host, endpoints, monkeypatch, mode, loss
+):
+    from types import SimpleNamespace
+
+    from postcardscene.graphics.chromium import LaunchPending
+
+    host, _ = scheduled_host
+    assert host.local_setup is None
+    worker = host.schedule_worker
+    set_temporary_override(worker.database, mode, 1)
+    player = host.playback_worker
+    presenter = player._machine.presenter
+    target = "show" if mode == "presentation" else "show_saver"
+    original = getattr(presenter, target)
+    deferred, cancelled = Event(), Event()
+    browser = SimpleNamespace(cleanup_active=True, cancel_pending=cancelled.set)
+
+    def prepare(*args, **kwargs):
+        if not deferred.is_set():
+            deferred.set()
+            raise LaunchPending(browser)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(presenter, target, prepare)
+    owner = Thread(target=host.run)
+    owner.start()
+    try:
+        assert deferred.wait(4)
+        if loss == "sleep":
+            set_temporary_override(worker.database, "sleep", 1)
+        else:
+            monkeypatch.setattr(
+                "postcardscene.runtime.output.reconcile_display", lambda *a, **kw: None
+            )
+            host.output_monitor.invalidate_peer()
+        browser.cleanup_active = False
+        assert cancelled.wait(2)
+        assert not player._machine.planner.history
+        assert all(action in ("blank", "stop") for _, action in endpoints.calls)
+    finally:
+        host.request_shutdown()
+        owner.join(8)
+    assert host.status.state == Lifecycle.STOPPED

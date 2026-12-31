@@ -73,6 +73,7 @@ class PanelCoordinator:
         )
         self._failure = None
         self._generation = 0
+        self._authorized = None
         self._pending = None
         self._settled = None
         self._selected = None
@@ -109,6 +110,15 @@ class PanelCoordinator:
                 return False
             release()
             return True
+
+    def transfer_active(self, intent):
+        with self._lock:
+            if (
+                intent is not None
+                and self._settled is intent
+                and self._status.operating_active
+            ):
+                self._authorized = None
 
     def while_active(self, change):
         """A setup hold can change only under the settled Active intent."""
@@ -153,7 +163,7 @@ class PanelCoordinator:
         notify()
         return result
 
-    def reserve_operating(self, active):
+    def reserve_operating(self, active, *, authorized=None):
         """Order intent now, wake the backend only after releasing the DB writer."""
         if type(active) is not bool:
             raise ValueError("Panel intent must be boolean")
@@ -163,6 +173,7 @@ class PanelCoordinator:
             if self.stop_event.is_set():
                 outcome = Outcome.STOPPED
             else:
+                self._authorized = authorized
                 previous = self._transition_intent(active, result)
                 outcome = None
 
@@ -218,6 +229,7 @@ class PanelCoordinator:
             self._failure is not None
             or self.stop_event.is_set()
             or self._generation != self._pass_generation
+            or (self._authorized is not None and not self._authorized())
             or now >= self._deadline
         )
 

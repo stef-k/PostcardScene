@@ -93,7 +93,7 @@ class ImageRenderer:
                 **({"guarded": True} if publication is not None else {}),
             )
             url = self._helper.url
-            self._navigate(browser, url, cancelled)
+            self._navigate(browser, url, cancelled, publication)
             check = partial(
                 browser.check_frame,
                 url,
@@ -123,10 +123,13 @@ class ImageRenderer:
                 check()
             raise
 
-    def _navigate(self, browser, url, cancelled):
+    def _navigate(self, browser, url, cancelled, publication):
         try:
             browser.navigate_frame(
-                url, cancelled=cancelled, timeout_seconds=self._timeout
+                url,
+                cancelled=cancelled,
+                timeout_seconds=self._timeout,
+                authorize=publication.authorize_resume if publication else None,
             )
         except ChromiumError as error:
             if (

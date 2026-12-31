@@ -391,8 +391,8 @@ class AdministrationBrowser:
             }
             doc.blocked=blocked;
             const phase=doc.body?.hasAttribute("data-local-login") ? "setup" : "login";
+            if((blocked || warning) && document.fullscreenElement) document.exitFullscreen().catch(()=>{});
             if(!blocked) return phase;
-            if(doc.fullscreenElement) doc.exitFullscreen();
             return Array.from(doc.querySelectorAll('video,audio')).every(media=>{
                 media.pause();
                 media.muted=true;

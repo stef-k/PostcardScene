@@ -200,6 +200,28 @@ def test_video_natural_eof_wins(duration):
     assert h.status.membership_id == 2
 
 
+@pytest.mark.parametrize("kind", ["video", "image"])
+def test_cancelled_observation_cannot_publish_late_reply(kind):
+    h = Harness(kind)
+    h.tick()
+    before = h.status
+    cancelled = Event()
+
+    def late(**kwargs):
+        cancelled.set()
+        return (
+            ContentSnapshot(active=False, ended=True)
+            if kind == "video"
+            else ContentSnapshot(layers=(("weather", "ready"),))
+        )
+
+    h.presenter.snapshot = late
+    h.now = 1
+    operation = h.machine.tick if kind == "video" else h.machine.check_static_owner
+    operation(cancelled.is_set)
+    assert cancelled.is_set() and h.status is before and not h.machine.content.ended
+
+
 def test_video_deadline_retires_without_waiting_for_renderer_poll():
     h = Harness("video", duration=1)
     h.tick()

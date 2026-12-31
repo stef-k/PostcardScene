@@ -103,6 +103,7 @@ def test_return_preserves_pause_dwell_and_rejects_stale_input(setup):
     machine = player._machine
     held, history = machine.current, machine.planner.history
     remaining, since = machine.remaining, machine.static.exposure.since
+    machine.failures, machine.retry_previous, machine.retry_at = 2, True, 0.5
     entry = confirm(host, local, TrustedAction.SETUP)
     assert admin.open.wait(2)
     assert player.submit("next").result(2) == Outcome.REJECTED
@@ -111,6 +112,11 @@ def test_return_preserves_pause_dwell_and_rejects_stale_input(setup):
     assert admin.closed.wait(2)
     wait_for(lambda: player.status.state == "paused")
     assert player.status == paused
+    assert (machine.failures, machine.retry_previous, machine.retry_at) == (
+        2,
+        True,
+        0.5,
+    )
     assert machine.current is held and machine.planner.history == history
     assert (machine.remaining, machine.static.exposure.since) == (remaining, since)
     local.confirm(TrustedAction.SETUP, *entry)
@@ -404,8 +410,12 @@ def test_scheduled_saver_preserves_visit_pause_and_panel(setup):
             assert player.status.scheduled_saver == (mode == "screensaver")
 
 
+@pytest.mark.parametrize(
+    "destination",
+    ["timeout", "presentation", "screensaver", "expiry", "replacement", "launch"],
+)
 def test_one_use_maintenance_reserves_before_wake_and_expires(
-    setup, monkeypatch, tmp_path
+    setup, monkeypatch, tmp_path, destination
 ):
     import socket
     from time import monotonic, monotonic_ns
@@ -447,15 +457,72 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
         assert grant.request is None and grant.peer is None
         assert local.held and before + 900 <= grant.until <= monotonic() + 900
         assert host.panel_coordinator.status.operating_active
+        admin.failure = destination == "launch"
         local.available = lambda: 123
         monkeypatch.setattr(local, "_peer_ready", lambda: True)
+        if admin.failure:
+            assert admin.closed.wait(2)
+            wait_for(lambda: not local.held)
+            worker._tick(lambda: 15)
+            assert worker.status.maintenance_failure == "launch"
+            assert not local.live and not host.panel_coordinator.status.operating_active
+            grant.close()
+            return
         assert admin.open.wait(2)
         assert not admin.visit.allow_video and admin.visit.deadline == grant.until
         admin.visit.activity(monotonic())
         assert admin.visit.deadline == grant.until
-        grant.until = monotonic() - 1
+        if destination == "timeout":
+            grant.until = monotonic() - 1
+        elif destination != "replacement":
+            check_transfer(worker, local, admin, destination, monkeypatch)
+        if destination != "timeout":
+            set_temporary_override(worker.database, "sleep", 10)
         worker._tick(lambda: 15)
         assert admin.closed.wait(2)
         assert not host.panel_coordinator.status.operating_active
         assert not grant.until and not local.live
         grant.close()
+        if destination == "timeout":
+            assert worker.status.maintenance_failure == "timeout"
+
+
+def check_transfer(worker, local, admin, destination, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    visit = local.visit
+    age = visit.deadline
+    if destination == "expiry":
+        monkeypatch.setattr(
+            worker, "_clock", lambda: datetime.now(UTC) + timedelta(minutes=11)
+        )
+        destination = "presentation"
+    else:
+        set_temporary_override(worker.database, destination, 1)
+    publish = worker._publish
+
+    def pause(**changes):
+        if changes.get("desired_active"):
+            assert not admin.closed.wait(0.15)
+        publish(**changes)
+
+    with monkeypatch.context() as delayed:
+        delayed.setattr(worker, "_publish", pause)
+        worker._tick(lambda: 15)
+    assert worker.status.applied_mode == destination
+    assert local.live and local.visit is visit and visit.deadline == age
+    assert visit.allow_video == (destination == "presentation")
+    assert not local.maintenance.until
+    monkeypatch.setattr(worker, "_clock", lambda: datetime.now(UTC))
+
+
+def test_visit_rejects_recovered_output_generation(setup):
+    host, local, admin = setup
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    monitor = host.output_monitor
+    with local.mailbox:
+        ready = monitor.status
+        monitor.status = type(ready)()
+        monitor.status = ready
+    assert admin.closed.wait(2)

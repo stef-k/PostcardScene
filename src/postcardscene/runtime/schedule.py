@@ -1,7 +1,7 @@
 """Current-state schedule convergence over one bounded operating target."""
 
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -53,6 +53,7 @@ class ScheduleStatus:
     sleep_at: float | None = None
     maintenance_until: float = 0
     recovery: str = "unchecked"
+    maintenance_failure: str = "none"
     desired_active: bool | None = None
     applied_active: bool | None = None
     reason: Literal[
@@ -228,16 +229,20 @@ class ScheduleWorker:
         self._evaluate_pass(remaining)
         m = self.maintenance
         if m:
-            if self.status.reason == "unavailable":
+            if self.status.reason == "configuration":
                 m.cancel("unavailable")
-            self._publish(maintenance_until=m.until, recovery=m.state)
+            self._publish(
+                maintenance_until=m.until,
+                recovery=m.state,
+                maintenance_failure=m.failure,
+            )
 
     def _evaluate_pass(self, remaining):
         try:
             snapshot, decision = self._decision()
             revision = snapshot.override_revision
         except Exception:
-            self._publish(state="degraded", reason="unavailable")
+            self._publish(state="degraded", reason="configuration", sleep_at=None)
             return
         # A backward clock correction does not revive this save during cleanup.
         self._expired_override = revision if decision.override_expired else None
@@ -258,27 +263,35 @@ class ScheduleWorker:
                 try:
                     snapshot, decision = self._decision()
                 except Exception:
-                    self._publish(state="degraded", reason="unavailable")
+                    self._publish(
+                        state="degraded", reason="configuration", sleep_at=None
+                    )
                     return
         m = self.maintenance
-        if m:
-            try:
-                m.reconcile(self, snapshot, decision.mode)
-            except Exception:
-                m.cancel("unavailable")
-                self._publish(state="degraded", reason="unavailable")
-                return
-        previous = self.status
-        changed = previous.desired_mode != decision.mode
-        self._publish(
-            sleep_at=self.sleep_warning(snapshot) if decision.active else None,
-            maintenance_until=m.until if m else 0,
-            desired_active=decision.active,
-            desired_mode=decision.mode,
-            generation=previous.generation + int(changed),
-            reason=decision.reason,
-            state="starting" if changed else previous.state,
-        )
+        warning = self.sleep_warning(snapshot) if decision.active else None
+        # No writer acquisition under the mailbox. Only Sleep can reserve.
+        with m.setup.mailbox if m and decision.active else nullcontext():
+            if m:
+                try:
+                    m.reconcile(self, snapshot, decision.mode)
+                except Exception:
+                    m.cancel("unavailable")
+                    self._publish(
+                        state="degraded", reason="configuration", sleep_at=None
+                    )
+                    return
+            previous = self.status
+            changed = previous.desired_mode != decision.mode
+            self._publish(
+                sleep_at=warning,
+                maintenance_until=m.until if m else 0,
+                recovery=m.state if m else "unchecked",
+                desired_active=decision.active,
+                desired_mode=decision.mode,
+                generation=previous.generation + int(changed),
+                reason=decision.reason,
+                state="starting" if changed else previous.state,
+            )
         if self.stop_event.is_set():
             return
         live = getattr(self.target, "converge", None)
@@ -308,7 +321,7 @@ class ScheduleWorker:
             )
         self._publish(
             state="degraded" if cleanup_unavailable else "ready",
-            reason="unavailable" if cleanup_unavailable else decision.reason,
+            reason="expiry" if cleanup_unavailable else decision.reason,
         )
 
     def _run(self):

@@ -446,6 +446,40 @@ def test_web_dwell_uses_authority_from_successful_foreground_attempt(
     assert state.remaining == 180
 
 
+@pytest.mark.parametrize("reverse", [True, False])
+def test_scheduled_return_honors_reverse_or_expired_pause(catalog, rendering, reverse):
+    db, _, _, policy = catalog
+    urls = tuple(f"https://example.test/{i}" for i in range(3))
+    web_sequence(db, urls)
+    now = [0.0]
+    state = machine_at(db, policy, rendering.surfaces, now)
+    for _ in urls:
+        assert action(state, "next") == Outcome.OK
+    history = state.planner.history
+    if reverse:
+        state.retry_previous = True
+        state.current = None
+    else:
+        assert action(state, "pause") == Outcome.OK
+    for target in ("hold", "screensaver"):
+        assert (
+            state.command("set_output_suppressed", target, lambda: False) == Outcome.OK
+        )
+    state.tick(lambda: False)
+    assert state.static.saver
+    now[0] = 2000
+    for target in ("hold", False):
+        assert (
+            state.command("set_output_suppressed", target, lambda: False) == Outcome.OK
+        )
+    state.tick(lambda: False)
+    assert state.planner.history == history
+    if reverse:
+        assert targets(rendering)[-1] == urls[1] and state.current is history[1]
+    else:
+        assert state.paused and state.static.saver and targets(rendering) == list(urls)
+
+
 def test_guarded_web_history_skips_backward_and_forward_without_appending(
     catalog, rendering
 ):

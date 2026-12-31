@@ -36,6 +36,7 @@ class ScheduleOperatingTarget:
         self._pending = None
         self._settled = None
         self._generation = 0
+        self._grant = None
 
     def _set_suppressed(self, suppressed, remaining, *, release_if_ready=None):
         if self._playback.failure is not None:
@@ -109,6 +110,12 @@ class ScheduleOperatingTarget:
         m = worker.maintenance
         waking = bool(m and m.until)
         active = mode != "sleep" or waking
+        if self._grant is not None and not waking:
+            if active and self._settled:
+                self._panel.transfer_active(self._settled)
+            else:
+                self._settled = self._pending = None
+            self._grant = None
         requested = {
             "presentation": False,
             "screensaver": "screensaver",
@@ -133,6 +140,9 @@ class ScheduleOperatingTarget:
             and self._panel.status.operating_active is False
         ):
             m.arm(snapshot)
+        if waking and m.started and not ready:
+            m.cancel("failed")
+            return OperatingResult.UNAVAILABLE
         if ready and waking:
             m.ready()
             return OperatingResult.APPLIED
@@ -189,7 +199,13 @@ class ScheduleOperatingTarget:
             def submit():
                 if waking and not m.valid():
                     return False
-                future, notify = self._panel.reserve_operating(active)
+                if waking:
+                    token = self._grant = m.token
+                    future, notify = self._panel.reserve_operating(
+                        active, authorized=lambda: m.token is token and m.valid()
+                    )
+                else:
+                    future, notify = self._panel.reserve_operating(active)
                 self._pending = active, future
                 self._settled = None
                 return notify
@@ -199,6 +215,9 @@ class ScheduleOperatingTarget:
                 return OperatingResult.UNAVAILABLE
             notify()
         future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
+        if waking and not m.valid():
+            m.cancel("timeout")
+            return OperatingResult.UNAVAILABLE
         if waking and outcome is None:
             m.pending_wake = future
         if outcome == PanelOutcome.CLEANUP_FAILED or self._panel.failure is not None:

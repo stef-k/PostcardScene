@@ -46,7 +46,9 @@ class Canvas:
         if cancelled and cancelled():
             raise ChromiumError(Failure.CANCELLED)
 
-    def navigate_frame(self, url, *, cancelled, timeout_seconds):
+    def navigate_frame(self, url, *, cancelled, timeout_seconds, authorize=None):
+        if authorize:
+            authorize()
         assert self.url is None
         try:
             assert request(url)[0] == 200

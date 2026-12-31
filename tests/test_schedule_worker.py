@@ -59,6 +59,28 @@ def run_passes(database, times, *, before=None, target=None):
     return calls, statuses
 
 
+def test_warning_tracks_masking_clock_changes_and_unreadable_policy(
+    database, monkeypatch
+):
+    now = datetime(2026, 9, 7, 10, 0, 30, tzinfo=UTC)
+    replace_operating_schedule(database, True, (WeeklyWindow(0, 600, 601),))
+    set_temporary_override(database, "presentation", 2, now=now)
+    worker = ScheduleWorker(
+        database, lambda *_: OperatingResult.APPLIED, Event(), clock=lambda: now
+    )
+    worker._tick(lambda: 15)
+    assert worker.status.sleep_at == now.timestamp() + 120
+    now -= timedelta(seconds=30)
+    worker._tick(lambda: 15)
+    assert worker.status.sleep_at is None
+    now += timedelta(seconds=90)
+    worker._tick(lambda: 15)
+    assert worker.status.sleep_at == now.timestamp() + 60
+    monkeypatch.setattr(worker, "_decision", lambda: 1 / 0)
+    worker._tick(lambda: 15)
+    assert worker.status.sleep_at is None and worker.status.reason == "configuration"
+
+
 def test_startup_configuration_timezone_and_unchanged_state(database):
     now = datetime(2026, 9, 7, 10, tzinfo=UTC)
 

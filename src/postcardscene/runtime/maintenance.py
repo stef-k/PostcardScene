@@ -23,6 +23,9 @@ class Maintenance:
         self.started = False
         self.state = "unchecked"
         self.snapshot = None
+        self.failure = "none"
+        self.launch_failed = False
+        self.token = None
 
     def close(self):
         if self.peer:
@@ -112,6 +115,8 @@ class Maintenance:
             if not 0 <= monotonic_ns() - stamp < 2 * SECOND:
                 return False
             now = monotonic()
+            self.token = object()
+            self.launch_failed = False
             self.until = now + 900
             self.launch_until = now + 90
             self.setup.held = True
@@ -126,7 +131,9 @@ class Maintenance:
             self.until = 0
             self.pending_wake = None
             self.launch = False
-            self.state = reason
+            self.token = None
+            if reason != "unchecked":
+                self.failure = reason
             if reserved and self.setup.visit is None:
                 self.setup.held = False
             self.setup.mailbox.notify_all()
@@ -135,10 +142,10 @@ class Maintenance:
         if self.until:
             if mode != "sleep":
                 self.cancel()
+            elif self.started and not self.setup.held and monotonic() < self.until:
+                self.cancel("launch" if self.launch_failed else "unchecked")
             elif not self.valid():
                 self.cancel("timeout")
-            elif self.started and not self.setup.held:
-                self.cancel()
             elif not self.setup.live and snapshot != self.snapshot:
                 self.cancel()
             elif (

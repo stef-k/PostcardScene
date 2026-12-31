@@ -32,6 +32,9 @@ class LocalSetup:
         self._output = self._schedule = None
         self.pending = self.visit = self._offer = None
         self.player.setup = self
+        if browser is None:
+            self.compositor_pid = None
+            return
         host.local_setup = self
         host.controls.offer = self.offer
         host.controls.confirm = self.confirm
@@ -60,8 +63,10 @@ class LocalSetup:
     def _peer_ready(self):
         # Never substitute a different compositor for the visit's pinned peer.
         monitor = self.host.output_monitor
-        pid = self.browser.compositor_pid
-        if pid is not None and self.held and self.visit is None:
+        owner = self.browser or self
+        pid = owner.compositor_pid
+        managed = monitor.session.runtime_directory != monitor.session.control_directory
+        if managed and self.held and self.visit is None:
             # Only the playback owner reaches handback, after confirmed teardown.
             # Playback needs the recorded peer, even without setup bindings.
             try:
@@ -70,12 +75,17 @@ class LocalSetup:
                 monitor.invalidate_peer()
                 return False
         peer = monitor.session.inspect(compositor_pid=pid)
-        if not peer.available or pid != self.browser.compositor_pid:
+        if (
+            not peer.available
+            or pid != owner.compositor_pid
+            and owner.compositor_pid is not None
+        ):
             if peer.available:
-                self.browser.compositor_pid = pid
+                owner.compositor_pid = pid
             # Discard in-flight work and wait for a new monitor generation.
             monitor.invalidate_peer()
             return False
+        owner.compositor_pid = pid
         return True
 
     def _can_handover(self):
@@ -271,12 +281,11 @@ class LocalSetup:
             if self._cancelled() or not self._can_handover():
                 return
             self.browser.start(visit, self._cancelled)
-            self._policy(visit)
+            self._policy(visit, admission=True)
             if self._cancelled() or not self._authorize(
                 controls.cover.clear, visit, scope
             ):
                 return
-            self.live = True
             next_sample = monotonic() + 15
             while not self._cancelled():
                 policy = self._policy(visit)
@@ -309,8 +318,13 @@ class LocalSetup:
         finally:
             self._retire()
 
-    def _policy(self, visit):
-        status = self.host.schedule_worker.status
+    def _policy(self, visit, *, admission=False):
+        from dataclasses import replace
+
+        worker = self.host.schedule_worker
+        status = worker.status
+        if admission and status.desired_active:
+            status = replace(status, sleep_at=worker.sleep_warning(self._schedule))
         visit.allow_video = status.desired_mode == "presentation"
         if hasattr(self.browser, "operating_policy"):
             self.browser.operating_policy(
@@ -325,7 +339,8 @@ class LocalSetup:
         with self.mailbox:
             visit = self.visit
             if (
-                (self.maintenance.until and not self.maintenance.valid())
+                self._output is not self.host.output_monitor.readiness
+                or (self.maintenance.until and not self.maintenance.valid())
                 or self.player.local_snapshot()[2] is None
                 or self._offer is None
                 or not visit.live
@@ -367,6 +382,9 @@ class LocalSetup:
         with self.mailbox:
             self.player._set_admission(None)
             self.pending = self._offer = None
+            if self.maintenance.until:
+                self.maintenance.launch_failed = not self.live
+                self.maintenance.token = None
             self.live = False
             self.mailbox.notify_all()
             visit, self.visit = self.visit, None
@@ -442,14 +460,15 @@ class LocalSetup:
                 self.player._execute(machine.tick, self._interrupted)
         finally:
             machine.static.resume = None
-        # Only settled Idle/backoff may finish without a ready presenter.
+        # Only deliberate Idle may finish without a ready presenter.
         # A failed deferred launch still needs a guarded retry.
         if (
             self.held
-            and (
-                machine.retry_at
-                or (machine.scheduled_saver and machine.state == "degraded")
-            )
+            and machine.retry_at
+            and machine.reason == "idle"
+            and not machine.scheduled_saver
+            and machine.current is None
+            and not machine.retry_previous
             and not self.player._pending_launch
             and not self._interrupted()
         ):
@@ -480,6 +499,8 @@ class LocalSetup:
                 or not self.host.controls.covered.is_set()
             ):
                 return
+            if visit is not None:
+                self.live = True
             change()
             applied = True
 

@@ -257,7 +257,10 @@ class RichCanvas(CanvasVideo):
                 )
                 self.url = self._delivery.url
                 browser.navigate_frame(
-                    self.url, cancelled=cancelled, timeout_seconds=_remaining(deadline)
+                    self.url,
+                    authorize=attempt.authorize_resume if attempt else None,
+                    cancelled=cancelled,
+                    timeout_seconds=_remaining(deadline),
                 )
                 admission.finish_probe()
                 status = self._prepare_layers(browser, target, deadline)

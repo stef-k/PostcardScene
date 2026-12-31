@@ -361,9 +361,10 @@ class PlaybackState:
             self.updated = presented.revealed_at
             self.account_time()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
-        self.failures = 0
-        self.retry_at = 0.0
-        self.retry_previous = False
+        if not restore:
+            self.failures = 0
+            self.retry_at = 0.0
+            self.retry_previous = False
         if self.static:
             self.static.interrupted_web = None
             self.static.exposure.ready(
@@ -449,6 +450,8 @@ class PlaybackState:
                 cancelled=cancelled,
                 timeout_seconds=None if self.paused else self.remaining,
             )
+            if cancelled():
+                return 0.0
             self.account_time()
             self.poll_at = self.clock() + (VIDEO_POLL_SECONDS if video or remote else 1)
             if content is not None:
@@ -477,11 +480,14 @@ class PlaybackState:
 
     def check_static_owner(self, cancelled):
         if self.static and self.static.saver:
-            if self.presenter.snapshot(cancelled=cancelled) is not None:
+            if (
+                self.presenter.snapshot(cancelled=cancelled) is not None
+                and not cancelled()
+            ):
                 self.report()
         elif self.content is not None and self.current.kind != "video":
             content = self.presenter.snapshot(cancelled=cancelled)
-            if content is not None:
+            if content is not None and not cancelled():
                 self.accept_content(content)
                 self.report()
 

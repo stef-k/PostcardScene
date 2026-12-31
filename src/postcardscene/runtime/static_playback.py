@@ -239,7 +239,8 @@ class StaticPlayback:
                 self.setup_step = None
                 if result is not None:
                     owner.planner.commit(replace(result, step=actual), epoch)
-                self.forward = None
+                if not restore:
+                    self.forward = None
                 self.admission("ordinary")
 
             self._commit(ready)
@@ -399,6 +400,9 @@ class StaticPlayback:
         self.exposure.refresh(boundary=True)
         waking, self.waking = self.waking, False
         if not self.selection(owner):
+            return
+        if owner.retry_previous and owner.current is None:
+            self.advance(owner, "previous", cancelled, automatic=True)
             return
         if self.setup_step is not None and self.setup_step is owner.current:
             if owner.remaining == 0 and not owner.paused:

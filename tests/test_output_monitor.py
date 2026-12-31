@@ -166,6 +166,11 @@ def joined_signal(
 
     monkeypatch.setattr(panel, "reserve_operating", reconcile_intent)
     monkeypatch.setattr(operating_target, "PANEL_WAIT_SECONDS", 0)
+    from postcardscene.runtime.output import OutputMonitorStatus
+
+    host.output_monitor.status = OutputMonitorStatus(
+        "running", "running", DisplayStatus(True, "ready", "ready")
+    )
     playback.start(initially_suppressed=True)
     yield host, db, now, wall, signal_output
     playback.join()
