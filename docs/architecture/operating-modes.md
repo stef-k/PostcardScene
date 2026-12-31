@@ -8,7 +8,7 @@ merge this governs the changes below to [#101–104, #115 and #239](runtime-and-
 and [#329](utility-screensaver.md#transition-matrix). Other contracts stand.
 Implementation, #314, #209 and integrated acceptance #315 remain separate.
 
-## Findings and choices for approval
+## Owner decisions and design basis
 
 - `operating_schedule.py` already evaluates detached weekly rows in local
   minutes. Keep union for like modes. Reject different modes sharing a
@@ -24,10 +24,11 @@ Implementation, #314, #209 and integrated acceptance #315 remain separate.
   mode. Reusing Sleep suppression for Screensaver would reset static age
   in `playback_state.py` and prevent the required paint.
 - Treat explicit Screensaver as a silent hold even over Idle. Count elapsed
-  exposure conservatively across it. End setup on entry and retain #329's
-  ban on direct setup from any saver. This means a frame scheduled for
-  continuous Screensaver needs remote administration to leave it early.
-  Warn before saving. No unauthenticated wake or playback shortcut.
+  exposure conservatively across it. Preserve Pause and exclusions.
+- Preserve established setup across awake changes. Provide local recovery
+  even for seven full saver days or an enabled empty week. Sleep preempts
+  ordinary visits. Only deliberate local maintenance can interrupt standby.
+  This revises #239's no-wake rule and extends its input and visit contracts.
 
 ## One weekly rule
 
@@ -67,7 +68,9 @@ on every save, even identical values. At equality or later ignore it.
 Resume clears immediately. Both clears null mode and expiry together and
 retain revision. Reevaluate the latest week, including intervening edits.
 
-Retain #102's observed-expiry rule. Ignore that revision in all worker
+Only the worker poll latches observed expiry as in #102. A release
+recheck rejects expired authority without consuming it. Rollback before
+the first observing poll can therefore revive the save. Ignore that revision in all worker
 checks during failed cleanup even after clock rollback. Compare-clear only
 the still-present observed save. A lost comparison requires a fresh read
 before acting. A committed clear cannot revive. After restart or restore
@@ -94,13 +97,15 @@ without partial writes. No lock spans a request round trip or external I/O.
 P = Presentation, S = explicit Screensaver, Z = Sleep. P includes ordinary
 protective saver, Pause and deliberate Idle. The effective mode comes
 only from the table above. A protective saver never changes it.
+Apply the [setup matrix](#local-setup-and-maintenance) over these defaults
+before issuing work. A held visit replaces the destination paint.
 
 | From → to | Playback owner, in order | Panel owner |
 | --- | --- | --- |
-| P → S | Hold progression, retire setup or content and audio, show utility under fresh authority | Keep Active, verify ready |
+| P → S | Hold progression, retire content and audio, show utility under fresh authority | Keep Active, verify ready |
 | S → P | Revoke scheduled ownership, retire utility, reconcile selection or ordinary fallback | Keep Active, verify ready |
 | P → Z | Suppress, retire setup, media, web, fallback and audio | Only then request Sleep |
-| S → Z | Suppress, retire utility and confirm silence | Only then request Sleep |
+| S → Z | Suppress, retire utility or setup and confirm silence | Only then request Sleep |
 | Z → P | Remain suppressed until ready, then revalidate current selection | Request Active and await readiness |
 | Z → S | Remain suppressed until ready, then show utility directly, never start media | Request Active and await readiness |
 
@@ -116,10 +121,10 @@ only from the table above. A protective saver never changes it.
    safety expires. Never guess a default mode.
 2. On changed intent invalidate the prior transition generation immediately,
    including a reversal to the last applied mode. Serialize with the
-   playback mailbox. Close input, invalidate offers, video tickets and
+   playback mailbox. Close playback input, invalidate offers, video tickets and
    pending publishes, cancel preparation and hold progression. A cancelled
    attempt never consumes history or a failure allowance. Keep one owner
-   through teardown. Confirm black and silence including previews, isolated
+   through teardown. Outside retained setup confirm black and silence including previews, isolated
    web and pending video before handing off. A late success can only retire
    its own resources. Never clear a newer surface or commit stale history.
 3. Keep the target's four-second queue and retirement bounds and eight-second
@@ -171,11 +176,12 @@ only from the table above. A protective saver never changes it.
   trusted moving document, shared receipts, expiry, authorization checks,
   live configuration updates and Clock then Date fallback when nothing
   survives. Do not wait for network. No media probes, auto-reveal,
-  transport, hotspot activation or setup. Revoke protective input even
+  transport or hotspot activation. Allow only the setup offer below. Revoke protective input even
   when entering from an identical-looking saver. Reestablish a fresh
   utility generation. On renderer loss retire safely, retry only utility
-  on existing bounded saver cadence from black. No fallback to P.
-- **Z** has no surface, audio, local input or setup. Runtime scheduling,
+  outside setup on existing bounded saver cadence from black. No fallback to P.
+- **Z** suppresses ordinary input, surfaces and audio. Only the local
+  maintenance path below can interrupt standby for setup. Runtime scheduling,
   catalog and remote control continue. Keep Connections admission for
   both settled awake modes, independent of utility data or first paint.
   Preserve the existing epoch fence against Sleep and degraded admission,
@@ -183,7 +189,7 @@ only from the table above. A protective saver never changes it.
   from scheduling or add a new cache.
 - Reject disallowed actions at origin and in the mailbox before cancellation
   and at execution. Never queue for later. Reopen only on a fresh acknowledged
-  controls paint in P. Authenticated remote administration remains available
+  transport controls paint in P. Authenticated remote administration remains available
   in every mode. **Show on frame** retains its confirmation and selection
   transaction. Explain deferred display in S, Z or setup. Selecting Idle,
   editing a Sequence or saving saver settings never overrides operating intent.
@@ -220,23 +226,147 @@ protective controls only after P admission and confirmed fallback paint.
 Restart starts a fresh transient epoch, without saved Pause, history,
 setup, input, exposure or pending work. Reevaluate durable intent first.
 
-### Setup races
+## Local setup and maintenance
 
-Require effective and admitted P for offer, confirmation, login uncover and
-handback. Keep [#239](runtime-and-scheduling.md#local-setup-hold-239)
-inactivity, Return, visit revocation and writer quiescence. S and Z preempt
-even pending entry, confirmation, preview, activation or Return. Close
-admission and retire once. Do not wait for a P-only handback to acknowledge
-teardown. Keep the operating hold throughout. On uncertain teardown fail
-stopped. Never reopen a visit after reversal.
+Keep [the exclusive hold](runtime-and-scheduling.md#local-setup-hold-239),
+[trusted controls](graphics-and-panel.md#local-administration-context-239)
+and [isolated visit](control-plane-and-security.md#local-visit-authority-239).
+Require healthy paired owners, configured origin, roots and local services.
+Each entry gets fresh proof, covered login and ordinary administrator
+authentication, throttling and CSRF. Physical access grants no account,
+selection or schedule authority. Keep independent native Return, including
+during login, errors and fullscreen preview. Retain the monotonic 15-minute
+inactivity deadline from admission, renewable only by #239 interaction,
+with its 30-second warning. No transition or status refresh renews it.
 
-Order commits with revocation under existing visit authority. A committed
-local Show exits even if its reply was lost. Reject unadmitted late writes.
-On unknown outcome revoke without replay or success claim. Wait out admitted
-writers within #239 bounds and use latest committed selection, including a
-competing remote change. Return never clears an override. Reconcile P, S
-or Z afresh, including after a local Save that itself ends the visit.
-A same-mode save alone leaves setup open.
+| State and event | Required outcome |
+| --- | --- |
+| Admitted P or S, ready | P keeps existing eligibility. In S, F12 or bottom edge reveals only Set up frame and Hide, even on black during utility retry. No Activity or transport. |
+| Fresh confirmation | Require the acknowledged mapping and a separate fresh press or click. Fence mode, panel and peer again at execution. Take hold, invalidate pending paint, retire all output including utility and audio, then admit covered setup. |
+| Mode changes before visit admission | Cancel stale entry once, including queued confirmation. Reconcile from hold without exposing intervening content. |
+| Live visit, P ↔ S by any cause | Retain visit, login state, browser, focus, selection range, unsaved values, validation and draft revisions. Rebind the hold to current intent. Defer media and utility until exit. Keep Return live across remapping. |
+| Ordinary visit or entry → Z | Preempt immediately on reconciliation, even mid-warning, preview or Return. Revoke and retire once before panel Sleep. No resurrection on reversal. |
+| Suppressed Z, fresh local request | Reserve setup exclusively before requesting Active. Keep presentation, saver, transport and Connections suppressed. Only maintenance login and setup may appear. |
+| Maintenance → P or S | Consume the exception. Retain an admitted visit as ordinary setup, keep Active and recheck readiness. Cancel unadmitted entry. A subsequent Z preempts. |
+| Return, expiry or other exit | Revoke once and reconcile the latest effective mode under hold. Z requires silence then Sleep, S only utility, P ordinary guarded recovery. |
+
+In S or maintenance stop local moving previews and their audio, including
+buffered or pending starts. Block new play and unmute at delivery and in
+the supervised browser. Require acknowledged silence before settling,
+retire setup on lost control and fail stopped on uncertain retirement.
+Keep editor state and static previews. Returning to P needs fresh explicit
+preview play. Remote previews are independent.
+
+### Requesting setup with HDMI off
+
+Use the installed Pi's Linux seat0 while the host remains running.
+[Native evidence](../evidence/116-pi-panel-and-saver.md) establishes live
+services during signal-off. [Input tests](../display-hardware.md#qualification-status)
+used simulated events. Use an attached USB keyboard without depending on
+a mapped surface, HDMI input events, GPIO or firmware wake. This new
+software path requires physical qualification below. Never assume a TV
+wakes from signal alone.
+
+- The host grants anyone at a local seat0 USB keyboard permission to
+  request **login only** by holding both Shift keys and tapping F10
+  twice within three seconds of pressing the second Shift, then releasing
+  both Shifts within two seconds. Start from all three up. Require two
+  complete down/up cycles on one keyboard. Ignore repeat and reset on
+  wrong sequence, timeout, event loss, disconnect or seat change. Ordinary
+  keys, pointer, TV remote, virtual devices and delayed labwc emitters
+  cannot request wake. F12 remains reveal-only. Never type credentials blind.
+- During confirmed playback suppression with current Z panel intent
+  (even if physical state is unknown), RuntimeHost opens one private
+  systemd socket-activated input helper session. Use a protected socket
+  restricted to the runtime UID, verify peer credentials and bind to a
+  fresh per-arm nonce and live graphics session. The fixed helper alone
+  gets read access to Linux input devices under an isolated identity.
+  Accept only kernel USB-backed keyboard event nodes on the active
+  appliance seat, including hotplug. Open read-only without grabbing,
+  filter to the three keys with evdev masks and use monotonic event
+  times. Never capture text, log keys, export events or grant web,
+  Chrome or runtime input-group access.
+- Arm after discarding backlog and checking key-up state. Require fresh
+  edges after arming. Return only one fixed request with nonce and final
+  release time over that connection. Close on disconnect, cancellation
+  or consumption. Bound reads and shutdown, no panel or database access.
+  Invalidate on service, seat, policy snapshot or Z generation change.
+  Reject stale or future timestamps, duplicates and mismatches at receipt
+  and worker admission. Signal the single worker immediately, expire
+  unaccepted requests two monotonic seconds after release. Never queue
+  for a later Sleep. Re-arm from scratch after cancellation or reboot.
+
+### Maintenance authority and failure
+
+1. Under the ordinary schedule comparison verify unchanged Z, including
+   override identity, current suppression and exclusive reservation.
+   Admit one in-memory exception for **15 monotonic minutes total** from
+   worker acceptance, including wake and login. No renewal by activity,
+   repeated requests or edits. The earlier inactivity deadline also wins.
+   The exception changes only panel intent and setup eligibility. It
+   neither edits nor pauses any override, including explicit Sleep.
+2. Use ScheduleOperatingTarget and the same panel owner with Active
+   under this generation. Keep the existing per-pass limits, wake delay,
+   compatibility handoff and no-replay rules. Allow up to 90 monotonic
+   seconds across passes for readiness and covered login launch. Require
+   current Active readiness, live peer, fresh uninterrupted ready output
+   and the fenced schedule and reservation before uncover. Show login
+   directly with Return. Never start a presentation or utility behind it.
+3. While pending, cancel on changed policy snapshot. Once admitted,
+   ordinary Z continuity, including expiry into Z or Resume into Z,
+   leaves the deadline unchanged. A newly set Sleep override, even
+   another identical save, preempts maintenance. Weekly edits still
+   yielding Z apply on exit. Expiry or edits into awake modes follow
+   the matrix. Never restore an old snapshot on exit.
+4. Cancel on Return, deadline, shutdown, lost authority, unreadable
+   schedule, definitive wake or launch failure, or readiness loss after
+   admission. Fence every callback and panel dispatch by the live grant.
+   Stop pending work, retire safely, reread and reconcile. While unknown
+   stay black and silent without new panel commands. Late wake effects
+   require current owner reconciliation, never late login. No automatic
+   re-entry. Report unavailable input, timeout or failed wake separately
+   in authenticated status and sanitized diagnostics. Check keyboard,
+   installation and TV input or power before a fresh attempt.
+
+### Protecting work and ordering exit
+
+Use the worker's saved snapshot and clock to find effective Sleep within
+the next two minutes at each pass and visit entry. Consider real minute
+boundaries, zone transitions and exact UTC override expiry, ignoring
+masked edges. Refresh after edits and clock changes. Send the deadline to
+the trusted warning surface. For predictable exits show at least 60 seconds
+of notice (allow for polling), immediately if joining inside that period.
+Warn likewise before the maintenance cap. Show both inactivity and forced
+deadlines when applicable. Continue affects only inactivity. Withdraw or
+correct obsolete warnings. On unknown timing show that risk explicitly.
+
+Across Scene and presentation editors, Schedule, Sources and all other
+local pages, keep a persistent notice that immediate Sleep can lose
+unsaved work. Announce the timed warning accessibly without moving focus
+or repeating every tick, including over preview. Warn before a local
+Save, Replace, timezone change or Resume that can force immediate exit.
+Remote changes, a clock jump or late discovery may leave no warning time.
+Preempt without waiting for acknowledgement, HTTP completion or autosave.
+
+Never submit, flush, reset or discard a form in response to an awake
+switch or warning. Keep ordinary dirty-navigation prompts and existing
+draft autosave. Warn on voluntary Return about pending edits without
+blocking emergency exit. Forced retirement loses browser-only fields,
+credentials and possibly unacknowledged edits. Reopen committed guided
+and rich drafts at their stored revisions after login. Check saved state
+after interruption. Never persist secrets or add browser recovery storage.
+
+Serialize Return and transitions in the playback mailbox. Once exit starts,
+coalesce further exits, revoke visit input and writes and finish retirement
+even on reversal. A boundary first retains the visit only on an awake
+switch, then honors its fresh Return. Return first never fixes a destination.
+Order writes with #239 revocation, wait for admitted writers under its
+one-second fence and reject late writes. Committed local Show exits even
+on lost reply. Unknown outcome revokes without replay or success claim.
+After quiescence reread selection and schedule including competing remote
+writes. Recheck at first publication as above. Sleep wins before release,
+a later change supersedes any issued work. Never wait for P to finish exit.
+Return never clears an override. Uncertain cleanup stops the host.
 
 ## Status and journeys
 
