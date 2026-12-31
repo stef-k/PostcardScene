@@ -259,6 +259,7 @@ no subsystem document is standalone authority detached from this overview.
 | [Configurable utility screensaver](architecture/utility-screensaver.md) | Approved #329 ordered components, preview, fallback and migration. |
 | [Rich Scenes](architecture/rich-scenes.md) | V1.2 placement, migration, playback, isolation and acceptance changes to the V0 contracts. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |
+| [Three-state operating schedule](architecture/operating-modes.md) | Proposed #331 extension to scheduling, playback, setup and status. |
 | [Runtime and scheduling](architecture/runtime-and-scheduling.md) | Runtime lifecycle, display-step planning, playback execution and operating schedules. |
 | [Graphics and panel](architecture/graphics-and-panel.md) | Wayland/labwc, output policy, Chromium/shared surfaces, overlay/input and physical panel power. |
 | [Control plane and security](architecture/control-plane-and-security.md) | Flask management surfaces, authentication, network exposure, secrets and privilege boundaries. |
