@@ -47,8 +47,8 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
         assert get_backup_policy(db) == (BackupPolicy(), BackupHistory())
         with db.engine.connect() as connection:
             assert connection.exec_driver_sql(
-                "SELECT source_id, units FROM utility_weather"
-            ).all() == [(None, "C")]
+                "SELECT kind, source_id FROM utility_component ORDER BY position"
+            ).all() == [("clock", None), ("date", None)]
             tokens = dict(
                 connection.exec_driver_sql("SELECT id, instance FROM source").all()
             )

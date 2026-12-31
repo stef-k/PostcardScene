@@ -72,19 +72,27 @@ def index():
     from .connections import secure
 
     if not error and secure():
-        from .weather import UtilityWeather, options
+        from sqlalchemy import select
 
-        with database.transaction() as db:
-            setting = db.get(UtilityWeather, 1)
-            from postcardscene.settings import get_timezone
+        from postcardscene import domain
+        from postcardscene import saver as utility
+        from postcardscene.settings import ApplicationSettings
 
-            saver = dict(
-                zone=get_timezone(database),
-                options=options(db),
-                revision=setting.revision,
-                units=setting.units,
-                source=setting.source_id,
-            )
+        try:
+            with database.transaction() as db:
+                saver = utility.snapshot(db)
+                saver["zone"] = db.get(ApplicationSettings, 1).timezone
+                saver["choices"] = [
+                    item
+                    for source in db.scalars(
+                        select(domain.Source)
+                        .where(domain.Source.kind == "weather")
+                        .order_by(domain.Source.name)
+                    )
+                    if (item := utility.describe(db, source))["binding"]
+                ]
+        except (ValueError, DatabaseError, SQLAlchemyError):
+            error = "Screensaver settings could not be loaded. Check database health and reload."
     live = panel_client.read_status()
     return render_template(
         "display.html",

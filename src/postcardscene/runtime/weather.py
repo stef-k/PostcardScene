@@ -4,31 +4,62 @@ from time import monotonic
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from postcardscene.connections.records import Fault, saver_binding
+from postcardscene import saver
 from postcardscene.persistence import DatabaseError
 
 
+class UtilityView:
+    def __init__(self, database, owner):
+        self.database = database
+        self.owner = owner
+        self.poll_at = 0
+
+    def settings(self):
+        try:
+            with self.database.transaction(nowait=True) as db:
+                return saver.snapshot(db)
+        except (ValueError, TypeError, DatabaseError, SQLAlchemyError):
+            return dict(rows=saver.DEFAULT, revision=None)
+
+    def update(self, browser, cancelled):
+        now = monotonic()
+        if now < self.poll_at or cancelled():
+            return
+        self.poll_at = now + 1
+        view = self.settings()
+        packets = {}
+        for row in view["rows"]:
+            key = row.get("binding")
+            if key and self.owner and not cancelled():
+                data = self.owner.local(key[:64], key[64:])
+                if data and data.get("weather"):
+                    packets[key] = {
+                        k: data[k] for k in ("weather", "fresh", "remaining", "receipt")
+                    }
+        # Never attach a result to a replacement, including a rename or review hold.
+        current = self.settings()
+        if current["revision"] != view["revision"]:
+            packets.clear()
+        for row in current["rows"]:
+            row.pop("name", None)
+            row["packet"] = packets.get(row.get("binding"))
+        if not cancelled():
+            browser.weather(None, current, now, cancelled=cancelled)
+
+
 class VisibleWeather:
-    def __init__(self, owner, bindings=None):
+    def __init__(self, owner, bindings):
         self.owner = owner
         self.bindings = bindings
         self.signature = None
         self.poll_at = 0
-
-    def utility(self):
-        try:
-            with self.owner.database.transaction(nowait=True) as db:
-                binding = saver_binding(db)
-            return {0: binding}
-        except (Fault, DatabaseError, SQLAlchemyError):
-            return {0: None}
 
     def update(self, browser, url, cancelled, *, force=False):
         now = monotonic()
         if not self.owner or (not force and now < self.poll_at):
             return
         self.poll_at = now + 1
-        bindings = self.bindings if self.bindings is not None else self.utility()
+        bindings = self.bindings
         packets = {}
         reads = {}
         for i, key in bindings.items():

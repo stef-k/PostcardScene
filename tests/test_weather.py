@@ -11,6 +11,7 @@ from test_static_canvas import action, evaluate, fit_pair, machine_at
 
 from postcardscene import domain as d
 from postcardscene import rich_scenes as rich
+from postcardscene import saver
 from postcardscene.connections import forecast, records
 from postcardscene.connections import weather as w
 from postcardscene.connections.rounds import Budget, WeatherEntry
@@ -165,7 +166,19 @@ def test_photo_and_saver(catalog, browser):
 
         session.execute(update(MediaItem).values(display_width=40, display_height=100))
         key = saved.instance + saved.revision
-        records.set_saver(session, "0" * 32, key, "F")
+        saver.replace(
+            session,
+            saver.snapshot(session)["revision"],
+            [
+                dict(
+                    kind="weather",
+                    binding=key,
+                    options=dict(
+                        units="F", place=True, icon=True, today=True, humidity=False
+                    ),
+                )
+            ],
+        )
         photo = dict(
             box=rich.FULL,
             opacity=100,
@@ -243,9 +256,7 @@ def test_photo_and_saver(catalog, browser):
     state.presenter.poll_saver(cancelled=lambda: False)
     assert "28°F" in evaluate(controller, label)
     with db.transaction(write=True) as session:
-        records.set_saver(
-            session, session.get(records.UtilityWeather, 1).revision, "", "C"
-        )
+        saver.replace(session, saver.snapshot(session)["revision"], [])
     state.presenter._saver.poll_at = 0
     state.presenter.poll_saver(cancelled=lambda: False)
     assert not evaluate(controller, label)
@@ -336,7 +347,19 @@ def test_scoped_search_save_and_restore(sources_ui, monkeypatch):
         source, _, saved = records.current(session, key[:64], key[64:])
         assert source.configuration["place"] == PLACE
         assert saved.secret() == b"synthetic-marker"
-        records.set_saver(session, "0" * 32, key, "C")
+        saver.replace(
+            session,
+            saver.snapshot(session)["revision"],
+            [
+                dict(
+                    kind="weather",
+                    binding=key,
+                    options=dict(
+                        units="C", place=True, icon=True, today=True, humidity=False
+                    ),
+                )
+            ],
+        )
         with pytest.raises(d.DomainError):
             d.remove_source(session, source.id)
         records.revoke(session, all_connections=True)
