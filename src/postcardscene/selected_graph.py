@@ -11,7 +11,6 @@ def guard_dependency(session, model, identity):
         SequenceMembership,
         Source,
         Widget,
-        references,
         rich_sequence,
     )
     from postcardscene.settings import read_playback_settings
@@ -23,7 +22,7 @@ def guard_dependency(session, model, identity):
         if session.scalar(query.where(Scene.execution != "legacy").limit(1)):
             raise PhotoAuthorityError("Edit a rich copy in Presentations.")
     elif model is Source:
-        from postcardscene.connections.records import Component
+        from postcardscene.connections.records import Component, references
 
         if session.scalar(
             select(Component.source_id).where(Component.source_id == identity)

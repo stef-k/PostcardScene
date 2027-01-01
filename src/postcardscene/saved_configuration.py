@@ -6,6 +6,7 @@ import json
 from sqlalchemy import func, select
 
 from postcardscene import domain as d
+from postcardscene.connections.records import SecondFeed
 from postcardscene.settings import read_playback_settings
 
 
@@ -29,7 +30,7 @@ def _dependencies(session, scenes):
     yield d.Widget, d.Widget.id.in_(widgets), (d.Widget.id,)
     photo = d.WidgetPhoto
     yield photo, photo.widget_id.in_(widgets), (photo.widget_id, photo.relative_path)
-    link = d.SecondFeed
+    link = SecondFeed
     yield link, link.widget_id.in_(widgets), (link.widget_id,)
     sources = sources.union(select(link.source_id).where(link.widget_id.in_(widgets)))
     yield d.Source, d.Source.id.in_(sources), (d.Source.id,)

@@ -100,7 +100,7 @@ def uses(db, source):
             d.ScenePlacement.scene_id == d.SequenceMembership.scene_id,
         )
         .outerjoin(d.Sequence)
-        .where(d.references(source.id))
+        .where(records.references(source.id))
         .distinct()
     )
     return [

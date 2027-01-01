@@ -387,3 +387,31 @@ def data_source(session, source, kind, mapping=None):
     ):
         raise Fault("conflict")
     return saved
+
+
+class SecondFeed(Base):
+    __tablename__ = "second_feed"
+    widget_id: Mapped[int] = mapped_column(
+        ForeignKey("widget.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_id: Mapped[int] = mapped_column(ForeignKey("source.id", ondelete="RESTRICT"))
+
+
+def references(source_id):
+    return (domain.Widget.source_id == source_id) | domain.Widget.id.in_(
+        select(SecondFeed.widget_id).where(SecondFeed.source_id == source_id)
+    )
+
+
+def validate_panel(session, source, fields):
+    if fields["kind"] in ("mapped_value", "headlines"):
+        kind = "feed" if fields["kind"] == "headlines" else "mapped_json"
+        try:
+            mapping = fields["configuration"].get("mapping")
+            if kind == "mapped_json" and not mapping:
+                raise ValueError
+            data_source(session, source, kind, mapping)
+        except ValueError:
+            raise domain.DomainError("Choose a reviewed Source and field.") from None
+    elif source and source.kind in ("mapped_json", "feed"):
+        raise domain.DomainError("Use a data panel for this Source.")

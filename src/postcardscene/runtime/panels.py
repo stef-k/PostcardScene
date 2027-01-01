@@ -60,3 +60,9 @@ class Rotation:
         for i, index in self.shown.items():
             if layers[i][1] == "ready":
                 self.positions[self.scene, i] = index + 1
+
+
+def track(exposure, layers):
+    keys = {(k,) for k, state in layers if k in KINDS and state != "unavailable"}
+    if keys.difference(exposure.starts):
+        exposure.ready(frozenset(exposure.starts) | keys)

@@ -101,3 +101,32 @@ export function guided(show, query) {
     $("kind").focus();
   };
 }
+
+export function resumeSource(query, state, widget, change, refresh) {
+  const returned = query.get("weather");
+  const fromImmich = query.get("immich");
+  if (
+    fromImmich &&
+    widget() &&
+    state.sources.some((s) => s.immich && s.key === fromImmich)
+  ) {
+    $("source").value = fromImmich;
+    $("source").dispatchEvent(new Event("change"));
+    $("browseImmich").focus();
+  }
+  if (
+    returned &&
+    widget() &&
+    state.sources.some(
+      (s) =>
+        (s.panel === widget().kind ||
+          (s.weather && widget().kind === "weather")) &&
+        s.key === returned,
+    )
+  ) {
+    if (widget().kind === "headlines" && widget().source)
+      widget().configuration.second = returned;
+    else widget().source = returned;
+    change();
+  } else refresh();
+}

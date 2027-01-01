@@ -1,6 +1,6 @@
 import { selectionSummary } from "./immich-selection.js";
 import { remoteSamples } from "./immich-preview.js";
-import { guided, sourceControls } from "./rich-sources.js";
+import { guided, sourceControls, resumeSource } from "./rich-sources.js";
 import { showFolder } from "./rich-picker.js";
 import { panelOptions } from "./panel-options.js";
 import { snapshots, weatherKeys } from "./weather-preview.js";
@@ -579,29 +579,4 @@ render();
 guided(show, query);
 editor.disabled = false;
 notify("Draft loaded");
-const returned = query.get("weather");
-const fromImmich = query.get("immich");
-if (
-  fromImmich &&
-  widget() &&
-  state.sources.some((s) => s.immich && s.key === fromImmich)
-) {
-  $("source").value = fromImmich;
-  $("source").dispatchEvent(new Event("change"));
-  $("browseImmich").focus();
-}
-if (
-  returned &&
-  widget() &&
-  state.sources.some(
-    (s) =>
-      (s.panel === widget().kind ||
-        (s.weather && widget().kind === "weather")) &&
-      s.key === returned,
-  )
-) {
-  if (widget().kind === "headlines" && widget().source)
-    widget().configuration.second = returned;
-  else widget().source = returned;
-  change();
-} else refresh();
+resumeSource(query, state, widget, change, refresh);

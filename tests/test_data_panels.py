@@ -1,0 +1,237 @@
+"""Feed eligibility, JSON field withdrawal and both trusted display surfaces."""
+
+import threading
+import time
+from email.utils import formatdate
+
+import pytest
+from test_canvas_video_browser import browser as browser
+from test_canvas_video_browser import cdp
+from test_static_canvas import action, evaluate, fit_pair, machine_at
+
+from postcardscene import domain as d
+from postcardscene import rich_scenes as rich
+from postcardscene import saver
+from postcardscene.connections import data, mappings, records
+from postcardscene.connections.headlines import headlines
+from postcardscene.connections.observations import Observation
+from postcardscene.runtime.connections import Connections
+from postcardscene.runtime.panels import Rotation, first
+from postcardscene.runtime.presentation import Outcome
+from postcardscene.settings import select_sequence
+
+FEED = dict(
+    version=1,
+    kind="feed",
+    origin="https://news.example:443",
+    path="/news",
+    auth="anonymous",
+    credit="News",
+    days=7,
+    minutes=15,
+    limit=1,
+    network="public",
+)
+FIELD = dict(
+    path="/rates/0/a~1b~0",
+    parents="oao",
+    id="a" * 32,
+    label="Rate",
+    format="number",
+    type="string",
+    decimals=2,
+    unit="USD",
+)
+FLAG = dict(
+    FIELD,
+    id="b" * 32,
+    path="/open",
+    parents="o",
+    type="boolean",
+    label="Open",
+    unit="",
+    format="text",
+)
+JSON = {k: v for k, v in FEED.items() if k not in ("days", "limit")} | dict(
+    kind="mapped_json", fields=[FIELD, FLAG]
+)
+SAMPLE = b'{"rates":[{"a/b~":"1.225"}],"open":false,"api_key":{"x":1}}'
+
+
+def feed(*items):
+    body = "".join(
+        f"<item><title>{title}</title><pubDate>{formatdate(date)}</pubDate></item>"
+        for title, date in items
+    )
+    return ('<rss version="2.0"><channel>' + body + "</channel></rss>").encode()
+
+
+def test_envelope_and_selection():
+    now = 1800000000
+    assert not headlines(feed(("old", now - 8 * 86400), ("", now)), FEED, now)["titles"]
+    for raw in [feed(("", now)), b"<!DOCTYPE rss>" + feed(), b"<rss/>", b"<feed/>"]:
+        with pytest.raises(ValueError):
+            headlines(raw, FEED, now)
+    atom = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title type="html">&lt;b&gt;你好&lt;/b&gt; world</title></entry></feed>'.encode()
+    assert headlines(atom, dict(FEED, days=0), now)["titles"] == [
+        dict(title="你好 world", date=None)
+    ]
+    assert headlines(atom, FEED, now)["missing"] == 1
+    for url in [
+        "https://news.example/../x",
+        "https://news.example/?api-key=v",
+        "https://news.example/a?a=x&A=y",
+        "https://news.example/a%20",
+    ]:
+        with pytest.raises(ValueError):
+            data.endpoint(url)
+
+
+def test_partial_recovery_and_echo():
+    c = dict(JSON, inspect=True)
+    assert [r["path"] for r in mappings.mapped(SAMPLE, c, b"")["rows"]] == [
+        FIELD["path"],
+        "/open",
+    ]
+    for raw in (
+        b'{"api-key":123456}',
+        b'{"x":1.123456e2}',
+        b'{"123456":0}',
+        b'{"x":"123456"}',
+    ):
+        for config in (c, JSON):
+            with pytest.raises(ValueError):
+                mappings.mapped(raw, config, b"123456")
+    for body, expected in [
+        (SAMPLE, "1.22 USD"),
+        (SAMPLE.replace(b'"1.225"', b"null"), None),
+        (SAMPLE.replace(b'"1.225"', b"3"), None),
+        (SAMPLE, "1.22 USD"),
+    ]:
+        values = mappings.mapped(body, JSON, b"")["values"]
+        assert values[FIELD["id"]].get("value") == expected
+        assert values[FLAG["id"]]["value"] == "No"
+    assert mappings.render("-0.001", FIELD) == "0.00 USD"
+
+
+@pytest.mark.parametrize("future", [False, True])
+def test_unconditional_due_after_date_change(future):
+    now = 1800000000
+    entry = Observation(records.prepare(None, "News", True, FEED, b""), 0)
+    body = feed(
+        ("first", now + 500 if future else now - 7 * 86400 + 901),
+        ("second", now - 86400),
+    )
+
+    def publish(t):
+        entry.complete(
+            dict(
+                reason="ok",
+                content=headlines(body, FEED, now + t),
+                validators={"ETag": '"same"'},
+            ),
+            t,
+            now + t,
+        )
+
+    publish(0)
+    if not future:
+        assert entry.request(900, now + 900)["validators"]
+        entry.complete(dict(reason="unchanged"), 902, now + 902)
+        assert not entry.snapshot(902, now + 902)["content"]["titles"]
+    due = entry.due
+    assert not entry.request(due, now + due)["validators"]
+    publish(due)
+    sample = entry.snapshot(due, now + due)
+    for packet in [first(sample, None), Rotation({}, "scene").choose(0, [sample])]:
+        assert packet["weather"]["title"] == ("first" if future else "second")
+
+
+def test_render_and_revisit(catalog, browser):
+    controller, surfaces, _ = browser
+    db, policy, _ = fit_pair(catalog)
+    sources = [
+        records.prepare(None, name, True, dict(config, credit=name), b"")
+        for name, config in [("A", FEED), ("B", FEED), ("Rate", JSON)]
+    ]
+    a, b, c = [s.instance + s.revision for s in sources]
+
+    def layer(kind, key, y, **config):
+        return dict(
+            box=[0, y, 10000, 5000],
+            opacity=85,
+            fit=None,
+            widget=dict(
+                name=kind, kind=kind, source=key, picks=None, configuration=config
+            ),
+        )
+
+    scene = dict(
+        name="Data",
+        layout="custom",
+        layers=[
+            layer("headlines", a, 0, second=b),
+            layer("mapped_value", c, 5000, mapping=FIELD["id"]),
+        ],
+        transition="cut",
+        seconds=8,
+        override=None,
+    )
+    with db.transaction(write=True) as session:
+        for s in sources:
+            records.save(session, None, s)
+        sid = rich.insert_scene(session, scene, rich.resolve_sources(session, [scene]))
+        seq = d.create_sequence(
+            session, name="Data", mode="ordered", memberships=[(sid, None)]
+        )
+        select_sequence(session, seq.id, reviewed_rich=True)
+        assert rich.read_scene(session, session.get(d.Scene, sid))[0] == scene
+        with pytest.raises(d.DomainError):
+            d.remove_source(session, rich.resolve_sources(session, [scene])[b].id)
+        rows = [dict(kind="clock"), dict(kind="feed", binding=a, options={})] + [
+            dict(kind="mapped", binding=c, options=dict(mapping=f["id"]))
+            for f in JSON["fields"]
+        ]
+        saver.replace(session, saver.snapshot(session)["revision"], rows)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    owner.scan(time.monotonic())
+
+    def publish(s):
+        now = time.time()
+        content = (
+            mappings.mapped(SAMPLE, JSON, b"")
+            if s.name == "Rate"
+            else headlines(
+                feed((s.name + "1", now - 2), (s.name + "2", now - 1)),
+                dict(FEED, limit=2),
+                now,
+            )
+        )
+        owner.entries[s.instance].complete(
+            dict(reason="ok", content=content, validators={}), time.monotonic(), now
+        )
+
+    for s in sources:
+        publish(s)
+    state = machine_at(db, policy, surfaces, [0.0])
+    state.presenter.bind_connections(owner)
+    controller.blank()
+    cdp(
+        controller,
+        "Emulation.setDeviceMetricsOverride",
+        dict(width=1920, height=1080, deviceScaleFactor=1, mobile=False),
+    )
+    labels = "Array.from(document.querySelectorAll('canvas'),c=>c.getAttribute('aria-label')).join(' ')"
+    for i, expected in enumerate(["A1", "B1", "A2", "B2", "A1", "B2", "A2"]):
+        if i == 5:
+            owner.entries[sources[0].instance].discard()
+        if i == 6:
+            publish(sources[0])
+        assert action(state, "next") == Outcome.OK
+        text = evaluate(controller, labels)
+        assert expected in text and "1.22 USD" in text
+    state.presenter.show_saver("UTC", cancelled=lambda: False)
+    state.presenter.poll_saver(cancelled=lambda: False)
+    text = evaluate(controller, labels)
+    assert "A1" in text and "1.22 USD" in text and "No" in text

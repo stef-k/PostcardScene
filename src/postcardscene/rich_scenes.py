@@ -5,6 +5,7 @@ import json
 import unicodedata
 
 from postcardscene import domain as d
+from postcardscene.connections.records import SecondFeed
 from postcardscene.image_selection import validate_image_configuration
 from postcardscene.photo_picks import validate_picks
 from postcardscene.video_selection import validate_video_configuration
@@ -242,7 +243,7 @@ def copy_widget(session, widget):
     source = session.get(d.Source, widget.source_id) if widget.source_id else None
     config = widget.configuration.copy()
     if widget.kind == "headlines":
-        link = session.get(d.SecondFeed, widget.id)
+        link = session.get(SecondFeed, widget.id)
         config["second"] = (
             binding(d.get_source(session, link.source_id)) if link else None
         )
@@ -373,7 +374,7 @@ def insert_scene(session, scene, sources):
             configuration={} if spec["kind"] == "headlines" else spec["configuration"],
         )
         if spec["kind"] == "headlines" and (second := spec["configuration"]["second"]):
-            session.add(d.SecondFeed(widget_id=widget.id, source_id=sources[second].id))
+            session.add(SecondFeed(widget_id=widget.id, source_id=sources[second].id))
         if spec["picks"] is not None:
             d.set_photo_picks(session, widget.id, spec["picks"], recursive=True)
         x, y, w, h = layer["box"]

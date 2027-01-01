@@ -442,10 +442,9 @@ class PlaybackState:
         if not self.paused and self.remaining == 0:
             self.advance("next", cancelled, automatic=True)
             return 0.0
-        weather = any(
-            k in ("weather", "headlines", "mapped_value")
-            for k, _ in self.content.layers
-        )
+        from . import panels
+
+        weather = any(k in panels.KINDS for k, _ in self.content.layers)
         remote = any(
             layer.media and isinstance(layer.media[0][0], str)
             for layer in self.current.layers
@@ -462,15 +461,7 @@ class PlaybackState:
             if content is not None:
                 self.accept_content(content)
                 if self.static:
-                    exposure = self.static.exposure
-                    keys = {
-                        (k,)
-                        for k, s in content.layers
-                        if k in ("weather", "headlines", "mapped_value")
-                        and s != "unavailable"
-                    }
-                    if keys.difference(exposure.starts):
-                        exposure.ready(frozenset(exposure.starts) | keys)
+                    panels.track(self.static.exposure, content.layers)
                 if self.content.ended:
                     # Canvas has retired the video. Revoke its ticket and
                     # observation before cancellation or planning can delay us.
