@@ -150,7 +150,7 @@ Except for [rich activation checks](rich-scenes.md#draft-and-activation-limits),
 these operations require no live media checks or runtime IPC beyond local
 visit authorization and ordering (#239).
 
-Issue #103 adds authenticated **Schedule** with weekly enablement/windows,
+For the V0 baseline, #103 adds authenticated **Schedule** with weekly enablement/windows,
 server-rendered draft Add/Remove, complete atomic Save, bounded temporary
 Keep active/Sleep override and Resume schedule now. All actions are POST/CSRF;
 #101 owns persistence and pure request-time evaluation. Local HH:MM conversion
@@ -158,7 +158,7 @@ happens only at the web boundary, with end 00:00 representing minute 1440.
 Settings remains the timezone authority. The page labels configured intent and
 local override expiry, without claiming actual runtime/panel state. Errors are
 sanitized; there are no probes, runtime commands, schema or scheduler additions.
-See [operations](../reference/runtime.md#weekly-schedule-and-temporary-overrides).
+See [operations](../reference/runtime.md#weekly-schedule-and-temporary-overrides) and [V1 scheduling and status](operating-modes.md#schedule-and-status).
 
 ## Remote photo setup (#235)
 
@@ -420,8 +420,8 @@ A queued open needs a live matching request. Retirement shuts down the
 runtime write half and waits for web EOF, reader cleanup and the writer fence. Web cannot mint a
 visit, command the display or extend inactivity. Leave panel status v3 unchanged.
 
-Return, Sleep, inactivity expiry and browser failure retire only the local
-visit. Preserve remote sessions. Missing or expired visit proof denies local
+Return, inactivity expiry and browser failure retire only the local
+visit. [#331](operating-modes.md#local-use-and-inactivity) defers Sleep during local use. Preserve remote sessions. Missing or expired visit proof denies local
 authority. Runtime retires the affected local context. An unbound request
 cannot dismiss another visit. During a live visit the following rules apply.
 

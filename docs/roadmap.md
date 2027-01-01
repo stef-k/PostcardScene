@@ -493,10 +493,10 @@ before integrated V1 acceptance.
 
 Reuse the existing scheduler, timezone evaluation, runtime coordinator,
 utility renderer and sole panel-power authority. Preserve the effective
-behavior of existing schedules and overrides on upgrade. Define deterministic
-overlaps, gaps, boundaries, overrides, setup/Return and transitions in the
-approved design contract. Preserve Pause, recovery, readiness and audio safety;
-do not cycle panel power merely to switch between Presentation and Screensaver.
+behavior of existing schedules and overrides on upgrade. The [revised proposal](architecture/operating-modes.md) defers Sleep during
+local use and applies current policy on Return or inactivity. Preserve Pause,
+recovery, readiness and audio safety.
+Do not cycle panel power merely to switch between Presentation and Screensaver.
 
 ### Convention-based media selection
 
