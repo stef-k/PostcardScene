@@ -304,9 +304,15 @@ static exposure. [V1.2](architecture/rich-scenes.md) owns trusted composition an
 path into playback so an upgrade cannot unexpectedly show skipped content.
 
 [Built-in connections](architecture/composition-and-catalog.md#data-collection-and-caching)
-are read-only upstream. [V1.3](architecture/connections.md) specifies runtime
-memory caching and a separate installation key with re-entry on restore.
-[Weather](architecture/weather.md) shares one runtime observation per Source revision across Widgets and the optional utility display.
+are read-only upstream. [Connections](architecture/connections.md#runtime-ownership)
+owns one sequential background attempt across Project issues, Weather,
+feeds and mapped JSON, including manual reads. This trades slower cold
+starts and outage recovery for a single place to settle quota and results.
+Playback reads immutable RAM observations. [Display admission](architecture/connections.md#display-admission)
+orders each immediate send and bounds local permission to two seconds.
+[Immich](architecture/immich.md#refresh-and-fair-playback) shares capacity
+while retaining independent media deadlines. Keep separate installation
+key authority and credential re-entry on restore.
 Configured web navigation grants no server-side fetch authority.
 
 ## Open architectural decisions
