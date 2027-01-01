@@ -108,3 +108,40 @@ def test_weekly_sleep_edits(page, local, monkeypatch):
     page.get_by_text("Resume schedule now").tap()
     page.get_by_text("Keep editing").tap()
     assert get_operating_schedule(db) == saved
+
+
+def test_duration_enter_cannot_confirm_sleep(page, local, monkeypatch):
+    from postcardscene import playback_client
+    from postcardscene.operating_schedule import set_temporary_override
+
+    db = local[3].database
+    replace_operating_schedule(db, True, ())
+    set_temporary_override(db, "sleep", 10)
+    saved = get_operating_schedule(db)
+    sample = playback_client.Observation(
+        "setup", desired="sleep", phase="maintenance", maintenance_seconds=500
+    )
+    monkeypatch.setattr(playback_client, "read_status", lambda: sample)
+    page.goto("/local/schedule")
+    page.select_option("#state", "sleep")
+    duration = page.locator("#duration_minutes")
+    duration.fill("30")
+    duration.press("Enter")
+    confirm = page.locator("[name=confirm_sleep]")
+    confirm.wait_for()
+    page.keyboard.press("Shift+Tab")
+    browser.expect(duration).to_be_focused()
+    posts = []
+    page.on("request", lambda r: posts.append(r) if r.method == "POST" else None)
+    duration.press("Enter")
+    browser.expect(duration).to_be_focused()
+    assert not posts
+    assert get_operating_schedule(db) == saved
+    assert duration.input_value() == "30"
+    page.keyboard.press("Tab")
+    browser.expect(confirm).to_be_focused()
+    with page.expect_response("**/local/schedule/override") as response:
+        page.keyboard.press("Enter")
+    assert response.value.status == 302
+    assert len(posts) == 1 and "confirm_sleep=" in posts[0].post_data
+    assert get_operating_schedule(db).override_revision == saved.override_revision + 1

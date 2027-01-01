@@ -95,8 +95,10 @@ overrides. Choose any temporary mode for 1–10080 minutes. Replacing it
 starts a fresh duration. The absolute expiry survives restart.
 **Resume schedule now** clears it. Neither action saves weekly edits.
 On the frame, **Cancel** at a Schedule Sleep prompt keeps your weekly edits
-open. Editing the pending week or override dismisses its prompt. Save again
-to apply your edits. If the saved week, override or immediate Sleep effect
+open. While the prompt is open, Enter in Duration leaves the override unchanged.
+Choose **Confirm Sleep** to apply it. Editing the pending week or override
+dismisses its prompt. Save again to apply your edits. If the saved week,
+override or immediate Sleep effect
 changes before confirmation, review the current settings and repeat the
 action. **Discard draft** reloads the saved week.
 Allow 15 seconds for reconciliation and extra time for display readiness.
