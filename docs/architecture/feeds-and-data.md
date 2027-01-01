@@ -31,6 +31,8 @@ Suggest an editable name and mandatory plain credit from hostname on paste.
 Confirm permission to display these public fields and adequacy of the credit
 before Save. Use another endpoint if terms require links, logos or more.
 Explain address, query, key disclosure and quota including off-screen reads.
+Show “Choose up to two feeds per panel” before the first feed selection.
+The limit keeps the wait between headlines from each publisher short.
 
 ```text
 Sources / Add / News feed
@@ -171,10 +173,15 @@ After Unicode NFKC, case folding and removing non-alphanumerics for
 screening only, deny names containing password, passwd, secret, token,
 apikey, authorization, credential, cookie or signature, plus exact key,
 auth or sig. Omit entire matching subtrees and reject such saved paths.
-Reject credential echoes anywhere in decoded response keys or strings
-before handoff, including candidate paths and validators. Reject a key
-contained in the requested URL. These checks cannot identify arbitrary
-personal information or transformed secrets.
+
+Inside the fetch child reject the entire Test or saved response before
+handoff if the credential appears directly in any decoded JSON key or
+string, original number lexeme (before conversion), boolean or null
+literal. Check even omitted fields, candidate paths and validators.
+No echo may reach Test previews or candidates, saved mappings or
+observations, shared cache, runtime output, logs or diagnostics.
+Reject a key contained in the requested URL. These checks cannot
+identify arbitrary personal information or transformed secrets.
 
 Only normalized selected scalars, titles, credit and state reach display.
 Never send raw payloads, errors, URL, validators, keys or samples to
@@ -213,9 +220,10 @@ summaries, authors, enclosures and images.
 3. Among eligible entries keep first per exact stripped parsed ID
    (Atom ID or RSS GUID), else parsed link, else normalized title.
    Namespace by Source instance and identity kind. Keep only a digest
-   for comparison. Take first N, integer 1–10 default 5. Retain dates
-   and ordered titles, no link or raw ID. Refilter on read, no backfill
-   beyond this snapshot until next 200.
+   for comparison. Take up to N, integer 1–10 default 5. Retain dates
+   and ordered titles, no link or raw ID. For usable titles skipped as
+   future, keep only the earliest such UTC time, even for an empty
+   selection. Refilter on read, no backfill until the next complete 200.
 4. Zero entries clears previous data as a valid empty success. For a
    nonempty feed, validate titles first. If none are usable, treat the
    document as invalid. If all usable titles fail the date filter, clear
@@ -286,6 +294,16 @@ and/or If-Modified-Since only for that same binding. Replace validators on
 matching representation and no conflicting validator. Reuse normalized
 data, refresh receipt and retain validators. Otherwise fail transiently
 and clear validators for unconditional retry. Never follow Location.
+
+For feeds check before each due GET and again at publication. If any
+retained title has aged out or the earliest skipped future date has
+arrived, send the due GET without either validator. If this
+happens during a conditional read, a valid 304 can renew only the
+still-eligible subset. Omit both validators at the next scheduled GET.
+Keep that requirement through transient failures until a valid 200
+recomputes eligibility, deduplication, selection and the next future
+date from the complete body. No extra timer, request or cadence change.
+
 Store no HTTP responses. The normalized display
 is an application observation, never served as an HTTP response. Always
 contact the origin when due regardless of HTTP max-age (BBC sample 2 s,
@@ -307,10 +325,17 @@ admit work. Wake once when overdue. No Flask worker or Widget scheduler.
 - A Headlines placement selects one or two distinct ordered feeds.
   Interleave first A, first B, second A, second B and so on, skipping
   missing entries, no cross-publisher deduplication. Show one headline
-  with its Source credit and Stale when due. Start at first, cycle every
-  ten seconds of unpaused visible occurrence time, index modulo current
-  eligible count. Recompute at the same tick on updates. Preview starts
-  at first with manual Next sample. Saver never rotates.
+  with its Source credit and Stale when due.
+- Keep the next position per placement in runtime RAM across automatic
+  visits. Start at zero and reset on selection or configuration change
+  or runtime restart. On automatic departure save the last displayed
+  index plus one. Leave it unchanged if nothing was shown. On entry
+  wrap against the current eligible list. Advance with wrap every ten
+  seconds of unpaused visible occurrence time. On updates including
+  withdrawal and recovery reuse the index modulo the new count without
+  restarting the tick. While empty omit the panel and hold its position.
+  Preview starts at first with manual Next sample. The first-only saver
+  never reads or moves the cursor.
 - Mapped value takes one Source and mapping ID. Stack label, formatted
   scalar with unit, then credit and Stale when due. Repeat placements
   for more values. Each uses one of four trusted slots, zero stills.
@@ -395,13 +420,26 @@ evidence. Record provider variability separately from deterministic checks.
 2. With fixtures verify Unicode and HTML titles, duplicates, missing dates,
    age crossing during 304 and invalid versus empty. At seven days an
    eight-day-old title plus a current untitled entry clears prior headlines.
-   The untitled entry alone causes transient failure. Check escaped keys, array
-   reorder, decimal-string formatting, false, null, type drift, partial
-   recovery and confirmed repair without rebinding unrelated values.
+   The untitled entry alone causes transient failure.
+   With N=1 and an unchanged ETag put a nearly seven-day-old title before
+   a one-day-old title. Expire the first during a conditional GET. Its
+   304 must not restore it. Verify the next due GET sends no validators
+   and the unchanged 200 reveals the second title in both Scene and saver.
+   Separately let a skipped future title ahead of a current one become
+   eligible before the due GET. Verify no validators and replacement
+   by that newly eligible title on both surfaces.
+   Check escaped keys, array reorder, decimal-string formatting, false,
+   null, type drift, partial recovery and confirmed repair without
+   rebinding unrelated values.
 3. Observe actual request destination and header with disposable key.
    Exercise mixed DNS, changed grant, redirect, TLS failure, key replacement,
    echo and denied fields, DTD, deep or oversized body and timeout.
    Check no secondary request, script execution or secret disclosure.
+   In Test and ordinary refresh echo a disposable digit-only API key
+   as an unquoted number in an otherwise selectable field mapped from
+   a clean sample. Verify rejection before handoff and absence from
+   previews, candidates, saved mappings and observations, shared cache,
+   Scene and saver output, logs and diagnostics.
 4. At I=15 min share one Source across two placements and two distinct
    saver mappings. Count one saved GET per due read. Test separately,
    cancel and change target. At minute 15 return 429 with 40 minutes'
@@ -413,6 +451,10 @@ evidence. Record provider variability separately from deterministic checks.
    output alongside media, two-feed order and Pause, long multilingual
    text, stale credit, resize and static expiry. Verify four moving rows,
    removal to fallback, scheduled silent saver, Return and Sleep.
+   With two stable titles per feed, successive automatic eight-second
+   visits show A1, B1, A2, B2, A1. Withdraw A before the next visit
+   and expect B2. Restore A for the following visit and expect A2.
+   Verify reset to A1 on selection change, configuration edit or restart.
 6. Upgrade populated state, compare old drafts and playback, race a
    second-feed or mapping deletion against Save, check selected guards,
    stale proof and ID reuse. Restore both ways, verify no fetch before
