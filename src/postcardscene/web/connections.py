@@ -100,7 +100,7 @@ def uses(db, source):
             d.ScenePlacement.scene_id == d.SequenceMembership.scene_id,
         )
         .outerjoin(d.Sequence)
-        .where(d.Widget.source_id == source.id)
+        .where(d.references(source.id))
         .distinct()
     )
     return [
@@ -125,7 +125,9 @@ def edit(instance):
             source = db.scalar(
                 select(d.Source).where(
                     d.Source.instance == instance,
-                    d.Source.kind.in_(("project_issues", "weather", "immich")),
+                    d.Source.kind.in_(
+                        ("project_issues", "weather", "immich", "feed", "mapped_json")
+                    ),
                 )
             )
             if not source:

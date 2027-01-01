@@ -39,6 +39,8 @@ WIDGET_KINDS = frozenset(
         "text_panel",
         "photo_strip",
         "weather",
+        "headlines",
+        "mapped_value",
     }
 )
 MAX_NAME_LENGTH = 128
@@ -222,6 +224,19 @@ def _widget_source(session, source_id, fields):
         if type(source_id) is not int or source_id < 1:
             raise DomainError("Source identity must be a positive integer or None.")
         source = get_source(session, source_id)
+    if fields["kind"] in ("mapped_value", "headlines"):
+        from .connections.records import data_source
+
+        kind = "feed" if fields["kind"] == "headlines" else "mapped_json"
+        try:
+            mapping = fields["configuration"].get("mapping")
+            if kind == "mapped_json" and not mapping:
+                raise ValueError
+            data_source(session, source, kind, mapping)
+        except ValueError:
+            raise DomainError("Choose a reviewed Source and field.") from None
+    elif source and source.kind in ("mapped_json", "feed"):
+        raise DomainError("Use a data panel for this Source.")
     validate_binding(source, fields)
 
 
@@ -277,7 +292,7 @@ def create_source(session, *, name, kind, configuration, enabled=True):
 def update_source(session, source_id, *, name, kind, configuration, enabled):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = get_source(session, source_id)
-    if source.kind in ("project_issues", "weather", "immich"):
+    if source.kind in ("project_issues", "weather", "immich", "feed", "mapped_json"):
         raise DomainError("Edit connections in Sources.")
     if _changes(source, fields):
         guard_dependency(session, Source, source_id)
@@ -341,7 +356,7 @@ def remove_source(session, source_id):
     source = get_source(session, source_id)
     guard_dependency(session, Source, source_id)
     if (
-        session.scalar(select(Widget.id).where(Widget.source_id == source_id).limit(1))
+        session.scalar(select(Widget.id).where(references(source_id)).limit(1))
         is not None
     ):
         raise DomainError(
@@ -459,6 +474,8 @@ def _validated_scene(session, name, layout, placements, duration_seconds, enable
             "text_panel",
             "photo_strip",
             "weather",
+            "headlines",
+            "mapped_value",
         ):
             raise DomainError("Use the rich editor for this Widget.")
         by_region[region] = widget_id
@@ -549,7 +566,8 @@ class Sequence(Base):
 def _assign_instance(mapper, connection, target):
     if (
         isinstance(target, Source)
-        and target.kind in ("project_issues", "weather", "immich")
+        and target.kind
+        in ("project_issues", "weather", "immich", "feed", "mapped_json")
         and target.instance
     ):
         return
@@ -707,4 +725,18 @@ def rich_sequence(session, identity):
 def _changes(row, fields):
     return any(
         getattr(row, key) != value for key, value in fields.items() if key != "name"
+    )
+
+
+class SecondFeed(Base):
+    __tablename__ = "second_feed"
+    widget_id: Mapped[int] = mapped_column(
+        ForeignKey("widget.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_id: Mapped[int] = mapped_column(ForeignKey("source.id", ondelete="RESTRICT"))
+
+
+def references(source_id):
+    return (Widget.source_id == source_id) | Widget.id.in_(
+        select(SecondFeed.widget_id).where(SecondFeed.source_id == source_id)
     )

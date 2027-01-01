@@ -29,6 +29,9 @@ def _dependencies(session, scenes):
     yield d.Widget, d.Widget.id.in_(widgets), (d.Widget.id,)
     photo = d.WidgetPhoto
     yield photo, photo.widget_id.in_(widgets), (photo.widget_id, photo.relative_path)
+    link = d.SecondFeed
+    yield link, link.widget_id.in_(widgets), (link.widget_id,)
+    sources = sources.union(select(link.source_id).where(link.widget_id.in_(widgets)))
     yield d.Source, d.Source.id.in_(sources), (d.Source.id,)
 
 
@@ -143,6 +146,8 @@ def _record_dependencies(session, digest, scenes, *, legacy=False):
             if model is d.Source and values["kind"] in (
                 "project_issues",
                 "weather",
+                "feed",
+                "mapped_json",
                 "immich",
             ):
                 from postcardscene.connections.records import Binding

@@ -194,6 +194,12 @@ def validate(show, complete=False):
             widget = layer["widget"]
             if widget and widget["source"]:
                 sources.add(widget["source"])
+                if (
+                    widget
+                    and widget["kind"] == "headlines"
+                    and (second := widget["configuration"]["second"])
+                ):
+                    sources.add(second)
                 remote = widget["configuration"].get("immich")
                 if remote and remote["mode"] == "individual":
                     count += len(remote["values"]["picks"])
@@ -282,7 +288,13 @@ def review(book, session, row, data):
     for scene in scenes:
         for layer in scene["layers"]:
             source = sources.get(layer["widget"]["source"])
-            if source and source.kind not in ("web_url", "weather", "immich"):
+            if source and source.kind not in (
+                "web_url",
+                "weather",
+                "immich",
+                "feed",
+                "mapped_json",
+            ):
                 if len(approved_folder(session, source.id, book.policy).path) > 4096:
                     raise ValueError("Choose a Source path of up to 4096 characters.")
                 if not ready(session.get(MediaCatalogState, source.id)):

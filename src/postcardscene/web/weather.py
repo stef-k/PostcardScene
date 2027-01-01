@@ -178,7 +178,10 @@ def sample(database, key, revision):
             raise Fault("conflict")
         if key:
             source, _, _ = records.current(db, key[:64], key[64:])
-            records.weather_source(db, source)
+            if source.kind in ("feed", "mapped_json"):
+                records.data_source(db, source, source.kind)
+            else:
+                records.weather_source(db, source)
 
     with database.transaction() as db:
         check(db)

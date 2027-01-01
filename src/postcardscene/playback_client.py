@@ -35,6 +35,8 @@ LAYERS = tuple(
         "text_panel",
         "video",
         "weather",
+        "mapped_value",
+        "headlines",
     )
     for state in ("ready", "partial", "unavailable", "truncated", "covered")
 )

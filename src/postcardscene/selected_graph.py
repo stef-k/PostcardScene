@@ -11,6 +11,7 @@ def guard_dependency(session, model, identity):
         SequenceMembership,
         Source,
         Widget,
+        references,
         rich_sequence,
     )
     from postcardscene.settings import read_playback_settings
@@ -27,8 +28,10 @@ def guard_dependency(session, model, identity):
         if session.scalar(
             select(Component.source_id).where(Component.source_id == identity)
         ):
-            raise PhotoAuthorityError("Detach Weather in Display first.")
-        query = query.where(Widget.source_id == identity)
+            raise PhotoAuthorityError(
+                "Detach the Source from the screensaver in Display first."
+            )
+        query = query.where(references(identity))
     else:
         query = query.where(Scene.id == identity)
     if (

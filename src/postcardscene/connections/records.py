@@ -298,6 +298,13 @@ def save(session, old, draft):
             draft.envelope,
         ):
             domain.guard_dependency(session, domain.Source, source.id)
+            if source.kind == "mapped_json":
+                valid = {f["id"] for f in draft.config["fields"]}
+                for widget in session.scalars(
+                    select(domain.Widget).where(domain.Widget.source_id == source.id)
+                ):
+                    if widget.configuration.get("mapping") not in valid:
+                        raise Fault("used")
     else:
         if session.scalar(select(func.count()).select_from(Binding)) >= 32:
             raise Fault("capacity")
@@ -346,10 +353,11 @@ class Component(Base):
     __tablename__ = "utility_component"
     position: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     kind: Mapped[str] = mapped_column(String(8))
-    instance: Mapped[str | None] = mapped_column(String(64), unique=True)
+    instance: Mapped[str | None] = mapped_column(String(64))
+    mapping_id: Mapped[str | None] = mapped_column(String(32))
     options: Mapped[dict] = mapped_column(JSON)
     source_id: Mapped[int | None] = mapped_column(
-        ForeignKey("source.id", ondelete="RESTRICT"), unique=True
+        ForeignKey("source.id", ondelete="RESTRICT")
     )
 
 
@@ -358,4 +366,24 @@ def weather_source(session, source):
         raise Fault("disabled")
     saved = snapshot(source, session.get(Binding, source.id))
     saved.authorize({})
+    return saved
+
+
+def data_source(session, source, kind, mapping=None):
+    if (
+        not source
+        or not source.enabled
+        or source.kind != kind
+        or kind not in data.KINDS
+    ):
+        raise Fault("disabled")
+    saved = snapshot(source, session.get(Binding, source.id))
+    saved.authorize(files.available() if saved.config["network"] == "private" else {})
+    saved.secret()
+    if (
+        kind == "mapped_json"
+        and mapping is not None
+        and not any(f["id"] == mapping for f in saved.config["fields"])
+    ):
+        raise Fault("conflict")
     return saved
