@@ -5,8 +5,11 @@ from time import monotonic
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import saver
+from postcardscene.connections.observations import Observation
 from postcardscene.connections.rounds import WeatherEntry
 from postcardscene.persistence import DatabaseError
+
+from . import panels
 
 
 class UtilityView:
@@ -26,7 +29,10 @@ class UtilityView:
             return {
                 key: packet
                 for key, packet in packets.items()
-                if isinstance(entry := self.owner.entries.get(key[:64]), WeatherEntry)
+                if isinstance(
+                    entry := self.owner.entries.get(key[:64]),
+                    (WeatherEntry, Observation),
+                )
                 and entry.confirm(key[64:], packet)
             }
         finally:
@@ -39,14 +45,16 @@ class UtilityView:
             view = saver.snapshot(db)
             for row in view["rows"]:
                 key = row.get("binding")
-                if key and self.owner and not cancelled():
+                if key and key not in packets and self.owner and not cancelled():
                     try:
                         data = self.owner.local(key[:64], key[64:], session=db)
                     except BlockingIOError:
                         if retry_busy:
                             raise
                         continue
-                    if data and data.get("weather"):
+                    if data and data.get("content"):
+                        packets[key] = data
+                    elif data and data.get("weather"):
                         packets[key] = {
                             k: data[k]
                             for k in ("weather", "fresh", "remaining", "receipt")
@@ -64,7 +72,12 @@ class UtilityView:
                 packets.clear()
         for row in current["rows"]:
             row.pop("name", None)
-            row["packet"] = packets.get(row.get("binding"))
+            data = packets.get(row.get("binding"))
+            row["packet"] = (
+                panels.first(data, row["options"].get("mapping"))
+                if data and "content" in data
+                else data
+            )
         return current
 
     def update(self, browser, cancelled):
@@ -93,7 +106,8 @@ class UtilityView:
 
 
 class VisibleWeather:
-    def __init__(self, owner, bindings):
+    def __init__(self, owner, bindings, rotation=None):
+        self.rotation = rotation
         self.owner = owner
         self.bindings = bindings
         self.signature = None
@@ -107,7 +121,24 @@ class VisibleWeather:
         bindings = self.bindings
         packets = {}
         reads = {}
+
+        def read(key):
+            if key not in reads:
+                reads[key] = self.owner.local(key[:64], key[64:])
+            return reads[key]
+
         for i, key in bindings.items():
+            if key and key[0] == "headlines":
+                packets[i] = self.rotation.choose(i, [read(k) for k in key[1:] if k])
+                continue
+            if key and key[0] == "mapped_value":
+                sample = read(key[1])
+                packets[i] = (
+                    panels.first(sample, key[2])
+                    if sample and sample.get("content")
+                    else None
+                )
+                continue
             if key and key[:2] not in reads:
                 reads[key[:2]] = self.owner.local(*key[:2])
             data = reads.get(key[:2]) if key else None

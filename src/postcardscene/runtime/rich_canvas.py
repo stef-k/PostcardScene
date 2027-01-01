@@ -21,6 +21,7 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.playback_client import PHOTO_QUALITY
 from postcardscene.playback_configuration import Eligibility, read_active_sequence
 from postcardscene.rich_delivery import RichDelivery
+from postcardscene.runtime import panels
 from postcardscene.runtime.canvas_video import (
     _CANVAS,
     CanvasVideo,
@@ -107,6 +108,14 @@ class Target:
                 self.remote[len(self.layers) - 1] = choice
                 if widget.kind == "video" and widget.configuration.get("audio_enabled"):
                     self.volume = widget.configuration.get("volume", 50)
+            elif widget.kind in ("headlines", "mapped_value"):
+                spec = spec["widget"]
+                config = spec["configuration"]
+                self.bindings[len(self.layers) - 1] = (
+                    widget.kind,
+                    spec["source"],
+                    config.get("second") or config.get("mapping"),
+                )
             elif widget.kind == "weather":
                 key = spec["widget"]["source"]
                 layer["configuration"] = widget.configuration
@@ -187,14 +196,14 @@ def survivors(config, target, step, status, paused, observed):
     for i, key in enumerate(config.scene.widgets):
         kind, state = observed[i]
         if state == "unavailable":
-            if kind == "weather" and key in choices:
+            if kind in panels.KINDS and key in choices:
                 accepted.append(choices[key])
             continue
         paths = status["ids"][i]
         layer = target.layers[i]
         choice = choices[key]
-        if kind == "weather":
-            keys.add(("weather",))
+        if kind in panels.KINDS:
+            keys.add((kind,))
         elif kind == "text_panel":
             keys.add(("text", layer["body"]))
         elif kind == "video":
@@ -232,6 +241,10 @@ class RichCanvas(CanvasVideo):
         from postcardscene.immich.admission import Admission
 
         config, target = read()
+        if getattr(self, "sequence", None) != config.sequence:
+            self.sequence = config.sequence
+            self.positions = {}
+        self.rotation = panels.Rotation(self.positions, step.fingerprint)
         expected = (config, deepcopy(target))
         admission = Admission(self.connections, deadline)
         if self.remote:
@@ -283,6 +296,8 @@ class RichCanvas(CanvasVideo):
                     actual,
                     status,
                 )
+                self.rotation.transport(monotonic(), paused)
+                self.rotation.visible(self.layers)
                 revealed_at = attempt.clock() if attempt else None
                 content = ContentSnapshot(layers=self.layers)
                 if actual.kind == "video":
@@ -312,7 +327,7 @@ class RichCanvas(CanvasVideo):
         status = self._settle(browser, deadline)
         self._delivery.finish_stills()
         self.remote.close()
-        self.weather = VisibleWeather(self.connections, target.bindings)
+        self.weather = VisibleWeather(self.connections, target.bindings, self.rotation)
         if target.bindings:
             self.weather.update(browser, self.url, deadline.cancelled)
         if self.remote.pins:
@@ -397,11 +412,15 @@ class RichCanvas(CanvasVideo):
     def transport(self, command, value=None, *, cancelled, timeout_seconds=None):
         try:
             with self._surfaces.operation(_CANVAS) as browser:
+                if command in (VideoCommand.PAUSE, VideoCommand.PLAY):
+                    self._paused = command == VideoCommand.PAUSE
+                self.rotation.transport(monotonic(), self._paused)
                 self.weather.update(browser, self.url, cancelled)
                 self.remote.update(browser, self.url, cancelled)
                 action = "pause" if command == VideoCommand.PAUSE else "status"
                 state = browser.scene_state(self.url, action, cancelled=cancelled)
                 self.layers = tuple(observations(self._layers, state))
+                self.rotation.visible(self.layers)
                 if self._delivery is None:
                     if not any(s in VISIBLE for _, s in self.layers):
                         raise VideoError(VideoFailure.DECODE)

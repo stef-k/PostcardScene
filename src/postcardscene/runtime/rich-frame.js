@@ -50,7 +50,7 @@ function layout(update = false) {
 }
 const readers = layers.map(
   (layer) =>
-    layer.kind === "weather" &&
+    ["weather","headlines","mapped_value"].includes(layer.kind) &&
     WeatherCard.reader((b) => {
       layer.weather = b;
       if (settled) layout(true);
