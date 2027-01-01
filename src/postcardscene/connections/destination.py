@@ -77,14 +77,14 @@ def grants(data):
         target = origin(url)
         ip = ip_address(address)
         if (
-            kind not in (KIND, "immich")
+            kind not in (KIND, "immich", "feed", "mapped_json")
             or target.url != url
             or str(ip) != address
             or "%" in address
             or not any(ip in net for net in PRIVATE)
         ):
             raise Refused
-        result.setdefault(url if kind == KIND else "immich " + url, []).append(address)
+        result.setdefault(url if kind == KIND else kind + " " + url, []).append(address)
     return {key: sorted(values) for key, values in result.items()}
 
 

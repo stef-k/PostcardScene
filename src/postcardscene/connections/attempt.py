@@ -42,7 +42,9 @@ class Attempt:
         self.losses = deque()
         packet = (
             json.dumps(
-                [config, approved, self.deadline], separators=(",", ":")
+                [config, approved, self.deadline],
+                ensure_ascii=False,
+                separators=(",", ":"),
             ).encode()
             + b"\n"
             + token
@@ -54,6 +56,9 @@ class Attempt:
         return not self.cancel.is_set() and self.admitted() == self.epoch
 
     def run(self, packet):
+        if len(packet) > 16384:
+            self.result = dict(reason="size")
+            return
         self.result = dict(reason="network")
         try:
             if not self.valid():

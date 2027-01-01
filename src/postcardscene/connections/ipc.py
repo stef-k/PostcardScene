@@ -76,7 +76,11 @@ def unpack(packet):
 def call(op, token=b"", **fields):
     end = time.monotonic() + 0.5
     packet = (
-        json.dumps(dict(v=1, op=op, length=len(token), **fields)).encode()
+        json.dumps(
+            dict(v=1, op=op, length=len(token), **fields),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
         + b"\n"
         + token
     )

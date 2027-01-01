@@ -12,9 +12,11 @@ from math import ceil
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from postcardscene.connections import data as external
 from postcardscene.connections import files, ipc, weather
 from postcardscene.connections.attempt import Attempt
 from postcardscene.connections.cache import Entry
+from postcardscene.connections.observations import Holds, Observation
 from postcardscene.connections.records import (
     Binding,
     Fault,
@@ -44,6 +46,7 @@ class Connections(PrivateListener):
         self.schedule = schedule
         self.lock = threading.Lock()
         self.budget = Budget()
+        self.holds = Holds()
         self.pages = Pages()
         self.embargoes = {}
         self.review = None
@@ -154,6 +157,10 @@ class Connections(PrivateListener):
         if not entry or entry.saved != saved:
             raise Fault("pending")
         if saved.instance not in self.jobs:
+            if isinstance(entry, Observation) and self.holds.wait(
+                saved.config["origin"], time.monotonic()
+            ):
+                raise Fault("wait")
             entry.retry(time.monotonic())
         return dict(reason="queued")
 
@@ -225,7 +232,9 @@ class Connections(PrivateListener):
             return self.weather_test(saved, fields, config, member, token, epoch)
         if "providers" in config or (saved and "providers" in saved.config):
             raise Fault("configuration")
-        approved = validate(config, self.grants)
+        approved = validate(config, self.grants, testing=True)
+        if config.get("kind") in external.KINDS:
+            return self.data_test(saved, fields, config, approved, token, epoch)
         if token:
             validate_token(token)
             if config["auth"] != "token":
@@ -238,6 +247,27 @@ class Connections(PrivateListener):
                 raise Fault("token")
             token = saved.secret()
         return self.start_test(saved, fields, config, approved, token, epoch)
+
+    def data_test(self, saved, fields, c, approved, token, epoch):
+        if saved and saved.config.get("kind") != c["kind"]:
+            raise Fault("configuration")
+        if c["auth"] == "token":
+            if (
+                not token
+                and saved
+                and saved.aad() == replace(saved, config=c, approved=approved).aad()
+            ):
+                token = saved.secret()
+            validate_token(token)
+            external.headers(c, token)
+        elif token:
+            raise Fault("clear")
+        wait = self.holds.wait(c["origin"], time.monotonic(), True)
+        if wait:
+            return dict(reason="limit", wait=ceil(wait))
+        return self.start_test(
+            saved, fields, c | dict(inspect=True), approved, token, epoch
+        )
 
     def weather_test(self, saved, fields, c, member, token, epoch):
         if saved and "providers" not in saved.config:
@@ -285,6 +315,9 @@ class Connections(PrivateListener):
         if member:
             self.budget.charge(member, time.monotonic())
         job = Attempt(saved, config, approved, token, epoch, self.epoch)
+        if config.get("kind") in external.KINDS:
+            job.origin = config["origin"]
+            self.holds.start(job.origin, time.monotonic(), not key)
         job.member = member
         self.jobs[key] = job
 
@@ -383,7 +416,11 @@ class Connections(PrivateListener):
                 for s, b in db.execute(
                     select(Source, Binding)
                     .join(Binding)
-                    .where(Source.kind.in_(("project_issues", "weather", "immich")))
+                    .where(
+                        Source.kind.in_(
+                            ("project_issues", "weather", "immich", *external.KINDS)
+                        )
+                    )
                     .limit(32)
                 ):
                     try:
@@ -436,6 +473,8 @@ class Connections(PrivateListener):
                 entry = (
                     WeatherEntry(saved, now, budget=self.budget)
                     if "providers" in saved.config
+                    else Observation(saved, now)
+                    if saved.config.get("kind") in external.KINDS
                     else Entry(saved, now)
                 )
             if (
@@ -491,7 +530,12 @@ class Connections(PrivateListener):
             saved.authorize(self.grants)
             if self.saved(vars(saved)) != saved:
                 return
-            if isinstance(entry, Schedule):
+            if isinstance(entry, Observation):
+                if self.holds.wait(config["origin"], now):
+                    return
+                token = saved.secret()
+                config = entry.request(now, time.time())
+            elif isinstance(entry, Schedule):
                 token = saved.secret()
                 config = entry.turn(now)
                 if config is None:
@@ -540,6 +584,11 @@ class Connections(PrivateListener):
             if getattr(job, "member", None):
                 self.budget.finish(job.member, job.result, job.receipt[0])
                 job.member = None
+            if getattr(job, "origin", None):
+                self.holds.finish(
+                    job.origin, job.receipt[0], job.result.get("delay", 0)
+                )
+                job.origin = None
             if job.failed:
                 raise RuntimeError("Worker retirement failed.")
             try:
@@ -623,6 +672,7 @@ class Connections(PrivateListener):
                 or "enroll" in self.test
                 or "weather" in result
                 or "choices" in result
+                or "content" in result
             ):
                 self.test["result"] = result
                 self.test["expires"] = now + 30

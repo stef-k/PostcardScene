@@ -12,7 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from postcardscene import domain
 from postcardscene.persistence import Base
 
-from . import files, weather
+from . import data, files, weather
 from .destination import KIND, origin
 from .response import MAX
 
@@ -48,6 +48,21 @@ class Saved:
 
     def aad(self):
         c = self.config
+        if c.get("kind") in data.KINDS:
+            return json.dumps(
+                [
+                    1,
+                    self.instance,
+                    c["kind"],
+                    c["network"],
+                    self.approved,
+                    c["origin"],
+                    c["path"],
+                    c["auth"],
+                    "X-Api-Key",
+                ],
+                separators=(",", ":"),
+            ).encode()
         if c.get("kind") == "immich":
             return json.dumps(
                 [
@@ -108,12 +123,14 @@ def validate_token(token):
 
 
 def provider(c):
+    if c.get("kind") in data.KINDS:
+        return c["kind"]
     if c.get("kind") == "immich":
         return "immich"
     return "weather" if "providers" in c else KIND
 
 
-def validate(c, grants, *, enrolling=False):
+def validate(c, grants, *, enrolling=False, testing=False):
     if isinstance(c, dict) and "providers" in c:
         try:
             return weather.authority(c)
@@ -123,7 +140,13 @@ def validate(c, grants, *, enrolling=False):
         raise Fault("configuration")
     immich = provider(c) == "immich"
     specific = {"kind", "account", "originals"} if immich else {"project"}
-    if set(c) != {"version", "network", "minutes", "origin", "auth"} | specific:
+    external = provider(c) in data.KINDS
+    if external:
+        try:
+            data.validate(c, testing)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise Fault("configuration") from None
+    elif set(c) != {"version", "network", "minutes", "origin", "auth"} | specific:
         raise Fault("configuration")
     if immich:
         from postcardscene.immich.selection import identity
@@ -142,7 +165,11 @@ def validate(c, grants, *, enrolling=False):
         or c["network"] not in ("public", "private")
     ):
         raise Fault("configuration")
-    if not immich and (type(c["project"]) is not int or not 1 <= c["project"] <= MAX):
+    if (
+        not external
+        and not immich
+        and (type(c["project"]) is not int or not 1 <= c["project"] <= MAX)
+    ):
         raise Fault("project")
     if type(c["minutes"]) is not int or not 5 <= c["minutes"] <= 1440:
         raise Fault("minutes")
@@ -156,7 +183,7 @@ def validate(c, grants, *, enrolling=False):
         if target.port != 443:
             raise Fault("origin")
         return []
-    key = "immich " + target.url if immich else target.url
+    key = provider(c) + " " + target.url if immich or external else target.url
     if not grants.get(key):
         raise Fault("approval")
     return grants[key]
@@ -243,6 +270,8 @@ def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
         envelope = old.envelope
     else:
         validate_token(token)
+        if provider(config) in data.KINDS:
+            data.headers(config, token)
         nonce = secrets.token_bytes(12)
         try:
             envelope = (
