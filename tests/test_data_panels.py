@@ -288,7 +288,7 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
     def run(job, packet):
         import json
 
-        calls.append(json.loads(packet)[0].get("validators"))
+        calls.append(json.loads(packet)[0]["validators"])
         job.receipt = time.monotonic(), time.time()
         job.result = result
 
@@ -392,7 +392,7 @@ def test_storage_refusal_and_quota(status):
     entry.complete(transient, 900, 900)
     assert entry.snapshot(900, 900)["state"] == "stale"
     headers["Cache-Control"] = "private, No-Store"
-    for config in (JSON, dict(JSON, inspect=True)):
+    for config in (dict(JSON, inspect=True), JSON):
         notices = []
         refusal = data.receive(response(status, **headers), config, b"", notices.append)
         assert notices == ([2400] if status == 429 else [])
@@ -423,3 +423,36 @@ def test_unrepresentable_number_with_valid_sibling():
             data.receive(response(200, b'{"x":1e}'), c, b"", None)["reason"]
             == "invalid"
         )
+
+
+def test_superseded_hold_before_collection(catalog, monkeypatch):
+    from postcardscene.connections.attempt import Attempt
+
+    db, _, _ = fit_pair(catalog)
+    saved = records.prepare(None, "Rate", True, JSON, b"")
+    peer = records.prepare(None, "News", True, FEED, b"")
+    with db.transaction(write=True) as session:
+        for source in (saved, peer):
+            records.save(session, None, source)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    now = time.monotonic()
+    owner.scan(now)
+
+    def run(job, packet):
+        job.cancel.set()
+        job.receipt = now, time.time()
+        job.result = dict(reason="no_store", delay=2400)
+
+    monkeypatch.setattr(Attempt, "run", run)
+    owner.dispatch_one(saved.instance, owner.entries[saved.instance], now, None)
+    owner.jobs[saved.instance].thread.join()
+    owner.dispatch(now)
+    assert set(owner.jobs) == {saved.instance}
+    fields = dict(instance=None, owner="user", config=FEED)
+    assert owner.command("test", fields, b"")["reason"] == "limit"
+    fields["config"] = dict(FEED, origin="https://other.example:443")
+    assert "handle" in owner.command("test", fields, b"")
+    owner.jobs[""].thread.join()
+    owner.collect()
+    assert owner.entries[saved.instance].reason == "pending"

@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation, localcontext
 
 from .response import Oversize, unique
 
+OVERSIZED_NUMBER = object()
 NUMBER = r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"
 BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 DENIED = re.compile(
@@ -141,6 +142,8 @@ def observe(root, field):
             value = value[key]
         except (IndexError, KeyError, OverflowError):
             return dict(error="Field missing")
+    if value is OVERSIZED_NUMBER:
+        return dict(error="Oversized number")
     if value is None:
         return dict(error="Null value")
     if scalar(value) != field["type"]:
@@ -155,6 +158,8 @@ def candidates(root, token):
     rows = []
 
     def visit(value, path, parents):
+        if value is OVERSIZED_NUMBER:
+            return
         kind = scalar(value)
         if kind:
             if len(rows) >= 40:
@@ -205,7 +210,10 @@ def mapped(data, config, token):
 
     def number(s):
         check(s)
-        return Decimal(s)
+        try:
+            return Decimal(s)
+        except InvalidOperation:
+            return OVERSIZED_NUMBER
 
     root = json.loads(
         data.decode(),
@@ -230,7 +238,7 @@ def mapped(data, config, token):
         elif isinstance(value, list):
             for v in value:
                 screen(v, depth + 1)
-        elif not isinstance(value, Decimal):
+        elif value is not OVERSIZED_NUMBER and not isinstance(value, Decimal):
             check(value if isinstance(value, str) else json.dumps(value))
 
     screen(root, 1)

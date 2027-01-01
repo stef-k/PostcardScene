@@ -122,9 +122,11 @@ class Holds:
         self.active[url] = self.active.get(url, 0) + 1
         self.origins[url] = (due, max(test, now + 60) if testing else test)
 
-    def finish(self, url, now, delay):
+    def hold(self, url, now, delay):
         due, test = self.origins.get(url, (0, 0))
+        self.origins[url] = (max(due, now + delay), test)
+
+    def finish(self, url):
         self.active[url] -= 1
         if not self.active[url]:
             del self.active[url]
-        self.origins[url] = (max(due, now + delay), test)

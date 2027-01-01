@@ -244,10 +244,25 @@ class Connections(TestAdmission, PrivateListener):
         member = config.get("operation")
         if member:
             self.budget.charge(member, time.monotonic())
-        job = Attempt(saved, config, approved, token, epoch, self.epoch)
-        if config.get("kind") in external.KINDS:
-            job.origin = config["origin"]
-            self.holds.start(job.origin, time.monotonic(), not key)
+        origin = config["origin"] if config.get("kind") in external.KINDS else None
+
+        def notify(now, delay):
+            # Serialize quota with admission even when publication is cancelled.
+            with self.lock:
+                self.holds.hold(origin, now, delay)
+
+        if origin:
+            self.holds.start(origin, time.monotonic(), not key)
+        job = Attempt(
+            saved,
+            config,
+            approved,
+            token,
+            epoch,
+            self.epoch,
+            notify=notify if origin else None,
+        )
+        job.origin = origin
         job.member = member
         self.jobs[key] = job
 
@@ -511,9 +526,7 @@ class Connections(TestAdmission, PrivateListener):
                 self.budget.finish(job.member, job.result, job.receipt[0])
                 job.member = None
             if getattr(job, "origin", None):
-                self.holds.finish(
-                    job.origin, job.receipt[0], job.result.get("delay", 0)
-                )
+                self.holds.finish(job.origin)
                 job.origin = None
             if job.failed:
                 raise RuntimeError("Worker retirement failed.")

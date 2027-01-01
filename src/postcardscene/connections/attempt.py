@@ -29,7 +29,7 @@ def queued_notice(stdout, data):
 
 
 class Attempt:
-    def __init__(self, saved, config, approved, token, epoch, admitted):
+    def __init__(self, saved, config, approved, token, epoch, admitted, *, notify=None):
         self.started = time.monotonic()
         self.deadline = self.started + (5 if "preview" in config else 10)
         self.saved = saved
@@ -49,8 +49,21 @@ class Attempt:
             + b"\n"
             + token
         )
-        self.thread = threading.Thread(target=self.run, args=(packet,), daemon=True)
+        self.notify = notify
+        self.thread = threading.Thread(target=self.execute, args=(packet,), daemon=True)
         self.thread.start()
+
+    def execute(self, packet):
+        try:
+            self.run(packet)
+        finally:
+            self.report_delay()
+
+    def report_delay(self):
+        if self.notify and self.result and self.result.get("delay"):
+            now = self.receipt[0] if self.receipt else time.monotonic()
+            self.notify(now, self.result["delay"])
+            self.notify = None
 
     def valid(self):
         return not self.cancel.is_set() and self.admitted() == self.epoch
@@ -111,6 +124,7 @@ class Attempt:
             if type(delay) not in (int, float) or not 0 < delay <= MAX:
                 return
             self.result["delay"] = delay
+            self.report_delay()
         if self.receipt is not None:
             self.result.update(json.loads(data))
 

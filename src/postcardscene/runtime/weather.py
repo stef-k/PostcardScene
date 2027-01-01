@@ -12,31 +12,34 @@ from postcardscene.persistence import DatabaseError
 from . import panels
 
 
+def current_receipts(owner, packets):
+    """Fence the whole local round against intervening refusal or replacement."""
+    if not owner.lock.acquire(False):
+        raise BlockingIOError
+    try:
+        if owner.epoch() is None:
+            return {}
+        return {
+            key: packet
+            for key, packet in packets.items()
+            if packet
+            and (packet.get("weather") or packet.get("content"))
+            and isinstance(
+                entry := owner.entries.get(key[:64]),
+                (WeatherEntry, Observation),
+            )
+            and entry.confirm(key[64:], packet)
+        }
+    finally:
+        owner.lock.release()
+
+
 class UtilityView:
     def __init__(self, database, owner):
         self.database = database
         self.owner = owner
         self.poll_at = 0
         self.busy_until = 0
-
-    def current_receipts(self, packets):
-        """Fence the whole local round against intervening refusal or replacement."""
-        if not self.owner.lock.acquire(False):
-            raise BlockingIOError
-        try:
-            if self.owner.epoch() is None:
-                return {}
-            return {
-                key: packet
-                for key, packet in packets.items()
-                if isinstance(
-                    entry := self.owner.entries.get(key[:64]),
-                    (WeatherEntry, Observation),
-                )
-                and entry.confirm(key[64:], packet)
-            }
-        finally:
-            self.owner.lock.release()
 
     def read(self, cancelled, *, retry_busy):
         # Share the first read transaction across the local cache lookups. No IPC.
@@ -65,7 +68,7 @@ class UtilityView:
             packets.clear()
         elif packets:
             try:
-                packets = self.current_receipts(packets)
+                packets = current_receipts(self.owner, packets)
             except BlockingIOError:
                 if retry_busy:
                     raise
@@ -120,28 +123,23 @@ class VisibleWeather:
         self.poll_at = now + 1
         bindings = self.bindings
         packets = {}
-        reads = {}
-
-        def read(key):
-            if key not in reads:
-                reads[key] = self.owner.local(key[:64], key[64:])
-            return reads[key]
+        reads = self.samples()
 
         for i, key in bindings.items():
             if key and key[0] == "headlines":
-                packets[i] = self.rotation.choose(i, [read(k) for k in key[1:] if k])
+                packets[i] = self.rotation.choose(
+                    i, [reads.get(k) for k in key[1:] if k]
+                )
                 continue
             if key and key[0] == "mapped_value":
-                sample = read(key[1])
+                sample = reads.get(key[1])
                 packets[i] = (
                     panels.first(sample, key[2])
                     if sample and sample.get("content")
                     else None
                 )
                 continue
-            if key and key[:2] not in reads:
-                reads[key[:2]] = self.owner.local(*key[:2])
-            data = reads.get(key[:2]) if key else None
+            data = reads.get(key[0] + key[1]) if key else None
             packets[i] = (
                 dict(
                     weather=data["weather"],
@@ -162,3 +160,24 @@ class VisibleWeather:
         if self.signature is not None or any(packets.values()):
             browser.weather(url, packets, now, cancelled=cancelled)
         self.signature = signature
+
+    def samples(self):
+        reads = {}
+        for binding in self.bindings.values():
+            if not binding:
+                continue
+            kind, source, option = binding
+            if kind == "headlines":
+                keys = (source, option)
+            elif kind == "mapped_value":
+                keys = (source,)
+            else:
+                # Weather stores instance and revision separately.
+                keys = (kind + source,)
+            for key in keys:
+                if key and key not in reads:
+                    reads[key] = self.owner.local(key[:64], key[64:])
+        try:
+            return current_receipts(self.owner, reads)
+        except BlockingIOError:
+            return {}

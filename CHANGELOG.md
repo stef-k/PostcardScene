@@ -12,6 +12,8 @@ for published builds.
   endpoints in Rich Scenes. Pick fields from a test result, format numbers
   and repair changed fields without rebuilding the Scene. The utility
   screensaver can also show the first eligible headline or a mapped value.
+  Access and storage refusals withdraw affected content. Test and refresh
+  share provider retry limits. An oversized number leaves other fields usable.
 
 - Schedule Presentation, silent Screensaver or Sleep in one weekly editor.
   Enter overnight hours in one row and temporarily override any mode.

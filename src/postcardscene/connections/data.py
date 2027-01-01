@@ -102,14 +102,17 @@ def validators(response, token):
 
 def receive(response, c, token, report):
     status = response.status_code
+    no_store = "no-store" in [
+        s.strip().lower() for s in response.headers.get("Cache-Control", "").split(",")
+    ]
     if status in (429, 503):
         reply = result(response)
         if report and reply["delay"]:
             report(reply["delay"])
+        if no_store:
+            reply["reason"] = "no_store"
         return reply
-    if "no-store" in [
-        s.strip().lower() for s in response.headers.get("Cache-Control", "").split(",")
-    ]:
+    if no_store:
         return dict(reason="no_store")
     if status not in (200, 304):
         return result(response)
