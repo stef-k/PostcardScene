@@ -410,9 +410,83 @@ admit work. Wake once when overdue. No Flask worker or Widget scheduler.
 
 ## Implementation acceptance
 
-Use synthetic bodies and secrets, existing controlled TLS, clocks and
-rendered journeys. Reuse unchanged #311, Weather, Immich, #329 and #331
-evidence. Record provider variability separately from deterministic checks.
+### Sequential execution revision
+
+After independent contract PASS, owner approval and merge, use forward
+commits on [#343](https://github.com/stef-k/PostcardScene/pull/343)
+from [68d5147](https://github.com/stef-k/PostcardScene/commit/68d5147df059d19a892a122cfa29fbe32451ebcd).
+Keep the existing implementation blocked until authorized.
+
+1. In `runtime/connections.py` and `runtime/connection_tests.py` replace
+   competing periodic dispatch, listener launch and deferred collection
+   together. Run one turn with direct supervision and final drain using
+   `connections/attempt.py` and `fetch.py`. Retire periodic job maps,
+   per-attempt watchdog threads, quota callbacks, active-origin counts
+   and Pirate busy flags. Keep the helper, typed IPC, transport adapters,
+   exact grants, all-address checks, pinned verified TLS, redirect refusal,
+   credential isolation and echo screening. Keep Immich job tracking,
+   joined activation and refresh passes, discovery, samples, indexes,
+   transfer limits and independent access retirement where still used.
+2. In `connections/cache.py`, `observations.py` and `rounds.py` move
+   aging, validator changes and refusal handling out of reads. Publish
+   immutable observations from the owner. Preserve Weather normalization,
+   consent and supplier order, bounded feedparser input, mapped field
+   identities, formatting, repair and restrictive references.
+3. Replace per-binding confirmation loops in `runtime/weather.py` and
+   identical-packet suppression with [one send decision](connections.md#display-admission)
+   in the trusted Chromium controller and `_cdp.py`. Preserve the existing
+   Scene and utility painters, document and update identities, playback
+   acknowledgements, reveal and retirement checks and Immich media leases.
+4. Keep migration `0026_data`, packaging and notices. No scheduler schema
+   change, reinstall or data reset. Preserve configuration, credentials,
+   schedules, presentations and backups on update. Retain both staged
+   restore paths with credential and grant clearing, review and re-entry.
+
+Use four behavioral scenarios for this revision. Extend existing runtime,
+Weather, data panel and saver preview fixtures with deterministic barriers,
+controlled clocks, bounded helpers and representative Chromium runs.
+Replace assertions about job dictionaries, thread joins and collection
+windows. Retain the observable regressions behind
+`test_superseded_hold_before_collection`, `test_completed_weather_behind_writer`,
+`test_queued_pirate_embargo` and `test_refusal_between_headline_reads`.
+
+1. Hold a helper open after flushing Retry-After. Submit Test and due
+   work, cancel and supersede. Observe actual starts, final drain even
+   with malformed body, no overlap or early reuse, retained restriction
+   and unrelated progress. Exercise repeated Test/Search and Retry,
+   blocked oldest work, waiting timeout, cancellation and uncertain reap.
+   Under mixed load verify aggregate limits and Immich browsing,
+   activation, refresh and media progress.
+2. Hang a provider under SQLite contention. Observe deadline enforcement,
+   playback and local preview progress, immediate waiting feedback and
+   Cancel. Edit target or key and disable during fetch. Reject obsolete
+   success, failure and output. Verify original completion times and
+   hard refusal after a writer releases. Exercise settled Presentation
+   and Screensaver, Sleep with active and waiting work, aging, one overdue
+   wake round, bounded shutdown and cold restart.
+3. Withdraw A during clock, loader or transport waits and separately just
+   after admission. Inspect actual outgoing membership for forced and
+   ordinary Scene sends and utility delivery. Verify surviving B, headline
+   reselection, deferred-send readmission, old document rejection, unchanged
+   renewal, earlier item expiry, stalled two-second retirement and recovery
+   without media restart. Verify utility reflow and Clock then Date fallback.
+4. Insert an interactive turn between Weather legs. Check order, credit,
+   non-sliding preference hold, rolling saved shares, Pirate final 200 and
+   reset, cancellation and delayed quota notices. Drive the feed eligibility,
+   rotation and partial JSON cases below through failure and recovery.
+   Include clock rollback without viewers, valid empty, conditional renewal,
+   unconditional retry through failure and no-store withdrawal.
+
+Require fresh Weather scheduling and delivery evidence. Reuse matching
+[prior evidence](https://github.com/stef-k/PostcardScene/pull/343#pullrequestreview-6585694702)
+for unchanged parsing, protocol, migration and restoration. No new
+owner-assisted hardware campaign.
+
+### Provider and journey coverage
+
+The following cases define #314 feature coverage. Use existing evidence
+where inputs and behavior still match. Record provider variability
+separately from deterministic checks.
 
 1. Once through actual setup with permitted public endpoints preview one
    RSS and one Atom feed and map Frankfurter plus a second compatible

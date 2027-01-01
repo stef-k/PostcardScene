@@ -305,7 +305,8 @@ Playback, Flask, the schedule and browser never wait on provider work.
    known wait times for limits. Reserve no provider quota while waiting.
    Bound waiting by the current attempt's remaining ten-second budget
    plus at most one second for cleanup (11 s absolute maximum from
-   submission, monotonic). With no active turn dispatch immediately or
+   submission, monotonic). Polling cannot extend that deadline. Never
+   wait behind unresolved settlement. With no active turn dispatch immediately or
    refuse. Fail promptly on new holds, lost authority or failed retirement.
    Drop waiting secrets on every exit, passing them only to the authorized
    helper at start. Execution gets its own ten-second budget.
@@ -352,7 +353,8 @@ An edit cannot recall an already dispatched request.
   even under SQLite contention. Never block supervision on database,
   IPC clients, playback, Immich work or browser activity.
 - Charge actual dispatches once including cancellations. Receive bounded
-  typed quota notices independently of body processing. Apply complete
+  typed quota notices flushed as soon as relevant headers are validated,
+  before body processing. Apply complete
   validated restrictions once from receipt, retaining the longest applicable
   hold across edits, malformed responses, cancellation, Sleep and supersession.
   Terminate on cancellation or deadline, escalate to kill after 500 ms,
@@ -375,7 +377,9 @@ discards old observations. Success schedules the next attempt one interval
 I after completion. For consecutive transient failure n starting at 1,
 retry after min(I, 60 minutes, 1 minute × 2^(n−1)), saturating before
 overflow. On 429 or 503 honor a longer valid Retry-After (seconds or HTTP
-date converted once). Manual Retry makes one attempt due now, coalesces
+date converted once), including on Test, across revisions of the same
+target. Apply the wider provider scopes defined for Weather and feed/JSON.
+Manual Retry makes one attempt due now, coalesces
 with running/due work and respects server delay and a one-minute minimum
 between saved starts for the revision. No reset of failures until success.
 
@@ -420,8 +424,8 @@ disable, clear, reset, deletion, ID reuse and credential failure. Reads
 never mutate health, values, deadlines, validators or future requests.
 Only the owner records faults and retires data. Rich previews sample
 locally on existing actions. Setup uses explicit private Test samples.
-Among these previews only the open [utility preview](utility-screensaver.md#one-path-from-cache-to-pixels)
-samples live. No preview initiates implicit periodic provider work.
+Only the open [utility preview](utility-screensaver.md#one-path-from-cache-to-pixels)
+samples periodic observations live. No preview initiates implicit periodic provider work.
 
 ### Display admission
 
