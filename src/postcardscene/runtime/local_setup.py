@@ -97,14 +97,16 @@ class LocalSetup:
         return snapshot if snapshot and self._peer_ready() else None
 
     def _active_output(self):
+        return (
+            self.in_setup
+            or self.host.schedule_worker.active
+            or (self.host.schedule_worker.status.deferred and self.recent())
+        ) and self._output_ready()
+
+    def _output_ready(self):
         output = self.host.output_monitor.status
         return (
-            (
-                self.in_setup
-                or self.host.schedule_worker.active
-                or (self.host.schedule_worker.status.deferred and self.recent())
-            )
-            and self.host.output_monitor.readiness is not None
+            self.host.output_monitor.readiness is not None
             and output.state == "running"
             and output.display
             and output.display.session_available
@@ -264,23 +266,27 @@ class LocalSetup:
         # The panel may settle before the output monitor's next sample.
         end = monotonic() + min(3, remaining())
         while not self.host.stop_event.is_set() and monotonic() < end:
-            output = self.host.output_monitor.status
-            if (
-                self.host.output_monitor.readiness is not None
-                and output.display
-                and output.display.state == "ready"
-                and self.host.controls.status.available
-            ):
-                return self.available()
+            with self.mailbox:
+                if self._output_ready() and self.host.controls.status.available:
+                    generation = self.host.output_monitor.readiness
+                    break
             self.host.stop_event.wait(0.05)
-        return None
+        else:
+            return None
+        peer = self.available()
+        return (peer, generation) if peer and monotonic() < end else None
 
-    def wake(self, snapshot, peer):
+    def wake(self, snapshot, peer, generation):
         with self.mailbox:
-            if self.held or not self.player.status.output_suppressed:
+            if (
+                self.held
+                or not self.player.status.output_suppressed
+                or generation is not self.host.output_monitor.readiness
+                or not self.host.controls.status.available
+            ):
                 return False
             self.browser.compositor_pid = peer
-            self._output = self.host.output_monitor.readiness
+            self._output = generation
             self.in_setup = self.held = True
             self.wake_snapshot = snapshot
             self.mailbox.notify_all()

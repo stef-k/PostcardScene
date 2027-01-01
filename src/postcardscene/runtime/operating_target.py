@@ -89,6 +89,10 @@ class ScheduleOperatingTarget:
             return self._fatal()
         if outcome != PlaybackOutcome.OK:
             return OperatingResult.UNAVAILABLE
+        if suppressed is True and self._playback.setup:
+            # A later timeout increase must not revive pre-Sleep interaction.
+            with self._playback.setup.mailbox:
+                self._playback.setup.last_input = None
         self._suppressed = suppressed
         return OperatingResult.APPLIED
 
@@ -164,9 +168,9 @@ class ScheduleOperatingTarget:
                     worker.changed.set()
                 return result
         if waking:
-            peer = setup.wake_peer(remaining)
-            if peer and worker.fence(
-                snapshot, mode, lambda: setup.wake(snapshot, peer)
+            entry = setup.wake_peer(remaining)
+            if entry and worker.fence(
+                snapshot, mode, lambda: setup.wake(snapshot, *entry)
             ):
                 return OperatingResult.DEFERRED
             wake.state = "failed"

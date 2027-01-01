@@ -1,6 +1,7 @@
 """Drive the internal hold on the real host, schedule, SQLite and playback owner."""
 
 from threading import Event, Thread, current_thread
+from time import monotonic
 
 import pytest
 from test_runtime_schedule import (
@@ -29,7 +30,7 @@ from postcardscene.operating_schedule import (
 from postcardscene.runtime import Lifecycle
 from postcardscene.runtime.local_setup import LocalSetup
 from postcardscene.runtime.presentation import Outcome
-from postcardscene.settings import set_active_sequence
+from postcardscene.settings import set_active_sequence, set_timezone
 
 
 class Administration:
@@ -446,10 +447,15 @@ def test_sleep_wake_to_login(setup, monkeypatch, tmp_path):
         listener.bind(path)
         listener.listen()
         listener.settimeout(2)
+        set_timezone(worker.database, "UTC", inactivity_minutes=1)
+        local.last_input = monotonic() - 70
         set_temporary_override(worker.database, "sleep", 10)
         worker._tick(lambda: 15)
         assert host.playback_worker.status.output_suppressed
         for ready in (False, True):
+            wait_for(lambda: host.output_monitor.status.state == "suspended")
+            if ready:
+                set_timezone(worker.database, "UTC", inactivity_minutes=15)
             local.available = lambda ready=ready: ready
             peer, _ = listener.accept()
             with peer:
@@ -464,7 +470,7 @@ def test_sleep_wake_to_login(setup, monkeypatch, tmp_path):
                 worker.waking = worker.wake.wait(worker, 1)
                 assert not worker.waking
                 worker._tick(lambda: 15)
-        wait_for(lambda: local.live)
+        assert admin.open.wait(2) and local.live
         assert not admin.visit.allow_video and not admin.web.url
         assert playback_client.read_status().code == "setup"
         confirm(host, local, TrustedAction.RETURN)
