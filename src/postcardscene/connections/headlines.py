@@ -1,6 +1,7 @@
 """Validate the XML envelope before normalizing titles in document order."""
 
 import calendar
+import hashlib
 import io
 from html.parser import HTMLParser
 from xml.parsers import expat
@@ -126,6 +127,7 @@ def headlines(data, c, utc):
             ((k, entry[k].strip()) for k in ("id", "link") if entry.get(k, "").strip()),
             ("title", title),
         )
+        key = hashlib.sha256((key[0] + "\0" + key[1]).encode()).digest()
         if key not in seen and len(result["titles"]) < c["limit"]:
             seen.add(key)
             result["titles"].append(dict(title=title, date=date))

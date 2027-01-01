@@ -504,6 +504,7 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     now = 0.0
     clock = SimpleNamespace(monotonic=lambda: now, time=time.time)
     monkeypatch.setattr(connections, "time", clock)
+    monkeypatch.setattr("postcardscene.runtime.connection_tests.time", clock)
     schedule = SimpleNamespace(connection_epoch=0)
     schedule.connection_admission = lambda: nullcontext(schedule.connection_epoch)
     owner = Connections(catalog[0], threading.Event(), schedule)

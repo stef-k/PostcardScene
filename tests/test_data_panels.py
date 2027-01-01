@@ -77,6 +77,9 @@ def test_envelope_and_selection():
         dict(title="你好 world", date=None)
     ]
     assert headlines(atom, FEED, now)["missing"] == 1
+    repeated = feed(("市場", now), ("市場", now), ("Αθήνα", now))
+    titles = headlines(repeated, dict(FEED, limit=2), now)["titles"]
+    assert [t["title"] for t in titles] == ["市場", "Αθήνα"]
     for url in [
         "https://news.example/../x",
         "https://news.example/?api-key=v",
