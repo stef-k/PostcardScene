@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import JSON, ForeignKey, String, func, select
+from sqlalchemy import JSON, ForeignKey, Index, String, func, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from postcardscene import domain
@@ -351,6 +351,22 @@ class UtilitySettings(Base):
 
 class Component(Base):
     __tablename__ = "utility_component"
+    __table_args__ = (
+        Index(
+            "single_source_id",
+            "source_id",
+            unique=True,
+            sqlite_where=text("mapping_id IS NULL"),
+        ),
+        Index(
+            "single_instance",
+            "instance",
+            unique=True,
+            sqlite_where=text("mapping_id IS NULL"),
+        ),
+        Index("mapped_source_id", "source_id", "mapping_id", unique=True),
+        Index("mapped_instance", "instance", "mapping_id", unique=True),
+    )
     position: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     kind: Mapped[str] = mapped_column(String(8))
     instance: Mapped[str | None] = mapped_column(String(64))

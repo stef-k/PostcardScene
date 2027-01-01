@@ -8,19 +8,41 @@ down_revision = "0025_inactivity"
 
 
 def upgrade():
-    op.execute("""CREATE TABLE second_feed(
-        widget_id INTEGER PRIMARY KEY REFERENCES widget(id) ON DELETE CASCADE,
-        source_id INTEGER NOT NULL REFERENCES source(id) ON DELETE RESTRICT)""")
+    op.create_table(
+        "second_feed",
+        sa.Column(
+            "widget_id",
+            sa.Integer,
+            sa.ForeignKey("widget.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column(
+            "source_id",
+            sa.Integer,
+            sa.ForeignKey("source.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
+    )
     op.rename_table("utility_component", "previous_component")
-    op.execute("""CREATE TABLE utility_component(
-        position INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 3),
-        kind VARCHAR(8) NOT NULL,
-        source_id INTEGER REFERENCES source(id) ON DELETE RESTRICT,
-        instance VARCHAR(64), options JSON NOT NULL, mapping_id VARCHAR(32),
-        CHECK((kind IN ('clock','date') AND source_id IS NULL AND instance IS NULL AND mapping_id IS NULL)
-        OR (source_id IS NOT NULL AND instance IS NOT NULL AND (
-        (kind IN ('weather','feed') AND mapping_id IS NULL)
-        OR (kind='mapped' AND mapping_id IS NOT NULL AND length(mapping_id)=32)))))""")
+    op.create_table(
+        "utility_component",
+        sa.Column("position", sa.Integer, primary_key=True, autoincrement=False),
+        sa.Column("kind", sa.String(8), nullable=False),
+        sa.Column(
+            "source_id", sa.Integer, sa.ForeignKey("source.id", ondelete="RESTRICT")
+        ),
+        sa.Column("instance", sa.String(64)),
+        sa.Column("options", sa.JSON, nullable=False),
+        sa.Column("mapping_id", sa.String(32)),
+        sa.CheckConstraint("position BETWEEN 0 AND 3", name="position"),
+        sa.CheckConstraint(
+            """(kind IN ('clock','date') AND source_id IS NULL AND instance IS NULL AND mapping_id IS NULL)
+            OR (source_id IS NOT NULL AND instance IS NOT NULL AND (
+            (kind IN ('weather','feed') AND mapping_id IS NULL)
+            OR (kind='mapped' AND mapping_id IS NOT NULL AND length(mapping_id)=32)))""",
+            name="binding",
+        ),
+    )
     op.execute("""INSERT INTO utility_component(position,kind,source_id,instance,options)
         SELECT position,kind,source_id,instance,options FROM previous_component""")
     op.drop_table("previous_component")
