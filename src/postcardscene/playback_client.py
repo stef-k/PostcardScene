@@ -14,6 +14,8 @@ TIMEOUT = 0.1
 MAX_AGE_NS = 30_000_000_000
 _CODES = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcd"
 _PHOTOS = b"efghijklmnopqrstuvwxyz0123456789"
+_DATA = b"!#$%&()*:?"
+_ALL_CODES = _CODES + _PHOTOS + _DATA
 _REPLY = re.compile(
     rb"playback/3 ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) "
     rb"(-|presentation|screensaver|sleep) (-|presentation|screensaver|sleep) "
@@ -21,11 +23,12 @@ _REPLY = re.compile(
     rb"(schedule|override|schedule_disabled|unavailable|cleanup_failed|configuration|expiry|panel|retirement|renderer) "
     rb"([01]) (unchecked|armed|missing|unavailable|failed) "
     rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([%s]{1,4}|\+[%s]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
-    % (_CODES, _CODES + _PHOTOS)
+    % (_CODES + _DATA, _ALL_CODES)
 )
 
 
 # One bounded byte per position. Enumeration order belongs to playback/3.
+_STATES = ("ready", "partial", "unavailable", "truncated", "covered")
 LAYERS = tuple(
     (kind, state)
     for kind in (
@@ -35,10 +38,8 @@ LAYERS = tuple(
         "text_panel",
         "video",
         "weather",
-        "mapped_value",
-        "headlines",
     )
-    for state in ("ready", "partial", "unavailable", "truncated", "covered")
+    for state in _STATES
 )
 
 # Append without changing the existing playback/3 codes.
@@ -52,6 +53,9 @@ LAYERS += tuple(
     for kind in ("image", "portrait_image_pair", "photo_strip")
     for quality in PHOTO_QUALITY
 ) + tuple(("photo_strip", "partial_" + quality) for quality in PHOTO_QUALITY)
+LAYERS += tuple(
+    (kind, state) for kind in ("mapped_value", "headlines") for state in _STATES
+)
 
 
 def encode_layers(status):
@@ -60,7 +64,7 @@ def encode_layers(status):
         return ""
     if not 1 <= len(status.layers) <= 4 or type(key) is not int or not 1 <= key < 2**63:
         raise ValueError("Invalid observed occurrence.")
-    codes = bytes((_CODES + _PHOTOS)[LAYERS.index(entry)] for entry in status.layers)
+    codes = bytes(_ALL_CODES[LAYERS.index(entry)] for entry in status.layers)
     marker = "+" if any(c in _PHOTOS for c in codes) else ""
     return f" {key:x} {marker}{codes.decode('ascii')}"
 
@@ -157,7 +161,7 @@ def read_status():
         instance.decode() if instance else None,
         age,
         int(occurrence, 16) if occurrence else None,
-        tuple(LAYERS[(_CODES + _PHOTOS).index(c)] for c in codes or b""),
+        tuple(LAYERS[_ALL_CODES.index(c)] for c in codes or b""),
         desired.decode() if desired != b"-" else None,
         applied.decode() if applied != b"-" else None,
         phase.decode(),
