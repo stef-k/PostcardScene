@@ -31,15 +31,16 @@ export function preview(layers, trial, samples, video, pos, weather) {
       ...l,
       kind: l.widget?.kind,
       body: l.widget?.configuration.body?.trim(),
-      weather:
-        l.widget?.kind === "weather" ? weather.get(l.widget).value : null,
+      weather: ["weather", "headlines", "mapped_value"].includes(l.widget?.kind)
+        ? weather.get(l.widget).value
+        : null,
       configuration: l.widget?.configuration,
-      reason:
-        l.widget?.kind === "weather"
-          ? weather.get(l.widget).message +
-            " · °" +
-            l.widget.configuration.units
-          : samples[i]?.reason,
+      reason: ["weather", "headlines", "mapped_value"].includes(l.widget?.kind)
+        ? weather.get(l.widget).message +
+          (l.widget.configuration.units
+            ? " · °" + l.widget.configuration.units
+            : "")
+        : samples[i]?.reason,
       node: document.createElement("div"),
       cells,
     };

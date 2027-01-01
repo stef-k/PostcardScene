@@ -7,7 +7,12 @@ const form = $("saver-form"),
 const settings = JSON.parse(form.dataset.settings),
   { rows, choices, revision } = settings;
 const picker = Utility.labels(choices);
-const title = (s) => s[0].toUpperCase() + s.slice(1);
+const title = (s) =>
+  s === "feed"
+    ? "Headlines"
+    : s === "mapped"
+      ? "Mapped value"
+      : s[0].toUpperCase() + s.slice(1);
 let dirty = false,
   blocked = false;
 function item(tag, text, cls = "") {
@@ -166,6 +171,45 @@ function weatherFields(box, row, i, name) {
     box.append(note);
   }
 }
+function options(kind) {
+  return (settings.panels || [])
+    .filter((s) => s.panel === (kind === "feed" ? "headlines" : "mapped_value"))
+    .flatMap((s) =>
+      (kind === "feed" ? [{}] : s.fields).map((f) => ({
+        name: s.name + (f.label ? " · " + f.label : ""),
+        binding: s.key,
+        options: f.id ? { mapping: f.id } : {},
+      })),
+    );
+}
+function panelFields(box, row, i) {
+  const label = item("label", "Source and field", "d-block");
+  const select = item("select", "", "form-select");
+  select.required = true;
+  select.add(new Option("Choose a saved Source", ""));
+  const items = options(row.kind);
+  items.forEach((s, j) => {
+    const o = new Option(s.name, String(j));
+    const matches = (r) =>
+      r.binding === s.binding && r.options?.mapping === s.options.mapping;
+    o.disabled = rows.some((r) => r !== row && matches(r));
+    select.add(o);
+    o.selected = matches(row);
+  });
+  select.onchange = () => {
+    rows[i] = { kind: row.kind, ...items[select.value] };
+    change(i, "Selection changed");
+  };
+  const note = item(
+    "p",
+    row.error
+      ? "Repair or remove this Source."
+      : "Preview to check availability.",
+  );
+  note.id = "observation-" + i;
+  label.append(select);
+  box.append(label, note);
+}
 function render() {
   const names = Utility.labels(rows);
   $("components").textContent = "Components · " + rows.length + " of 4";
@@ -190,13 +234,16 @@ function render() {
       }),
     );
     box.append(controls);
+    if (["feed", "mapped"].includes(r.kind)) panelFields(box, r, i);
     if (r.kind === "weather") weatherFields(box, r, i, names[i]);
     $("rows").append(box);
   });
   add.value = "";
   for (const option of add.options) {
-    option.disabled =
-      option.value === "weather"
+    option.disabled = ["feed", "mapped"].includes(option.value)
+      ? rows.filter((r) => r.kind === option.value && !r.error).length >=
+        options(option.value).length
+      : option.value === "weather"
         ? weather().filter((r) => !r.error).length >= choices.length
         : rows.some((r) => r.kind === option.value);
   }

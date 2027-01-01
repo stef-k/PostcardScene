@@ -248,13 +248,14 @@ function showReview(state, data, openScene, weather, sampleWarning) {
         widget.kind,
         fit,
         opacity + "%",
-        widget.configuration.immich && selectionSummary(widget.configuration.immich),
+        widget.configuration.immich &&
+          selectionSummary(widget.configuration.immich),
         widget.configuration.immich && sampleWarning(i, j),
         data.summaries[i][j],
       ]
         .filter(Boolean)
         .join(" · ");
-      if (widget.kind === "weather") {
+      if (["weather", "headlines", "mapped_value"].includes(widget.kind)) {
         checkedText = true;
         const update = reviewCard(entry, scene, j, target, weather);
         update();

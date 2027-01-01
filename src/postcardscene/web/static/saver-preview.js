@@ -33,7 +33,9 @@ export function preview(rows, settings, post, block) {
         ? describe(row.weather, data)
         : data?.weather
           ? "Unavailable · expired or check overdue"
-          : data?.message || "Checking local cache…";
+          : data?.content
+            ? "Unavailable · check the field or feed in Sources"
+            : data?.message || "Checking local cache…";
     });
   }
   function draw() {
@@ -49,7 +51,24 @@ export function preview(rows, settings, post, block) {
       w,
       h,
       zone: settings.zone,
-      rows: rows.map((r) => ({ ...r, packet: cache.get(r.binding) })),
+      rows: rows.map((r) => {
+        const packet = cache.get(r.binding);
+        if (!packet?.content) return { ...r, packet };
+        const item =
+          r.kind === "feed"
+            ? packet.content.titles[0]
+            : packet.content.values[r.options.mapping];
+        return {
+          ...r,
+          packet:
+            item && !item.error
+              ? {
+                  ...packet,
+                  weather: { panel: true, credit: packet.credit, ...item },
+                }
+              : null,
+        };
+      }),
     });
     $("sample-time").textContent = sampled + " · " + settings.zone;
   }
@@ -92,7 +111,7 @@ export function preview(rows, settings, post, block) {
     if (performance.now() - start >= 1000) return;
     pending.delete(binding);
     if (data.zone) settings.zone = data.zone;
-    if (!data.weather) {
+    if (!data.weather && !data.content) {
       data.message =
         "Unavailable · " +
         (data.reason === "auth"
@@ -121,7 +140,8 @@ export function preview(rows, settings, post, block) {
     pending.clear();
     for (const row of rows) if (row.binding) pending.add(row.binding);
     if (!pending.size) pending.add("");
-    for (const binding of pending) sample(binding, id, start, controller.signal);
+    for (const binding of pending)
+      sample(binding, id, start, controller.signal);
   }
   function pause(paused) {
     if (paused) surface.motion.pause();

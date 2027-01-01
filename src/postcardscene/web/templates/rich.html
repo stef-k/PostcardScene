@@ -48,11 +48,12 @@
 <h2 class="h4">Selected layer <span id="layerNumber"></span></h2>
 <div><a href="#preview">Preview</a> · <a href="#layers">Layers</a> · <a href="#review">Review</a></div>
 <div id="properties">
-<div class="tools"><label>Widget<select id="kind"><option value="">Choose content</option><option value="image">Photo</option><option value="portrait_image_pair">Portrait pair</option><option value="photo_strip">Photo strip</option>{% if state.weather %}<option value="weather">Weather</option>{% endif %}<option value="text_panel">Text panel</option><option value="video">Video</option><option value="web_view">Web page</option></select></label><button id="replace">Replace</button></div>
+<div class="tools"><label>Widget<select id="kind"><option value="">Choose content</option><option value="image">Photo</option><option value="portrait_image_pair">Portrait pair</option><option value="photo_strip">Photo strip</option>{% if state.weather %}<option value="weather">Weather</option><option value="headlines">Headlines</option><option value="mapped_value">Mapped value</option>{% endif %}<option value="text_panel">Text panel</option><option value="video">Video</option><option value="web_view">Web page</option></select></label><button id="replace">Replace</button></div>
 <div id="content">
 <label>Widget name<input id="widgetName" maxlength="128"></label>
-<div id="folder"><label>Source<select id="source"></select></label>
-<a id="newSource" data-weather="{{ url_for('connections.edit',instance='weather') }}" href="{{ url_for('sources.edit') }}" data-web="{{ url_for('sources.new_web') }}">Add Source</a>
+<div id="folder"><p hidden id="feedLimit">Choose up to two feeds per panel.</p><label>Source<select id="source"></select></label>
+<div id="panelOptions" hidden></div>
+<a id="newSource" data-headlines="{{ url_for('connections.edit',instance='feed') }}" data-mapped_value="{{ url_for('connections.edit',instance='mapped_json') }}" data-weather="{{ url_for('connections.edit',instance='weather') }}" href="{{ url_for('sources.edit') }}" data-web="{{ url_for('sources.new_web') }}">Add Source</a>
 {% if state.weather %}<a id="addImmich" href="{{ url_for('connections.edit',instance='immich') }}">Add Immich Source</a>{% endif %}
 <div id="remoteMedia" hidden><button id="browseImmich">Choose Immich media</button><p id="remoteSummary"></p></div>
 <div id="photos"><button id="pick">Choose photos</button><button id="whole">Use whole folder</button><p id="chosen"></p><div id="picks"></div></div></div>

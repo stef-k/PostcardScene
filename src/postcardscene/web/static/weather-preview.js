@@ -1,6 +1,7 @@
 // Keep observations outside the editable graph. A pending read belongs to one UI generation.
 export function snapshots(endpoint, csrf, draw) {
-  const entries = new Map();
+  const entries = new Map(),
+    positions = new WeakMap();
   let generation = 0,
     controller;
   function cancel() {
@@ -44,6 +45,12 @@ export function snapshots(endpoint, csrf, draw) {
           });
           const data = await response.json();
           if (id !== generation) return;
+          if (data.content)
+            data.weather = {
+              ...data.content,
+              panel: true,
+              credit: data.credit,
+            };
           if (!data.weather) {
             e.message =
               (["conflict", "review", "disabled"].includes(data.error)
@@ -70,6 +77,36 @@ export function snapshots(endpoint, csrf, draw) {
     return id === generation;
   }
   function get(widget) {
+    if (widget.kind === "headlines" || widget.kind === "mapped_value") {
+      const keys = [widget.source, widget.configuration.second].filter(Boolean);
+      const feeds = keys.map((k) => entries.get(k));
+      let message = feeds
+        .map((e) => e?.message || "Checking saved data…")
+        .join(" · ");
+      if (widget.kind === "mapped_value") {
+        const b = feeds[0]?.value,
+          item = b?.values?.[widget.configuration.mapping];
+        if (!item?.value)
+          return {
+            message:
+              (item?.error || message) + " · Check the mapped field in Sources",
+          };
+        return { value: { ...b, ...item }, message };
+      }
+      const list = [];
+      for (let i = 0; i < 10; i++)
+        for (const e of feeds) {
+          const t = e?.value?.titles?.[i];
+          if (t) list.push({ ...e.value, ...t });
+        }
+      const value = list[(positions.get(widget) || 0) % list.length];
+      return {
+        value,
+        message: value
+          ? message
+          : message + " · No eligible headlines. Check age and Sources.",
+      };
+    }
     if (!widget.source)
       return {
         message: "Sample · choose a saved place",
@@ -77,9 +114,21 @@ export function snapshots(endpoint, csrf, draw) {
       };
     return entries.get(widget.source) || { message: "Checking saved data…" };
   }
-  return { load, get, clear, cancel };
+  return {
+    load,
+    get,
+    clear,
+    cancel,
+    next(w) {
+      positions.set(w, (positions.get(w) || 0) + 1);
+    },
+  };
 }
 export function describe(b, data) {
+  if (b.panel)
+    return [b.credit, b.stale ? "Stale" : "Fresh", data.last]
+      .filter(Boolean)
+      .join(" · ");
   const day = b.daily?.[WeatherCard.today(b.zone)];
   return [
     b.place,
@@ -98,8 +147,10 @@ export function describe(b, data) {
 }
 export const weatherKeys = (layers) =>
   layers
-    .filter((l) => l.widget?.kind === "weather")
-    .map((l) => l.widget.source);
+    .filter((l) =>
+      ["weather", "headlines", "mapped_value"].includes(l.widget?.kind),
+    )
+    .flatMap((l) => [l.widget.source, l.widget.configuration.second]);
 export function reviewCard(entry, scene, j, target, cache) {
   const layer = scene.layers[j],
     widget = layer.widget;
@@ -123,10 +174,10 @@ export function reviewCard(entry, scene, j, target, cache) {
     );
     content.textContent = [
       target,
-      widget.configuration.units === "C" ? "°C" : "°F",
+      widget.configuration.units && "°" + widget.configuration.units,
       message,
       l.warning,
-      !value && "Weather alone may lead to the screensaver.",
+      !value && "Unavailable data alone may lead to the screensaver.",
     ]
       .filter(Boolean)
       .join(" · ");
