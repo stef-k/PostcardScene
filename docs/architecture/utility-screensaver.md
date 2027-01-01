@@ -156,8 +156,8 @@ will appear. [Add component]     [Save screensaver]
    Preview is optional. Cancel discards and rereads saved state.
    Warn before ordinary dirty navigation including Sources. No autosave.
    In [local setup](runtime-and-scheduling.md#local-setup-hold-239) keep
-   Return and timeout warning reachable. Saving stays in setup. Return,
-   expiry and Sleep discard unsaved changes without blocking retirement.
+   Return and timeout warning reachable. Saving stays in setup. Return and
+   expiry discard unsaved changes. A Sleep boundary preserves active edits.
 
 ## Writes and dependencies
 
@@ -302,10 +302,10 @@ Pause or panel intent. Keep existing playback status including paused saver.
 | Pause and recovery | Paused expiry enters saver directly. Retry unavailable playback on existing cadence, counting static age through loss. Automatically restore paused only for matching unexpired held content. Running recovery honors exclusions. Empty probes keep saver. |
 | Local input | Chrome reveal alone does nothing to exposure. Fresh acknowledged Activity revalidates held content, Toggle changes Pause once and attempts reveal, Previous/Next navigate once preserving Pause and exclusions. Only successful deliberate Activity or Toggle reveal may renew same-key age. Drop stale input. |
 | Save, refresh or failure | Presenter applies latest committed list by next successful local poll without restarting document, motion, input scope or exposure. Provider arrival never acts as Activity. Inactive changes wait for entry. |
-| Setup and Return | LocalSetup admits from eligible awake Idle or playback including Pause. No entry directly from saver. Hold before retirement. Return fences writers and callbacks, rereads schedule, readiness, selection and settings, then revalidates held state including elapsed age. No automatic exit on saver Save. |
-| Sleep and wake | Schedule suppression preempts setup and all presentation. Revoke input and pending work, verify retirement and silence before panel off. Connections cancel and age. Wait for current panel and output readiness on wake, reconcile latest selection with Pause preserved and completed Sleep exposure reset. Resume overdue refresh once. |
+| Setup and Return | LocalSetup admits from eligible awake Idle or playback including Pause. The protective saver offers no direct setup. Scheduled Screensaver offers setup under #331. Hold before retirement. Return fences writers and callbacks, rereads schedule, readiness, selection and settings, then revalidates held state including elapsed age. No automatic exit on saver Save. |
+| Sleep and wake | Defer Sleep during local use. Once admitted, Sleep suppresses all presentation. Revoke input and pending work, verify retirement and silence before panel off. Connections cancel and age. Wait for current panel and output readiness on wake, reconcile latest selection with Pause preserved and completed Sleep exposure reset. Resume overdue refresh once. |
 | Renderer or output loss | Cancel old generation, use verified black and existing bounded recovery. Uncertain retirement fails stopped without replacement or new panel command. Restart cold under normal readiness gates. |
-| Future #331 | Schedule worker and existing target own mode and overrides. Explicit Screensaver supersedes ordinary Idle and recovery while selected, preserves logical playback and Pause and uses this same silent surface. No automatic or input-driven media reveal through that intent. Switch awake modes without power cycling. Reconcile current state on release. #331 specifies controls, setup admission, exposure accounting and timing. |
+| [Scheduled mode #331](operating-modes.md) | Schedule worker and existing target own mode and overrides. Explicit Screensaver supersedes ordinary Idle and recovery while selected, preserves logical playback and Pause and uses this same silent surface. No automatic or input-driven media reveal through that intent. Switch awake modes without power cycling. Reconcile current state on release. #331 specifies controls, setup admission, exposure accounting and timing. |
 
 ## Upgrade and verification
 
