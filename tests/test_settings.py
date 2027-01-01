@@ -100,12 +100,26 @@ def test_timezone_persists_across_reconstruction_and_requires_csrf(app, client):
         "/settings",
         data={
             "original_zone": "UTC",
+            "original_timeout": "15",
+            "inactivity_minutes": "21",
             "timezone": "Europe/Athens",
             "csrf_token": csrf(client),
         },
         follow_redirects=True,
     )
     assert "Settings saved." in response.text
+    assert 'value="21"' in response.text
+    stale = client.post(
+        "/settings",
+        data=dict(
+            csrf_token=csrf(client),
+            original_zone="Europe/Athens",
+            timezone="UTC",
+            original_timeout="15",
+            inactivity_minutes="1",
+        ),
+    )
+    assert "Reload" in stale.text
     rebuilt = create_app(app.config)
     fresh = rebuilt.test_client()
     fresh.set_cookie(

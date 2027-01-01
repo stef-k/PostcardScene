@@ -15,6 +15,10 @@ class ApplicationSettings(Base):
     __tablename__ = "application_settings"
     __table_args__ = (
         CheckConstraint(
+            "typeof(inactivity_minutes) = 'integer' AND inactivity_minutes BETWEEN 1 AND 35791394",
+            name="local_timeout",
+        ),
+        CheckConstraint(
             "typeof(weekly_revision) = 'integer' AND weekly_revision >= 0",
             name="weekly_revision",
         ),
@@ -82,6 +86,7 @@ class ApplicationSettings(Base):
     schedule_override_until_utc: Mapped[int | None]
     schedule_override_revision: Mapped[int] = mapped_column(server_default="0")
     timezone: Mapped[str] = mapped_column(String(255))
+    inactivity_minutes: Mapped[int] = mapped_column(server_default="15")
     active_sequence_id: Mapped[int | None] = mapped_column(
         ForeignKey("sequence.id", ondelete="SET NULL")
     )
@@ -110,7 +115,14 @@ def get_timezone(database) -> str:
         return settings.timezone
 
 
-def set_timezone(database, value: str, *, expected=None, authorize=None) -> None:
+def set_timezone(
+    database,
+    value: str,
+    *,
+    expected=None,
+    inactivity_minutes=None,
+    expected_timeout=None,
+) -> None:
     from postcardscene.operating_schedule import (
         check_revision,
         increment,
@@ -124,8 +136,14 @@ def set_timezone(database, value: str, *, expected=None, authorize=None) -> None
             raise DatabaseError("Application settings row is missing.")
         saved = read_operating_schedule(session)
         check_revision(saved.timezone, expected)
-        if authorize:
-            authorize(saved)
+        if inactivity_minutes is not None:
+            check_revision(str(saved.inactivity_minutes), expected_timeout)
+            if (
+                type(inactivity_minutes) is not int
+                or not 1 <= inactivity_minutes <= 35791394
+            ):
+                raise ValueError("Invalid local inactivity timeout.")
+            settings.inactivity_minutes = inactivity_minutes
         if saved.timezone != value:
             settings.weekly_revision = increment(saved.weekly_revision)
             settings.timezone = value

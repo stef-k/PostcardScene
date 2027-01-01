@@ -128,6 +128,7 @@ class OperatingSchedule:
     override_until_utc: int | None = None
     override_revision: int = 0
     weekly_revision: int = 0
+    inactivity_minutes: int = 15
 
     @property
     def week(self):
@@ -145,6 +146,11 @@ class OperatingSchedule:
         if type(self.timezone) is not str:
             raise ValueError("Timezone must be an IANA key.")
         validate_timezone(self.timezone)
+        if (
+            type(self.inactivity_minutes) is not int
+            or not 1 <= self.inactivity_minutes <= 35791394
+        ):
+            raise ValueError("Invalid local inactivity timeout.")
         _validate_windows(self.enabled, self.windows)
         _validate_override(self.override_mode, self.override_until_utc)
         if any(
@@ -224,14 +230,14 @@ def read_operating_schedule(session) -> OperatingSchedule:
     row = session.execute(
         text(
             "SELECT id,timezone, schedule_enabled, schedule_override_mode, "
-            "schedule_override_until_utc, schedule_override_revision, weekly_revision "
+            "schedule_override_until_utc, schedule_override_revision, weekly_revision, inactivity_minutes "
             "FROM application_settings LIMIT 2"
         )
     ).all()
     if not row:
         raise DatabaseError("Application settings row is missing.")
     try:
-        ((identity, timezone, enabled, active, until, revision, weekly),) = row
+        ((identity, timezone, enabled, active, until, revision, weekly, timeout),) = row
         if identity != 1 or type(enabled) is not int or enabled not in (0, 1):
             raise ValueError
         windows = tuple(
@@ -255,6 +261,7 @@ def read_operating_schedule(session) -> OperatingSchedule:
             until,
             revision,
             weekly,
+            timeout,
         )
     except ValueError as error:
         raise DatabaseError("Operating schedule settings are damaged.") from error
@@ -271,15 +278,12 @@ def replace_operating_schedule(
     windows: tuple[WeeklyWindow, ...],
     *,
     expected=None,
-    authorize=None,
 ) -> None:
     """Validate the complete replacement before deleting any persisted windows."""
     _validate_windows(enabled, windows)
     with database.transaction(write=True) as session:
         saved = read_operating_schedule(session)
         check_revision(saved.week, expected)
-        if authorize:
-            authorize(saved)
         session.execute(delete(OperatingWindow))
         session.add_all(
             OperatingWindow(
@@ -308,7 +312,6 @@ def set_temporary_override(
     now: datetime | None = None,
     clock=lambda: datetime.now(UTC),
     expected=None,
-    authorize=None,
 ) -> None:
     if type(active) is bool:
         active = "presentation" if active else "sleep"
@@ -324,8 +327,6 @@ def set_temporary_override(
     with database.transaction(write=True) as session:
         saved = read_operating_schedule(session)
         check_revision(saved.override, expected)
-        if authorize:
-            authorize(saved)
         until = (
             floor(_utc_seconds(clock() if now is None else now)) + duration_minutes * 60
         )
@@ -341,14 +342,10 @@ def set_temporary_override(
         )
 
 
-def clear_temporary_override(
-    database: Database, *, expected=None, authorize=None
-) -> None:
+def clear_temporary_override(database: Database, *, expected=None) -> None:
     with database.transaction(write=True) as session:
         saved = read_operating_schedule(session)
         check_revision(saved.override, expected)
-        if authorize:
-            authorize(saved)
         session.execute(
             update(ApplicationSettings)
             .where(ApplicationSettings.id == 1)

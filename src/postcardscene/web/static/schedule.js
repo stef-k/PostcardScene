@@ -13,15 +13,6 @@ for (const row of weekly.querySelectorAll("fieldset")) {
     row.addEventListener("input", describe);
     describe();
 }
-for (const confirmation of document.querySelectorAll("[data-sleep-confirmation]")) {
-    const form = confirmation.closest("form");
-    form.addEventListener("input", () => confirmation.remove(), {once: true});
-    confirmation.querySelector("[data-cancel-sleep]").addEventListener("click", () => {
-        confirmation.remove();
-        const action = form === weekly ? '[value="save"]' : 'button[type="submit"]';
-        form.querySelector(action).focus();
-    });
-}
 for (const form of document.getElementById("override").parentElement.querySelectorAll("form")) {
     form.addEventListener("submit", event => {
         if (!dirty) return;

@@ -299,11 +299,6 @@ details:is(:not([open]), .enhanced) > :is(.delete-toggle, .rename-toggle) > span
 }
 
 /* A smooth scroll to a field can outlive an asynchronous jump to recovery. */
-/* Leave room for the keyboard focus outline when a local warning shrinks the frame. */
-html:has(body[data-local-login]) {
-  scroll-padding-bottom: 8px;
-}
-
 html:has(#workspace) {
   scroll-behavior: auto;
 }
