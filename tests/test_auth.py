@@ -354,6 +354,24 @@ def test_v0_semantic_configuration_has_no_provider_credential_fields(tmp_path, f
             ),
             True,
         ),
+        lambda: validate_content(
+            dict(
+                kind="headlines",
+                configuration={"second": None, **secret},
+                source="a" * 96,
+                picks=None,
+            ),
+            True,
+        ),
+        lambda: validate_content(
+            dict(
+                kind="mapped_value",
+                configuration={"mapping": "b" * 32, **secret},
+                source="a" * 96,
+                picks=None,
+            ),
+            True,
+        ),
         lambda: validate_image_configuration("photo_strip", secret),
         lambda: validate_source(
             "local_directory",
@@ -373,6 +391,8 @@ def test_v0_semantic_configuration_has_no_provider_credential_fields(tmp_path, f
             validate()
     assert SOURCE_KINDS == {"local_directory", "mounted_directory", "web_url"}
     assert WIDGET_KINDS == {
+        "headlines",
+        "mapped_value",
         "image",
         "portrait_image_pair",
         "video",
