@@ -24,6 +24,8 @@ class TestAdmission:
         approved = validate(config, self.grants, testing=True)
         if config.get("kind") in external.KINDS:
             return self.data_test(saved, fields, config, approved, token, epoch)
+        if saved and saved.config.get("kind") in external.KINDS:
+            raise Fault("configuration")
         if token:
             validate_token(token)
             if config["auth"] != "token":

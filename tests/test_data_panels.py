@@ -245,3 +245,59 @@ def test_render_and_revisit(catalog, browser):
     state.presenter.poll_saver(cancelled=lambda: False)
     text = evaluate(controller, labels)
     assert "A1" in text and "1.22 USD" in text and "No" in text
+
+
+def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
+    from postcardscene.runtime import connections
+
+    db, _, _ = fit_pair(catalog)
+    saved = records.prepare(None, "Rate", True, JSON, b"")
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    owner.scan(0)
+    calls = []
+    ok = dict(
+        reason="ok",
+        content=mappings.mapped(SAMPLE, JSON, b""),
+        validators={"ETag": '"v1"'},
+    )
+
+    def run(job, packet):
+        import json
+
+        calls.append(json.loads(packet)[0]["validators"])
+        job.result = result
+
+    monkeypatch.setattr(connections.Attempt, "run", run)
+    monkeypatch.setattr(time, "monotonic", lambda: minute * 60)
+    fields = dict(instance=saved.instance, revision=saved.revision)
+    for minute, result in [
+        (0, ok),
+        (15, dict(reason="limit", delay=2400)),
+        (55, ok),
+        (70, dict(reason="auth")),
+    ]:
+        owner.dispatch(minute * 60)
+        owner.dispatch(minute * 60)
+        owner.jobs[saved.instance].thread.join()
+        owner.collect()
+        status = owner.read(saved)
+        if minute == 15:
+            assert status["state"] == "stale"
+            with pytest.raises(records.Fault, match="wait"):
+                owner.command("retry", fields, b"")
+            assert owner.command(
+                "test", dict(fields, config=dict(JSON, path="/other", fields=[])), b""
+            ) == dict(reason="limit", wait=2400)
+            minute = 45
+            assert "content" not in owner.read(saved)
+            owner.dispatch(54 * 60)
+            assert not owner.jobs
+        elif minute == 70:
+            assert "content" not in status
+        else:
+            assert status["state"] == "fresh"
+            assert all(first(status, field["id"]) for field in JSON["fields"])
+    assert calls == [{}, ok["validators"], {}, ok["validators"]]

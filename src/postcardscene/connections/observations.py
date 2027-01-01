@@ -62,7 +62,7 @@ class Observation(Entry):
                 result = dict(reason="ok")
         elif result["reason"] == "ok":
             self.content = result["content"]
-            self.validators = result["validators"]
+            self.validators = result["validators"].copy()
             self.age_clock, self.age_utc = now, utc
         if result["reason"] == "ok":
             self.receipt = secrets.token_hex(16)

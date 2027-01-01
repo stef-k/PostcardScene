@@ -2,8 +2,8 @@
 
 [Architecture](../architecture.md#architecture-map) · [#314](https://github.com/stef-k/PostcardScene/issues/314) · [V1](../roadmap.md#rich-scenes--v1)
 
-Design against `d4d765b`. Require independent design PASS and owner approval
-before merge and implementation. No shipped behavior in this change.
+This contract governs feed and mapped JSON Sources, Rich Scene panels and
+utility screensaver rows.
 
 ## What appears on the frame
 

@@ -22,7 +22,7 @@ from postcardscene.connections.records import (
     snapshot,
 )
 from postcardscene.connections.rounds import Budget, WeatherEntry
-from postcardscene.domain import Source
+from postcardscene.domain import CONNECTION_KINDS, Source
 from postcardscene.immich import activation
 from postcardscene.immich.admission import observe, publish_observations
 from postcardscene.immich.index import Pages
@@ -190,7 +190,13 @@ class Connections(TestAdmission, PrivateListener):
                 raise Fault("conflict")
             if isinstance(entry, Schedule):
                 return entry.status(time.monotonic())
-            return entry.snapshot(time.monotonic(), time.time()) | dict(
+            now, utc = time.monotonic(), time.time()
+            status = entry.snapshot(now, utc)
+            if isinstance(entry, Observation) and status["next"] is not None:
+                wait = self.holds.wait(saved.config["origin"], now)
+                if wait:
+                    status.update(next=max(status["next"], utc + wait), reason="limit")
+            return status | dict(
                 asleep=self.epoch() is None, running=saved.instance in self.jobs
             )
 
@@ -340,11 +346,7 @@ class Connections(TestAdmission, PrivateListener):
                 for s, b in db.execute(
                     select(Source, Binding)
                     .join(Binding)
-                    .where(
-                        Source.kind.in_(
-                            ("project_issues", "weather", "immich", *external.KINDS)
-                        )
-                    )
+                    .where(Source.kind.in_(CONNECTION_KINDS))
                     .limit(32)
                 ):
                     try:

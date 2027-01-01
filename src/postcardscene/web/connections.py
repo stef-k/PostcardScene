@@ -92,7 +92,7 @@ def protect():
 def uses(db, source):
     selected = read_playback_settings(db).active_sequence_id
     query = (
-        select(d.Widget.name, d.Sequence.name, d.Sequence.id)
+        select(d.Widget.name, d.Sequence.name, d.Sequence.id, d.Widget.configuration)
         .select_from(d.Widget)
         .outerjoin(d.ScenePlacement)
         .outerjoin(
@@ -103,10 +103,20 @@ def uses(db, source):
         .where(records.references(source.id))
         .distinct()
     )
-    return [
-        (widget, show, bool(identity and identity == selected))
-        for widget, show, identity in db.execute(query)
-    ]
+    labels = (
+        {
+            field["id"]: field["label"]
+            for field in source.configuration.get("fields", [])
+        }
+        if source.kind == "mapped_json"
+        else {}
+    )
+    result = []
+    for widget, show, identity, config in db.execute(query):
+        if label := labels.get(config.get("mapping")):
+            widget = f"{widget} · {label}"
+        result.append((widget, show, bool(identity and identity == selected)))
+    return result
 
 
 @connections.get("/<instance>")
@@ -126,9 +136,7 @@ def edit(instance):
             source = db.scalar(
                 select(d.Source).where(
                     d.Source.instance == instance,
-                    d.Source.kind.in_(
-                        ("project_issues", "weather", "immich", "feed", "mapped_json")
-                    ),
+                    d.Source.kind.in_(d.CONNECTION_KINDS),
                 )
             )
             if not source:
@@ -142,9 +150,17 @@ def edit(instance):
                         records.Component.source_id == source.id
                     )
                 ):
+                    label = next(
+                        (
+                            f["label"]
+                            for f in saved.config.get("fields", [])
+                            if f["id"] == c.mapping_id
+                        ),
+                        source.name,
+                    )
                     links.append(
                         (
-                            f"Screensaver row {c.position + 1} · detach in Display",
+                            f"Screensaver row {c.position + 1} · {label} · detach in Display",
                             None,
                             True,
                         )

@@ -92,6 +92,15 @@ export function dataForm(form) {
           "fs-6 fw-semibold",
         ),
       );
+      const prior = original.find((r) => r.id === field.id);
+      if (prior && (prior.path !== field.path || prior.parents !== field.parents))
+        box.append(
+          node(
+            "p",
+            "Replacing " + parts(prior.path).join(" › ") +
+              ". Check the label and units before saving.",
+          ),
+        );
       const preview = node("p", "", "my-2 fw-semibold");
       function refresh() {
         let val;

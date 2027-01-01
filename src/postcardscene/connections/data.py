@@ -113,7 +113,10 @@ def receive(response, c, token, report):
         return dict(reason="no_store")
     if status not in (200, 304):
         return result(response)
-    tags = validators(response, token)
+    try:
+        tags = validators(response, token)
+    except ValueError:
+        return dict(reason="invalid", reset=True)
     if status == 304:
         sent = c.get("validators")
         if (

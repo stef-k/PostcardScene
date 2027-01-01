@@ -8,6 +8,11 @@ for published builds.
 
 ### Added
 
+- Show rotating RSS or Atom headlines and labelled values from JSON
+  endpoints in Rich Scenes. Pick fields from a test result, format numbers
+  and repair changed fields without rebuilding the Scene. The utility
+  screensaver can also show the first eligible headline or a mapped value.
+
 - Schedule Presentation, silent Screensaver or Sleep in one weekly editor.
   Enter overnight hours in one row and temporarily override any mode.
   Existing active hours become Presentation. Gaps still sleep.

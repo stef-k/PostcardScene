@@ -101,8 +101,11 @@ If the screensaver returns, check Pause and [refresh missing media](../sources.m
 Open **Display → Utility screensaver** over HTTPS or on the frame. Start
 with Clock and Date. Use **Add component** to add either one back or
 choose a [Weather Source](runtime.md#show-weather-on-the-frame). Set °C
-or °F and the details to show. Each Source can appear once. With several
+or °F and the details to show. Each Weather Source can appear once. With several
 locations, labels stay on even when only one forecast is available.
+Add [Headlines or a mapped value](../sources.md#news-and-data) to show
+the first eligible title from a feed or one labelled field. Each feed
+can appear once. Pick different fields to reuse a mapped Source.
 Use **Up** and **Down** to set priority, or **Remove** to free a slot.
 
 **Preview** shows the draft at the size you choose. Check the notes for
