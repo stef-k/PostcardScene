@@ -425,7 +425,7 @@ Their numbers describe the preferred implementation order within V1.
 | [V1.3 · External data](https://github.com/stef-k/PostcardScene/issues/311) | [Test and manage secure connections](architecture/connections.md), control refresh and understand stale data and outages. |
 | [V1.4 · Weather](https://github.com/stef-k/PostcardScene/issues/312) | Preview conditions, temperature and daily forecast for a chosen location and units. Reuse Weather on the utility screensaver. |
 | [V1.5 · Immich](https://github.com/stef-k/PostcardScene/issues/313) | Browse albums, preview and select assets, then play photos, strips and videos in ordinary Scenes. |
-| [V1.6 · Feeds and data](https://github.com/stef-k/PostcardScene/issues/314) | Set RSS/Atom headline and age limits or map a sample HTTP/JSON response to an existing Widget without writing code. |
+| [V1.6 · Feeds and data](https://github.com/stef-k/PostcardScene/issues/314) | [Choose RSS/Atom headlines or labelled JSON fields](architecture/feeds-and-data.md) for trusted text panels and utility rows without writing code. |
 | [V1.7 · Integrated editor](https://github.com/stef-k/PostcardScene/issues/209) | Build and revise complete mixed presentations in one workflow. Include individual videos and dynamic folder-name selections alongside existing photo and folder picks. |
 | [V1.8 · Integrated design](https://github.com/stef-k/PostcardScene/issues/315) | Redesign and implement navigation, visual hierarchy, interactions and feedback across the full application, including existing administration and projected content. |
 

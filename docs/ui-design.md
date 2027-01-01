@@ -564,6 +564,8 @@ losing their place.
 
 ### Connection management
 
+For feeds and mapped JSON use the [setup and preview journey](architecture/feeds-and-data.md#setup-and-preview).
+
 For Weather use the approved [Source and Widget journey](architecture/weather.md#authoring-journey).
 
 Follow the [V1.3 contract](architecture/connections.md) from Sources.

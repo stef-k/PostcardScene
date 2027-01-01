@@ -413,10 +413,9 @@ unmodified legacy splits under their existing skip rule.
 #311 owns connections, credentials, refresh and cache independently.
 #312 adds Weather using local data and separately extends the saver.
 #313 supplies provider-native media identities to these same fit, strip,
-video and transport rules. #314 evaluates rotating multi-feed headlines,
-financial and other numeric values, percentage changes, tables and
-possible charts. Plain mapped output can reuse literal text presentation.
-Do not freeze one feed per panel, store values as draft literals or
+video and transport rules. [#314](feeds-and-data.md) adds two-feed rotation
+and individual mapped scalars using trusted text presentation.
+Do not store values as draft literals or
 introduce a finance provider, chart engine or generic binding language.
 Future updates replace only their authorized placement in the current
 generation, without changing history, dwell or static age. #209 integrates

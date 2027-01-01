@@ -45,7 +45,7 @@ an intentionally empty list, show the built-in **Clock then Date** without
 writing them back. This lets users choose data alone without risking blank
 output during an outage. A lone Date stays alone. Idle and Sleep still win.
 
-Only #314 may enable additional closed choices. Require its approved
+Only [#314](feeds-and-data.md#rendering-and-movement) may enable additional closed choices. Require its approved
 Source authorization, bounded normalized data, freshness, mandatory credit
 and shared text painter first. **Headlines** takes one feed and its first
 eligible title in provider order. **Mapped value** takes one compatible

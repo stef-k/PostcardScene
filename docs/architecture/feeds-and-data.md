@@ -119,3 +119,299 @@ A stock, ETF or index quote works when a provider returns a direct
 scalar for a stable instrument under these rules. No symbol lookup,
 market clock, entitlement inference or real-time guarantee. A dated
 key that changes daily needs remapping. Prefer a latest-value endpoint.
+
+## One authorized request
+
+Extend [#311 outbound authority](connections.md#outbound-authority)
+and `connections/{destination,fetch,response,records}` only as follows.
+Same policy for Test, Retry and refresh. Use a single GET, never a URL
+passed to a parser. No pagination, redirects (even same origin), cookies,
+environment credentials, proxies, secondary requests or browser network.
+
+- Split the literal HTTPS origin using #311 syntax before URL normalization.
+  Allow an optional ASCII path of slash-separated nonempty unreserved
+  segments, optional trailing slash, no dot segments. Default to slash.
+  Optional query is ordered unique ASCII unreserved names and nonempty
+  unreserved or comma values as name=value pairs joined by &. Reject all
+  other syntax including escapes, userinfo, fragments, controls, backslashes,
+  duplicate names ignoring case and secret-like names below. Maximum
+  2048 bytes. Reject request preparation that changes the validated target.
+  No signed URLs or secrets in paths or queries. Explain before entry
+  that settings and backups contain the URL. No reliable detection of
+  arbitrary embedded secrets.
+- Public HTTPS 443 or explicit Approved private network with exact
+  kind/origin/IP host grants. Extend grant parsing with both new kinds.
+  Never inherit Immich or Project issues grants. Keep the existing fresh
+  complete DNS check, all-answer rejection of wrong scope, special or own
+  addresses, numeric peer pin, original Host, SNI and verified TLS.
+  The host grant authorizes **all permitted GET paths** at that service.
+  Use only dedicated read-safe origins. No changes to other providers.
+- Feeds anonymous. JSON Anonymous or X-Api-Key only. Use #311 Token
+  validation, Keep/Replace/Clear, envelope and reset including auth=token.
+  Bind authenticated data to instance, kind, network, grants, canonical
+  origin, path, exact query and auth including header choice. Never reuse
+  stored keys across targets. On change require re-entry or confirmed
+  Anonymous. No query keys, OAuth, arbitrary headers or request body.
+- Preserve #311 identity coding, framing, 1 MiB streamed cap, connect/idle
+  3 s, 10 s end-to-end watchdog including parsing, kill and reap.
+  Enforce 32 container/element levels, 20,000 nodes (count JSON keys too)
+  and 256 MiB address space in these fetch children before parsing.
+  Reject over-budget results as transient. Keep 16 KiB form, config,
+  IPC and snapshot ceilings. Cap normalized content and Test candidates
+  separately at 8 KiB compact UTF-8 each, one per reply. Validate actual
+  encoded packets including envelopes before dispatch and publication.
+
+## Disclosure and text
+
+Narrow #311's upstream text prohibition only for reviewed display data
+and the authorized Test picker. Use endpoints containing **only public
+display data**, even when a key meters access. Explain that candidate
+values reach the admin browser. Do not expose private account responses.
+After Unicode NFKC, case folding and removing non-alphanumerics for
+screening only, deny names containing password, passwd, secret, token,
+apikey, authorization, credential, cookie or signature, plus exact key,
+auth or sig. Omit entire matching subtrees and reject such saved paths.
+Reject credential echoes anywhere in decoded response keys or strings
+before handoff, including candidate paths and validators. Reject a key
+contained in the requested URL. These checks cannot identify arbitrary
+personal information or transformed secrets.
+
+Only normalized selected scalars, titles, credit and state reach display.
+Never send raw payloads, errors, URL, validators, keys or samples to
+diagnostics, status, drafts, history, browser storage or logs. Keep path
+and URL details in protected Source setup only. Use typed IPC, authenticated
+no-store responses and text nodes with directional isolation throughout.
+Normalize display strings to NFC, collapse whitespace, trim, reject empty,
+surrogates, residual controls and bidi control characters. Keep natural
+RTL, combining marks and emoji. No innerHTML, active links or resource
+loads. Apply the same rules to labels (40 code points), optional unit
+(12) and required credit (64).
+
+## Feed normalization
+
+Accept 200 application/rss+xml, application/atom+xml, application/xml
+or text/xml, UTF-8 only including declarations. Require well-formed RSS
+2.0 with one channel or Atom 1.0 feed. Use a streaming
+[XML safety check](https://docs.python.org/3/library/xml.html)
+with maintained Expat, DTD, entity declarations and external resolution
+forbidden, before feedparser on the same in-memory stream rewound.
+Reject bozo, wrong version/root or over 500 direct items/entries.
+No custom syndication parser. Ignore links as destinations, content,
+summaries, authors, enclosures and images.
+
+1. In document order use title only. Keep plain text. For HTML/XHTML
+   use feedparser sanitization then a non-rendering HTML parser collecting
+   visible text with tag boundaries as spaces, excluding script/style
+   subtrees and attributes. Never reparse extracted text as markup.
+   Skip unsafe, blank or over 256 code points. Explain skipped items.
+2. Use parsed published UTC then updated UTC, never sort. Default maximum
+   age 7 days, options 1, 7, 30 or Unlimited. Skip future dates, omit
+   undated entries under finite limits and label them Undated otherwise.
+   At age ≥ limit withdraw even between reads. Compute remaining age at
+   receipt from UTC, decrease monotonically and clamp on forward clock
+   corrections. Never renew publication age by revalidation.
+3. Among eligible entries keep first per exact stripped parsed ID
+   (Atom ID or RSS GUID), else parsed link, else normalized title.
+   Namespace by Source instance and identity kind. Keep only a digest
+   for comparison. Take first N, integer 1–10 default 5. Retain dates
+   and ordered titles, no link or raw ID. Refilter on read, no backfill
+   beyond this snapshot until next 200.
+4. Zero entries or only age exclusions is a valid empty success, clearing
+   previous data. A nonempty document without any usable title is invalid.
+   Preview distinguishes no entries, missing dates, age and malformed
+   titles. Offer age adjustment or check feed URL as appropriate.
+
+## Mapping and formatting
+
+Require 200 application/json (optional UTF-8), [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)
+object or array. Extend #311 strict duplicate, depth, trailing input and
+finite checks with decimal parsing for this kind. Reject unpaired surrogates.
+No implicit conversions. Walk depth first. Offer first 40 safe scalar
+candidates within the packet budget, stop before overflow and indicate
+truncation. Show null as unavailable, never selectable. Suggest a smaller
+response if the field is outside the sample.
+
+- Generate [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901)
+  tokens from clicks, escaping ~ and / as ~0 and ~1. Persist pointer
+  (≤256 UTF-8 bytes) with object/array parent kind per step. Exact keys,
+  no normalization, no empty, control or bidi-control keys. Canonical
+  zero-based decimal indices. No wildcards, filters or manual expressions.
+  Warn that row zero follows position even after reorder. Prefer keyed
+  objects. Reject container changes even for a numeric object key.
+- Save 1–8 fields with distinct labels ignoring case. Default to final
+  key or Field plus ordinal. Capture exact JSON string, number or boolean
+  type. Strings up to 128 code points display as normalized text.
+  Boolean shows Yes/No. A string matching JSON number grammar in full
+  may explicitly use numeric formatting while retaining string type.
+- Numbers default to two decimals. Offer 0–8 places, half-even decimal
+  rounding, fixed trailing zeros, dot decimal, no grouping or negative
+  zero. Limit numeric inputs to 32 significant digits and adjusted exponent
+  −32…32 (zero canonicalized), reject overflow beyond 48 output characters.
+  Choose Number with optional space and unit, Currency with uppercase
+  three-letter code prefix and space, Percent already scaled or Fraction
+  multiplied by 100, both with % suffix. No conversion. Show timestamps
+  as separate mapped fields. Fresh means recently checked, never a claim
+  about observation time or markets.
+- On a valid response publish compatible fields together. Withdraw each
+  missing, null, unsafe, oversized or incompatible field immediately with
+  specific reason. No zero substitution or borrowing a previous field.
+  Even all fields absent is a mapping failure with normal refresh and
+  no visible values. Only invalid documents or transport failures retain
+  eligible stale results. Resume automatically when fields match again.
+
+## Shared observations
+
+Extend `runtime.connections.Connections` and the existing Entry and
+Placement readers with typed snapshots. Keep 32 saved connections total,
+two saved slots and one Test slot, cancellation, polling and publication
+guards from [runtime ownership](connections.md#runtime-ownership).
+One in-flight saved attempt per Source across all consumers. Interval I
+5–1440 whole minutes. First eligible read immediately, success due after I.
+Use #311 transient exponential backoff and manual Retry minimum. Additionally
+hold both new kinds at that origin through valid 429/503 Retry-After
+(seconds or HTTP date), including Test, Retry and edits. Record on headers
+even if superseded. No queued Tests. Bound active origin holds to 64,
+refuse new origins while full until space returns. Restart clears RAM.
+Explain quota costs and reject Test within 60 seconds of a Test start
+at that origin under the same bounded accounting.
+
+Follow [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110)
+for saved reads only. Keep single valid ETag (including weak) and/or
+Last-Modified privately beside a live snapshot, ≤256 ASCII bytes each,
+no controls. Ignore invalid or repeated validators. Send If-None-Match
+and/or If-Modified-Since only for that same binding. Replace validators on
+200. Accept bodyless 304 only for a conditional attempt with still-live
+matching representation and no conflicting validator. Reuse normalized
+data, refresh receipt and retain validators. Otherwise fail transiently
+and clear validators for unconditional retry. Never follow Location.
+Store no HTTP responses. The normalized display
+is an application observation, never served as an HTTP response. Always
+contact the origin when due regardless of HTTP max-age (BBC sample 2 s,
+NHK 60 s). Do not use HTTP freshness as news age or polling cadence.
+Conservatively refuse no-store for Test and refresh, discard and suspend.
+Coinbase illustrates the shape only, its sampled no-store policy precludes
+reuse. Require permission to retain and display observations.
+
+Apply #311 failure table. Stale immediately after transient failure or at
+I, drop at 3I or earlier deadline. Report last success, attempt, next
+eligible time and actionable reason. Timeout → Retry, 429 → wait, 401/403
+→ check access or Replace, redirect → supply final URL, bad certificate
+→ repair host. Suspend and discard on terminal refusal. On Sleep cancel,
+age and reject manual reads. Presentation and scheduled Screensaver both
+admit work. Wake once when overdue. No Flask worker or Widget scheduler.
+
+## Rendering and movement
+
+- A Headlines placement selects one or two distinct ordered feeds.
+  Interleave first A, first B, second A, second B and so on, skipping
+  missing entries, no cross-publisher deduplication. Show one headline
+  with its Source credit and Stale when due. Start at first, cycle every
+  ten seconds of unpaused visible occurrence time, index modulo current
+  eligible count. Recompute at the same tick on updates. Preview starts
+  at first with manual Next sample. Saver never rotates.
+- Mapped value takes one Source and mapping ID. Stack label, formatted
+  scalar with unit, then credit and Stale when due. Repeat placements
+  for more values. Each uses one of four trusted slots, zero stills.
+  Use [Weather card](weather.md#shared-weather-card) secondary sizing
+  (3% down to 2% of target short side), primary 6% down to 4% for
+  title or scalar, same coordinated shrink, inset, line height, opacity,
+  ink and overlap checks. Wrap title up to three lines, grapheme ellipsis
+  at minimum size. Require at least one visible title grapheme. Keep
+  label and credit complete, scalar with unit on one line. If mandatory
+  text would clip or intersect higher rectangles omit that placement
+  and explain resize/reorder. Measure before scaling preview.
+- Share painter, formatting and deadlines across preview and output.
+  Extend the Weather local update path to both kinds. Recheck authorization
+  and exact revision at publication and each visible one-second poll,
+  including absent slots. Invalidate on uncertainty. Use generation and
+  receipt guards, local deadlines less delivery time, renewal on identical
+  success and verified video coverage/retirement. Preserve dwell, Pause,
+  media and history. Apply Weather's conservative static key policy with
+  one key per new Widget kind across all content, including rotation.
+  Recover in place with survivors, otherwise use Rich bounded progression
+  and held restore with current eligible data only.
+- Follow [#329](utility-screensaver.md) unchanged for Display, row count,
+  order, safe stack, motion, preview, fallback and authority. One Headlines
+  row per feed uses **first eligible** only, two lines maximum. One
+  Mapped value per instance/ID pair. Use #329 secondary text rules for
+  both, complete credit and Stale on the moving card. Omit failed rows,
+  recompute, Clock then Date if none survive. No extra settings, sound,
+  activity, schedule or change to [local controls](operating-modes.md).
+
+## Durable references and repair
+
+1. Keep versioned nonsecret Source configuration including ordered field
+   definitions and random server-issued 128-bit mapping IDs. Use existing
+   Binding, revisions and short writer checks. IDs survive reorder,
+   presentation edits and explicit same-type path repair with confirmation.
+   Never reuse a removed ID. Type change requires a new mapping. Show
+   affected uses before shared edits. Never bind by label or index.
+2. Save `headlines` or `mapped_value` Widget with ordinary restrictive
+   Source FK, opacity and required mapping ID for the latter. For a second
+   feed add one optional link row keyed by Widget (cascade on Widget
+   deletion, restrictive Source FK). Include both edges everywhere,
+   especially dependency lists, selected graph, draft limits, copy,
+   review and activation. Count all Source scopes. Bind drafts to instance
+   and revision, retain invalid picks for explicit repair. Never serialize
+   fetched text into a presentation.
+3. Explicit Alembic upgrade from current head. Rebuild utility_component
+   preserving positions, settings revision and options. Add nullable
+   mapping ID required only for `mapped`, permit `feed` with Source and
+   instance, retain restrictive FK and offline checks. Replace global
+   unique Source and instance constraints with partial uniqueness for
+   Weather/feed and pair uniqueness with mapping ID for mapped rows.
+   Verify current instance, kind and mapping under writer. Change the
+   Weather-only detach message in selected_graph. Preserve existing
+   shows, drafts, credentials and schedules without activation.
+4. Serialize edits against new references on every route including
+   Advanced. Selected show or saver permits rename only. Switch away and
+   detach saver rows first even for repair. Block deletion with any saved
+   references and mapping removal with any saved use. Draft-only links
+   warn without locking. For inactive uses confirm shared changes, including
+   target replacement and compatible repairs. Disable preserves links
+   but blocks use. Require enabled reviewed authorized configuration for
+   new references, Review and activation, permit cache outages with warning.
+   Recheck exact graph under writer. Conflicts preserve prior state.
+5. Every edit including rename rotates revision, invalidates reviews,
+   jobs, validators and observations. Re-resolve saved references against
+   current authority. Never substitute on broken binding. Keep #311
+   backup format, key reset and both staged restores including envelope
+   and grant clearing, review hold, login and draft revocation. Retain
+   definitions and links. Switch away, detach, confirm destination and
+   re-enter keys, then explicitly reselect before use.
+
+## Implementation acceptance
+
+Use synthetic bodies and secrets, existing controlled TLS, clocks and
+rendered journeys. Reuse unchanged #311, Weather, Immich, #329 and #331
+evidence. Record provider variability separately from deterministic checks.
+
+1. Once through actual setup with permitted public endpoints preview one
+   RSS and one Atom feed and map Frankfurter plus a second compatible
+   shape. Record sample timestamp, type and outcome without raw payloads.
+   Substitute an equivalent publisher if unavailable. No live CI dependency.
+2. With fixtures verify Unicode and HTML titles, duplicates, missing dates,
+   age crossing during 304, invalid versus empty, escaped keys, array
+   reorder, decimal-string formatting, false, null, type drift, partial
+   recovery and confirmed repair without rebinding unrelated values.
+3. Observe actual request destination and header with disposable key.
+   Exercise mixed DNS, changed grant, redirect, TLS failure, key replacement,
+   echo and denied fields, DTD, deep or oversized body and timeout.
+   Check no secondary request, script execution or secret disclosure.
+4. At I=15 min share one Source across two placements and two distinct
+   saver mappings. Count one saved GET per due read. Test separately,
+   cancel and change target. At minute 15 return 429 with 40 minutes'
+   delay, verify stale, no early Retry/Test, disappearance at 45 and
+   unconditional recovery at 55. Verify 403 withdrawal, malformed retention,
+   lost authority during publication, Sleep cancellation and wake.
+5. On desktop, narrow phone and local setup exercise keyboard/touch,
+   preview, inactive save, activation and repair. Inspect real Chromium
+   output alongside media, two-feed order and Pause, long multilingual
+   text, stale credit, resize and static expiry. Verify four moving rows,
+   removal to fallback, scheduled silent saver, Return and Sleep.
+6. Upgrade populated state, compare old drafts and playback, race a
+   second-feed or mapping deletion against Save, check selected guards,
+   stale proof and ID reuse. Restore both ways, verify no fetch before
+   review and successful re-entry. Include locks, package notices,
+   operator guidance and Unreleased notes at implementation. No new
+   physical qualification for data processing.
