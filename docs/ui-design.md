@@ -577,7 +577,8 @@ shows why saved secrets need a configured indicator and explicit replacement.
 separates reauthentication from setup. Keep references intact during repair.
 
 1. Choose **Add connection** or open a saved row. Show saved enabled state,
-   latest value or empty, freshness, last success (or Never), last attempt,
+   latest value or empty, freshness, age, overdue status, last success
+   (or Never), last attempt,
    failure and next retry or reason paused. Mark unknown runtime status
    unavailable. Group Service (name, network, origin, project), Access,
    Refresh (minutes, enabled), then **Test connection**, **Save connection**
@@ -592,9 +593,12 @@ separates reauthentication from setup. Keep references intact during repair.
    disabled, except where review is required or saved grants mismatch.
    There, disable Test and Retry and explain the required reviewed Save.
    Require explicit confirmation of the displayed destination and approval
-   scope on that Save. An admitted Test makes one read without saving,
+   scope on that Save. A dispatched Test makes one read without saving,
    activating, changing saved health or populating cache. It may consume upstream quota.
-   Show Testing and **Cancel test**. On edit, cancel or navigation invalidate
+   Show **Waiting** immediately when behind a read, then **Testing**.
+   Offer **Cancel test** in both states. Explain Busy and when to retry
+   under the [shared turn rules](architecture/connections.md#turn-selection).
+   On edit, cancel or navigation invalidate
    the attempt and ignore late replies. Announce **Test only** with success,
    empty, timeout or specific correction. A successful test is optional.
    Keep entered token only in the live input for unchanged-target Save.

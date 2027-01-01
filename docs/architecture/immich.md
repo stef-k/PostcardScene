@@ -257,9 +257,24 @@ A failed open can skip a member but cannot establish or rewrite membership.
 
 ## Refresh and fair playback
 
-Use the V1.3 two saved slots and separate interactive Test slot. Interactive
-work includes browsing and preview. Return Busy with Retry, never queue
-behind an unbounded operation. Coalesce identical current queries. Refresh
+Keep two saved slots in total. Count each periodic saved attempt as
+one until settled. Immich refresh and activation traversals share the
+remainder under the existing turn limits. If both slots serve Immich,
+offer the next released slot to eligible periodic saved work before
+another Immich turn. Periodic work can never occupy the other slot.
+Preserve shared traversal, fair continuation and activation deadlines.
+Keep on-demand media, access retirement, transfer and buffer budgets
+independent of this scheduling. Never serialize them behind periodic work.
+
+Share one interactive handle across enrollment, browsing, preview and
+[periodic Test/Search](connections.md#turn-selection), including waiting
+and unconsumed results. Either family can proceed during a saved turn
+subject to its own execution rules. Return Busy with Retry on contention.
+To prevent repeated capture, if the other family was refused for occupancy,
+give it first refusal for one polling interval (one second) after release.
+Keep only the family indication, no request, secret or automatic retry.
+Do not extend this window on repeated attempts. Keep existing chunk and
+proof expiry. Coalesce identical current queries. Refresh
 enabled selections in the active graph, and prepare others on explicit
 Review. Share one library traversal across folder rules per Source and one
 per distinct selected album. Narrow library scans by libraryId.eq when

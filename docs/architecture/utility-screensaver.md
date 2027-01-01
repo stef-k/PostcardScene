@@ -108,7 +108,7 @@ Components · 3 of 4                         Preview · 1440×1080 [Change]
   Multiple Weather rows always show location labels, even with Place off.
 3 Clock       [Up] [Remove]
 [Add component ▾]   [Preview]
-[ ] I understand saving updates a visible screensaver immediately.
+[ ] I understand saving updates a visible screensaver on its next check.
 [Save screensaver] [Cancel]
 ```
 
@@ -124,7 +124,7 @@ Preview · Portrait               Athens · Fresh    │ Athens  18°C      │
 │        2026        │                             │ CC BY 4.0 URL*    │
 └────────────────────┘                             └───────────────────┘
 Components · 0 of 4              [ ] I understand saving updates
-Offline clock and date           a visible screensaver immediately.
+Offline clock and date           a visible screensaver on its next check.
 will appear. [Add component]     [Save screensaver]
                                  * Full required credit on real output.
 [Back to preview]
@@ -150,7 +150,7 @@ will appear. [Add component]     [Save screensaver]
    Unavailable with reason, actual supplier and backup where relevant.
    Distinguish cold cache, expiry, access refusal and review. Offer Preview
    to recheck and Sources for Retry or repair. Never fill gaps with examples.
-5. Explain immediate application when visible and continued Source refresh
+5. Explain application at the next successful visible check and continued Source refresh
    after removal. Require users to check the acknowledgement before
    every Save. Start unchecked and clear it on edits. No deferred apply option.
    Preview is optional. Cancel discards and rereads saved state.
@@ -196,19 +196,20 @@ checking kind. Resolve current Source revision on read to allow safe rename.
 ## One path from cache to pixels
 
 1. [Connections](connections.md#runtime-ownership) alone schedules work.
-   Keep the 32 Source inventory, two saved attempt slots, 16 KiB per
+   Keep the 32 Source inventory, one sequential periodic attempt, 16 KiB per
    normalized entry and 512 KiB total. Share one result per instance and
    revision with all Widgets. No saver Test, upstream Retry, durable copy
    or independent fetch. Preserve [ordered fallback](weather.md#ordered-fallback).
    Hard refusal withdraws that supplier immediately. Only independently
    authorized backup data may replace it, with its own complete credit.
 2. On entry and once per second while visible, read current settings and
-   resolve each distinct binding once via `Connections.local`, including
-   omitted rows. Use nonwaiting reads. Missing connection service removes
-   data only. Read offline settings independently of that service.
-   For an explicitly open, visible preview use the same cadence via
-   authenticated local status samples, one bounded request per distinct
-   binding, at most four concurrent, no overlapping rounds per preview. This changes
+   resolve all bindings including omitted rows from one immutable batch.
+   Use [display admission](connections.md#display-admission) on the trusted
+   output. Missing Connections removes data only. Read offline settings
+   independently. For an explicitly open, visible preview use the same
+   cadence via authenticated local status. Project the requested rows
+   together, splitting only transport if necessary. Accept parts from
+   one batch and draft generation only. No overlapping rounds. This changes
    the single-sample rule **only for this open saver preview** so withdrawn
    data disappears. Keep each IPC packet within 16 KiB and its 500 ms
    deadline. Cancel unfinished browser reads at the next tick. Stop and
@@ -220,7 +221,8 @@ checking kind. Resolve current Source revision on read to allow safe rename.
    next preview check or Save. No silent merge or rebinding.
 3. Recheck current settings revision (draft generation in preview), Source
    instance, revision, enabled/review state, credential and cache authority
-   before delivery. Recheck login and visit after preview IPC. Never hold
+   at the immediate send handoff for output and before returning preview data.
+   Recheck login and visit after preview IPC. Never hold
    DB locks over IPC or paint. Send only bounded typed presentation values,
    options, credit, state and timing. No provider URLs for fetching, secrets,
    remote assets or executable text. Deliver one complete ordered view,
@@ -238,7 +240,7 @@ checking kind. Resolve current Source revision on read to allow safe rename.
    becomes Stale on transient failure or at I, disappears at age ≥ 3I
    (I = saved interval). Never extend those deadlines without a new success,
    even across Sleep. Renew both on identical new receipts. Drop invalid
-   data by the next poll. As a backstop, expire data locally two seconds
+   data on the next successful reconciliation. As a backstop, expire data locally two seconds
    after the last successful authority check began if checks stall. Reject
    already expired packets. Refresh timers even when pixels are unchanged.
    Only repaint changed content, state, time or geometry. Reflow on loss,

@@ -206,13 +206,13 @@ No city lookup or alternate authentication on failure.
 Use [connection controls](connections.md#control-and-disclosure) including
 transport restrictions, CSRF, visit checks and no-store for Weather
 management, Search, Test and preview reads. Extend the existing typed
-runtime IPC and single Test slot to return up to five choices or a
-normalized **Test only** sample. Keep packets including envelope ≤16 KiB.
+runtime IPC and [shared interactive handle](connections.md#turn-selection) to return
+up to five choices or a normalized **Test only** sample. Keep packets including envelope ≤16 KiB.
 Bind requests and consumption to the exact operation, initiating authority,
 handle and saved revision. Recheck on completion. Retain one-second Test
 polling, cancel on edit, navigation, visit loss or three seconds without
-polling, consume once within 30 seconds. Busy refuses immediately. No
-saved health or cache mutation. Test is optional even offline. Disabled
+polling, consume once within 30 seconds. Show Waiting and Cancel or refuse
+excess immediately with retry guidance. No saved health or cache mutation. Test is optional even offline. Disabled
 records can be tested explicitly. Restore review blocks Search on that
 record, Test, Retry and reads until explicit confirmed Save. If selected,
 switch the show away and detach saver use first, then review and reselect.
@@ -228,9 +228,8 @@ the envelope atomically. Restore and key reset require review and key
 re-entry for affected Sources. Never open or forward a key for Search
 or Open-Meteo. Never put credentials in drafts or Test replies.
 
-- Reuse the 32-connection inventory, two saved slots and
-  [runtime owner](connections.md#runtime-ownership). Extend `cache.Entry`
-  and `Placement` with the typed value in place of the issue number.
+- Reuse the 32-connection inventory and [sequential turns](connections.md#turn-selection).
+  Keep typed Weather values in the immutable batch.
   One RAM entry per enabled reviewed Source revision, irrespective of
   consumers. Interval I is 15, 30 or 60 minutes, default 15. First due
   immediately, then I after success. Fresh until I or a subsequent failure,
@@ -250,14 +249,16 @@ or Open-Meteo. Never put credentials in drafts or Test replies.
    the explicitly selected member once. Never fail over Search or Test.
 2. On each due round scan in order, skipping suspended, cooling or
    quota-blocked members. Attempt each eligible member at most once,
-   sequentially. Stop on first valid observation, including partial
-   optional fields. Release and reap before the next dispatch through
-   the same scheduler. One active round per Source, no hedging, sleeps
-   or nested retries. Recheck authority and budgets before each leg.
-   Bind publication and cancellation also to round, member and attempt.
+   one HTTP attempt per saved turn. Stop on first valid observation,
+   including partial optional fields. Keep one round per Source with
+   original due time, ordered remaining members and revision through
+   retirement. An accepted interactive turn may intervene between legs.
+   Resume at the next eligible member under oldest-due selection without
+   adding delay or restarting the round. Recheck authority, awake epoch,
+   consent and budgets each turn. No hedging, sleeps or nested retries.
 3. Apply [V1.3 failures](connections.md#time-and-publication) per member.
    Timeout, network/DNS loss, 429, 5xx or malformed response advance
-   immediately to the next eligible member. Maintain separate exponential
+   to the next eligible member under that turn rule. Maintain separate exponential
    backoff per member, reset only by that member's success. Forecast 400
    (check place/settings), 401/403 (access refused, check key or terms),
    redirect, TLS or destination refusal and other hard HTTP failures
@@ -289,14 +290,16 @@ or Open-Meteo. Never put credentials in drafts or Test replies.
 ### Admission limits
 
 - Retain rolling RAM caps of 60/min and 250/h combined Weather starts,
-  reserving the last 10/min and 50/h for saved work. Count every dispatch
-  including Search, Test, probes and cancellations. Open-Meteo free limits
+  reserving the last 10/min and 50/h for saved work. Charge each actual
+  start once including Search, Test, probes and cancellations. Open-Meteo free limits
   are 600/min, 5,000/h, 10,000/day and 300,000/month. Routine maximum
   3,072/day. Respect longer valid Retry-After on 429/503 host-wide across
   all operations and revisions. Apply at least one minute host cooldown
   on 429. Charge observed limits even on Test or supersession without
-  publishing obsolete observations or health.
-- Additionally serialize Pirate starts across the appliance, at most
+  publishing obsolete observations or health. Apply complete communicated
+  header notices through [final drain](connections.md#dispatch-and-settlement)
+  before selecting another leg, even after cancellation or invalid body.
+- Limit Pirate starts across the appliance to
   12/rolling hour (8,928 per 31 days), last two reserved for saved work.
   Warn when configured demand exceeds 12/h even counting backups.
   On [monthly quota](https://docs.pirateweather.net/en/latest/API/alerts-flags-errors/)
@@ -416,10 +419,10 @@ Moving group
   and Review. Never shrink to phone CSS size before measuring.
 - Use the existing trusted controller to apply bounded, data-only changes
   to the exact document and placement. No provider authority in Canvas.
-  Poll the local reader every second while visible, including absent
-  Weather slots in surviving Scenes. Check authority again before paint.
-  Pass conservative remaining freshness and expiry, deduct delivery time,
-  mark stale at I and hide locally at 3I or on lost authority. For both
+  Follow [display admission](connections.md#display-admission) including
+  absent slots in surviving Scenes. Renew local permission every successful
+  visible check, independently of provider receipts. Deduct delivery time,
+  mark stale at I and hide by 3I or earlier local expiry. For both
   Widget and saver, replace deadlines on every new successful receipt,
   even for identical observations. Bind timers and updates to the current
   document, consumer binding generation and monotonic receipt identity.

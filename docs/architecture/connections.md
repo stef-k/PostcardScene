@@ -2,9 +2,9 @@
 
 [Architecture](../architecture.md#architecture-map) · [#311](https://github.com/stef-k/PostcardScene/issues/311) · [Sources journey](../ui-design.md#connection-management)
 
-Design for review against `081303e14411ad9c66bf81805aa3f732e9a2453a`.
-Require fresh independent review and owner approval before implementation
-or credential persistence under #29/#133. This describes planned behavior.
+[V1.6 #314](feeds-and-data.md) revises shared execution and delivery for
+all periodic information Sources. [Immich](immich.md#refresh-and-fair-playback)
+shares capacity and keeps its own media and traversal rules.
 
 ## One vertical slice
 
@@ -270,34 +270,100 @@ unavailable feedback without occupying a web thread for network I/O.
 
 ### Work and cancellation
 
-- Poll enabled reviewed rows once per second like #52. Limit to 32 saved
-  connections including disabled (a small appliance inventory). Two saved
-  fetch slots, oldest due first, tie by instance. One extra Test slot
-  with no queue. At most one saved attempt per Source. A slow read leaves
-  another slot and Test cannot starve refresh. Never enqueue unbounded
-  tasks. Reject excess before saving. One Test result for 30 s
-  after completion or until consumed, keyed to an unpredictable 128-bit handle and initiating
-  login/visit. Poll once a second. Busy while occupied. Cancel on disconnect
-  from the page via explicit cancel or after three seconds without polling.
-  Recheck authority on each web operation. Drop expired and superseded results.
-- Run attempts in killable spawned processes. Observe cancellation and
-  deadlines at most 100 ms apart independently of DB polling. Close pipes,
-  terminate, escalate to kill after 500 ms and reap within one second total
-  in parallel. Keep uncertain slots charged, report cleanup failure and
-  propagate shutdown failure within the existing 30 s service stop budget.
-  Never wait for a fetch on playback or schedule threads.
-- Gate on current operating intent. Use ScheduleWorker.active
-  when present. Start closed until awake is established. With no schedule
-  owner configured (including catalog-only operation), admit work while
-  runtime runs. Never interpret schedule startup or error as absence.
-  On Sleep intent close admission and invalidate attempts before panel work,
-  including Test. Reject Test/Retry while asleep. Cancel on lost
-  schedule authority and reopen on confirmed active state. Cancel on shutdown too.
-  Keep prior eligible data aging through Sleep. Wake admits overdue work once.
-  No catch-up. Pause, output loss and local setup alone do not stop refresh.
-  Restart loses data, status, tests, Retry and backoff. Reread configuration
-  and schedule initial work for all eligible connections. No startup fetch
-  required to show unrelated content.
+The existing Connections background loop alone admits and starts periodic
+work for Project issues, Weather, feeds and mapped JSON. It owns due times,
+quota, child supervision, cancellation, retirement, acceptance, replacement
+and expiry. Reconcile saved configuration once a second. Keep the 32 saved
+connection limit including disabled records. Reject excess before saving.
+The listener exchanges bounded commands, cancellation signals and replies
+under short protection. It cannot launch periodic helpers or change entries.
+Playback, Flask, the schedule and browser never wait on provider work.
+
+#### Turn selection
+
+1. Allow one active periodic HTTP attempt total, including Test, Search and
+   each Weather leg. Count saved turns against the two shared saved slots
+   and manual Test/Search against the one shared interactive slot under
+   [Immich capacity rules](immich.md#refresh-and-fair-playback). Retry
+   advances saved eligibility only. Coalesce missed intervals and Retry
+   into one due round per Source, including work in progress. Preserve
+   the earlier of existing due and first permitted Retry time. Repeated
+   clicks cannot change that order or bypass minimum spacing or holds.
+2. Select the oldest eligible saved due time, ties by Source instance.
+   Skip blocked, suspended or embargoed work without moving its due time.
+   Keep the original due time through Weather fallback. If the last periodic
+   start was interactive and any saved work is eligible, require a saved
+   start next, even if waiting for shared capacity.
+   Otherwise give an accepted Test or Search the next turn. Recheck on
+   dispatch. If newly eligible saved work must go first, refuse the
+   waiting operation promptly. Never make it wait through a second turn.
+3. Accept at most one interactive handle from waiting through execution
+   and consumption or expiry. Accept waiting only when eligible for the
+   very next turn. Return **Waiting** and **Cancel** immediately via the
+   existing 500 ms exchange. Otherwise return **Busy**, explain whether
+   to finish the current operation or retry after saved work, and give
+   known wait times for limits. Reserve no provider quota while waiting.
+   Bound waiting by the current attempt's remaining ten-second budget
+   plus at most one second for cleanup (11 s absolute maximum from
+   submission, monotonic). With no active turn dispatch immediately or
+   refuse. Fail promptly on new holds, lost authority or failed retirement.
+   Drop waiting secrets on every exit, passing them only to the authorized
+   helper at start. Execution gets its own ten-second budget.
+4. Bind an unpredictable 128-bit handle to operation, initiating login,
+   visit, inputs and applicable saved revision. Recheck each operation.
+   Poll every second, cancel on edit, navigation, explicit Cancel, visit
+   loss or three seconds without polling while pending. Consume once
+   within 30 seconds of completion. Drop obsolete or expired results.
+   Test and Search affect limits only, never saved health or observations.
+   Allow explicit disabled Test subject to grant and restore restrictions.
+
+#### Dispatch and settlement
+
+Use the [existing operating policy](operating-modes.md). Start closed
+until settled Presentation or Screensaver. Only when no schedule owner
+is configured may runtime alone authorize work. Sleep intent, loss of
+policy or shutdown closes admission, invalidates the awake epoch and
+cancels waiting and active work before panel waits. Reject Test, Search
+and Retry while closed. Keep aging prior eligible observations. Wake
+reconciles once. Pause, output loss and local setup alone allow refresh.
+Restart cold with no transient authority, handles, cache, holds or backoff.
+Schedule all eligible Sources without delaying unrelated content.
+
+At dispatch and result acceptance use the same short ordering as
+[display admission](#display-admission). Compare current instance,
+revision, exact target and options, grants, credential binding and review
+state, enabled where required, awake epoch and cancellation against the
+single current attempt or draft. Prepare secrets outside writer exclusion
+and compare the exact sealed inputs again inside. Commit the start or
+swap locally then release protection before I/O. Cancel obsolete work
+when observed. Defer contended saved dispatch to reconciliation.
+On writer contention at settlement keep just this turn's bounded result
+and original completion clocks. Withhold affected output and retry the
+local comparison on reconciliation until resolved or cancelled. Never
+block cancellation, expiry, IPC or shutdown. End interactive work with
+unavailable feedback on such contention. Discard unverifiable results.
+Drop superseded failures as well as successes.
+An edit cannot recall an already dispatched request.
+
+- Supervise one fresh killable child directly. Keep the
+  [end-to-end limits](#budgets-and-response-contract), private secret
+  pipe, address and parser protections. Bound all pipe operations including
+  partial frames. Observe cancellation and deadlines at most 100 ms apart
+  even under SQLite contention. Never block supervision on database,
+  IPC clients, playback, Immich work or browser activity.
+- Charge actual dispatches once including cancellations. Receive bounded
+  typed quota notices independently of body processing. Apply complete
+  validated restrictions once from receipt, retaining the longest applicable
+  hold across edits, malformed responses, cancellation, Sleep and supersession.
+  Terminate on cancellation or deadline, escalate to kill after 500 ms,
+  reap within one second total. Drain through final available complete
+  notices after exit before closing pipes. No knowledge of uncommunicated
+  headers is assumed.
+- Only after final drain, safe retirement and result settlement may another
+  periodic attempt start. On uncertain retirement or drain keep capacity
+  charged, close periodic admission, report cleanup failure and propagate
+  failed shutdown within the existing 30 s service stop budget. Never
+  start a replacement beside an unconfirmed child.
 
 ### Time and publication
 
@@ -330,24 +396,74 @@ unless a subsequent attempt failed. Then stale until age reaches 3I
 No usable success means unavailable, initially pending. Never extend expiry
 on failure, retries, redraw, clock adjustment or Sleep.
 
-Keep one immutable normalized result per Source in runtime RAM only,
-at most 16 KiB serialized each (512 KiB total payload). No raw bodies,
-history or durable cache. Publish only under current enabled, reviewed
-instance, revision, exact configuration and credential binding, current
-awake epoch and active attempt ID. Serialize the final short DB check
-against writers and the swap against cancellation. Never hold a transaction
-over network, IPC or rendering. Discard superseded failures too. Cancel
-obsolete jobs on observation. Check current DB authority again on reads
-and before reveal, fail closed on uncertainty. Invalidate old entries and
-deadlines on edit, disable, clear, reset or removal. No stale ID reuse.
+Intervals define normal eligibility. Show actual age and overdue time
+separately from blocks and next eligibility. Six timeouts can take a
+minute and 32 ten-second reads can exceed five minutes even before
+cleanup. Cold panels populate progressively. Never move freshness or
+receipt time forward to compensate for waiting or delayed acceptance.
 
-Poll local snapshots once per second while visible. Gate delivery by
-current presentation and placement generation. Include remaining lifetime
-so readers expire locally even on IPC failure. Remove invalid data on
-the next poll at latest. Update only that placement on recovery. Preserve
-timing, playback, history, static exposure and all unrelated layers under
-[Rich Scenes](rich-scenes.md#integration-boundaries). No credential, privileged
-URL or direct provider access in Canvas.
+### Immutable observations
+
+Keep due order, holds, backoff, supplier preferences and validators
+private to the owner. Publish immutable normalized observations in RAM,
+one per Source revision (16 KiB each, 512 KiB total), with value or empty,
+identity, supplier and credit where applicable, health, receipt and
+deadlines. Keep no raw bodies, durable cache or history. Replace the
+affected observation atomically, including on failure or expiry. Age
+even without readers. Preserve provider-specific replacement and refusal
+rules in [Weather](weather.md) and [feeds and mapped JSON](feeds-and-data.md).
+
+Readers project one consistent batch at one time, checking current
+configuration and authority even between owner scans. Omit uncertain,
+expired or obsolete bindings immediately on read, including edit/revert,
+disable, clear, reset, deletion, ID reuse and credential failure. Reads
+never mutate health, values, deadlines, validators or future requests.
+Only the owner records faults and retires data. Rich previews sample
+locally on existing actions. Setup uses explicit private Test samples.
+Among these previews only the open [utility preview](utility-screensaver.md#one-path-from-cache-to-pixels)
+samples live. No preview initiates implicit periodic provider work.
+
+### Display admission
+
+Apply one rule to forced pre-reveal, ordinary Scene and utility updates.
+
+1. A queued candidate has no authority. Finish preliminary browser,
+   clock exchange, target and loader checks, protocol mutex acquisition
+   and transport readiness waits first. At the ready sender begin a fresh
+   timed authority check. Use nonwaiting SQLite writer exclusion before
+   reading current committed bindings, then short runtime protection in
+   consistent order (activity, policy, observations, document). Use this
+   order wherever these protections overlap. Never combine an earlier
+   read transaction with a later runtime check. Fail closed on contention.
+2. While ordered against commits, withdrawal, cancellation, operating
+   intent and document replacement, select one immutable batch for the
+   exact output, document, presentation or saver revision and placement
+   generations. Recheck credential authority and deadlines. Omit earlier
+   withdrawals, reselect headlines and retain independent healthy peers.
+   If shared authority is uncertain, authorize no affected output.
+   Commit this exact complete view once to immediate nonblocking send
+   **at that decision**. Release database and runtime protection before
+   I/O. No intervening queue, wait, reusable permission or deferred retry.
+   If send would defer, discard and readmit from scratch. Treat ambiguous
+   or partial delivery as transport failure under renderer supervision.
+3. A later withdrawal may race that committed send even before bytes
+   leave. In-flight bytes cannot be recalled. Keep ordered updates, exact
+   document and generation checks, acknowledgements, video coverage,
+   pre-reveal authority checks and verified retirement. Reject obsolete
+   deliveries and timers. Never replay into a new document.
+4. Reconcile every second while visible including omitted layers. Clear
+   withdrawn data at the next successful reconciliation. Expire local
+   permission two seconds after the last successful authority check
+   **began**, capped by earlier observation or item expiry. Deduct elapsed
+   time through delivery and reject expired packets. Renew unchanged
+   content in the ordinary update without repaint, extra heartbeat or
+   provider request. Preserve independent stale transitions, media,
+   Pause, dwell, history, rotation and static exposure. Recover in place
+   with survivors under [Rich Scenes](rich-scenes.md#integration-boundaries).
+   Frozen Chromium requires existing supervision and recovery. No physical
+   pixel deadline is guaranteed on a frozen display.
+
+Keep credentials, privileged URLs and provider access out of Canvas.
 
 ## Control and disclosure
 
@@ -411,8 +527,9 @@ No live customer endpoint, production archive or physical display needed.
 5. Hold a result across edit, token replacement, deletion and ID reuse,
    Sleep and shutdown. Release it and check both status and consumer for
    obsolete publication. Check wake, restart, server delay and manual Retry.
-   While one fetch hangs and Test is busy, complete a second due Source
-   before timeout, advance playback and admit Sleep without waiting on I/O.
+   During a hung fetch advance playback and admit Sleep without waiting
+   on I/O. While awake let the healthy peer progress after safe timeout
+   retirement under the turn rule.
    Feed a trusted disposable layer local data through outage and recovery.
    Verify expiry, restored value and unchanged photo, dwell and history.
 6. Run the [Sources journey](../ui-design.md#connection-management) under

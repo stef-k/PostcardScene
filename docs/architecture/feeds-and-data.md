@@ -2,8 +2,8 @@
 
 [Architecture](../architecture.md#architecture-map) · [#314](https://github.com/stef-k/PostcardScene/issues/314) · [V1](../roadmap.md#rich-scenes--v1)
 
-Design against `d4d765b`. Require independent design PASS and owner approval
-before merge and implementation. No shipped behavior in this change.
+This contract governs feed and mapped JSON Sources, Rich Scene panels and
+utility screensaver rows.
 
 ## What appears on the frame
 
@@ -61,8 +61,8 @@ Display / Screensaver
 ```
 
 - Expose Network, Refresh and Enabled under shared settings. Test makes
-  one explicit isolated read through the runtime Test slot, including
-  when disabled. Show Testing and Cancel. No cache write or saved health
+  one explicit isolated read through the shared interactive handle,
+  including when disabled. Show Waiting or Testing and Cancel. No cache write or saved health
   change. Poll and consume under #311's login, visit and handle limits.
   Never start on typing, inspection, mapping changes, repaint or Save.
 - On JSON Test show a bounded field tree in response order with types
@@ -271,16 +271,14 @@ response if the field is outside the sample.
 
 ## Shared observations
 
-Extend `runtime.connections.Connections` and the existing Entry and
-Placement readers with typed snapshots. Keep 32 saved connections total,
-two saved slots and one Test slot, cancellation, polling and publication
-guards from [runtime ownership](connections.md#runtime-ownership).
-One in-flight saved attempt per Source across all consumers. Interval I
-5–1440 whole minutes. First eligible read immediately, success due after I.
+Use the [sequential Connections owner](connections.md#work-and-cancellation)
+and [immutable observations](connections.md#immutable-observations) across
+all consumers. Interval I is 5–1440 whole minutes. First due immediately,
+then I after successful completion. Show actual age and overdue status.
 Use #311 transient exponential backoff and manual Retry minimum. Additionally
 hold both new kinds at that origin through valid 429/503 Retry-After
-(seconds or HTTP date), including Test, Retry and edits. Record on headers
-even if superseded. No queued Tests. Bound active origin holds to 64,
+(seconds or HTTP date), including Test, Retry and edits. Apply communicated notices through
+final drain even if superseded. Bound combined origin holds and cooldowns to 64,
 refuse new origins while full until space returns. Restart clears RAM.
 Explain quota costs and reject Test within 60 seconds of a Test start
 at that origin under the same bounded accounting.
@@ -295,7 +293,11 @@ matching representation and no conflicting validator. Reuse normalized
 data, refresh receipt and retain validators. Otherwise fail transiently
 and clear validators for unconditional retry. Never follow Location.
 
-For feeds check before each due GET and again at publication. If any
+For feeds the owner advances age even without viewers, during active
+turns, before each due GET and at result acceptance. Use the greater of
+UTC and the previous effective time plus monotonic elapsed time for the
+retained observation. Latch eligibility changes across clock rollback.
+Readers filter against published deadlines without changing validators. If any
 retained title has aged out or the earliest skipped future date has
 arrived, send the due GET without either validator. If this
 happens during a conditional read, a valid 304 can renew only the
@@ -305,10 +307,11 @@ recomputes eligibility, deduplication, selection and the next future
 date from the complete body. No extra timer, request or cadence change.
 
 Store no HTTP responses. The normalized display
-is an application observation, never served as an HTTP response. Always
-contact the origin when due regardless of HTTP max-age (BBC sample 2 s,
+is an application observation, never served as an HTTP response. Schedule
+origin reads by I and the shared turn rules regardless of HTTP max-age (BBC sample 2 s,
 NHK 60 s). Do not use HTTP freshness as news age or polling cadence.
-Conservatively refuse no-store for Test and refresh, discard and suspend.
+Reject no-store for Test without changing saved state. For saved refresh
+withdraw the observation, clear validators and suspend on no-store.
 Coinbase illustrates the shape only, its sampled no-store policy precludes
 reuse. Require permission to retain and display observations.
 
@@ -348,11 +351,9 @@ admit work. Wake once when overdue. No Flask worker or Widget scheduler.
   text would clip or intersect higher rectangles omit that placement
   and explain resize/reorder. Measure before scaling preview.
 - Share painter, formatting and deadlines across preview and output.
-  Extend the Weather local update path to both kinds. Recheck authorization
-  and exact revision at publication and each visible one-second poll,
-  including absent slots. Invalidate on uncertainty. Use generation and
-  receipt guards, local deadlines less delivery time, renewal on identical
-  success and verified video coverage/retirement. Preserve dwell, Pause,
+  Use the shared [display admission](connections.md#display-admission)
+  including absent slots and identical renewals. Reselect against the
+  surviving list at admission without advancing the cursor. Preserve dwell, Pause,
   media and history. Apply Weather's conservative static key policy with
   one key per new Widget kind across all content, including rotation.
   Recover in place with survivors, otherwise use Rich bounded progression
