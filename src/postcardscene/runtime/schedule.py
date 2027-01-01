@@ -160,7 +160,9 @@ class ScheduleWorker:
             raise RuntimeError("Schedule worker failed: " + self.failure)
 
     def _decision(self):
-        snapshot = get_operating_schedule(self.database, nowait=True)
+        # Opening a WAL reader can race the last connection closing after Return.
+        # Use the existing 200 ms budget only for reads. Writer fences never wait.
+        snapshot = get_operating_schedule(self.database, bounded=True)
         return snapshot, self._evaluate(snapshot)
 
     def _evaluate(self, snapshot):

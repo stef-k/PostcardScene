@@ -408,11 +408,20 @@ class PlaybackWorker:
             if self._pending_launch is None:
                 browser.cancel_pending()
 
+    def _unknown_policy(self):
+        if self.setup:
+            status = self.setup.host.schedule_worker.status
+            return status.state == "degraded" and status.desired_mode is None
+        return False
+
     def _loop(self):
         while not self.stop_event.is_set():
             if self.setup and self.setup.service():
                 continue
             with self._condition:
+                if self._unknown_policy() and not self._commands:
+                    self._condition.wait(0.2)
+                    continue
                 check_static = self._check_static
                 self._check_static = False
                 self._executing_local = False
@@ -428,7 +437,9 @@ class PlaybackWorker:
                 self._operation_cancel = token
 
             def cancelled():
-                return self.stop_event.is_set() or token.is_set()
+                return (
+                    self.stop_event.is_set() or token.is_set() or self._unknown_policy()
+                )
 
             if check_static:
                 self._machine.execute(self._machine.check_static_owner, cancelled)
@@ -456,7 +467,9 @@ class PlaybackWorker:
             with self._condition:
                 if (
                     not self._commands
-                    and not (self.setup and self.setup.pending)
+                    and not (
+                        self.setup and (self.setup.pending or self.setup.wake_snapshot)
+                    )
                     and not self._check_static
                     and not self.stop_event.is_set()
                 ):

@@ -303,6 +303,7 @@ def test_edit_across_sleep_and_inactivity(appliance, monkeypatch):
         keys("-s", "100", "-k", "F2")
         wait_for(lambda: visit.deadline > before + 490)
         step(focused)
+    renewed = visit.deadline
     with monkeypatch.context() as broken:
         broken.setattr(worker, "_decision", lambda: 1 / 0)
         worker._tick(lambda: 15)
@@ -318,6 +319,7 @@ def test_edit_across_sleep_and_inactivity(appliance, monkeypatch):
         and worker.status.desired_mode == "screensaver"
     )
     step(focused)
+    assert visit.deadline == renewed
     offset += 901
     wait_for(lambda: not local.held and host.playback_worker.status.scheduled_saver, 12)
     assert not visit.live

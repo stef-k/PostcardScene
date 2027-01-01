@@ -267,8 +267,14 @@ def read_operating_schedule(session) -> OperatingSchedule:
         raise DatabaseError("Operating schedule settings are damaged.") from error
 
 
-def get_operating_schedule(database: Database, *, nowait=False) -> OperatingSchedule:
-    with database.transaction(nowait=nowait) as session:
+def get_operating_schedule(
+    database: Database, *, nowait=False, bounded=False
+) -> OperatingSchedule:
+    with (
+        database.transaction(panel=True)
+        if bounded
+        else database.transaction(nowait=nowait)
+    ) as session:
         return read_operating_schedule(session)
 
 

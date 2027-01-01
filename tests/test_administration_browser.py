@@ -430,8 +430,7 @@ def test_sleep_during_final_peer_check_keeps_login_covered(appliance, monkeypatc
         resume.set()
     wait_for(lambda: exposed.is_set() or not local.browser.profile.path)
     assert not exposed.is_set()
-    schedule._tick(lambda: 15)
-    assert host.playback_worker.status.output_suppressed
+    wait_for(lambda: host.playback_worker.status.output_suppressed)
 
 
 def test_replacement_compositor_resumes_without_setup_input(appliance, seat):

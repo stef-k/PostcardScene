@@ -336,6 +336,6 @@ def test_sequence_backfill_is_atomic(tmp_path, monkeypatch):
         before["scene"] = [(*row, "legacy", None, instance) for row in before["scene"]]
         for table, rows in before.items():
             if table == "application_settings":
-                rows = [(*row[:5], *row[6:], None, 0) for row in rows]
+                rows = [(*row[:5], *row[6:], None, 0, 15) for row in rows]
             assert connection.exec_driver_sql(f"SELECT * FROM {table}").all() == rows
     db.engine.dispose()

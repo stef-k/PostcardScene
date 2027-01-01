@@ -424,3 +424,48 @@ def test_upgrade_retains_binary_authority(tmp_path, enabled, count, active, unti
             conn.exec_driver_sql(
                 "INSERT INTO operating_window VALUES (90,6,195,210,'presentation')"
             )
+
+
+def test_existing_modes_upgrade_preserves_week_and_credential(tmp_path, monkeypatch):
+    import os
+
+    from alembic import command
+    from sqlalchemy.orm import Session
+    from test_connections_records import CONFIG
+
+    from postcardscene.connections import records
+    from postcardscene.schema import migration_config
+
+    key = os.urandom(32)
+    monkeypatch.setattr(records.files, "key", lambda: key)
+    connection = records.prepare(None, "First", True, CONFIG, b"synthetic-token")
+    db = Database(tmp_path / "dev346", create=True)
+    with db.engine.begin() as conn:
+        command.upgrade(migration_config(conn), "0024_modes")
+        conn.exec_driver_sql(
+            "UPDATE application_settings SET timezone='Europe/Athens', schedule_enabled=1, weekly_revision=42, schedule_override_mode='sleep', schedule_override_until_utc=2000000000, schedule_override_revision=17"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO operating_window VALUES (19,6,1320,300,'screensaver')"
+        )
+        with Session(conn) as session, session.begin():
+            records.save(session, None, connection)
+    upgrade_database(db.path)
+    assert get_operating_schedule(db) == OperatingSchedule(
+        "Europe/Athens",
+        True,
+        (WeeklyWindow(6, 1320, 300, "screensaver"),),
+        "sleep",
+        2000000000,
+        17,
+        42,
+        15,
+    )
+    with db.transaction() as session:
+        assert (
+            records.current(session, connection.instance, connection.revision)[
+                2
+            ].secret()
+            == b"synthetic-token"
+        )
+    db.engine.dispose()

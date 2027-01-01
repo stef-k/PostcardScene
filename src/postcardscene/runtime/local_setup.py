@@ -193,6 +193,13 @@ class LocalSetup:
             return None
         return action
 
+    def defers(self, mode, minutes):
+        with self.mailbox:
+            self.timeout = minutes * 60
+            if self.visit:
+                self.visit.configure(self.timeout)
+            return self.in_setup or (mode == "sleep" and self.recent())
+
     def recent(self):
         return (
             self.last_input is not None and monotonic() - self.last_input < self.timeout
@@ -223,7 +230,6 @@ class LocalSetup:
                 return False
             if self.wake_snapshot is not None:
                 self._schedule, self.wake_snapshot = self.wake_snapshot, None
-                self._output = self.host.output_monitor.readiness
                 self._offer = None
                 pending_wake = True
             else:
@@ -254,11 +260,27 @@ class LocalSetup:
         self._run()
         return True
 
+    def wake_peer(self, remaining):
+        # The panel may settle before the output monitor's next sample.
+        end = monotonic() + min(3, remaining())
+        while not self.host.stop_event.is_set() and monotonic() < end:
+            output = self.host.output_monitor.status
+            if (
+                self.host.output_monitor.readiness is not None
+                and output.display
+                and output.display.state == "ready"
+                and self.host.controls.status.available
+            ):
+                return self.available()
+            self.host.stop_event.wait(0.05)
+        return None
+
     def wake(self, snapshot, peer):
         with self.mailbox:
             if self.held or not self.player.status.output_suppressed:
                 return False
             self.browser.compositor_pid = peer
+            self._output = self.host.output_monitor.readiness
             self.in_setup = self.held = True
             self.wake_snapshot = snapshot
             self.mailbox.notify_all()
@@ -366,6 +388,8 @@ class LocalSetup:
         with self.mailbox:
             self.player._set_admission(None)
             self.pending = self._offer = None
+            if self.player._machine.suppressed and not self.live:
+                self.host.schedule_worker.wake.state = "failed"
             self.live = False
             self.last_input = None
             visit, self.visit = self.visit, None

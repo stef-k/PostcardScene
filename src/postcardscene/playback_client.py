@@ -84,10 +84,12 @@ class Observation:
 
 
 def _coherent(phase, desired, applied, code, paused):
-    if phase == b"deferred" or (phase == b"degraded" and code == b"setup"):
-        return applied == b"-" and (
-            code == b"setup" or (code == b"waiting" and desired == b"sleep")
-        )
+    if code == b"setup" and phase in (b"degraded", b"deferred"):
+        return applied == b"-"
+    if phase == b"deferred":
+        if desired != b"sleep" or applied not in (b"presentation", b"screensaver"):
+            return False
+        phase, desired = b"ready", applied
     if phase != b"ready":
         return code == b"waiting"
     if desired != applied or desired == b"-":

@@ -45,6 +45,8 @@
       {% if sample.code in ('missing', 'stale') %}
         <p>Playback is unconfirmed. Refresh after startup. If this continues, ask the administrator to check the runtime service and playback settings.
           {% if not local_setup %}<a href="{{ docs }}operations/runtime.md#playback-worker-capability-89" rel="noreferrer">Check playback setup</a>{% endif %}</p>
+      {% elif sample.applied == 'screensaver' and sample.code in ('saver','paused_saver') %}
+        <p>Scheduled Screensaver is silent. Playback controls return with Presentation.</p>
       {% elif sample.code == 'sleep' %}
         <p>Playback is on hold. Check active hours and temporary overrides in <a href="{{ url_for('schedule.index') }}">Schedule</a>.</p>
       {% elif sample.code == 'setup' %}

@@ -111,7 +111,9 @@ class ScheduleOperatingTarget:
     def converge(self, worker, snapshot, mode, remaining):
         self.reason = "panel"
         result = self._apply(worker, snapshot, mode, remaining)
-        if result == OperatingResult.APPLIED:
+        if result == OperatingResult.APPLIED or (
+            result == OperatingResult.DEFERRED and not self._playback.setup.in_setup
+        ):
             self._generation = worker.status.generation
             self._admission = self._playback.status.admission
         return result
@@ -121,13 +123,8 @@ class ScheduleOperatingTarget:
             return OperatingResult.UNAVAILABLE
         setup = self._playback.setup
         wake = getattr(worker, "wake", None)
-        if setup:
-            with setup.mailbox:
-                setup.timeout = snapshot.inactivity_minutes * 60
-                if setup.visit:
-                    setup.visit.configure(setup.timeout)
-                if setup.in_setup or (mode == "sleep" and setup.recent()):
-                    return OperatingResult.DEFERRED
+        if setup and setup.defers(mode, snapshot.inactivity_minutes):
+            return OperatingResult.DEFERRED
         waking = bool(
             wake
             and mode == "sleep"
@@ -167,7 +164,7 @@ class ScheduleOperatingTarget:
                     worker.changed.set()
                 return result
         if waking:
-            peer = setup.available()
+            peer = setup.wake_peer(remaining)
             if peer and worker.fence(
                 snapshot, mode, lambda: setup.wake(snapshot, peer)
             ):
@@ -179,6 +176,11 @@ class ScheduleOperatingTarget:
             if wake:
                 wake.arm()
             return OperatingResult.APPLIED
+
+        return self._release(worker, snapshot, mode, requested, remaining)
+
+    def _release(self, worker, snapshot, mode, requested, remaining):
+        setup = self._playback.setup
 
         def authorize(release):
             def handover():

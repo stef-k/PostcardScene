@@ -8,7 +8,7 @@
   <p>Application timezone: <strong>{{ snapshot.timezone }}</strong>. <a href="{{ url_for('settings.index') }}">Change in Settings</a>.</p>
   <p class="fw-semibold">{{ decision.mode|title }} — {{ reasons[decision.reason] }}</p>
   {% include "mode_summary.html" %}
-  <p>Player · {{ state or "Unavailable" }} {{ observed or "" }}</p>
+  <p {% if sample and sample.age_ns is not none %}data-sample-ms="{{ sample.remaining_ms }}"{% endif %}>Player · {{ state or "Unavailable" }} {{ observed or "" }}</p>
   <p>Saved weekly schedule: <strong>{{ 'Enabled' if snapshot.enabled else 'Disabled' }}</strong>. Unsaved edits do not affect this decision.</p>
   <p class="small text-body-secondary mb-0">With playback and panel power enabled, the runtime picks up changes within 15 seconds. Sleep silences playback before the selected display policy takes effect. Wake waits for panel readiness and leaves playback paused if you had paused it. This page shows the configured decision, not actual panel state.</p>
   <p class="mt-3 mb-0"><a href="{{ url_for('control.index', _anchor='playback') }}">Check playback status</a> or review <a href="{{ url_for('display.index') }}">Display power and wake settings</a>.

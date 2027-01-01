@@ -50,7 +50,8 @@ class WakeInput:
                     continue
                 packet = self.peer.recv(REQUEST.size + 1)
                 if packet in (b"armed", b"missing"):
-                    self.state = packet.decode()
+                    if self.state != "failed" or packet != b"armed":
+                        self.state = packet.decode()
                     worker._publish(wake_input=self.state)
                     continue
                 if len(packet) == REQUEST.size:

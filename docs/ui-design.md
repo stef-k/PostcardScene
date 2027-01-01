@@ -323,7 +323,7 @@ nearby row in the same list if it disappeared. On narrow screens expand
 inline and collapse on return. Wrap full paths, names and
 actions at 320 CSS px. Aim for 44 px touch rows. No nested scrolling trap,
 hover-only action or second mobile editor. The appliance header explains
-how to reveal **Return to presentation**. Recovery links replace the current
+how to reveal **Return to frame**. Recovery links replace the current
 page. Warn before leaving pending edits in the single-window editor.
 Remote pages retain their new-tab recovery and never offer takeover.
 

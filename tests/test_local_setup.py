@@ -449,13 +449,21 @@ def test_sleep_wake_to_login(setup, monkeypatch, tmp_path):
         set_temporary_override(worker.database, "sleep", 10)
         worker._tick(lambda: 15)
         assert host.playback_worker.status.output_suppressed
-        peer, _ = listener.accept()
-        with peer:
-            nonce = peer.recv(128)[:32]
-            peer.sendall(wake.REQUEST.pack(nonce, monotonic_ns()))
-            worker.waking = worker.wake.wait(worker, 1)
-        assert worker.waking
-        worker._tick(lambda: 15)
+        for ready in (False, True):
+            local.available = lambda ready=ready: ready
+            peer, _ = listener.accept()
+            with peer:
+                nonce = peer.recv(128)[:32]
+                peer.sendall(wake.REQUEST.pack(nonce, monotonic_ns()))
+                worker.waking = worker.wake.wait(worker, 1)
+            assert worker.waking
+            worker._tick(lambda: 15)
+            if not ready:
+                assert not local.live and host.playback_worker.status.output_suppressed
+                assert worker.status.wake_input == "failed" and not admin.web.url
+                worker.waking = worker.wake.wait(worker, 1)
+                assert not worker.waking
+                worker._tick(lambda: 15)
         wait_for(lambda: local.live)
         assert not admin.visit.allow_video and not admin.web.url
         assert playback_client.read_status().code == "setup"

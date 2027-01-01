@@ -458,3 +458,40 @@ def test_phase_recovery_failure_still_retires_all_services(committed, monkeypatc
     assert "secondary state recovery" in str(caught.value.__cause__)
     assert all(v["ActiveState"] == "inactive" for v in states.values())
     assert all(v["UnitFileState"] in {"disabled", "static"} for v in states.values())
+
+
+def test_committed_retirement_rejects_modified_predecessor(
+    committed, tmp_path, monkeypatch
+):
+    finish, target, old, pf, run, events, states = committed
+    previous = finish.host.asset_bytes(b"old")
+    units = tuple(str(tmp_path / name) for name in finish.assets.LEGACY_UNITS)
+    monkeypatch.setattr(finish.assets, "LEGACY_UNITS", units)
+    monkeypatch.setattr(finish.transaction, "INPUT_UNITS", units)
+    for unit in units:
+        path = tmp_path / unit
+        previous[path] = b"predecessor"
+        path.write_bytes(previous[path])
+        states[unit] = dict(
+            LoadState="loaded", ActiveState="active", UnitFileState="static"
+        )
+    path.write_bytes(b"modified")
+    with pytest.raises(finish.host.InstallError):
+        finish.execute(target, pf, run=run)
+    assert path.read_bytes() == b"modified" and all(
+        (tmp_path / u).exists() for u in units
+    )
+    path.write_bytes(previous[path])
+
+    def reload(args, **kw):
+        if args[-1] == "daemon-reload":
+            for u in units:
+                assert (
+                    states[u]["ActiveState"] == "inactive"
+                    and not (tmp_path / u).exists()
+                )
+                states[u].update(LoadState="not-found", UnitFileState="")
+        return run(args, **kw)
+
+    finish.execute(target, pf, run=reload)
+    assert all(not (tmp_path / u).exists() for u in units)

@@ -94,8 +94,20 @@ class PlaybackListener(PrivateListener):
                 observed, code, applied = status.observed_ns, "setup", "-"
             elif code == "setup":
                 phase, code = "starting", "waiting"
-            elif schedule.deferred and setup and setup.recent():
+            elif (
+                schedule.deferred
+                and desired == "sleep"
+                and schedule.state == "ready"
+                and setup
+                and setup.recent()
+                and not status.output_suppressed
+                and self.schedule.target.admitted(schedule.generation, status.admission)
+                and schedule is self.schedule.status
+                and status is self.player.status
+            ):
                 phase = "deferred"
+                applied = "screensaver" if status.scheduled_saver else "presentation"
+                observed, code = _sample(status, schedule)
             worker = schedule.observed_ns or observed
             if phase == "ready" and (desired == "-" or code == "waiting"):
                 phase = "starting"
