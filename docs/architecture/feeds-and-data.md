@@ -216,8 +216,10 @@ summaries, authors, enclosures and images.
    for comparison. Take first N, integer 1–10 default 5. Retain dates
    and ordered titles, no link or raw ID. Refilter on read, no backfill
    beyond this snapshot until next 200.
-4. Zero entries or only age exclusions is a valid empty success, clearing
-   previous data. A nonempty document without any usable title is invalid.
+4. Zero entries clears previous data as a valid empty success. For a
+   nonempty feed, validate titles first. If none are usable, treat the
+   document as invalid. If all usable titles fail the date filter, clear
+   previous data as a valid empty success even if other titles were rejected.
    Preview distinguishes no entries, missing dates, age and malformed
    titles. Offer age adjustment or check feed URL as appropriate.
 
@@ -391,7 +393,9 @@ evidence. Record provider variability separately from deterministic checks.
    shape. Record sample timestamp, type and outcome without raw payloads.
    Substitute an equivalent publisher if unavailable. No live CI dependency.
 2. With fixtures verify Unicode and HTML titles, duplicates, missing dates,
-   age crossing during 304, invalid versus empty, escaped keys, array
+   age crossing during 304 and invalid versus empty. At seven days an
+   eight-day-old title plus a current untitled entry clears prior headlines.
+   The untitled entry alone causes transient failure. Check escaped keys, array
    reorder, decimal-string formatting, false, null, type drift, partial
    recovery and confirmed repair without rebinding unrelated values.
 3. Observe actual request destination and header with disposable key.
