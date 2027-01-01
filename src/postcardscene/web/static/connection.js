@@ -1,3 +1,4 @@
+import { dataForm } from "./data-form.js";
 import { weatherForm } from "./weather-form.js";
 const byId = (id) => document.getElementById(id);
 const form = byId("connection");
@@ -11,9 +12,13 @@ const required = !review.hidden;
 const weather = fields.nonce && weatherForm(form, run);
 const wasPrivate = fields.network?.value === "private";
 const immich = fields.provider?.value === "immich";
-const targetFields = immich
-  ? ["origin", "network"]
-  : ["origin", "project", "network", "auth"];
+const panel =
+  ["feed", "mapped_json"].includes(fields.provider?.value) && dataForm(form);
+const targetFields = panel
+  ? ["origin", "network", "auth"]
+  : immich
+    ? ["origin", "network"]
+    : ["origin", "project", "network", "auth"];
 const target = () => targetFields.map((name) => fields[name].value).join("\n");
 const original = weather ? "" : target();
 let dirty = false,
@@ -44,7 +49,7 @@ function update() {
     );
   byId("scope").textContent =
     origin +
-    (immich ? "" : " · project " + fields.project.value) +
+    (immich || panel ? "" : " · project " + fields.project.value) +
     " · " +
     (privateMode ? addresses : "Public");
   const anonymous = fields.auth?.value === "anonymous";
@@ -89,6 +94,7 @@ async function send(op, extra = {}) {
       redirect: "error",
       signal: AbortSignal.timeout(6000),
     });
+    if ([400, 401, 403].includes(response.status)) panel?.clear?.();
     if ([400, 401, 403].includes(response.status)) fields.token.value = "";
     return await response.json();
   } catch {
@@ -104,7 +110,7 @@ function stop() {
   generation++;
   if (handle) send("cancel", { handle });
   handle = null;
-  test.textContent = "Test connection";
+  test.textContent = panel?.label || "Test connection";
   if (weather) {
     byId("search").textContent = "Find places";
     if (byId("places").textContent === "Finding places…")
@@ -152,6 +158,8 @@ form.addEventListener("input", (e) => {
   stop();
   feedback.textContent = "";
   clearError(e.target);
+  if (panel && [...targetFields, "token"].includes(e.target.name))
+    panel.clear();
   if (targetFields.includes(e.target.name)) {
     fields.token.value = "";
     fields.review.checked = false;
@@ -172,6 +180,7 @@ async function run(op) {
     feedback.textContent = "Test cancelled.";
     return;
   }
+  if (panel && op === "test") panel.clear();
   const id = ++generation;
   if (op === "search") byId("search").textContent = "Cancel search";
   else test.textContent = "Cancel test";
@@ -208,6 +217,7 @@ async function run(op) {
   }
   if (result.error === "sleep" || result.error === "expired")
     fields.token.value = "";
+  if (panel && result.content) panel.show(result);
   if (weather) weather(result);
   report(
     result,
@@ -273,6 +283,7 @@ document.addEventListener("click", (e) => {
   );
 });
 window.addEventListener("pagehide", () => {
+  if (panel) panel.clear();
   stop();
   fields.token.value = "";
 });
@@ -301,6 +312,7 @@ if (fields.instance.value) {
   async function refresh() {
     if (!document.hidden) {
       const result = await send("status");
+      if (panel && result.error === "storage") panel.clear();
       if (byId("health").textContent !== result.message)
         byId("health").textContent = result.message;
     }

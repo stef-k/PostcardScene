@@ -3,6 +3,12 @@
 from datetime import datetime
 
 MESSAGES = {
+    "shared": "Confirm changes to all listed uses.",
+    "mapping": "Check field types, distinct labels, decimals and units. Currency needs a three-letter uppercase code.",
+    "repair": "Confirm the replacement path.",
+    "rights": "Confirm permission and credit before saving.",
+    "endpoint": "Use a final HTTPS URL without secret parameters or escapes.",
+    "no_store": "Storage prohibited. Choose an endpoint that allows caching.",
     "short_sample": "No further eligible sample for this layout.",
     "no_matches": "No matching media.",
     "missing": "Media missing or access withdrawn. Check the selection.",
@@ -48,7 +54,7 @@ MESSAGES = {
     "tls": "Certificate verification failed. Ask the host administrator to repair HTTPS.",
     "limit": "Request limit reached. Wait before retrying.",
     "server": "Service unavailable. Try again later.",
-    "type": "Expected JSON. Check the service.",
+    "type": "Unexpected content type. Check the service.",
     "size": "Response too large. Check the service.",
     "invalid": "Invalid response. Check the service.",
     "http": "Unexpected server status. Check the service and project.",
@@ -109,6 +115,18 @@ def summary(data, zone):
         if state == "unavailable"
         else (f"Latest open issue #{data['iid']}" if data["iid"] else MESSAGES["empty"])
     )
+    if "content" in data:
+        content = data["content"]
+        if "titles" in content:
+            value = (
+                f"{len(content['titles'])} eligible headlines"
+                if content["titles"]
+                else "No eligible headlines. Check URL and age."
+            )
+        else:
+            value = " · ".join(
+                item.get("error", "Available") for item in content["values"].values()
+            )
     if "members" in data:
         from postcardscene.connections.weather import NAMES
 

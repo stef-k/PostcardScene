@@ -127,7 +127,9 @@ const SceneLayout = (() => {
       const layer = layers[i],
         box = boxes[i];
       const node = layer.node;
-      const weather = ["weather","headlines","mapped_value"].includes(layer.kind);
+      const weather = ["weather", "headlines", "mapped_value"].includes(
+        layer.kind,
+      );
       if (!node.isConnected) root.append(node);
       if (!update || weather) node.replaceChildren();
       node.hidden = false;

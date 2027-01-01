@@ -50,7 +50,7 @@ function layout(update = false) {
 }
 const readers = layers.map(
   (layer) =>
-    ["weather","headlines","mapped_value"].includes(layer.kind) &&
+    ["weather", "headlines", "mapped_value"].includes(layer.kind) &&
     WeatherCard.reader((b) => {
       layer.weather = b;
       if (settled) layout(true);
@@ -158,8 +158,12 @@ function quality(layer) {
   const kinds = new Set(layer.cells.map((cell) => cell.rendition));
   const source = kinds.has("preview")
     ? "preview"
-    : kinds.size === 1 ? layer.cells[0].rendition : "mixed";
-  return source + (layer.cells.some((cell) => cell.upscaled) ? "_upscaled" : "");
+    : kinds.size === 1
+      ? layer.cells[0].rendition
+      : "mixed";
+  return (
+    source + (layer.cells.some((cell) => cell.upscaled) ? "_upscaled" : "")
+  );
 }
 window.postcardScene = (action) => {
   if (action === "settle") settle();

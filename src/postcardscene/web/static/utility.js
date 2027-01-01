@@ -107,7 +107,7 @@ const Utility = (() => {
       used = 0;
     let cards = [];
     rows.forEach((row, i) => {
-      if (["clock","date"].includes(row.kind)) {
+      if (["clock", "date"].includes(row.kind)) {
         const item = fixed(row.kind);
         stack.set(i, item.node);
         used += item.height;

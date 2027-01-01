@@ -1,0 +1,10 @@
+<input type="hidden" name="provider" value="{{ provider }}">
+<p>Use only public display data. The URL and query are saved in settings and backups. Never put secrets in them. The service sees your address and request even when this panel is off screen. Tests and refreshes can use quota.</p>
+{% if provider=='mapped_json' %}<p>Candidate values reach this browser. Avoid private account responses. Use stable keys when possible. Array rows start at zero and follow position after reordering.</p>{% endif %}
+{{ field(form.origin,hint='Use the final HTTPS address. Public services use port 443. Avoid spaces, escaped characters and signed URLs.') }}
+<div class="row"><div class="col-md-6">{{ field(form.name) }}</div><div class="col-md-6"><label class="form-label" for="credit">Display credit</label><input id="credit" class="form-control" name="credit" required maxlength="64" value="{{ saved.config.credit if saved else '' }}"></div></div>
+{{ field(form.network) }}
+{% if provider=='feed' %}
+<div class="row"><label class="col-md-6">Maximum age<select class="form-select" name="days">{% for n in [1,7,30,0] %}<option value="{{ n }}" {% if n==(saved.config.days if saved else 7) %}selected{% endif %}>{{ ('1 day' if n==1 else n|string ~ ' days') if n else 'Unlimited · include undated' }}</option>{% endfor %}</select></label>
+<label class="col-md-6">Headlines (1–10)<input class="form-control" type="number" min="1" max="10" name="limit" required value="{{ saved.config.limit if saved else 5 }}"></label></div>
+{% endif %}
