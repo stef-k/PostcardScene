@@ -36,7 +36,7 @@ without choosing a Weather service or building a mapping UI.
   and saver reuse. #313 owns Immich versions, read scopes, paged browsing,
   connection-scoped native IDs, revocation and separately bounded on-demand
   media delivery. Never force video through the metadata cache or filesystem
-  catalog. #314 owns feedparser over fetched bytes, safe XML and text,
+  catalog. [#314](feeds-and-data.md) extends these transport, disclosure and cache rules for feedparser over fetched bytes, safe XML and text,
   multi-feed selection, mappings and redacted samples. Apply destination
   checks to each future page or asset. Require reviewed provider limits
   before extending types, paths, authentication or budgets.
