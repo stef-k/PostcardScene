@@ -288,7 +288,8 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
     def run(job, packet):
         import json
 
-        calls.append(json.loads(packet)[0]["validators"])
+        calls.append(json.loads(packet)[0].get("validators"))
+        job.receipt = time.monotonic(), time.time()
         job.result = result
 
     monkeypatch.setattr(connections.Attempt, "run", run)
@@ -303,6 +304,11 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
         owner.dispatch(minute * 60)
         owner.dispatch(minute * 60)
         owner.jobs[saved.instance].thread.join()
+        if minute == 15:
+            draft = dict(
+                fields, owner="user", config=dict(JSON, path="/other", fields=[])
+            )
+            assert owner.command("test", draft, b"") == dict(reason="limit", wait=2400)
         owner.collect()
         status = owner.read(saved)
         if minute == 15:
@@ -322,3 +328,98 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
             assert status["state"] == "fresh"
             assert all(first(status, field["id"]) for field in JSON["fields"])
     assert calls == [{}, ok["validators"], {}, ok["validators"]]
+
+
+@pytest.mark.parametrize("force,peer", [(True, False), (False, True)])
+def test_refusal_between_headline_reads(force, peer):
+    from unittest.mock import Mock
+
+    from postcardscene.runtime.weather import VisibleWeather
+
+    owner = Connections(None, threading.Event())
+    a, b = [records.prepare(None, name, True, FEED, b"") for name in "AB"]
+    for source in (a, b):
+        entry = owner.entries[source.instance] = Observation(source, 0)
+        if source == a or peer:
+            content = headlines(feed((source.name, 1800000000)), FEED, 1800000000)
+            entry.complete(
+                dict(reason="ok", content=content, validators={}), 0, 1800000000
+            )
+
+    def read(instance, revision):
+        if instance == b.instance:
+            owner.entries[a.instance].complete(dict(reason="auth"), 1, 1800000001)
+        return owner.entries[instance].snapshot(1, 1800000001)
+
+    owner.local = read
+    binding = ("headlines", a.instance + a.revision, b.instance + b.revision)
+    view = VisibleWeather(owner, {0: binding}, Rotation({}, 1))
+    browser = Mock()
+    view.update(browser, "scene", lambda: False, force=force)
+    if peer:
+        assert browser.weather.call_args.args[1][0]["weather"]["title"] == "B"
+    else:
+        browser.weather.assert_not_called()
+
+
+def response(status, body=b"", **headers):
+    from io import BytesIO
+
+    from requests import Response
+    from urllib3 import HTTPResponse
+
+    reply = Response()
+    reply.status_code = status
+    reply.headers.update(
+        {
+            "Content-Type": "application/json",
+            "Content-Length": str(len(body)),
+            **headers,
+        }
+    )
+    reply.raw = HTTPResponse(
+        body=BytesIO(body), headers=dict(reply.headers), preload_content=False
+    )
+    return reply
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_storage_refusal_and_quota(status):
+    entry = Observation(records.prepare(None, "Rate", True, JSON, b""), 0)
+    entry.complete(data.receive(response(200, SAMPLE), JSON, b"", None), 0, 0)
+    headers = {"Retry-After": "2400"} if status == 429 else {}
+    transient = data.receive(response(status, **headers), JSON, b"", None)
+    entry.complete(transient, 900, 900)
+    assert entry.snapshot(900, 900)["state"] == "stale"
+    headers["Cache-Control"] = "private, No-Store"
+    for config in (JSON, dict(JSON, inspect=True)):
+        notices = []
+        refusal = data.receive(response(status, **headers), config, b"", notices.append)
+        assert notices == ([2400] if status == 429 else [])
+        assert refusal["reason"] == "no_store"
+    entry.complete(refusal, 901, 901)
+    assert "content" not in entry.snapshot(901, 901)
+    assert entry.due == float("inf")
+
+
+def test_unrepresentable_number_with_valid_sibling():
+    x = dict(FIELD, path="/x", parents="o", type="number", unit="")
+    y = dict(x, path="/y", id=FLAG["id"], label="Y")
+    config = dict(JSON, fields=[x, y])
+    entry = Observation(records.prepare(None, "Rate", True, config, b""), 0)
+    body = b'{"x":1e99999999999999999999,"y":42}'
+    for now, raw in enumerate([b'{"x":1,"y":2}', body]):
+        entry.complete(data.receive(response(200, raw), config, b"", None), now, now)
+    packet = entry.snapshot(1, 1)
+    assert first(packet, x["id"]) is None
+    assert first(packet, y["id"])["weather"]["value"] == "42.00"
+    inspect = dict(config, inspect=True)
+    assert [r["path"] for r in mappings.mapped(body, inspect, b"")["rows"]] == ["/y"]
+    for c in (config, inspect):
+        assert (
+            data.receive(response(200, body), c, b"999999", None)["reason"] == "invalid"
+        )
+        assert (
+            data.receive(response(200, b'{"x":1e}'), c, b"", None)["reason"]
+            == "invalid"
+        )
