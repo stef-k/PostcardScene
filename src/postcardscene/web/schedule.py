@@ -201,40 +201,47 @@ def checked_identity(name):
         abort(400)
 
 
+def sleep_consequence(saved, proposed, duration, status):
+    now = utc_now()
+    if evaluate_operating_schedule(proposed, now).mode != "sleep":
+        return None
+    # A fresh Sleep override always preempts, even during continuous Sleep.
+    if duration is not None:
+        return f"Temporary Sleep ({duration} min) ends setup immediately, including maintenance."
+    if evaluate_operating_schedule(saved, now).mode == "sleep":
+        if status.phase == "maintenance":
+            return None
+        return "Sleep remains in effect. If maintenance is active, it continues until Return or expiry. Otherwise setup may end immediately."
+    if status.code == "setup" and status.phase == "ready":
+        return "Switching to Sleep ends setup immediately."
+    return "Switching to Sleep may end setup immediately. Check the current mode before confirming."
+
+
 def sleep_authorization(*, duration=None, **changes):
     """Sample the live visit before SQLite takes the write lock."""
+    submitted = request.form.get("confirm_sleep")
     if "postcardscene.visit" not in request.environ:
+        if submitted is not None:
+            raise ValueError("Confirm Sleep is only available in local setup.")
         return None
     status = playback_client.read_status()
 
     def authorize(saved):
         proposed = replace(saved, **changes)
-        now = utc_now()
-        if evaluate_operating_schedule(proposed, now).mode != "sleep":
+        consequence = sleep_consequence(saved, proposed, duration, status)
+        if consequence is None and submitted is None:
             return
-        # A fresh Sleep override always preempts, even during continuous Sleep.
-        continuing = (
-            duration is None and evaluate_operating_schedule(saved, now).mode == "sleep"
-        )
-        if continuing and status.phase == "maintenance":
+        proposal = (request.endpoint, saved, proposed, duration, consequence)
+        identity = sha256(repr(proposal).encode()).hexdigest()
+        if submitted is not None:
+            if consequence is None or submitted != identity:
+                raise ValueError(
+                    "Confirm Sleep no longer matches this action. Review your changes and try again."
+                )
             return
-        if continuing:
-            consequence = "Sleep remains in effect. If maintenance is active, it continues until Return or expiry. Otherwise setup may end immediately."
-        elif duration is not None:
-            consequence = f"Temporary Sleep ({duration} min) ends setup immediately, including maintenance."
-        else:
-            consequence = (
-                "Switching to Sleep ends setup immediately."
-                if status.code == "setup" and status.phase == "ready"
-                else "Switching to Sleep may end setup immediately. Check the current mode before confirming."
-            )
-        identity = sha256(
-            repr((saved, proposed, duration, consequence)).encode()
-        ).hexdigest()
-        if request.form.get("confirm_sleep") != identity:
-            g.sleep_confirmation = identity
-            g.sleep_consequence = consequence
-            raise ValueError(consequence)
+        g.sleep_confirmation = identity
+        g.sleep_consequence = consequence
+        raise ValueError(consequence)
 
     return authorize
 
@@ -372,14 +379,6 @@ def index():
 def override():
     form = OverrideForm()
     if form.validate_on_submit():
-        if "confirm_sleep" in request.form and (
-            form.state.data != "sleep" or "postcardscene.visit" not in request.environ
-        ):
-            return show_page(
-                override_form=form,
-                error="Confirm Sleep only applies to temporary Sleep in local setup. "
-                "Review the override and save again.",
-            )
         try:
             set_temporary_override(
                 database(),

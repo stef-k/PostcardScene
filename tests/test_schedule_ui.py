@@ -2,10 +2,13 @@
 
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from importlib import import_module
 
 import pytest
+from test_local_visit import local as local
+from test_presentations import field
 
 from postcardscene.operating_schedule import get_operating_schedule
 from postcardscene.settings import set_timezone
@@ -233,3 +236,102 @@ def test_auth_csrf_and_sanitized_database_failure(schedule_ui, monkeypatch):
     assert response.status_code == 503
     assert "Configuration could not be loaded or saved" in response.text
     assert str(db.path) not in response.text and "private failure" not in response.text
+
+
+def saver_week():
+    data = windows(*[(day, "00:00", "00:00") for day in range(7)])
+    for day in range(7):
+        data[f"windows-{day}-mode"] = "screensaver"
+    return data
+
+
+@pytest.mark.parametrize("edit", ["presentation", "screensaver", "disable", "time"])
+def test_weekly_confirmation_requires_original_proposal(local, monkeypatch, edit):
+    _, client, remote, visit = local
+    db = visit.database
+    monday = datetime(2026, 1, 5, 12, tzinfo=UTC)
+    monkeypatch.setattr(
+        import_module("postcardscene.web.schedule"), "utc_now", lambda: monday
+    )
+    save_remote_week(remote, db, saver_week())
+    saved = get_operating_schedule(db)
+    path = "/local/schedule"
+    data = dict(
+        saver_week(),
+        week=json.dumps(saved.week),
+        csrf_token=field(client.get(path), "csrf_token"),
+    )
+    data["windows-0-mode"] = "sleep"
+    data["confirm_sleep"] = field(client.post(path, data=data), "confirm_sleep")
+    changed = data.copy()
+    if edit == "disable":
+        del changed["enabled"]
+    elif edit == "time":
+        changed["windows-0-start"] = "01:00"
+    else:
+        changed["windows-0-mode"] = edit
+    response = client.post(path, data=changed)
+    assert get_operating_schedule(db) == saved
+    assert 'name="confirm_sleep"' not in response.text
+
+
+def save_remote_week(remote, db, data):
+    response = remote.post(
+        "/schedule",
+        data=dict(
+            data,
+            week=json.dumps(get_operating_schedule(db).week),
+            csrf_token=field(remote.get("/schedule"), "csrf_token"),
+        ),
+    )
+    assert response.status_code == 302
+
+
+def test_resume_confirmation_requires_unchanged_week(local):
+    _, client, remote, visit = local
+    db = visit.database
+    save_remote_week(remote, db, windows())
+    token = field(client.get("/local/schedule"), "csrf_token")
+    data = dict(
+        csrf_token=token, authority=json.dumps(get_operating_schedule(db).override)
+    )
+    assert (
+        client.post(
+            "/local/schedule/override",
+            data=dict(data, state="presentation", duration_minutes=30),
+        ).status_code
+        == 302
+    )
+    data["authority"] = json.dumps(get_operating_schedule(db).override)
+    path = "/local/schedule/resume"
+    confirmation = field(client.post(path, data=data), "confirm_sleep")
+    save_remote_week(remote, db, saver_week())
+    saved = get_operating_schedule(db)
+    client.post(path, data=dict(data, confirm_sleep=confirmation))
+    assert get_operating_schedule(db) == saved
+    assert client.post(path, data=data).status_code == 302
+    assert get_operating_schedule(db) == replace(
+        saved, override_mode=None, override_until_utc=None
+    )
+
+
+def test_identical_sleep_snapshots_do_not_authorize_another_operation(local):
+    _, client, remote, visit = local
+    db = visit.database
+    save_remote_week(remote, db, windows())
+    saved = get_operating_schedule(db)
+    path = "/local/schedule"
+    token = field(client.get(path), "csrf_token")
+    resume = dict(csrf_token=token, authority=json.dumps(saved.override))
+    prompt = client.post(path + "/resume", data=resume)
+    week = dict(csrf_token=token, week=json.dumps(saved.week), enabled="y")
+    client.post(path, data=dict(week, confirm_sleep=field(prompt, "confirm_sleep")))
+    assert get_operating_schedule(db) == saved
+    confirmation = field(client.post(path, data=week), "confirm_sleep")
+    assert (
+        client.post(path, data=dict(week, confirm_sleep=confirmation)).status_code
+        == 302
+    )
+    assert get_operating_schedule(db) == replace(
+        saved, weekly_revision=saved.weekly_revision + 1
+    )

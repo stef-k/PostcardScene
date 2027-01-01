@@ -478,6 +478,12 @@ def test_maintenance_week_and_new_sleep_override(local, monkeypatch):
             and "Confirm Sleep" in warning.text
         )
         assert not get_operating_schedule(db).windows
+    before = get_operating_schedule(db)
+    client.post(
+        "/local/schedule",
+        data=dict(week, confirm_sleep=field(warning, "confirm_sleep")),
+    )
+    assert get_operating_schedule(db) == before
     saved = client.post("/local/schedule", data=week, follow_redirects=True)
     assert (
         "Schedule saved." in saved.text
@@ -502,9 +508,9 @@ def test_maintenance_week_and_new_sleep_override(local, monkeypatch):
     for mode in ("presentation", "screensaver"):
         rejected = client.post(path, data=dict(data, state=mode))
         assert get_operating_schedule(db) == before
-        assert "Confirm Sleep only applies to temporary Sleep" in rejected.text
+        assert "Confirm Sleep no longer matches" in rejected.text
     data["duration_minutes"] = 15
-    assert "Confirm Sleep" in client.post(path, data=data).text
+    assert "Confirm Sleep no longer matches" in client.post(path, data=data).text
     assert get_operating_schedule(db) == before
     data["duration_minutes"] = 30
     assert client.post(path, data=data).status_code == 302

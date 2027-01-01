@@ -2,10 +2,10 @@
   <div data-sleep-confirmation>
     <p role="alert" tabindex="-1" class="text-danger-emphasis">{{ g.sleep_consequence }} Save other edits before confirming.</p>
     <button type="submit" class="btn btn-danger" name="confirm_sleep" value="{{ g.sleep_confirmation }}">Confirm Sleep</button>
-    {% if request.endpoint in ('schedule.override', 'schedule.resume') %}
+    {% if request.blueprint == 'schedule' %}
       <button type="button" class="btn btn-outline-secondary" data-cancel-sleep>Cancel</button>
     {% else %}
-      <a class="btn btn-outline-secondary" href="{{ url_for('settings.index') if request.endpoint=='settings.index' else url_for('schedule.index') }}">Cancel</a>
+      <a class="btn btn-outline-secondary" href="{{ url_for('settings.index') }}">Cancel</a>
     {% endif %}
     <p class="form-text">To request login on a qualified system, start with both Shifts and F10 up. Press both Shifts within two seconds, hold through two F10 taps within three seconds, then release both within two seconds. Wait for login before typing.</p>
   </div>

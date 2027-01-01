@@ -66,3 +66,45 @@ def test_cancel_sleep_keeps_weekly_edit(page, local):
     page.get_by_text("Keep editing").click()
     assert start.input_value() == "12:34"
     assert get_operating_schedule(db) == saved
+
+
+def test_weekly_sleep_edits(page, local, monkeypatch):
+    from datetime import UTC, datetime
+    from importlib import import_module
+
+    db = local[3].database
+    monday = datetime(2026, 1, 5, 12, tzinfo=UTC)
+    monkeypatch.setattr(
+        import_module("postcardscene.web.schedule"), "utc_now", lambda: monday
+    )
+    windows = tuple(WeeklyWindow(day, 0, 1440, "screensaver") for day in range(7))
+    replace_operating_schedule(db, True, windows)
+    saved = get_operating_schedule(db)
+    page.goto("/local/schedule")
+    mode = page.locator("#windows-0-mode")
+    save = page.get_by_role("button", name="Save schedule")
+    confirm = page.locator("[name=confirm_sleep]")
+    mode.select_option("sleep")
+    save.press("Enter")
+    confirm.wait_for()
+    mode.focus()
+    mode.select_option("presentation")
+    assert get_operating_schedule(db) == saved
+    assert not confirm.count()
+    browser.expect(mode).to_be_focused()
+    mode.select_option("sleep")
+    save.tap()
+    confirm.wait_for()
+    start = page.locator("#windows-0-start")
+    start.fill("01:00")
+    browser.expect(start).to_be_focused()
+    assert not confirm.count()
+    save.tap()
+    confirm.wait_for()
+    page.get_by_text("Cancel", exact=True).press("Enter")
+    browser.expect(save).to_be_focused()
+    assert start.input_value() == "01:00"
+    assert not confirm.count()
+    page.get_by_text("Resume schedule now").tap()
+    page.get_by_text("Keep editing").tap()
+    assert get_operating_schedule(db) == saved
