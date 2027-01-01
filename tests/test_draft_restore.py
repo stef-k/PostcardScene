@@ -311,16 +311,21 @@ def test_restored_connections_require_review_and_preserve_utility_links(
         origin="https://photos.example:443",
         originals=False,
     )
+    from test_data_panels import FEED, FIELD, JSON
     from test_weather import CONFIG
 
     from postcardscene import saver
 
+    mapped = records.prepare(None, "Data", True, dict(JSON, auth="token"), b"fixture")
+    feed = records.prepare(None, "News", True, FEED, b"")
     weather = records.prepare(None, "Berlin", True, CONFIG, b"")
     options = dict(units="F", place=False, icon=True, today=False, humidity=True)
     saved = records.prepare(None, "Photos", True, config, b"fixture")
     with db.transaction(write=True) as session:
         records.save(session, None, saved)
         records.save(session, None, weather)
+        records.save(session, None, mapped)
+        records.save(session, None, feed)
         saver.replace(
             session,
             saver.snapshot(session)["revision"],
@@ -331,6 +336,12 @@ def test_restored_connections_require_review_and_preserve_utility_links(
                     options=options,
                 ),
                 dict(kind="date"),
+                dict(kind="feed", binding=feed.instance + feed.revision, options={}),
+                dict(
+                    kind="mapped",
+                    binding=mapped.instance + mapped.revision,
+                    options=dict(mapping=FIELD["id"]),
+                ),
             ],
         )
         revision = saver.snapshot(session)["revision"]
@@ -347,7 +358,27 @@ def test_restored_connections_require_review_and_preserve_utility_links(
         )
         restored = saver.snapshot(session)
         assert restored["revision"] != revision
-        row, date = restored["rows"]
+        row, date, news, value = restored["rows"]
+        assert news["error"] == value["error"] == "review"
+        assert value["options"] == dict(mapping=FIELD["id"])
+        target = session.scalar(
+            select(domain.Source).where(domain.Source.instance == mapped.instance)
+        )
+        held = records.snapshot(target, session.get(records.Binding, target.id))
+        assert (
+            held.review
+            and held.envelope == (None, None, None)
+            and held.config == mapped.config
+        )
+        saver.replace(session, restored["revision"], [date])
+        repaired = records.prepare(
+            held, held.name, True, held.config, b"fresh", confirmed=True
+        )
+        records.save(session, held, repaired)
+        assert (
+            records.data_source(session, target, "mapped_json", FIELD["id"]).secret()
+            == b"fresh"
+        )
         assert row["identity"]["code"] == weather.instance and row["options"] == options
         assert (
             row["error"] == "review"
