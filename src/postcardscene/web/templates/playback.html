@@ -35,6 +35,7 @@
             {% if 'partial' in reason %} · missing cells{% endif %}
           {% elif reason=='covered' %}Degraded · covered. Move the layer forward or reduce opacity above it.
           {% elif reason=='truncated' %}Degraded · text shortened. Enlarge the panel.
+          {% elif kind in ('headlines','mapped_value') %}Unavailable · check the panel size and <a href="{{ url_for('sources.index') }}">Source</a>.
           {% elif kind=='weather' %}{{ 'Degraded · partial' if reason=='partial' else 'Unavailable' }} · check the panel size, credit visibility and <a href="{{ url_for('sources.index') }}">Weather Source</a>.
           {% elif kind=='text_panel' %}Unavailable · enlarge the panel and check text.
           {% else %}{{ 'Degraded · missing cells' if reason=='partial' else 'Unavailable' }}. Check visibility, media limits and <a href="{{ url_for('sources.index') }}">Source health</a>, then refresh the catalog.

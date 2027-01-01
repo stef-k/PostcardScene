@@ -11,6 +11,7 @@ class Observation(Entry):
     content: dict | None = None
     validators: dict = field(default_factory=dict)
     receipt: str = ""
+    conditional: bool = False
     age_clock: float = 0
     age_utc: float = 0
 
@@ -105,9 +106,12 @@ class Observation(Entry):
 class Holds:
     def __init__(self):
         self.origins = {}
+        self.active = {}
 
     def wait(self, url, now, testing=False):
-        self.origins = {k: v for k, v in self.origins.items() if max(v) > now}
+        self.origins = {
+            k: v for k, v in self.origins.items() if max(v) > now or k in self.active
+        }
         if url not in self.origins and len(self.origins) >= 64:
             return 60
         due, test = self.origins.get(url, (0, 0))
@@ -115,8 +119,12 @@ class Holds:
 
     def start(self, url, now, testing):
         due, test = self.origins.get(url, (0, 0))
-        self.origins[url] = (due, max(test, now + (60 if testing else 12)))
+        self.active[url] = self.active.get(url, 0) + 1
+        self.origins[url] = (due, max(test, now + 60) if testing else test)
 
     def finish(self, url, now, delay):
         due, test = self.origins.get(url, (0, 0))
+        self.active[url] -= 1
+        if not self.active[url]:
+            del self.active[url]
         self.origins[url] = (max(due, now + delay), test)

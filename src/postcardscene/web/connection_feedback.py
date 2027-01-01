@@ -3,6 +3,7 @@
 from datetime import datetime
 
 MESSAGES = {
+    "credit": "Enter a display credit of up to 64 characters.",
     "shared": "Confirm changes to all listed uses.",
     "mapping": "Check field types, distinct labels, decimals and units. Currency needs a three-letter uppercase code.",
     "repair": "Confirm the replacement path.",

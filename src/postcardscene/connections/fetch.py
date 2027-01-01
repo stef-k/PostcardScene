@@ -166,5 +166,8 @@ if __name__ == "__main__":
 
         resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
     reply = fetch(config, approved, token, deadline, lambda n: print(n, flush=True))
+    if config.get("kind") not in data.KINDS:
+        print(json.dumps(reply))
+        sys.exit()
     packet = json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode()
     sys.stdout.buffer.write(packet if len(packet) <= 16384 else b'{"reason":"size"}')

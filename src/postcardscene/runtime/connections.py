@@ -96,7 +96,7 @@ class Connections(TestAdmission, PrivateListener):
                 reply = dict(error="offline")
             except (TypeError, KeyError, ValueError, RecursionError):
                 reply = dict(error="configuration")
-            data = json.dumps(reply, ensure_ascii=False).encode()
+            data = json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode()
             client.sendall(
                 data if len(data) <= ipc.LIMIT else b'{"error":"configuration"}'
             )

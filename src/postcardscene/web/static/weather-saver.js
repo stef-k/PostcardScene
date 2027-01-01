@@ -68,7 +68,15 @@ const summary = rows.map((r, i) =>
       (Utility.labels(rows)[i] || r.name) +
       " °" +
       (r.options?.units || "?")
-    : title(r.kind),
+    : [
+        title(r.kind),
+        options(r.kind).find(
+          (s) =>
+            s.binding === r.binding && s.options.mapping === r.options?.mapping,
+        )?.name || r.name,
+      ]
+        .filter(Boolean)
+        .join(" · "),
 );
 $("saved-summary").textContent =
   "Saved · " +
@@ -252,7 +260,7 @@ function render() {
   $("capacity").textContent = [
     !rows.length && "The built-in Clock and Date will appear.",
     rows.length === 4 && "Full. Remove a row to add another.",
-    "Use Clock, Date and each Weather Source once.",
+    "Use Clock, Date, each Weather Source, feed or mapped field once.",
     !choices.length &&
       "No eligible Weather Sources. Add or repair one in Sources.",
   ]

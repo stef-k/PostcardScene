@@ -169,6 +169,8 @@ class PlaybackState:
     def discard_stale_epoch(self):
         if self.epoch is self.planner.epoch:
             return False
+        if reset := getattr(self.presenter, "reset_panels", None):
+            reset()
         if self.content is not None or (self.static and self.static.saver):
             self.clear()
         if self.static:

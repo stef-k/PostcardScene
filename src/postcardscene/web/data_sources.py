@@ -68,6 +68,21 @@ def submit(op, old, owner, identity, mutate):
         base, path = data.endpoint(raw.get("origin", ""))
     except ValueError:
         raise Fault("endpoint") from None
+    if (
+        not raw.get("minutes", "").isascii()
+        or not raw["minutes"].isdigit()
+        or len(raw["minutes"]) > 4
+    ):
+        raise Fault("minutes")
+    if not raw.get("credit", "").strip():
+        raise Fault("credit")
+    if (
+        old
+        and old.config["auth"] == "token"
+        and raw.get("auth") == "anonymous"
+        and raw.get("clear") != "yes"
+    ):
+        raise Fault("clear")
     try:
         c = dict(
             kind=kind,
@@ -108,7 +123,7 @@ def submit(op, old, owner, identity, mutate):
         return mutate(old, draft) | dict(
             binding=draft.instance + draft.revision if draft.enabled else ""
         )
-    except Fault:
+    except (Fault, domain.DomainError):
         raise
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         raise Fault("mapping") from None

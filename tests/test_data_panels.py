@@ -214,7 +214,8 @@ def test_render_and_revisit(catalog, browser):
 
     for s in sources:
         publish(s)
-    state = machine_at(db, policy, surfaces, [0.0])
+    clock = [0.0]
+    state = machine_at(db, policy, surfaces, clock)
     state.presenter.bind_connections(owner)
     controller.blank()
     cdp(
@@ -228,7 +229,16 @@ def test_render_and_revisit(catalog, browser):
             owner.entries[sources[0].instance].discard()
         if i == 6:
             publish(sources[0])
-        assert action(state, "next") == Outcome.OK
+        if i == 0:
+            assert action(state, "next") == Outcome.OK
+            assert action(state, "pause") == Outcome.OK
+            clock[0] += 20
+            state.tick(lambda: False)
+            assert action(state, "resume") == Outcome.OK
+        else:
+            clock[0] += 8
+            state.tick(lambda: False)
+        assert state.remaining == 8
         text = evaluate(controller, labels)
         assert expected in text and "1.22 USD" in text
     state.presenter.show_saver("UTC", cancelled=lambda: False)

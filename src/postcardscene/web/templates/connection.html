@@ -16,6 +16,7 @@
 {% for widget,show,selected in links %}
 <p>Used by <a href="{{ url_for('widgets.index') }}">{{ widget }}</a>{% if show %} in <a href="{{ url_for('sequences.index') }}">{{ show }}</a>{% endif %}{% if selected %} · Selected. Switch away before changing anything except the name.{% endif %}</p>
 {% endfor %}
+{% if provider %}<p>Changing this Source invalidates draft selections. Reopen affected drafts to choose the Source again.</p>{% endif %}
 {% if links %}<p>Detach the Widgets before removing. Saved drafts may need repair.</p>{% endif %}
 <div class="d-flex flex-wrap gap-2">
 {% if immich %}{% if configured %}<button class="btn btn-outline-danger" id="withdraw">Remove key</button>{% endif %}{% endif %}
@@ -44,7 +45,7 @@
 {% endif %}
 <div id="private" hidden><p>Ask the host administrator to verify each address independently and approve the service in provider-origins. Example entry</p>
 <code>{{ provider ~ ' https://data.example.org:443' if provider else 'immich https://photos.example.org:443' if immich else 'project_issues https://git.example.org:443' }} 10.1.1.5</code>
-<p id="approved" class="mt-2"></p></div>
+{% if provider %}<p>Approval covers all permitted GET paths on this service. Use a dedicated, read-safe host.</p>{% endif %}<p id="approved" class="mt-2"></p></div>
 </div></section>
 <section class="card" id="access"><div class="card-body">
 <h2 class="h4">Access</h2>
@@ -81,7 +82,7 @@
 <h2 class="h4">Refresh</h2>
 {{ field(form.minutes,hint='5–1440 minutes. During outages, results expire after three intervals.') }}
 {{ checkbox(form.enabled) }}
-{% if immich %}<p>Test checks the account, permissions, albums and first library page. Save verifies access again. Rename or disable without a network connection.</p>{% else %}<p>Test makes one read, even when disabled. It may use quota. You can save without testing.</p>{% endif %}
+{% if provider %}<p>Test reads once, even when disabled. Wait a minute between tests at the same service. Saved fields can be kept without testing.</p>{% elif immich %}<p>Test checks the account, permissions, albums and first library page. Save verifies access again. Rename or disable without a network connection.</p>{% else %}<p>Test makes one read, even when disabled. It may use quota. You can save without testing.</p>{% endif %}
 <label id="review-label" {% if not blocked %}hidden{% endif %}><input type="checkbox" name="review" value="yes"> I reviewed the destination and current approvals for <strong id="scope"></strong>.</label>
 {% if provider %}{% include "data_mapping.html" %}{% endif %}
 <div id="actions" class="d-flex gap-2 flex-wrap mt-3">

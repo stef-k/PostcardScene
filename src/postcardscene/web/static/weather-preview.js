@@ -78,6 +78,7 @@ export function snapshots(endpoint, csrf, draw) {
   }
   function get(widget) {
     if (widget.kind === "headlines" || widget.kind === "mapped_value") {
+      if (!widget.source) return { message: "Choose a saved Source" };
       const keys = [widget.source, widget.configuration.second].filter(Boolean);
       const feeds = keys.map((k) => entries.get(k));
       let message = feeds

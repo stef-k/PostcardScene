@@ -41,7 +41,7 @@ const parts = (path) =>
 export function dataForm(form) {
   const $ = (id) => document.getElementById(id),
     f = form.elements,
-    inspection = $("inspection");
+    dataInspection = $("dataInspection");
   const label = f.definitions ? "Test and inspect" : "Test and preview";
   $("test").textContent = label;
   let rows = [],
@@ -49,6 +49,9 @@ export function dataForm(form) {
     previous = "";
   const fields = JSON.parse(f.definitions?.value || "[]");
   const original = structuredClone(fields);
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) location.reload();
+  });
   f.origin.addEventListener("input", () => {
     try {
       const host = new URL(f.origin.value).hostname;
@@ -57,6 +60,7 @@ export function dataForm(form) {
       previous = host;
     } catch {}
   });
+  f.credit.addEventListener("input", () => draw());
   function sync() {
     f.definitions.value = JSON.stringify(fields);
     $("confirmRepair").hidden = !fields.some(
@@ -190,7 +194,7 @@ export function dataForm(form) {
           button("Replace field", () => {
             replace = field;
             pick();
-            inspection.scrollIntoView();
+            dataInspection.scrollIntoView();
           }),
         );
       $("definitions").append(box);
@@ -198,7 +202,7 @@ export function dataForm(form) {
     sync();
   }
   function pick() {
-    inspection.querySelector("section")?.remove();
+    dataInspection.querySelector("section")?.remove();
     const list = node(
       "section",
       replace
@@ -252,27 +256,27 @@ export function dataForm(form) {
           pick();
         }),
       );
-    inspection.append(list);
+    dataInspection.append(list);
   }
   function clear() {
     rows = [];
     replace = null;
-    inspection.replaceChildren();
+    dataInspection.replaceChildren();
     draw();
   }
   function show({ content: c, sampled }) {
-    inspection.textContent =
+    dataInspection.textContent =
       "Test only · " + new Date(sampled * 1000).toLocaleString();
     if (c.rows) {
       rows = c.rows;
       if (c.truncated || !rows.length)
-        inspection.append(
+        dataInspection.append(
           node("p", "Limited sample. Try a smaller public response."),
         );
       pick();
       draw();
     } else {
-      inspection.append(
+      dataInspection.append(
         node(
           "p",
           c.titles.length +
@@ -287,11 +291,11 @@ export function dataForm(form) {
         ),
       );
       if (!c.titles.length)
-        inspection.append(
+        dataInspection.append(
           node("p", "Check the feed URL or adjust the maximum age."),
         );
       for (const t of c.titles)
-        inspection.append(
+        dataInspection.append(
           node(
             "p",
             t.title +

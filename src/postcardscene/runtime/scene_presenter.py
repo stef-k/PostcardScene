@@ -404,6 +404,9 @@ class ScenePresenter:
             Outcome.CLEANUP_FAILED, primary_reason=primary_reason
         ) from None
 
+    def reset_panels(self):
+        self._rich.positions = {}
+
     def bind_connections(self, owner):
         self._rich.connections = owner
 

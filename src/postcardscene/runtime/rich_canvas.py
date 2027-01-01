@@ -241,8 +241,7 @@ class RichCanvas(CanvasVideo):
         from postcardscene.immich.admission import Admission
 
         config, target = read()
-        if getattr(self, "sequence", None) != config.sequence:
-            self.sequence = config.sequence
+        if not hasattr(self, "positions"):
             self.positions = {}
         self.rotation = panels.Rotation(self.positions, step.fingerprint)
         expected = (config, deepcopy(target))

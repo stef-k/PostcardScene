@@ -126,7 +126,11 @@ export function resumeSource(query, state, widget, change, refresh) {
   ) {
     if (widget().kind === "headlines" && widget().source)
       widget().configuration.second = returned;
-    else widget().source = returned;
+    else {
+      widget().source = returned;
+      if (widget().kind === "mapped_value")
+        widget().configuration.mapping = null;
+    }
     change();
   } else refresh();
 }

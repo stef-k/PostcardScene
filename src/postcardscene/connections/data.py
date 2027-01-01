@@ -64,7 +64,7 @@ def validate(c, testing):
             raise ValueError
     elif not testing or c["fields"] != []:
         mappings.validate(c["fields"])
-    if len(mappings.encoded(c)) > 14000:
+    if len(mappings.encoded(c)) > 16384:
         raise Oversize
 
 

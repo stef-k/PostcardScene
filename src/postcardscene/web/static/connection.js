@@ -94,10 +94,12 @@ async function send(op, extra = {}) {
       redirect: "error",
       signal: AbortSignal.timeout(6000),
     });
-    if ([400, 401, 403].includes(response.status)) panel?.clear?.();
+    if (!response.ok && [400, 401, 403].includes(response.status) && panel)
+      panel.clear();
     if ([400, 401, 403].includes(response.status)) fields.token.value = "";
     return await response.json();
   } catch {
+    if (panel) panel.clear();
     fields.token.value = "";
     return {
       error: "storage",
@@ -118,11 +120,14 @@ function stop() {
   }
 }
 function report(result, prefix = "") {
+  if (panel && result.error === "endpoint") result.error = "origin";
+  if (panel && result.error === "rights") result.error = "permission";
   feedback.textContent = prefix + result.message;
   byId("reload").hidden = !["storage", "conflict"].includes(result.error);
   const control =
     [
       "name",
+      "credit",
       "origin",
       "project",
       "token",

@@ -42,7 +42,8 @@ def text(value, limit):
 def tokens(field):
     path, parents = field["path"], field["parents"]
     if (
-        not path.startswith("/")
+        not isinstance(parents, str)
+        or not path.startswith("/")
         or len(path.encode()) > 256
         or re.search("~(?![01])", path)
         or not 1 <= len(parents) <= 32
@@ -150,7 +151,7 @@ def observe(root, field):
         return dict(error="Unsafe, oversized or incompatible value")
 
 
-def candidates(root):
+def candidates(root, token):
     rows = []
 
     def visit(value, path, parents):
@@ -183,6 +184,8 @@ def candidates(root):
             key = str(k)
             child = path + "/" + key.replace("~", "~0").replace("/", "~1")
             if safe(key) and not denied(key) and len(child.encode()) <= 256:
+                if token and token.decode() in child:
+                    raise ValueError
                 visit(v, child, parents + ("a" if array else "o"))
 
     try:
@@ -232,7 +235,7 @@ def mapped(data, config, token):
 
     screen(root, 1)
     if config.get("inspect"):
-        return candidates(root)
+        return candidates(root, token)
     return dict(values={f["id"]: observe(root, f) for f in config["fields"]})
 
 
