@@ -36,7 +36,7 @@ old = None
 for line in sys.stdin:
     tag, _, command = line.strip().partition(" ")
     if command == "show":
-        print(f"{tag} shown\n{tag} activity", flush=True)
+        print(f"{tag} shown\n{tag} activity 4294966296\n{tag} activity 4294967196", flush=True)
     elif command == "hide":
         print(f"{tag} hidden", flush=True)
     elif '"seekable":true' in command:
@@ -70,7 +70,12 @@ def overlay(session, helper, monkeypatch):
     instance.stop()
 
 
-def test_overlay_protocol_repeated_show_hide_action_and_cleanup(overlay):
+def test_overlay_protocol_repeated_show_hide_action_and_cleanup(overlay, monkeypatch):
+    # Receive 100 ms after Wayland's millisecond counter wraps.
+    now = 2**32 + 100
+    monkeypatch.setattr(
+        "postcardscene.graphics.overlay.monotonic_ns", lambda: now * 1_000_000
+    )
     overlay.start()
     pid = overlay._process.child.pid
     overlay.start()
@@ -78,20 +83,21 @@ def test_overlay_protocol_repeated_show_hide_action_and_cleanup(overlay):
     for _ in range(2):
         overlay.show()
         assert overlay.visible
-        assert overlay.receive() == "activity"
+        assert overlay.receive() is None  # stale
+        assert overlay.receive() == ("activity", (now - 200) / 1000)
         overlay.hide()
         assert not overlay.visible
     overlay.update(ControlState(enabled=True, visible=True, paused=True))
     assert overlay.visible
-    assert overlay.receive() == "toggle_pause"
+    assert overlay.receive() == ("toggle_pause", None)
     overlay.update(
         ControlState(enabled=True, visible=True, seekable=True),
         discard_video_actions=True,
     )
-    assert overlay.receive() == "seek_back_10"
+    assert overlay.receive() == ("seek_back_10", None)
     overlay.update(ControlState())
     assert not overlay.visible
-    assert overlay.receive() == "toggle_pause"
+    assert overlay.receive() == ("toggle_pause", None)
     assert overlay.receive(timeout_seconds=0.02) is None
     overlay.stop()
     with pytest.raises(ProcessLookupError):

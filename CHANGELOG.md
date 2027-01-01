@@ -13,8 +13,9 @@ for published builds.
   Existing active hours become Presentation. Gaps still sleep.
 - Local setup stays open while you work. Choose the inactivity timeout
   in Settings (15 minutes by default). Return or inactivity applies the
-  current mode. During Sleep use an attached USB keyboard or mouse button
-  to request sign-in without starting playback. Physical wake remains
+  current mode. Navigating visible controls with Tab also defers Sleep.
+  During Sleep use an attached USB keyboard or mouse button to request
+  sign-in without starting playback. Physical wake remains
   unqualified. See [local wake and Return](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#local-wake-and-return).
 
 - Choose up to four moving Clock, Date and Weather rows in Display.

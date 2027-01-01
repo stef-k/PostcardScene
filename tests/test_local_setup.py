@@ -92,7 +92,7 @@ def setup(scheduled_host, endpoints, monkeypatch):
 def confirm(host, local, action):
     scope = host.playback_worker.local_snapshot()[2]
     offer = local.offer()
-    local.confirm(action, offer, scope)
+    local.confirm(action, offer, scope, monotonic())
     return offer, scope
 
 
@@ -426,6 +426,27 @@ def test_scheduled_saver_preserves_visit_pause_and_panel(setup):
         else:
             wait_for(lambda: player.status.state == "paused")
             assert player.status.scheduled_saver == (mode == "screensaver")
+
+
+def test_controls_navigation_defers_sleep_from_event_time(setup):
+    host, local, _ = setup
+    controls, worker = host.controls, host.schedule_worker
+    wait_for(lambda: controls._painted_offer is not None)
+    scope = controls._painted_scope
+    controls.reveal()
+    wait_for(lambda: controls._sent.keyboard)
+    controls.activity("pointer_move", scope=scope)
+    controls.activity("dismiss", scope=scope)  # focus loss
+    assert local.last_input is None
+    wait_for(lambda: not controls._sent.keyboard)
+    controls.reveal()
+    wait_for(lambda: controls._sent.keyboard)
+    when = monotonic() - 0.4
+    controls.activity("activity", scope=scope, when=when)
+    set_temporary_override(worker.database, "sleep", 10)
+    worker._tick(lambda: 15)
+    assert local.last_input == when and worker.status.deferred
+    assert not host.playback_worker.status.output_suppressed
 
 
 def test_sleep_wake_to_login(setup, monkeypatch, tmp_path):

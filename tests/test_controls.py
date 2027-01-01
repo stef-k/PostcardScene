@@ -193,7 +193,7 @@ def test_queued_overlay_seek_cannot_target_the_next_video(controls):
         ticket = object()
 
     owner.channel.receive = receive_compositor
-    owner.overlay.receive = lambda **_: "seek_forward_10"
+    owner.overlay.receive = lambda **_: ("seek_forward_10", None)
     with pytest.raises(CapabilityError, match="cancelled"):
         owner._serve()
     assert not submitted
@@ -582,7 +582,7 @@ def test_trusted_controls_require_current_visible_offer_and_consume_once(control
     owner.activity("setup", scope=scope)
     owner.execute_confirmation()
     owner.execute_confirmation()
-    assert actions == [("setup", offer, scope)]
+    assert actions == [("setup", offer, scope, None)]
     assert not submitted
 
 
@@ -613,7 +613,7 @@ def test_late_reveal_requires_a_new_acknowledged_mapping(controls, confirm_first
     assert owner.overlay.states[-2:] == [original, original]
     owner.activity("setup", scope=scope)
     owner.execute_confirmation()
-    assert actions == [("setup", offer, scope)]
+    assert actions == [("setup", offer, scope, None)]
 
 
 @pytest.mark.parametrize(
@@ -665,5 +665,5 @@ for line in sys.stdin:
     overlay.update(state)
     overlay.update(replace(state, warning=True))
     assert overlay.receive() is None
-    assert overlay.receive() == "continue"
+    assert overlay.receive() == ("continue", None)
     assert overlay.receive(timeout_seconds=0.02) is None

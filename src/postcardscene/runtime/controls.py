@@ -220,7 +220,7 @@ class Controls:
         self._keyboard = False
         self._consumed = True
 
-    def _admit(self, action, offer):
+    def _admit(self, action, offer, when):
         state = self._sent
         if (
             not state
@@ -236,13 +236,13 @@ class Controls:
             or (state.warning and action == TrustedAction.CONTINUE)
         ):
             self._consumed = True
-            self._confirmation = action, self._painted_offer, self._painted_scope
+            self._confirmation = action, self._painted_offer, self._painted_scope, when
 
     def execute_confirmation(self):
         """Deliver once on the controls thread to a bounded runtime receiver."""
         if self._confirmation is None:
             return
-        action, offer, scope = self._confirmation
+        action, offer, scope, when = self._confirmation
         expired = not offer.warning and self.clock() >= self._hide_at
         self._dismiss()
         snapshot, _, current, saver = self.playback.local_snapshot()
@@ -253,9 +253,9 @@ class Controls:
             and scope is current
             and offer is self._eligible(snapshot, current, saver)
         ):
-            self.confirm(action, offer, scope)
+            self.confirm(action, offer, scope, when)
 
-    def activity(self, value, *, scope=None):
+    def activity(self, value, *, scope=None, when=None):
         if self.cancelled():
             return
         snapshot, video_ticket, current, saver = self.playback.local_snapshot()
@@ -265,15 +265,20 @@ class Controls:
         if not state.enabled or (saver and value == POINTER_ENTER):
             return
         setup = getattr(self.playback, "setup", None)
-        if setup and value not in (
-            POINTER_ENTER,
-            POINTER_MOVE,
-            TrustedAction.CONTINUE,
-            TrustedAction.RETURN,
+        if (
+            setup
+            and when is not None
+            and value
+            not in (
+                POINTER_ENTER,
+                POINTER_MOVE,
+                TrustedAction.CONTINUE,
+                TrustedAction.RETURN,
+            )
         ):
-            setup.interact(scope)
+            setup.interact(scope, when)
         if value in TRUSTED_ACTIONS:
-            self._admit(value, self._eligible(snapshot, current, saver))
+            self._admit(value, self._eligible(snapshot, current, saver), when)
             return
         if snapshot.scheduled_saver and snapshot.reason != "setup":
             if value in (POINTER_ENTER, Action.ACTIVITY) and self._eligible(
@@ -431,7 +436,8 @@ class Controls:
                 self.reveal()
             action = self.overlay.receive(timeout_seconds=0.1, cancelled=self.cancelled)
             if action is not None:
-                self.activity(action, scope=self._painted_scope)
+                value, when = action
+                self.activity(value, scope=self._painted_scope, when=when)
             self.execute_confirmation()
 
     def _retire(self, primary):

@@ -167,7 +167,7 @@ class LocalSetup:
                 self._offer = ControlOffer()
             return self._offer
 
-    def confirm(self, action, offer, scope):
+    def confirm(self, action, offer, scope, when=None):
         """Keep both paint identities until claimed on the playback thread."""
         with self.mailbox:
             if (
@@ -177,11 +177,11 @@ class LocalSetup:
                 and scope is not None
                 and scope is self.player.local_snapshot()[2]
             ):
-                self.pending = action, offer, scope
+                self.pending = action, offer, scope, when
                 self.mailbox.notify_all()
 
     def _claim(self):
-        action, offer, scope = self.pending
+        action, offer, scope, when = self.pending
         self.pending = None
         status, _, current, saver = self.player.local_snapshot()
         if (
@@ -193,6 +193,8 @@ class LocalSetup:
             return None
         if not self.held and not status.allows_setup:
             return None
+        if action == TrustedAction.CONTINUE and offer.warning and when is not None:
+            self.visit.activity(when)
         return action
 
     def defers(self, mode, minutes):
@@ -207,13 +209,15 @@ class LocalSetup:
             self.last_input is not None and monotonic() - self.last_input < self.timeout
         )
 
-    def interact(self, scope):
+    def interact(self, scope, when):
         with self.mailbox:
             if scope is not None and scope is self.player.local_snapshot()[2]:
                 if self.visit:
-                    self.visit.activity(monotonic())
-                elif not self.held:
-                    self.last_input = monotonic()
+                    self.visit.activity(when)
+                elif not self.held and (
+                    self.last_input is None or when > self.last_input
+                ):
+                    self.last_input = when
 
     def _acquire(self):
         if not self._active_output():
@@ -383,8 +387,6 @@ class LocalSetup:
                 if action == TrustedAction.RETURN:
                     self.player._set_admission(None)
                     return True
-                if action == TrustedAction.CONTINUE and self._offer.warning:
-                    visit.activity(monotonic())
             warning = visit.deadline - monotonic() <= 30
             if warning != self._offer.warning:
                 self._offer = ControlOffer(setup=True, warning=warning)

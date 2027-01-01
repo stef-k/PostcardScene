@@ -3,6 +3,7 @@
 from collections import deque
 from pathlib import Path
 from secrets import token_hex
+from time import monotonic_ns
 
 from ._capability import (
     CapabilityError,
@@ -35,9 +36,12 @@ def _decode_action(line):
     if line in _EVENTS:
         return None  # An action without its producing paint has no authority.
     tag, _, action = line.partition(b" ")
+    action, timed, stamp = action.partition(b" ")
+    if timed and (not stamp.isdigit() or len(stamp) > 10 or int(stamp) >= 2**32):
+        raise CapabilityError("protocol_failed")
     if not valid_request_id(tag) or action not in _EVENTS:
         raise CapabilityError("protocol_failed")
-    return tag, action.decode("ascii")
+    return tag, action.decode("ascii"), int(stamp) if timed else None
 
 
 class Overlay:
@@ -174,9 +178,16 @@ class Overlay:
             # A complete frame can survive its producer in either queue. Decode
             # it, but never release an action from a peer already known lost.
             self._require_peer()
-            return (
-                action[1] if action is not None and action[0] == self._paint else None
-            )
+            if action is None or action[0] != self._paint:
+                return None
+            _, value, stamp = action
+            if stamp is None:
+                return value, None
+            # labwc sends wrapping monotonic milliseconds. Include pipe backlog
+            # in the same one-second freshness bound as browser activity.
+            now = monotonic_ns() // 1_000_000
+            age = (now - stamp) % 2**32
+            return (value, (now - age) / 1000) if age < 1000 else None
         except CapabilityError as error:
             if error.reason == "timeout":
                 return None

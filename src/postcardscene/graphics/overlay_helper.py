@@ -198,9 +198,12 @@ class Panel:
     def _build(self, tag):
         Gtk, Gdk, layer = self.Gtk, self.Gdk, self.layer
 
-        def emit(action):
+        def emit(action, event=None):
             if tag:
-                self.emit(f"{tag} {action}")
+                if event is not None and event.send_event:
+                    return
+                stamp = f" {event.time}" if event is not None else ""
+                self.emit(f"{tag} {action}{stamp}")
 
         self.panel = self.window(Gtk, layer, "PostcardScene controls")
         self.panel.set_name("psc-controls")
@@ -238,9 +241,18 @@ class Panel:
         for action, label in buttons(self.state):
             button = Gtk.Button(label=label)
             button.set_no_show_all(True)
-            button.connect("clicked", lambda _button, event=action: emit(event.value))
+            button.connect(
+                "clicked",
+                lambda _button, action=action: emit(
+                    action.value, Gtk.get_current_event()
+                ),
+            )
             self.box.pack_start(button, False, False, 0)
             self.controls[action] = button
+        self.panel.add_events(Gdk.EventMask.SCROLL_MASK)
+        self.panel.connect(
+            "scroll-event", lambda _, event: emit(Action.ACTIVITY.value, event)
+        )
         self._bind_keyboard(emit)
         self.hotspot = self.window(Gtk, layer, "PostcardScene edge reveal")
         self.hotspot.set_name("psc-edge")
@@ -353,10 +365,11 @@ class ConfirmationKeys:
         self.display = window.get_display()
         window.connect("key-press-event", self.press)
         window.connect("key-release-event", self.release)
-        window.connect("focus-out-event", self.dismiss)
+        window.connect("focus-out-event", lambda *_: self.dismiss(None))
 
     def enter(self, codes):
         # Wayland uses evdev codes. GTK and XKB add eight.
+        self.pressed = {code + 8 for code in codes}
         down = set()
         if codes:
             keymap = self.gdk.Keymap.get_for_display(self.display)
@@ -366,10 +379,10 @@ class ConfirmationKeys:
                 down.add(code + 8)
         self.held = down
 
-    def dismiss(self, *_):
+    def dismiss(self, event):
         self.closed = True
         self.down = None
-        self.emit(TrustedAction.DISMISS.value)
+        self.emit(TrustedAction.DISMISS.value, event)
         return True
 
     def activation(self, keyval):
@@ -380,10 +393,18 @@ class ConfirmationKeys:
         )
 
     def press(self, window, event):
-        if event.keyval == self.gdk.KEY_Escape:
-            return self.dismiss()
         if not self.activation(event.keyval):
             self.down = None
+            if (
+                self.held is not None
+                and not self.closed
+                and window.has_toplevel_focus()
+                and event.hardware_keycode not in self.pressed
+            ):
+                self.pressed.add(event.hardware_keycode)
+                if event.keyval == self.gdk.KEY_Escape:
+                    return self.dismiss(event)
+                self.emit(Action.ACTIVITY.value, event)
             return False
         # Overlap cancels the gesture. Repeats cannot arm another button
         # while any activation key from that gesture is still depressed.
@@ -397,6 +418,8 @@ class ConfirmationKeys:
         return True
 
     def release(self, window, event):
+        if self.held is not None:
+            self.pressed.discard(event.hardware_keycode)
         if not self.activation(event.keyval):
             # A layout change can give the same physical key a different symbol.
             if self.held and event.hardware_keycode in self.held:
@@ -462,7 +485,7 @@ class Hotspot:
             and event.button == 1
             and not event.get_pointer_emulated()
         ):
-            self.emit(Action.ACTIVITY.value)
+            self.emit(Action.ACTIVITY.value, event)
         return True
 
 

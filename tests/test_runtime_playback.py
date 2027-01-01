@@ -3,6 +3,7 @@
 import sys
 from queue import Empty, Queue
 from threading import Event, Thread
+from time import monotonic
 from types import SimpleNamespace
 
 import pytest
@@ -83,7 +84,7 @@ def endpoints(monkeypatch):
     def overlay(session, system_python):
         def receive(*, timeout_seconds, cancelled):
             try:
-                return actions.get(timeout=0.01)
+                return actions.get(timeout=0.01), monotonic()
             except Empty:
                 return None
 
