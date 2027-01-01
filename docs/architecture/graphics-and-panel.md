@@ -479,7 +479,7 @@ and #66 representative physical/package evidence for claimed platforms.
 
 ## Display power management
 
-Stopping playback is not sufficient. During configured sleep periods PostcardScene should attempt to put the physical panel into standby so it is neither a night-time light source nor needlessly active.
+Stopping playback is not sufficient. When [Sleep takes effect](operating-modes.md#wake-and-television-power), apply the configured off policy. Signal removal may start a separate TV No Signal timer. Only physical evidence establishes standby.
 
 Power control remains a separate subsystem from the Linux graphics session.
 

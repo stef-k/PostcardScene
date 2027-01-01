@@ -380,13 +380,13 @@ schedule worker.
 
 `LocalSetup` runs on the playback thread. The runtime shares only the
 operator's public serving settings needed to resolve the origin. A local
-offer requires the panel, active schedule, playback, ready graphics session,
+offer requires the panel, current policy, playback, ready graphics session,
 trusted controls, configured roots and running photo listener.
 Its single pending confirmation retains both the offer and the input scope
 until execution under the mailbox. Retiring the controls helper revokes its
 offer and any unclaimed confirmation. The hold blocks ordinary commands and
-ticks independently of schedule suppression. Sleep can still queue and
-cancel the browser. Startup checks abandoned profiles and the SQLite writer
+ticks independently of schedule suppression. Local use defers Sleep under
+[#331](operating-modes.md#local-use-and-inactivity). Startup checks abandoned profiles and the SQLite writer
 before starting any presentation or panel work. Retirement immediately
 revokes admission and checks again for a busy writer for up to one second
 after browser and listener shutdown. Uncertain cleanup stops the host.
@@ -405,20 +405,20 @@ prepared Canvas or utility clock reveal, video play and the final in-memory
 handback. Apply the same checks to fallback and deferred attempts.
 
 RuntimeHost admits one [trusted confirmation](graphics-and-panel.md#local-administration-context-239)
-from awake Idle or ordinary playback, including Pause. Require current Active
-intent, output readiness and healthy ownership at execution. Never wake for
-setup. Acquire an independent hold before releasing any presentation surface.
+from awake Idle or ordinary playback, including Pause. For scheduled saver
+and local wake follow [#331](operating-modes.md#wake-and-television-power).
+Require Active panel readiness and healthy ownership before showing login. Acquire an independent hold before releasing any presentation surface.
 Invalidate playback input and pending publishes. Confirm retirement of media,
 web, utility surfaces and audio before showing administration. During setup
 keep scheduling, catalog work and remote administration live. Neither schedule
 release nor selection changes can publish through the hold.
 
-Runtime measures 15 minutes of inactivity on a monotonic clock from admission
+Runtime measures inactivity (default 15 minutes) on a monotonic clock from admission
 or last deliberate local interaction. Show an accessible warning with 30 seconds
 remaining. Fresh local keyboard or pointer interaction, including Continue,
 resets it before expiry. Observe activity without recording typed content.
 Ignore background traffic, playback, polling, synthetic activity, stale input
-and remote actions. No setting or grace extension. Check expiry even during
+and remote actions. Use the shared local timeout. Check expiry even during
 startup, failed login or stalls. The isolated browser world reports only
 a fixed activity signal for fresh trusted key presses, pointer presses and
 wheel input. Check focus after the first pointer press transfers it into the
@@ -435,12 +435,11 @@ service loss immediately before and after SQLite commit with a competing
 remote selection in both cases.
 
 Use one bounded, idempotent retirement path for that exit, Return, inactivity
-expiry, Sleep, visit or ownership loss, launch or browser failure and shutdown.
+expiry, visit or ownership loss, launch or browser failure and shutdown.
 Close visit admission, revoke [local authority](control-plane-and-security.md#local-visit-authority-239),
 cancel local delivery and retire all admin targets, processes and preview
 audio. Fence late callbacks by visit. Web failure cannot strand Return.
-Sleep preempts entry, warnings and exit, retains its own suppression and
-requires silence before panel off. If retirement is uncertain, fail stopped
+Apply current policy on exit. Sleep requires silence before panel off. If retirement is uncertain, fail stopped
 through restart under existing recovery with no replacement or new panel command.
 
 Prove visit writers quiescent before rereading the latest durable selection
@@ -452,7 +451,7 @@ Revalidate eligible held content under the current selection epoch. Preserve
 Pause, remaining dwell, planner cursor/history and static constraints. Setup
 alone never advances history, renews static age or clears exclusions. Apply
 ordinary replacement, unavailable, saver and completed Sleep rules below.
-Wake and restart resume ordinary reconciliation only, never administration.
+Scheduled wake and restart never resume an old administration session.
 
 ## Scheduling and time semantics
 
@@ -537,7 +536,7 @@ separate POST/CSRF actions. No request starts runtime work or sends commands.
 
 The [live schedule join in PR #206](https://github.com/stef-k/PostcardScene/pull/206)
 was independently accepted. #115 Unit A removes its dormant protection-power
-infrastructure; the schedule is the sole live panel-power intent.
+infrastructure; the schedule target coordinates panel intent including local wake.
 
 With both owners configured, RuntimeHost starts exactly one schedule worker
 after playback, controls and panel ownership exist. Playback starts held and
@@ -695,7 +694,7 @@ guarded attempt: append a ready new step or move the cursor to a ready replay.
 A trusted same-key repeat also requires confirmation of gated publication and
 retains the original age. A pending result cannot commit after cancellation,
 expiry, an observed epoch change or another presentation becoming authoritative.
-Pending Sleep immediately invalidates unclaimed local input. A claimed local
+Admitted Sleep immediately invalidates unclaimed local input. A claimed local
 action retains its once-only allowance. If Sleep cancels an active operation,
 the same authorization ordering applies. Cancelled queued Sleep reopens only
 with fresh input scope. Verify retirement and silence before panel Sleep.
@@ -757,7 +756,7 @@ surface can briefly use black and restore the saver on safe failure. Do not
 retire a visible saver for an empty planning check. Failed saver or renderer
 unavailability stays safely black and retries on the existing cadence.
 
-Scheduled Sleep takes precedence. Retire the saver and any media/audio before
+After local use ends, due Sleep takes precedence. Retire the saver and any media/audio before
 panel sleep and disable controls. Drop rather than defer local commands while
 suppressed. On scheduled wake, still-current Active readiness releases
 suppression and triggers ordinary revalidation or unavailable fallback. Pause

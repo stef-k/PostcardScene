@@ -193,7 +193,7 @@ See the [mixed-Sequence qualification](evidence/94-pi-mixed-sequence.md).
 The [utility screensaver (#115)](architecture/runtime-and-scheduling.md#static-content-protection-and-utility-screensaver-115)
 is a system-owned presentation in the same trusted SceneCanvas, not another
 Scene, renderer or panel intent. #115 Unit A makes scheduled operation the sole
-intent for panel sleep and wake. [#218](architecture/graphics-and-panel.md#compatibility-mode-218)
+source of unattended panel intent. [#331](architecture/operating-modes.md) coordinates local use and wake through the same owner. [#218](architecture/graphics-and-panel.md#compatibility-mode-218)
 adds explicit signal sleep with directed CEC wake inside that same owner.
 Automatic selection stays unchanged. Physical qualification remains #116. Static
 protection reduces exposure but cannot guarantee panel safety.
@@ -259,7 +259,7 @@ no subsystem document is standalone authority detached from this overview.
 | [Configurable utility screensaver](architecture/utility-screensaver.md) | Approved #329 ordered components, preview, fallback and migration. |
 | [Rich Scenes](architecture/rich-scenes.md) | V1.2 placement, migration, playback, isolation and acceptance changes to the V0 contracts. |
 | [Rendering](architecture/rendering.md) | Image delivery/presentation, video/audio, scene rendering, untrusted web content and live-update transport. |
-| [Three-state operating schedule](architecture/operating-modes.md) | Approved #331 extension to scheduling, playback, setup and status. |
+| [Three-state operating schedule](architecture/operating-modes.md) | Proposed #331 revision for activity, Sleep deferral and local wake. |
 | [Runtime and scheduling](architecture/runtime-and-scheduling.md) | Runtime lifecycle, display-step planning, playback execution and operating schedules. |
 | [Graphics and panel](architecture/graphics-and-panel.md) | Wayland/labwc, output policy, Chromium/shared surfaces, overlay/input and physical panel power. |
 | [Control plane and security](architecture/control-plane-and-security.md) | Flask management surfaces, authentication, network exposure, secrets and privilege boundaries. |
