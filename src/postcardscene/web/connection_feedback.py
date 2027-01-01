@@ -61,7 +61,7 @@ MESSAGES = {
     "http": "Unexpected server status. Check the service and project.",
     "ok": "Connected successfully.",
     "empty": "No open issues visible. Check the project and access.",
-    "used": "Switch away from the selected show and detach dependent Widgets before changing access or removing.",
+    "used": "Switch away from the selected show and detach screensaver rows before changing access. Remove dependent Widgets before deleting.",
     "storage": "Could not confirm the change. Reload to check saved settings before trying again.",
 }
 

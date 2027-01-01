@@ -317,7 +317,15 @@ if (fields.instance.value) {
   async function refresh() {
     if (!document.hidden) {
       const result = await send("status");
-      if (panel && result.error === "storage") panel.clear();
+      if (
+        panel &&
+        ["storage", "conflict", "approval", "review", "credential"].includes(
+          result.error,
+        )
+      ) {
+        stop();
+        panel.clear();
+      }
       if (byId("health").textContent !== result.message)
         byId("health").textContent = result.message;
     }

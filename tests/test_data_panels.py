@@ -115,6 +115,13 @@ def test_partial_recovery_and_echo():
         assert values[FIELD["id"]].get("value") == expected
         assert values[FLAG["id"]]["value"] == "No"
     assert mappings.render("-0.001", FIELD) == "0.00 USD"
+    assert mappings.render("0.125", dict(FIELD, format="fraction", unit="")) == "12.50%"
+    assert mappings.render("1.235", dict(FIELD, format="currency")) == "USD 1.24"
+    reordered = b'{"rates":[{"a/b~":"2"},{"a/b~":"1.225"}]}'
+    assert (
+        mappings.mapped(reordered, JSON, b"")["values"][FIELD["id"]]["value"]
+        == "2.00 USD"
+    )
 
 
 @pytest.mark.parametrize("future", [False, True])
@@ -187,7 +194,18 @@ def test_render_and_revisit(catalog, browser):
         seq = d.create_sequence(
             session, name="Data", mode="ordered", memberships=[(sid, None)]
         )
+        # A concurrent inactive save won the writer ahead of a stale removal.
+        rate = sources[2]
+        removal = records.prepare(
+            rate, "Rate", True, dict(rate.config, fields=[FLAG]), b""
+        )
+        with pytest.raises(records.Fault, match="used"):
+            records.save(session, rate, removal)
         select_sequence(session, seq.id, reviewed_rich=True)
+        other = sources[1]
+        edit = records.prepare(other, "B", True, dict(other.config, minutes=30), b"")
+        with pytest.raises(d.PhotoAuthorityError):
+            records.save(session, other, edit)
         assert rich.read_scene(session, session.get(d.Scene, sid))[0] == scene
         with pytest.raises(d.DomainError):
             d.remove_source(session, rich.resolve_sources(session, [scene])[b].id)
