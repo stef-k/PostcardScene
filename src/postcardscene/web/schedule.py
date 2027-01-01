@@ -275,7 +275,6 @@ def index():
         "csrf_token",
         "action",
         "week",
-        "confirm_sleep",
     }
     if len(fields) > MAX_WINDOWS * 4:
         return show_page(error="Supply at most 64 weekly windows.")
@@ -337,13 +336,7 @@ def override():
             )
         except ValueError as exc:
             return show_page(override_form=form, error=str(exc))
-        if form.state.data == "sleep" and "postcardscene.visit" in request.environ:
-            flash(
-                "Temporary Sleep saved. Setup ends now, including maintenance.",
-                "warning",
-            )
-        else:
-            flash("Temporary override saved.", "success")
+        flash("Temporary override saved.", "success")
         return redirect(url_for("schedule.index"))
     return show_page(override_form=form)
 

@@ -75,7 +75,6 @@ class PanelCoordinator:
         )
         self._failure = None
         self._generation = 0
-        self._authorized = self._ready_lost = None
         self._pending = None
         self._settled = None
         self._selected = None
@@ -113,15 +112,6 @@ class PanelCoordinator:
             release()
             return True
 
-    def transfer_active(self, intent):
-        with self._lock:
-            if (
-                intent is not None
-                and self._settled is intent
-                and self._status.operating_active
-            ):
-                self._authorized = self._ready_lost = None
-
     def while_active(self, change):
         """A setup hold can change only under the settled Active intent."""
         with self._lock:
@@ -145,8 +135,6 @@ class PanelCoordinator:
             if self._failure is None and (
                 generation is None or generation == self._generation
             ):
-                if changes.get("state") == "degraded":
-                    self._withdraw_ready()
                 self._status = replace(self._status, **changes)
 
     def _transition_intent(self, active, pending):
@@ -167,7 +155,7 @@ class PanelCoordinator:
         notify()
         return result
 
-    def reserve_operating(self, active, *, authorized=None, ready_lost=None):
+    def reserve_operating(self, active):
         """Order intent now, wake the backend only after releasing the DB writer."""
         if type(active) is not bool:
             raise ValueError("Panel intent must be boolean")
@@ -177,8 +165,6 @@ class PanelCoordinator:
             if self.stop_event.is_set():
                 outcome = Outcome.STOPPED
             else:
-                self._authorized = authorized
-                self._ready_lost = ready_lost
                 previous = self._transition_intent(active, result)
                 outcome = None
 
@@ -234,7 +220,6 @@ class PanelCoordinator:
             self._failure is not None
             or self.stop_event.is_set()
             or self._generation != self._pass_generation
-            or (self._authorized is not None and not self._authorized())
             or now >= self._deadline
         )
 
@@ -280,15 +265,8 @@ class PanelCoordinator:
                     self._wake.cec.completed = False
                 self._mark_pending(s.active_backend)
 
-    def _withdraw_ready(self):
-        # Signal only this intent, without taking the playback mailbox under
-        # the panel lock. The dispatch guard sees the loss in this same pass.
-        if self._ready_lost is not None and self._status.state == "ready":
-            self._ready_lost.set()
-
     def _mark_pending(self, kind):
         # Called with the status lock before another probe or command can run.
-        self._withdraw_ready()
         self._status = self._status.pending(kind)
 
     def _change_handoff(self, pending, wake=None, *, retry=False):
@@ -528,7 +506,6 @@ class PanelCoordinator:
             if active and matched and wake is not None:
                 self._usable = True
             if self._wake.waiting(self._status, matched, now, wake_delay):
-                self._withdraw_ready()
                 self._status = replace(
                     self._status, state="starting", reason="wake_delay"
                 )

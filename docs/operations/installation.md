@@ -8,20 +8,22 @@ its tag and read `docs/operations/installation.md` there. For example, the
 [dev4 guide](https://github.com/stef-k/PostcardScene/blob/v0.1.0.dev4/docs/operations/installation.md)
 predates local setup, resumable administrator creation and permanent removal.
 
-## Local recovery in the development build
+## Local wake in the development build
 
-Keep independent access during setup, update and restore. The managed
-runtime starts `postcardscene-maintenance.socket`. A separate on-demand
-helper needs the Linux input group, evdev event masks and an active
-PostcardScene tty1 session on seat0. Never add the runtime or web user
-to the input group. Check `systemctl status postcardscene-maintenance.socket`
-and authenticated Schedule during a short Sleep override. Installed files
-alone cannot verify a connected keyboard or TV wake.
+The managed runtime starts `postcardscene-wake.socket`. A separate on-demand
+reader checks attached USB keyboards and mice during Sleep. It needs the
+Linux input group, evdev event masks and an active PostcardScene tty1 session
+on seat0. Keep the runtime and web accounts out of the input group.
+Check `systemctl status postcardscene-wake.socket` and Schedule if
+[local wake](runtime.md#local-wake-and-return) is unavailable. Keep remote
+access until you have verified wake on your TV.
 
-Print the [keyboard instructions](runtime.md#recover-locally-before-choosing-continuous-sleep)
-before configuring Sleep. Dark-output recovery still needs physical
-qualification. A USB device emulating a keyboard can also request login.
-Restart and restore require a new gesture and administrator authentication.
+Use the normal recovery-backed forward update for private dev346.
+The updater checks the old units against the installed package and
+retires them after migration. On a conflict, keep services stopped and
+compare the installed files with the matching package before retrying.
+Keep the recovery archive and keys. Restore an older archive using its
+matching package before updating.
 
 ## First installation
 

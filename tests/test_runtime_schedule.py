@@ -209,6 +209,9 @@ def test_live_schedule_converges_through_pause_overrides_and_clock_corrections(
         )
 
         now[0] = start + timedelta(days=70, hours=2)
+        tick(None)
+        assert worker.status.deferred and playback.status.paused
+        playback.setup.last_input -= 901
         tick(False)
         wait_for(lambda: not overlay_states[-1].enabled)
         assert not overlay_states[-1].visible and playback.status.paused

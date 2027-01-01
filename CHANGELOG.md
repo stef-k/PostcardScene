@@ -10,20 +10,12 @@ for published builds.
 
 - Schedule Presentation, silent Screensaver or Sleep in one weekly editor.
   Enter overnight hours in one row and temporarily override any mode.
-  Existing active hours become Presentation. Gaps still sleep. Awake changes
-  keep local edits open. Cancelling a Schedule Sleep prompt preserves
-  weekly edits. Enter in Duration cannot confirm Sleep.
-  Editing the pending week or override dismisses its prompt.
-  Save again after edits. Stale confirmations leave saved settings intact. Sleep can
-  discard unsaved changes. Read the
-  [local recovery instructions](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#recover-locally-before-choosing-continuous-sleep)
-  before choosing continuous Sleep. A Sleep warning exits fullscreen preview.
-  Warnings keep the active field visible. Confirm Sleep beside the action
-  you chose. Return to frame follows the current mode.
-  Schedule shows the last maintenance failure separately from keyboard status.
-  Losing display readiness ends maintenance and withdraws setup status.
-  Recovery during Sleep requires a fresh keyboard gesture. Physical
-  recovery remains unqualified.
+  Existing active hours become Presentation. Gaps still sleep.
+- Local setup stays open while you work. Choose the inactivity timeout
+  in Settings (15 minutes by default). Return or inactivity applies the
+  current mode. During Sleep use an attached USB keyboard or mouse button
+  to request sign-in without starting playback. Physical wake remains
+  unqualified. See [local wake and Return](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#local-wake-and-return).
 
 - Choose up to four moving Clock, Date and Weather rows in Display.
   Preview the order, units and details before saving. Existing Weather

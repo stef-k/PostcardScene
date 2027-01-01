@@ -29,7 +29,7 @@ from postcardscene_install_services import (
     wheel_assets,
 )
 from postcardscene_install_services import (
-    MAINTENANCE_UNITS as MAINTENANCE_UNITS,
+    WAKE_UNITS as WAKE_UNITS,
 )
 from postcardscene_install_services import require_stopped as require_stopped
 

@@ -229,6 +229,11 @@ class PlaybackWorker:
                 or self.stop_event.is_set()
                 or (self.setup and self.setup.held and not _is_sleep(name, value))
                 or (self._status.scheduled_saver and name != "set_output_suppressed")
+                or (
+                    _is_sleep(name, value)
+                    and self.setup
+                    and (self.setup.in_setup or (value is True and self.setup.recent()))
+                )
                 or not valid_command(name, value)
                 or not self._admitted(scope)
                 or (scope is not _INTERNAL and name == "set_output_suppressed")

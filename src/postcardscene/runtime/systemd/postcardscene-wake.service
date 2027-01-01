@@ -1,13 +1,13 @@
 [Unit]
-Description=PostcardScene attached keyboard recovery
+Description=PostcardScene attached keyboard and mouse wake
 PartOf=postcardscene-runtime.service
 
 [Service]
 Type=exec
 DynamicUser=yes
-User=psc-maintenance
+User=psc-wake
 SupplementaryGroups=input
-ExecStart=/opt/postcardscene/venv/bin/python -IB -m postcardscene.maintenance_input
+ExecStart=/opt/postcardscene/venv/bin/python -IB -m postcardscene.wake_input
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 PrivateNetwork=yes

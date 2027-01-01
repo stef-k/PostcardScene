@@ -17,9 +17,9 @@ _PHOTOS = b"efghijklmnopqrstuvwxyz0123456789"
 _REPLY = re.compile(
     rb"playback/3 ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) "
     rb"(-|presentation|screensaver|sleep) (-|presentation|screensaver|sleep) "
-    rb"(starting|ready|degraded|stopping|stopped|error|waking|login|maintenance) "
+    rb"(starting|ready|degraded|stopping|stopped|error|deferred) "
     rb"(schedule|override|schedule_disabled|unavailable|cleanup_failed|configuration|expiry|panel|retirement|renderer) "
-    rb"([01]) ([0-9]{1,3}) (unchecked|armed|missing|unavailable) (none|timeout|failed|launch|unavailable|readiness) "
+    rb"([01]) (unchecked|armed|missing|unavailable|failed) "
     rb"(?:(playing|paused) ([0-9a-f]{64})(?: ([1-7]?[0-9a-f]{1,15}) ([%s]{1,4}|\+[%s]{1,4}))?|(idle|loading|setup|sleep|waiting|saver|paused_saver|unavailable))"
     % (_CODES, _CODES + _PHOTOS)
 )
@@ -75,9 +75,7 @@ class Observation:
     phase: str = "starting"
     reason: str = "unavailable"
     paused: bool = False
-    maintenance_seconds: int = 0
-    recovery: str = "unchecked"
-    maintenance_failure: str = "none"
+    wake_input: str = "unchecked"
 
     @property
     def remaining_ms(self):
@@ -85,16 +83,11 @@ class Observation:
             return (MAX_AGE_NS - self.age_ns) // 1_000_000
 
 
-def _coherent(phase, desired, applied, seconds, code, paused):
-    if phase in (b"waking", b"login", b"maintenance"):
-        return (
-            0 < seconds <= 900
-            and desired == b"sleep"
-            and applied == b"-"
-            and code == (b"waiting" if phase == b"waking" else b"setup")
+def _coherent(phase, desired, applied, code, paused):
+    if phase == b"deferred" or (phase == b"degraded" and code == b"setup"):
+        return applied == b"-" and (
+            code == b"setup" or (code == b"waiting" and desired == b"sleep")
         )
-    if seconds:
-        return False
     if phase != b"ready":
         return code == b"waiting"
     if desired != applied or desired == b"-":
@@ -136,16 +129,14 @@ def read_status():
         phase,
         reason,
         paused,
-        seconds,
-        recovery,
-        maintenance_failure,
+        wake_input,
         media,
         instance,
         occurrence,
         codes,
         other,
     ) = match.groups()
-    if not _coherent(phase, desired, applied, int(seconds), media or other, paused):
+    if not _coherent(phase, desired, applied, media or other, paused):
         return Observation("missing")
     if occurrence and occurrence.startswith(b"0"):
         return Observation("missing")
@@ -168,7 +159,5 @@ def read_status():
         phase.decode(),
         reason.decode(),
         paused == b"1",
-        int(seconds),
-        recovery.decode(),
-        maintenance_failure.decode(),
+        wake_input.decode(),
     )

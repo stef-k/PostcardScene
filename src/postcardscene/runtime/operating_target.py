@@ -37,7 +37,7 @@ class ScheduleOperatingTarget:
         self._settled = None
         self._generation = 0
         self._admission = None
-        self._grant = None
+        self._local_wake = False
 
     def _set_suppressed(self, suppressed, remaining, *, release_if_ready=None):
         self.reason = (
@@ -119,15 +119,25 @@ class ScheduleOperatingTarget:
     def _apply(self, worker, snapshot, mode, remaining):
         if self._stop.is_set() or remaining() <= 0:
             return OperatingResult.UNAVAILABLE
-        m = worker.maintenance
-        waking = bool(m and m.until)
+        setup = self._playback.setup
+        wake = getattr(worker, "wake", None)
+        if setup:
+            with setup.mailbox:
+                setup.timeout = snapshot.inactivity_minutes * 60
+                if setup.visit:
+                    setup.visit.configure(setup.timeout)
+                if setup.in_setup or (mode == "sleep" and setup.recent()):
+                    return OperatingResult.DEFERRED
+        waking = bool(
+            wake
+            and mode == "sleep"
+            and (
+                worker.waking or self._pending and self._pending[0] and self._local_wake
+            )
+        )
+        if wake and (mode != "sleep" or waking):
+            wake.close()
         active = mode != "sleep" or waking
-        if self._grant is not None and (not waking or self._grant is not m.token):
-            if active and not waking and self._settled:
-                self._panel.transfer_active(self._settled)
-            else:
-                self._settled = self._pending = None
-            self._grant = None
         requested = {
             "presentation": False,
             "screensaver": "screensaver",
@@ -139,48 +149,35 @@ class ScheduleOperatingTarget:
             else None
         )
         ready = status and status.state == "ready" and status.operating_active == active
-        if not active and m and m.setup.held and self._suppressed is True:
-            with m.setup.mailbox:
-                if not m.setup.mailbox.wait_for(
-                    lambda: not m.setup.held, timeout=min(4, remaining())
-                ):
-                    return self._fatal()
-        if (
-            not active
-            and m
-            and self._suppressed is True
-            and self._panel.status.operating_active is False
-        ):
-            m.arm(snapshot)
-        if waking and m.started and not ready:
-            m.cancel("readiness")
-            return OperatingResult.UNAVAILABLE
-        if ready and waking:
-            m.ready()
+        if ready and self._suppressed == requested and not self._pending and not waking:
+            if not active and wake:
+                wake.arm()
             return OperatingResult.APPLIED
-        if ready and self._suppressed == requested and not self._pending:
-            return OperatingResult.APPLIED
-        setup = self._playback.setup
-        if ready and active and setup and setup.live:
-            if setup.rebind(mode, remaining):
-                self._suppressed = requested
-                return OperatingResult.APPLIED
-            return OperatingResult.UNAVAILABLE
         if self._suppressed is not True:
             result = self._set_suppressed("hold" if active else True, remaining)
             if result != OperatingResult.APPLIED:
                 return result
         if not ready or self._pending:
             self.reason = "panel"
+            self._local_wake = waking
             result = self._await_panel(worker, snapshot, mode, active, remaining)
             if result != OperatingResult.APPLIED:
+                if waking and not self._pending:
+                    wake.state = "failed"
+                    worker.changed.set()
                 return result
         if waking:
-            m.ready()
-            return OperatingResult.APPLIED
+            peer = setup.available()
+            if peer and worker.fence(
+                snapshot, mode, lambda: setup.wake(snapshot, peer)
+            ):
+                return OperatingResult.DEFERRED
+            wake.state = "failed"
+            worker.changed.set()
+            return OperatingResult.UNAVAILABLE
         if not active:
-            if m:
-                m.arm(snapshot)
+            if wake:
+                wake.arm()
             return OperatingResult.APPLIED
 
         def authorize(release):
@@ -205,22 +202,10 @@ class ScheduleOperatingTarget:
         return self._set_suppressed(requested, remaining, release_if_ready=authorize)
 
     def _await_panel(self, worker, snapshot, mode, active, remaining):
-        m = worker.maintenance
-        waking = bool(m and m.until)
         if self._pending is None or self._pending[0] != active:
 
             def submit():
-                if waking and (not m.token or not m.valid()):
-                    return False
-                if waking:
-                    token = self._grant = m.token
-                    future, notify = self._panel.reserve_operating(
-                        active,
-                        authorized=lambda: m.token is token and m.valid(),
-                        ready_lost=m.ready_lost,
-                    )
-                else:
-                    future, notify = self._panel.reserve_operating(active)
+                future, notify = self._panel.reserve_operating(active)
                 self._pending = active, future
                 self._settled = None
                 return notify
@@ -232,16 +217,9 @@ class ScheduleOperatingTarget:
             self.reason = "panel"
             notify()
         future, outcome = self._panel_outcome(active, self._stop.is_set, remaining)
-        if waking and not m.valid():
-            m.cancel("readiness" if m.ready_lost.is_set() else "timeout")
-            return OperatingResult.UNAVAILABLE
-        if waking and outcome is None:
-            m.pending_wake = future
         if outcome == PanelOutcome.CLEANUP_FAILED or self._panel.failure is not None:
             return self._fatal()
         if outcome != PanelOutcome.READY:
-            if waking and outcome is not None:
-                m.cancel("failed")
             return OperatingResult.UNAVAILABLE
         self._settled = future
         status = self._panel.status_for_intent(future)

@@ -29,9 +29,9 @@ class LocalVisit(PrivateListener):
         self.database = database
         self.proof = secrets.token_hex(32)
         self.allow_video = True
-        self.cap = float("inf")
-        self.deadline = monotonic() + INACTIVITY_SECONDS
-        self._last_activity = None
+        self._last_activity = monotonic()
+        self.timeout = INACTIVITY_SECONDS
+        self.deadline = self._last_activity + self.timeout
         self.outcome = None
         self._show = None
         self._clients = set()
@@ -49,21 +49,15 @@ class LocalVisit(PrivateListener):
         """Only runtime-observed activity may extend a still-live visit."""
         with self._lock:
             now = monotonic()
-            if (
-                self._admitting
-                and self.deadline - INACTIVITY_SECONDS < when <= now < self.deadline
-            ):
-                if self._last_activity is None or when > self._last_activity:
-                    self._last_activity = when
-                    self.deadline = min(self.cap, when + INACTIVITY_SECONDS)
+            if self._admitting and self._last_activity < when <= now < self.deadline:
+                self._last_activity = when
+                self.deadline = when + self.timeout
 
-    def release_cap(self):
-        """Keep the original inactivity clock when maintenance becomes ordinary."""
+    def configure(self, seconds):
         with self._lock:
-            if self._admitting and monotonic() < self.deadline:
-                self.cap = float("inf")
-                if self._last_activity is not None:
-                    self.deadline = self._last_activity + INACTIVITY_SECONDS
+            if seconds != self.timeout and monotonic() < self.deadline:
+                self.timeout = seconds
+                self.deadline = self._last_activity + seconds
 
     def cookie(self, origin):
         """Private supervision handoff for a resolved origin, before navigation."""

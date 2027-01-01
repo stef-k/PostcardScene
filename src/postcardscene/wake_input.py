@@ -1,4 +1,4 @@
-"""One systemd-activated, read-only three-key login request on Linux seat0."""
+"""One systemd-activated, read-only physical wake request on Linux seat0."""
 
 import ctypes
 import fcntl
@@ -13,57 +13,10 @@ import struct
 from pathlib import Path
 from time import CLOCK_MONOTONIC, monotonic_ns
 
-SHIFTS = {42, 54}
-F10 = 68
-KEYS = SHIFTS | {F10}
+KEYS = set(range(1, 249)) | set(range(272, 280))
 SECOND = 10**9
 EVENT = struct.Struct("@llHHi")
 REQUEST = struct.Struct("!32sQ")
-
-
-class Gesture:
-    """Consume only filtered edges, requiring all keys up after every reset."""
-
-    def __init__(self, held=()):
-        self.down = set(held)
-        self.last = 0
-        self.reset()
-
-    def reset(self):
-        self.blocked = bool(self.down)
-        self.deadline = None
-        self.taps = 0
-
-    def edge(self, key, value, stamp, now):
-        if value == 2:
-            return False
-        duplicate = (key in self.down) == bool(value) or stamp < self.last
-        self.last = max(self.last, stamp)
-        if value:
-            self.down.add(key)
-        else:
-            self.down.discard(key)
-        if (
-            self.blocked
-            or duplicate
-            or not 0 <= now - stamp <= 2 * SECOND
-            or (self.deadline is not None and stamp > self.deadline)
-        ):
-            self.reset()
-        elif key in SHIFTS and value and not self.taps:
-            self.deadline = stamp + (3 if self.down == SHIFTS else 2) * SECOND
-        elif key == F10 and SHIFTS <= self.down and self.taps < 2:
-            if not value:
-                self.taps += 1
-                if self.taps == 2:
-                    self.deadline = stamp + 2 * SECOND
-        elif key in SHIFTS and not value and self.taps == 2:
-            if not self.down:
-                self.reset()
-                return True
-        else:
-            self.reset()
-        return False
 
 
 def session_id(uid):
@@ -92,7 +45,7 @@ def session_id(uid):
     return token
 
 
-def keyboard(path):
+def physical_device(path):
     info = path.lstat()
     if not stat.S_ISCHR(info.st_mode) or os.major(info.st_rdev) != 13:
         return None
@@ -108,7 +61,7 @@ def keyboard(path):
     if (sys / "dev").read_text().strip() != f"13:{minor}":
         return None
     data = Path(f"/run/udev/data/c13:{minor}").read_text().splitlines()
-    if "E:ID_INPUT_KEYBOARD=1" not in data or any(
+    if not {"E:ID_INPUT_KEYBOARD=1", "E:ID_INPUT_MOUSE=1"}.intersection(data) or any(
         line.startswith("E:ID_SEAT=") and line != "E:ID_SEAT=seat0" for line in data
     ):
         return None
@@ -118,21 +71,21 @@ def keyboard(path):
         int(word, 16) << (i * struct.calcsize("L") * 8)
         for i, word in enumerate(reversed(words))
     )
-    if all(bits & (1 << key) for key in KEYS):
+    if any(bits & (1 << key) for key in KEYS):
         return info.st_ino, info.st_rdev, device
 
 
-class Keyboard:
+class InputDevice:
     def __init__(self, path, identity):
         self.identity = identity
         self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         try:
             info = os.fstat(self.fd)
-            if (info.st_ino, info.st_rdev) != identity[:2] or keyboard(
+            if (info.st_ino, info.st_rdev) != identity[:2] or physical_device(
                 path
             ) != identity:
                 raise ValueError
-            # EVIOCSCLOCKID and EVIOCSMASK. Admit only EV_KEY and three codes.
+            # EVIOCSCLOCKID and EVIOCSMASK. Admit only EV_KEY and key or button presses.
             fcntl.ioctl(self.fd, 0x400445A0, struct.pack("i", CLOCK_MONOTONIC))
             for kind, bits in ((0, 2), (1, sum(1 << key for key in KEYS))):
                 mask = ctypes.create_string_buffer(bits.to_bytes(96, "little"), 96)
@@ -148,8 +101,8 @@ class Keyboard:
                     break
             else:
                 raise ValueError
-            held = int.from_bytes(fcntl.ioctl(self.fd, 0x800C4518, bytes(12)), "little")
-            self.gesture = Gesture(k for k in KEYS if held & (1 << k))
+            held = int.from_bytes(fcntl.ioctl(self.fd, 0x80604518, bytes(96)), "little")
+            self.held = {k for k in KEYS if held & (1 << k)}
             self.armed = monotonic_ns()
         except BaseException:
             os.close(self.fd)
@@ -165,7 +118,13 @@ class Keyboard:
             stamp = sec * SECOND + usec * 1000
             if kind != 1 or code not in KEYS or stamp < self.armed:
                 raise ValueError
-            if self.gesture.edge(code, value, stamp, monotonic_ns()):
+            if value == 0:
+                self.held.discard(code)
+            elif (
+                value == 1
+                and code not in self.held
+                and 0 <= monotonic_ns() - stamp < 2 * SECOND
+            ):
                 return stamp
 
 
@@ -175,11 +134,11 @@ def watch(peer, uid, seat):
     try:
         while session_id(uid) == seat:
             for path in list(devices):
-                if not path.exists() or keyboard(path) != devices[path].identity:
+                if not path.exists() or physical_device(path) != devices[path].identity:
                     os.close(devices.pop(path).fd)
             for path in Path("/dev/input").glob("event[0-9]*"):
-                if path not in devices and (identity := keyboard(path)):
-                    devices[path] = Keyboard(path, identity)
+                if path not in devices and (identity := physical_device(path)):
+                    devices[path] = InputDevice(path, identity)
             if bool(devices) != previous:
                 previous = bool(devices)
                 peer.sendall(b"armed" if devices else b"missing")
@@ -190,7 +149,10 @@ def watch(peer, uid, seat):
                 return None
             for path, device in devices.items():
                 if device.fd in ready and (stamp := device.read()):
-                    if keyboard(path) == device.identity and session_id(uid) == seat:
+                    if (
+                        physical_device(path) == device.identity
+                        and session_id(uid) == seat
+                    ):
                         return stamp
                     return None
     finally:

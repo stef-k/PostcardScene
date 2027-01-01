@@ -19,8 +19,10 @@ selection. Reveal controls again and choose **Return to frame** even
 if the browser stops responding. A confirmed **Show on frame** ends setup.
 Saving a selection in Settings leaves setup open. Return uses the latest
 selection, including remote changes, subject to Sleep and media availability.
-A warning appears after 14½ minutes without local input. Choose Continue
-before 15 minutes to stay. Sleep and expiry can discard pending edits.
+In **Settings**, choose the local inactivity timeout in whole minutes.
+The default is 15 minutes. Typing, clicking or scrolling keeps setup open,
+even when Sleep is due. Choose **Continue** during the last 30 seconds to
+stay. Save before leaving. Return and inactivity discard unsaved changes.
 Return ends only this visit. Logout and password reset revoke all logins.
 
 If **Set up frame** is missing, check that the frame is awake and that
@@ -94,47 +96,32 @@ recompute the current mode without replay. The next weekly change ignores
 overrides. Choose any temporary mode for 1–10080 minutes. Replacing it
 starts a fresh duration. The absolute expiry survives restart.
 **Resume schedule now** clears it. Neither action saves weekly edits.
-On the frame, **Cancel** at a Schedule Sleep prompt keeps your weekly edits
-open. While the prompt is open, Enter in Duration leaves the override unchanged.
-Choose **Confirm Sleep** to apply it. Editing the pending week or override
-dismisses its prompt. Save again to apply your edits. If the saved week,
-override or immediate Sleep effect
-changes before confirmation, review the current settings and repeat the
-action. **Discard draft** reloads the saved week.
+**Discard draft** reloads the saved week.
 Allow 15 seconds for reconciliation and extra time for display readiness.
 
-### Recover locally before choosing continuous Sleep
+### Local wake and Return
 
-Keep remote administration available. Attached-keyboard recovery is pending
-physical qualification. Test a short override with automatic expiry before
-relying on a dark TV. Signal alone may leave the TV in standby.
+For Presentation or Screensaver, press **F12** or move to the bottom
+edge and choose **Set up frame**. During Sleep, press a key on an attached
+USB keyboard or click a USB mouse button. Moving the mouse alone won't wake
+the frame. Wait for sign-in. Wake keeps playback silent and leaves the
+schedule and overrides unchanged. Physical wake still needs qualification.
+Keep remote access available. If sign-in doesn't appear, check the TV
+power and HDMI input, reconnect the keyboard or mouse and check Schedule
+from another device.
 
-1. For Screensaver press **F12** or move to the bottom edge. Separately
-   confirm **Set up frame** and sign in. No transport is available.
-2. During Sleep use one USB keyboard attached to the running appliance.
-   Start with both Shift keys and F10 released. Press both Shifts within
-   two seconds. Hold both through two complete F10 presses and releases
-   within three seconds of pressing the second Shift. Release both Shifts
-   within two seconds of the second tap.
-3. Wait for login before typing. Sign in normally. Maintenance lasts at
-   most 15 minutes **including wake and launch**. Activity cannot extend
-   it. Return follows current policy. Change the schedule or override if
-   you want to stay awake. Weekly edits that keep Sleep in effect leave
-   the deadline unchanged. A new Sleep override ends maintenance immediately.
-4. If login does not appear within 90 seconds, check TV power and HDMI input,
-   reconnect the keyboard and check Schedule from another device. Check
-   [installation health](installation.md#check-the-installation) and the
-   maintenance socket. Ordinary input and repeated wake requests cannot
-   repair an unavailable display. If the frame loses display readiness
-   during maintenance, the visit ends. After recovery, repeat the keyboard
-   gesture to open a new login if the frame is still asleep.
+Setup stays open as you work, even if someone changes the schedule or
+sets Sleep remotely. Moving previews stop outside Presentation. Press
+Play again when Presentation returns. **Return to frame** or inactivity
+applies the current mode immediately, skipping any changes you missed.
+Recent use of playback controls can also postpone Sleep.
 
-Awake changes keep your local editor open. Moving previews stop in
-Screensaver and maintenance. Play again explicitly in Presentation.
-Save before Return. A scheduled Sleep warning cannot be dismissed with
-Continue. Immediate Sleep can end setup without warning or saving anything.
-After signing in again, reopen acknowledged drafts and check revisions.
-Browser-only fields, credentials and changes still being saved can be lost.
+Unattended Sleep starts on the first due check. The frame stops playback
+and audio before requesting display off. With signal control, the TV
+handles shutdown after HDMI disappears. For example, an LG with a
+15-minute No Signal timer may enter standby around 22:15 after signal
+loss at 22:00. Local inactivity adds no delay to that timer. Signal
+loss alone does not confirm standby. Keep CEC wake enabled if needed.
 
 <a id="video-hdmi-audio-76"></a>
 

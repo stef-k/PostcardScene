@@ -210,8 +210,10 @@ selection. Reveal controls again and choose **Return to frame** even
 if the browser stops responding. A confirmed **Show on frame** ends setup.
 Saving a selection in Settings leaves setup open. Return uses the latest
 selection, including remote changes, subject to Sleep and media availability.
-A warning appears after 14½ minutes without local input. Choose Continue
-before 15 minutes to stay. Sleep and expiry can discard pending edits.
+In **Settings**, choose the local inactivity timeout in whole minutes.
+The default is 15 minutes. Typing, clicking or scrolling keeps setup open,
+even when Sleep is due. Choose **Continue** during the last 30 seconds to
+stay. Save before leaving. Return and inactivity discard unsaved changes.
 Return ends only this visit. Logout and password reset revoke all logins.
 
 If setup is missing, check managed playback, panel scheduling, approved

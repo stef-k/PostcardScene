@@ -1,10 +1,10 @@
 [Unit]
-Description=PostcardScene private maintenance request
+Description=PostcardScene private wake request
 PartOf=postcardscene-runtime.service
 Before=postcardscene-runtime.service
 
 [Socket]
-ListenSequentialPacket=/run/postcardscene-maintenance/request.sock
+ListenSequentialPacket=/run/postcardscene-wake/request.sock
 SocketUser=postcardscene
 SocketMode=0600
 DirectoryMode=0755

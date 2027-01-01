@@ -270,6 +270,7 @@ def test_migration_preserves_complete_existing_state(tmp_path, revision):
             else 30,
             "schedule_enabled": 1 if revision == "0010_operating_schedule" else 0,
             "weekly_revision": 0,
+            "inactivity_minutes": 15,
             "schedule_override_mode": "sleep"
             if revision == "0010_operating_schedule"
             else None,

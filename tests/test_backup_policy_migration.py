@@ -76,6 +76,7 @@ def test_upgrade_from_0011_preserves_appliance_state(tmp_path):
                             0,
                             "sleep",
                             0,
+                            15,
                         )
                         for row in rows
                     ]  # Override revision and handoff.

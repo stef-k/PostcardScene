@@ -3,7 +3,7 @@
 {% if saver %}
 <p id="saved-summary"></p>
 <p>The dim, moving display appears when playback needs a break or has no available items. Idle stays black. Removing Weather here leaves Source refresh running.</p>
-{% if local_setup %}<p>Save before using Return to frame. Return, timeout and Sleep discard unsaved changes.</p>{% endif %}
+{% if local_setup %}<p>Save before using Return to frame. Return and inactivity discard unsaved changes.</p>{% endif %}
 <form id="saver-form" data-settings="{{ saver|tojson|forceescape }}" action="{{ url_for('connections.command') }}" method="post" autocomplete="off">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div class="row g-3">

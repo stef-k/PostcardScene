@@ -202,6 +202,9 @@ def recognize_current(target, preflight):
     host.installed_authority(
         version, wheel, extra_releases=extra_releases, extra_roots=extra_roots
     )
+    import postcardscene_install_update_assets as assets
+
+    assets.obsolete_inputs(host.asset_bytes(wheel))
     for source, path in host.ASSETS.items():
         if source not in host.wheel_assets(wheel, host.ASSETS) and os.path.lexists(
             path

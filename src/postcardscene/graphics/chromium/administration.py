@@ -3,10 +3,9 @@
 import base64
 import json
 import os
-from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
@@ -19,11 +18,7 @@ from ._visit_profile import VisitProfile
 # before navigation, including paths that never pass through the network.
 _SHELL = """<!doctype html><title>Frame setup</title>
 <style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}
-#notice{position:fixed;top:0;width:100%;box-sizing:border-box;padding:5vh 5vw 1rem;
-background:#402900;color:white;font:600 clamp(20px,2.4vh,42px)/1.35 sans-serif;
-text-align:center;z-index:10;border-bottom:4px solid #ffc44d}
 </style>
-<div id="notice" hidden><span role="alert"></span><span aria-live="off"></span></div>
 <iframe title="Frame administration" sandbox="allow-scripts allow-same-origin allow-forms"
  allowfullscreen src="/local/"></iframe>"""
 
@@ -79,7 +74,7 @@ _GUARD = """
     watch('DOMContentLoaded', checkLogin);
     const activity = time => {
         if (!document.hidden && document.hasFocus() && performance.now() - time < 500)
-            frameInteraction('active');
+            frameInteraction(String(performance.timeOrigin + time));
     };
     for (const name of ['keydown', 'pointerdown', 'wheel'])
         watch(name, event => {
@@ -260,10 +255,12 @@ class _AdministrationPage(PageControl):
                 if (
                     event["sessionId"] == self._session
                     and event["params"]["name"] == "frameInteraction"
-                    and event["params"]["payload"] == "active"
+                    and event["params"]["payload"] != "unavailable"
                     and monotonic() - self.last_poll < 1
                 ):
-                    self.visit.activity(monotonic())
+                    age = time() - float(event["params"]["payload"]) / 1000
+                    if -0.002 <= age < 1:
+                        self.visit.activity(monotonic() - max(0, age))
                 continue
             if method != "Fetch.requestPaused":
                 return event
@@ -296,7 +293,6 @@ class AdministrationBrowser:
         self.keyboard = local_input.setup_keyboard(local_input.EMITTER)
         self.origin = local_origin(config)
         self.profile = VisitProfile(session, command)
-        self.authenticated = False
         self._page = None
         self._profile_lock = Lock()
 
@@ -350,41 +346,14 @@ class AdministrationBrowser:
         except (KeyError, TypeError, OSError, ValueError, ElementTree.ParseError):
             raise ChromiumError(Failure.CDP_STARTUP) from None
 
-    def operating_policy(self, status, until, cancelled):
-        """Keep a trusted warning outside the editor and acknowledge silence."""
-        notice = countdown = ""
-        if until:
-            left = max(0, int(until - monotonic()))
-            notice = "Maintenance ends automatically. Save before exit."
-            countdown = f" {left // 60}:{left % 60:02} remaining."
-        elif status.sleep_at:
-            due = datetime.fromtimestamp(status.sleep_at, UTC)
-            notice = f"Sleep at {due:%H:%M:%S} UTC. Save now. Unsaved changes will be lost. Continue cannot delay Sleep."
-        elif status.state == "degraded":
-            notice = "Sleep timing unavailable. Save unfinished work."
-        elif status.desired_mode == "screensaver":
-            notice = "Screensaver deferred · Video preview paused"
-        policy = json.dumps([not self._page.visit.allow_video, notice, countdown])
+    def operating_policy(self, cancelled):
+        """Stop moving previews without replacing the editor or its selection."""
+        policy = json.dumps(not self._page.visit.allow_video)
         expression = (
-            """(([blocked,warning,countdown])=>{
-            const bar=document.getElementById('notice');
+            """(blocked=>{
             const frame=document.querySelector('iframe');
             const doc=frame.contentDocument;
-            if(!doc || !bar) return false;
-            const [alert,timer]=bar.children;
-            if(alert.textContent!==warning || timer.textContent!==countdown) {
-                const previousHeight=frame.clientHeight;
-                if(alert.textContent!==warning) alert.textContent=warning;
-                timer.textContent=countdown;
-                bar.hidden=!warning;
-                frame.style.marginTop=bar.offsetHeight+'px';
-                frame.style.height='calc(100vh - '+bar.offsetHeight+'px)';
-                const active=doc.activeElement;
-                if(frame.clientHeight<previousHeight && !document.fullscreenElement &&
-                   active && active!==doc.body) {
-                    active.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
-                }
-            }
+            if(!doc) return false;
             if(!doc.framePolicy){
                 doc.framePolicy=true;
                 doc.editorFocus=doc.activeElement;
@@ -392,7 +361,7 @@ class AdministrationBrowser:
                     if(!doc.fullscreenElement) doc.editorFocus=event.target;
                 },true);
                 doc.exitPreview=()=>{
-                    if(!doc.forceNotice || !document.fullscreenElement || doc.exiting) return;
+                    if(!doc.blocked || !document.fullscreenElement || doc.exiting) return;
                     doc.exiting=true;
                     const editor=doc.editorFocus;
                     document.exitFullscreen().then(()=>{
@@ -411,24 +380,21 @@ class AdministrationBrowser:
                 for(const name of ['play','playing','volumechange']) doc.addEventListener(name,stop,true);
             }
             doc.blocked=blocked;
-            const phase=doc.body?.hasAttribute("data-local-login") ? "setup" : "login";
-            doc.forceNotice=blocked || Boolean(warning);
             doc.exitPreview();
-            if(!blocked) return phase;
+            if(!blocked) return true;
             return Array.from(doc.querySelectorAll('video,audio')).every(media=>{
                 media.pause();
                 media.muted=true;
                 return media.paused && media.muted;
-            }) ? phase : false;
+            });
         })("""
             + policy
             + ")"
         )
-        phase = self._page.evaluate(
+        silent = self._page.evaluate(
             expression, Deadline(1, cancelled), Failure.CDP_FAILED
         )
-        _require(phase in ("setup", "login"))
-        self.authenticated = phase == "setup"
+        _require(silent is True)
 
     def poll(self, cancelled):
         try:
@@ -440,5 +406,4 @@ class AdministrationBrowser:
     def stop(self):
         with self._profile_lock:
             self.profile.stop()
-        self.authenticated = False
         self._page = None

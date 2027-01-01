@@ -77,7 +77,6 @@ def owners():
 
         worker = SimpleNamespace(
             status=SimpleNamespace(generation=1),
-            maintenance=None,
             fence=lambda snapshot, mode, apply: apply(),
         )
         return target.converge(

@@ -498,14 +498,14 @@ See [wire protocol and operations](../reference/display.md#live-panel-runtime-an
 
 ## Playback observations (#240)
 
-Authenticated Overview and Schedule read this optional status. [Operating modes](operating-modes.md#status-and-journeys) supersedes the binary observation contract below. With playback and
+Authenticated Overview and Schedule read this optional status. [Operating modes](operating-modes.md#schedule-and-status) supersedes the binary observation contract below. With playback and
 panel power enabled, RuntimeHost owns a separate sibling socket at
 `/run/postcardscene/playback.sock`. Reuse the [panel listener](#local-panel-control-113)
 directory lock, cleanup, permissions and peer checks. Web also requires the
 peer UID to match the non-root runtime directory owner. Keep panel v3 unchanged.
 
 One Linux seqpacket connection takes only the ASCII packet `playback/3`.
-The reply repeats that prefix followed by output and worker monotonic nanoseconds, desired and applied modes, phase, reason, Pause, remaining maintenance seconds, recovery state, a fixed code
+The reply repeats that prefix followed by output and worker monotonic nanoseconds, desired and applied modes, phase, reason, Pause, physical wake availability, a fixed code
 and, only for `playing` or `paused`, the 64 lowercase hex characters of the
 Sequence instance. For a trusted rich Scene append the membership ID in
 lowercase hex without leading zeros and one to four ASCII letters in paint

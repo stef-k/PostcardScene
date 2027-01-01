@@ -142,7 +142,9 @@ def test_inactivity_and_latest_selection(setup):
 
 
 @pytest.mark.parametrize("phase", ["entry", "open", "retiring"])
-def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkeypatch):
+def test_sleep_waits_for_return_without_intermediate_playback(
+    setup, phase, monkeypatch
+):
     host, local, admin = setup
     schedule = host.schedule_worker
     player = host.playback_worker
@@ -153,7 +155,12 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
         sleeping.set()
 
     if phase == "entry":
-        admin.launch = sleep
+
+        def during_entry():
+            sleep()
+            schedule._tick(lambda: 15)
+
+        admin.launch = during_entry
     if phase == "retiring":
         admin.retiring = sleep
     confirm(host, local, TrustedAction.SETUP)
@@ -161,9 +168,16 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
         assert admin.open.wait(2)
     if phase == "open":
         sleep()
-    if phase == "retiring":
-        confirm(host, local, TrustedAction.RETURN)
-    assert sleeping.wait(2)
+    if phase != "retiring":
+        assert sleeping.wait(2)
+        if phase == "entry":
+            assert admin.open.wait(2)
+        schedule._tick(lambda: 15)
+        wait_for(lambda: local.live)
+        assert not admin.closed.is_set()
+    confirm(host, local, TrustedAction.RETURN)
+    assert admin.closed.wait(2)
+    wait_for(lambda: not local.in_setup)
     schedule._tick(lambda: 15)
     assert admin.closed.is_set() and player.status.output_suppressed
     assert not admin.web.url and schedule.status.applied_active is False
@@ -362,6 +376,7 @@ def test_uncertain_administration_stop_prevents_panel_sleep(
         confirm(host, local, TrustedAction.SETUP)
         assert admin.open.wait(2)
         replace_operating_schedule(schedule.database, True, ())
+        confirm(host, local, TrustedAction.RETURN)
 
     admin.retiring = fail
     schedule._wait = sleep_after_entry
@@ -384,10 +399,12 @@ def test_scheduled_saver_preserves_visit_pause_and_panel(setup):
     for mode in ("screensaver", "presentation", "screensaver"):
         set_temporary_override(worker.database, mode, 1)
         worker._tick(lambda: 15)
-        assert worker.status.applied_mode == mode
+        assert worker.status.deferred
         assert local.live and not admin.closed.is_set()
     confirm(host, local, TrustedAction.RETURN)
     assert admin.closed.wait(2)
+    wait_for(lambda: not local.in_setup)
+    worker._tick(lambda: 15)
     wait_for(lambda: player.status.scheduled_saver and player.status.state == "paused")
     assert player.submit("resume").result(2) == Outcome.REJECTED
     assert panel._generation == initial
@@ -410,29 +427,21 @@ def test_scheduled_saver_preserves_visit_pause_and_panel(setup):
             assert player.status.scheduled_saver == (mode == "screensaver")
 
 
-@pytest.mark.parametrize(
-    "destination",
-    ["timeout", "presentation", "screensaver", "expiry", "replacement", "launch"],
-)
-def test_one_use_maintenance_reserves_before_wake_and_expires(
-    setup, monkeypatch, tmp_path, destination
-):
+def test_sleep_wake_to_login(setup, monkeypatch, tmp_path):
     import socket
-    from dataclasses import replace
-    from time import monotonic, monotonic_ns
+    from time import monotonic_ns
 
     from postcardscene import playback_client
-    from postcardscene.runtime import maintenance, operating_target
+    from postcardscene.runtime import wake
 
     host, local, admin = setup
     worker = host.schedule_worker
     monkeypatch.setattr(playback_client, "SOCKET_PATH", host.playback_listener.path)
-    grant = local.maintenance
-    worker.maintenance = grant
-    local.available = lambda: None
-    monkeypatch.setattr(maintenance, "session_id", lambda uid: "c1")
+    worker.wake = wake.WakeInput()
+    local.available = lambda: True
+    monkeypatch.setattr(wake, "session_id", lambda uid: "c1")
     path = str(tmp_path / "arm")
-    monkeypatch.setattr(maintenance, "PATH", path)
+    monkeypatch.setattr(wake, "PATH", path)
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
         listener.bind(path)
         listener.listen()
@@ -443,96 +452,20 @@ def test_one_use_maintenance_reserves_before_wake_and_expires(
         peer, _ = listener.accept()
         with peer:
             nonce = peer.recv(128)[:32]
-            peer.sendall(maintenance.REQUEST.pack(nonce, monotonic_ns()))
-            assert grant.receive(worker, 1)
-        player = host.playback_worker
-        with player._condition:
-            player._status = replace(
-                player.status, observed_ns=monotonic_ns() - 60_000_000_000
-            )
-        # A wake taking longer than the panel wait must wake the worker on
-        # completion, without sleeping through the rest of the 15-second poll.
-        with monkeypatch.context() as delayed:
-            delayed.setattr(operating_target, "_wait_for", lambda *_: None)
-            before = monotonic()
-            worker._tick(lambda: 15)
-        assert not grant.launch and not admin.open.is_set()
-        sample = playback_client.read_status()
-        assert (sample.phase, sample.code, sample.desired, sample.applied) == (
-            "waking",
-            "waiting",
-            "sleep",
-            None,
-        )
-        wait_for(lambda: host.panel_coordinator.status.state == "ready")
-        start = monotonic()
-        grant.wait(worker, 1)
-        assert monotonic() - start < 0.5
+            peer.sendall(wake.REQUEST.pack(nonce, monotonic_ns()))
+            worker.waking = worker.wake.wait(worker, 1)
+        assert worker.waking
         worker._tick(lambda: 15)
-        assert grant.request is None and grant.peer is None
-        assert local.held and before + 900 <= grant.until <= monotonic() + 900
-        assert host.panel_coordinator.status.operating_active
-        admin.failure = destination == "launch"
-        local.available = lambda: 123
-        monkeypatch.setattr(local, "_peer_ready", lambda: True)
-        if admin.failure:
-            assert admin.closed.wait(2)
-            wait_for(lambda: not local.held)
-            worker._tick(lambda: 15)
-            assert worker.status.maintenance_failure == "launch"
-            assert not local.live and not host.panel_coordinator.status.operating_active
-            grant.close()
-            return
-        assert admin.open.wait(2)
-        assert playback_client.read_status().phase == "login"
-        assert not admin.visit.allow_video and admin.visit.deadline == grant.until
-        activity = monotonic()
-        admin.visit.activity(activity)
-        assert admin.visit.deadline == grant.until
-        if destination == "timeout":
-            grant.until = monotonic() - 1
-        elif destination != "replacement":
-            check_transfer(
-                worker, local, admin, destination, monkeypatch, activity + 900
-            )
-        if destination != "timeout":
-            set_temporary_override(worker.database, "sleep", 10)
-        worker._tick(lambda: 15)
+        wait_for(lambda: local.live)
+        assert not admin.visit.allow_video and not admin.web.url
+        assert playback_client.read_status().code == "setup"
+        confirm(host, local, TrustedAction.RETURN)
         assert admin.closed.wait(2)
-        assert not host.panel_coordinator.status.operating_active
-        assert not grant.until and not local.live
-        grant.close()
-        if destination == "timeout":
-            assert worker.status.maintenance_failure == "timeout"
-            assert playback_client.read_status().maintenance_failure == "timeout"
-
-
-def check_transfer(worker, local, admin, destination, monkeypatch, inactivity_deadline):
-    from datetime import UTC, datetime, timedelta
-
-    visit = local.visit
-    if destination == "expiry":
-        monkeypatch.setattr(
-            worker, "_clock", lambda: datetime.now(UTC) + timedelta(minutes=11)
-        )
-        destination = "presentation"
-    else:
-        set_temporary_override(worker.database, destination, 1)
-    publish = worker._publish
-
-    def pause(**changes):
-        if changes.get("desired_active"):
-            assert not admin.closed.wait(0.15)
-        publish(**changes)
-
-    with monkeypatch.context() as delayed:
-        delayed.setattr(worker, "_publish", pause)
+        wait_for(lambda: not local.in_setup)
+        worker.waking = False
         worker._tick(lambda: 15)
-    assert worker.status.applied_mode == destination
-    assert local.live and local.visit is visit and visit.deadline == inactivity_deadline
-    assert visit.allow_video == (destination == "presentation")
-    assert not local.maintenance.until
-    monkeypatch.setattr(worker, "_clock", lambda: datetime.now(UTC))
+        assert worker.status.applied_mode == "sleep"
+        worker.wake.close()
 
 
 def test_visit_rejects_recovered_output_generation(setup):

@@ -264,6 +264,14 @@ class Controls:
         state = control_state(snapshot)
         if not state.enabled or (saver and value == POINTER_ENTER):
             return
+        setup = getattr(self.playback, "setup", None)
+        if setup and value not in (
+            POINTER_ENTER,
+            POINTER_MOVE,
+            TrustedAction.CONTINUE,
+            TrustedAction.RETURN,
+        ):
+            setup.interact(scope)
         if value in TRUSTED_ACTIONS:
             self._admit(value, self._eligible(snapshot, current, saver))
             return

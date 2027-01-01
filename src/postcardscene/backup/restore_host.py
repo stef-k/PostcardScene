@@ -55,7 +55,7 @@ def immutable_authority():
         "runtime/systemd",
     )
     for unit, package in zip(
-        (*SERVICES, *AUXILIARY_UNITS, *metadata.MAINTENANCE_UNITS),
+        (*SERVICES, *AUXILIARY_UNITS, *metadata.WAKE_UNITS),
         packages,
         strict=True,
     ):
@@ -69,7 +69,7 @@ def immutable_authority():
 
 
 def unit_authority():
-    known = set((*SERVICES, *AUXILIARY_UNITS, *metadata.MAINTENANCE_UNITS))
+    known = set((*SERVICES, *AUXILIARY_UNITS, *metadata.WAKE_UNITS))
     for command in ("list-unit-files", "list-units"):
         output = systemctl(
             command, "postcardscene-*", "--all", "--no-legend", "--no-pager", "--plain"
@@ -87,7 +87,7 @@ def unit_authority():
             []
             if unit == SERVICES[0]
             or unit in AUXILIARY_UNITS
-            or unit in metadata.MAINTENANCE_UNITS
+            or unit in metadata.WAKE_UNITS
             else [f"/etc/systemd/system/{unit}.d/permissions.conf"]
         )
         if (
@@ -152,11 +152,11 @@ def stop(identities):
             systemctl(action, unit)
         except (Exception, KeyboardInterrupt):
             failed = True
-    for unit in (*SERVICES, *AUXILIARY_UNITS, *metadata.MAINTENANCE_UNITS):
+    for unit in (*SERVICES, *AUXILIARY_UNITS, *metadata.WAKE_UNITS):
         current = state(unit)
         expected = (
             "static"
-            if unit == AUXILIARY_UNITS[0] or unit in metadata.MAINTENANCE_UNITS
+            if unit == AUXILIARY_UNITS[0] or unit in metadata.WAKE_UNITS
             else "disabled"
         )
         if (

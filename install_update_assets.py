@@ -2,9 +2,10 @@
 
 import os
 import stat
+from pathlib import Path
 
 import postcardscene_install_host as host
-from postcardscene_install_services import InstallError
+from postcardscene_install_services import LEGACY_UNITS, InstallError
 
 SUFFIX = ".postcardscene-update.new"
 
@@ -23,11 +24,7 @@ def sync(directory):
 
 def inspect_file(path, target, old=None):
     host.trusted_parent(path)
-    if (
-        path.name in host.MAINTENANCE_UNITS
-        and old is None
-        and not os.path.lexists(path)
-    ):
+    if path.name in host.WAKE_UNITS and old is None and not os.path.lexists(path):
         if os.path.lexists(scratch(path)):
             host.validate_asset(scratch(path), target)
         return False
@@ -65,6 +62,40 @@ def replace_file(path, target, old=None):
         os.close(fd)
     os.replace(pending, path)
     sync(path.parent)
+
+
+def obsolete_inputs(previous):
+    """Only retire exact static units from the authenticated predecessor."""
+    paths = []
+    for unit in LEGACY_UNITS:
+        path = Path("/etc/systemd/system") / unit
+        if os.path.lexists(path):
+            if path not in previous:
+                raise InstallError("unknown_legacy_input_unit")
+            host.validate_asset(path, previous[path])
+            paths.append(path)
+    if paths and len(paths) != len(LEGACY_UNITS):
+        raise InstallError("partial_legacy_input_cleanup")
+    return paths
+
+
+def retire_inputs(previous, preflight, run):
+    paths = obsolete_inputs(previous)
+    if paths and os.path.lexists("/run/postcardscene-maintenance/request.sock"):
+        raise InstallError("legacy_input_socket_still_present")
+    for path in paths:
+        path.unlink()
+        sync(path.parent)
+    run(("/usr/bin/systemctl", "daemon-reload"))
+    if paths:
+        for unit in LEGACY_UNITS:
+            state = host.service_state(preflight, unit)
+            if (
+                state["LoadState"] != "not-found"
+                or state["ActiveState"] != "inactive"
+                or state["UnitFileState"]
+            ):
+                raise InstallError("legacy_input_still_loaded")
 
 
 def inspect_link(state):

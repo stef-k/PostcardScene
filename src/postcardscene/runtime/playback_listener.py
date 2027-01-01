@@ -2,8 +2,6 @@
 
 import logging
 import re
-from math import ceil
-from time import monotonic
 
 from postcardscene.playback_client import REQUEST, SOCKET_PATH, TIMEOUT, encode_layers
 from postcardscene.runtime.private_listener import PrivateListener
@@ -87,45 +85,21 @@ class PlaybackListener(PrivateListener):
             ):
                 code = "waiting"
                 phase = "degraded" if phase == "degraded" else "starting"
-            seconds = max(0, ceil(schedule.maintenance_until - monotonic()))
-            if seconds and (
-                schedule is not self.schedule.status
-                or not status.output_suppressed
-                or not setup
-                or setup.maintenance.until != schedule.maintenance_until
-                or not setup.maintenance.valid()
-                or not setup.maintenance.token
+            if (
+                setup
+                and setup.visit_current(status)
+                and schedule is self.schedule.status
             ):
-                phase, code, seconds = "starting", "waiting", 0
-            if seconds:
-                phase, code = "waking", "waiting"
-                observed = schedule.observed_ns
-                if (
-                    setup
-                    and setup.live
-                    and self.schedule.target.admitted(
-                        schedule.generation, status.admission
-                    )
-                    and status.reason == "setup"
-                    and schedule is self.schedule.status
-                ):
-                    phase = (
-                        "maintenance"
-                        if getattr(setup.browser, "authenticated", False)
-                        else "login"
-                    )
-                    observed, code = status.observed_ns, "setup"
-                applied = "-"
-            if code == "setup" and (
-                not setup
-                or not setup.visit_current(status)
-                or schedule is not self.schedule.status
-            ):
-                phase, code, seconds = "starting", "waiting", 0
+                phase = "degraded" if schedule.state == "degraded" else "deferred"
+                observed, code, applied = status.observed_ns, "setup", "-"
+            elif code == "setup":
+                phase, code = "starting", "waiting"
+            elif schedule.deferred and setup and setup.recent():
+                phase = "deferred"
             worker = schedule.observed_ns or observed
             if phase == "ready" and (desired == "-" or code == "waiting"):
                 phase = "starting"
-            if phase not in {"ready", "login", "maintenance"}:
+            if phase not in {"ready", "deferred"} and code != "setup":
                 code = "waiting"
             if phase == "ready" and desired == "screensaver" and code == "idle":
                 code = "loading"
@@ -135,7 +109,7 @@ class PlaybackListener(PrivateListener):
             if observed and not self.stop_event.is_set():
                 packet = (
                     REQUEST
-                    + f" {observed} {worker} {desired} {applied} {phase} {reason} {int(status.paused)} {seconds} {schedule.recovery} {schedule.maintenance_failure} {code}".encode(
+                    + f" {observed} {worker} {desired} {applied} {phase} {reason} {int(status.paused)} {schedule.wake_input} {code}".encode(
                         "ascii"
                     )
                 )

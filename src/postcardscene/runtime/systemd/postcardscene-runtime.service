@@ -2,7 +2,7 @@
 Description=PostcardScene runtime
 After=postcardscene-graphics.service
 Wants=postcardscene-graphics.service
-Wants=postcardscene-maintenance.socket
+Wants=postcardscene-wake.socket
 StartLimitIntervalSec=60
 StartLimitBurst=5
 

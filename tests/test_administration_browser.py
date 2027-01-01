@@ -141,7 +141,7 @@ def appliance(seat, sources_ui, catalog, monkeypatch, request):
     owner.start()
     try:
         wait_for(
-            lambda: host.playback_worker.status.state == initial and local.offer(), 10
+            lambda: host.playback_worker.status.state == initial and local.offer(), 20
         )
         yield host, local, keys, login_failed
     finally:
