@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
@@ -17,7 +17,8 @@ from ._visit_profile import VisitProfile
 # A fixed outer document stays in the only tab. Frame CSP and sandbox apply
 # before navigation, including paths that never pass through the network.
 _SHELL = """<!doctype html><title>Frame setup</title>
-<style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}</style>
+<style>body{margin:0;background:black}iframe{border:none;width:100vw;height:100vh;display:block}
+</style>
 <iframe title="Frame administration" sandbox="allow-scripts allow-same-origin allow-forms"
  allowfullscreen src="/local/"></iframe>"""
 
@@ -73,7 +74,7 @@ _GUARD = """
     watch('DOMContentLoaded', checkLogin);
     const activity = time => {
         if (!document.hidden && document.hasFocus() && performance.now() - time < 500)
-            frameInteraction('active');
+            frameInteraction(String(performance.timeOrigin + time));
     };
     for (const name of ['keydown', 'pointerdown', 'wheel'])
         watch(name, event => {
@@ -207,6 +208,8 @@ class _AdministrationPage(PageControl):
                 ],
                 "body": base64.b64encode(_SHELL.encode()).decode(),
             }
+        if event["resourceType"] == "Media" and not self.visit.allow_video:
+            return "failRequest", {"errorReason": "BlockedByClient"}
         document = event["resourceType"] == "Document"
         if not document and url.startswith(self.origin + "/favicon.ico"):
             return "failRequest", {"errorReason": "BlockedByClient"}
@@ -252,10 +255,12 @@ class _AdministrationPage(PageControl):
                 if (
                     event["sessionId"] == self._session
                     and event["params"]["name"] == "frameInteraction"
-                    and event["params"]["payload"] == "active"
+                    and event["params"]["payload"] != "unavailable"
                     and monotonic() - self.last_poll < 1
                 ):
-                    self.visit.activity(monotonic())
+                    age = time() - float(event["params"]["payload"]) / 1000
+                    if -0.002 <= age < 1:
+                        self.visit.activity(monotonic() - max(0, age))
                 continue
             if method != "Fetch.requestPaused":
                 return event
@@ -340,6 +345,56 @@ class AdministrationBrowser:
             self._page.open(deadline)
         except (KeyError, TypeError, OSError, ValueError, ElementTree.ParseError):
             raise ChromiumError(Failure.CDP_STARTUP) from None
+
+    def operating_policy(self, cancelled):
+        """Stop moving previews without replacing the editor or its selection."""
+        policy = json.dumps(not self._page.visit.allow_video)
+        expression = (
+            """(blocked=>{
+            const frame=document.querySelector('iframe');
+            const doc=frame.contentDocument;
+            if(!doc) return false;
+            if(!doc.framePolicy){
+                doc.framePolicy=true;
+                doc.editorFocus=doc.activeElement;
+                doc.addEventListener('focusin',event=>{
+                    if(!doc.fullscreenElement) doc.editorFocus=event.target;
+                },true);
+                doc.exitPreview=()=>{
+                    if(!doc.blocked || !document.fullscreenElement || doc.exiting) return;
+                    doc.exiting=true;
+                    const editor=doc.editorFocus;
+                    document.exitFullscreen().then(()=>{
+                        if(editor?.isConnected && doc.activeElement===doc.body) editor.focus();
+                        if(editor && editor!==doc.body && doc.activeElement===editor)
+                            editor.scrollIntoView({block:'nearest'});
+                    }).catch(()=>{}).finally(()=>{doc.exiting=false;});
+                };
+                doc.addEventListener("fullscreenchange",doc.exitPreview);
+                const stop=e=>{
+                    if(doc.blocked && e.target instanceof frame.contentWindow.HTMLMediaElement){
+                        e.target.pause();
+                        e.target.muted=true;
+                    }
+                };
+                for(const name of ['play','playing','volumechange']) doc.addEventListener(name,stop,true);
+            }
+            doc.blocked=blocked;
+            doc.exitPreview();
+            if(!blocked) return true;
+            return Array.from(doc.querySelectorAll('video,audio')).every(media=>{
+                media.pause();
+                media.muted=true;
+                return media.paused && media.muted;
+            });
+        })("""
+            + policy
+            + ")"
+        )
+        silent = self._page.evaluate(
+            expression, Deadline(1, cancelled), Failure.CDP_FAILED
+        )
+        _require(silent is True)
 
     def poll(self, cancelled):
         try:

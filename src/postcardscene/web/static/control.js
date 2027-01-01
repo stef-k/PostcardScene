@@ -44,8 +44,7 @@ if (powerMode) {
 }
 
 // Age the page-load observation without polling or fetching during local setup.
-const sample = document.querySelector("[data-sample-ms]");
-if (sample) {
+for (const sample of document.querySelectorAll("[data-sample-ms]")) {
   const expiry = Number(sample.dataset.sampleMs);
   function expire() {
     sample.textContent = "Stale player status. Refresh to check playback.";

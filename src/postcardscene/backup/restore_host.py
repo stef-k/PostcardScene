@@ -51,8 +51,14 @@ def immutable_authority():
         "web/systemd",
         "backup/systemd",
         "backup/systemd",
+        "runtime/systemd",
+        "runtime/systemd",
     )
-    for unit, package in zip((*SERVICES, *AUXILIARY_UNITS), packages, strict=True):
+    for unit, package in zip(
+        (*SERVICES, *AUXILIARY_UNITS, *metadata.WAKE_UNITS),
+        packages,
+        strict=True,
+    ):
         target = Path("/etc/systemd/system") / unit
         metadata.metadata(target, 0, 0, 0o644)
         value = metadata.read_regular(target)
@@ -63,7 +69,7 @@ def immutable_authority():
 
 
 def unit_authority():
-    known = set((*SERVICES, *AUXILIARY_UNITS))
+    known = set((*SERVICES, *AUXILIARY_UNITS, *metadata.WAKE_UNITS))
     for command in ("list-unit-files", "list-units"):
         output = systemctl(
             command, "postcardscene-*", "--all", "--no-legend", "--no-pager", "--plain"
@@ -79,7 +85,9 @@ def unit_authority():
         )
         expected = (
             []
-            if unit == SERVICES[0] or unit in AUXILIARY_UNITS
+            if unit == SERVICES[0]
+            or unit in AUXILIARY_UNITS
+            or unit in metadata.WAKE_UNITS
             else [f"/etc/systemd/system/{unit}.d/permissions.conf"]
         )
         if (
@@ -92,6 +100,8 @@ def unit_authority():
 
 def validate():
     identities = metadata.identities()
+    if state("systemd-logind.service").get("ActiveState") != "active":
+        raise BackupError("restore_host_invalid")
     immutable = immutable_authority()
     unit_authority()
     # These inspect only metadata. Damaged/empty current content is repairable.
@@ -142,9 +152,13 @@ def stop(identities):
             systemctl(action, unit)
         except (Exception, KeyboardInterrupt):
             failed = True
-    for unit in (*SERVICES, *AUXILIARY_UNITS):
+    for unit in (*SERVICES, *AUXILIARY_UNITS, *metadata.WAKE_UNITS):
         current = state(unit)
-        expected = "static" if unit == AUXILIARY_UNITS[0] else "disabled"
+        expected = (
+            "static"
+            if unit == AUXILIARY_UNITS[0] or unit in metadata.WAKE_UNITS
+            else "disabled"
+        )
         if (
             current.get("ActiveState") not in {"inactive", "failed"}
             or current.get("UnitFileState") != expected

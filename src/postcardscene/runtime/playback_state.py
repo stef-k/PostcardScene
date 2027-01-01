@@ -32,27 +32,6 @@ def dwell_seconds(configuration, kind):
     return duration
 
 
-def valid_command(name, value):
-    if name in {
-        "activity",
-        "next",
-        "previous",
-        "pause",
-        "resume",
-        "toggle_pause",
-        "mute",
-        "unmute",
-    }:
-        return value is None
-    if name == "set_output_suppressed":
-        return type(value) is bool
-    if name == "set_volume":
-        return type(value) is int and 0 <= value <= 100
-    if name == "seek_relative":
-        return type(value) in (int, float) and abs(value) <= 3600
-    return False
-
-
 class PlaybackState:
     """Worker-private state. Tests may drive this same seam with a fake clock."""
 
@@ -78,7 +57,11 @@ class PlaybackState:
         self.sequence_instance = None
         self.observed_ns = 0
         self.paused = False
+        self.generation = object()
         self.suppressed = False
+        self.scheduled_saver = False
+        self.holding = False
+        self.saver_retry = 0
         self.remaining = None
         self.nonvideo = None
         self.updated = clock()
@@ -109,10 +92,12 @@ class PlaybackState:
             video = None
         self.publish(
             PlaybackStatus(
+                admission=self.generation,
                 state=self.state,
                 reason=self.reason,
                 paused=self.paused,
                 output_suppressed=self.suppressed,
+                scheduled_saver=self.scheduled_saver,
                 sequence_id=step.sequence_id if step else None,
                 membership_id=step.membership_id if step else None,
                 scene_id=step.scene_id if step else None,
@@ -219,6 +204,11 @@ class PlaybackState:
         if error.outcome == Outcome.CANCELLED:
             # Keep the current identity for a state command's re-presentation.
             self.report("idle", "cancelled")
+            return
+        if self.scheduled_saver:
+            self.saver_retry = self.clock() + BACKOFF_SECONDS
+            self.admission("scheduled")
+            self.report("degraded", "unavailable")
             return
         reason = (
             error.primary_reason
@@ -373,9 +363,10 @@ class PlaybackState:
             self.updated = presented.revealed_at
             self.account_time()
         self.poll_at = self.updated + VIDEO_POLL_SECONDS
-        self.failures = 0
-        self.retry_at = 0.0
-        self.retry_previous = False
+        if not restore:
+            self.failures = 0
+            self.retry_at = 0.0
+            self.retry_previous = False
         if self.static:
             self.static.interrupted_web = None
             self.static.exposure.ready(
@@ -427,6 +418,10 @@ class PlaybackState:
         self.account_time()
         if self.suppressed:
             return None
+        if self.scheduled_saver:
+            if self.clock() < self.saver_retry:
+                return self.saver_retry - self.clock()
+            return self.static.scheduled_tick(self, cancelled)
         if self.static:
             return self.static.tick(self, cancelled)
         return self.tick_media(cancelled)
@@ -457,6 +452,8 @@ class PlaybackState:
                 cancelled=cancelled,
                 timeout_seconds=None if self.paused else self.remaining,
             )
+            if cancelled():
+                return 0.0
             self.account_time()
             self.poll_at = self.clock() + (VIDEO_POLL_SECONDS if video or remote else 1)
             if content is not None:
@@ -485,45 +482,61 @@ class PlaybackState:
 
     def check_static_owner(self, cancelled):
         if self.static and self.static.saver:
-            if self.presenter.snapshot(cancelled=cancelled) is not None:
+            if (
+                self.presenter.snapshot(cancelled=cancelled) is not None
+                and not cancelled()
+            ):
                 self.report()
         elif self.content is not None and self.current.kind != "video":
             content = self.presenter.snapshot(cancelled=cancelled)
-            if content is not None:
+            if content is not None and not cancelled():
                 self.accept_content(content)
                 self.report()
 
-    def _release_output(self):
-        self.suppressed = False
-
     def _set_output_suppressed(self, value, release_if_ready):
-        if value == self.suppressed:
-            return Outcome.OK
-        if value:
+        # A black hold between awake modes must not end static exposure.
+        if value is True or value == "hold":
+            if self.suppressed and not self.holding:
+                return Outcome.OK
             self.admission(None)
             self.clear(retire_owner=True)
+            self.generation = object()
             self.suppressed = True
-            if self.static:
-                self.static.reset()
-                self.retry_at = 0.0
-        elif release_if_ready is None:
-            self._release_output()
-        elif not release_if_ready(self._release_output):
+            self.scheduled_saver = False
+            self.holding = value == "hold"
+            if self.static and not self.holding:
+                self.static.exposure.reset()
+            self.report("idle", "suppressed")
+            return Outcome.OK
+        if not self.suppressed:
+            return Outcome.OK
+
+        def release():
+            self.generation = object()
+            self.suppressed = False
+            self.holding = False
+            self.scheduled_saver = value == "screensaver"
+            self.saver_retry = 0
+
+        if release_if_ready is None:
+            release()
+        elif not release_if_ready(release):
             return Outcome.UNAVAILABLE
-        if not value:
-            if self.static:
-                self.static.waking = True
-            else:
-                self.admission("ordinary")
-        # Only the suppression bit changes under the panel owner's lock.
-        self.report("idle", "suppressed" if value else "idle")
+        if self.scheduled_saver:
+            self.admission("scheduled")
+        elif self.static:
+            self.static.setup_step = self.current
+            self.static.waking = self.current is None
+        else:
+            self.admission("ordinary")
+        self.report("idle", "idle")
         return Outcome.OK
 
     def command(self, name, value, cancelled, *, release_if_ready=None):
         self.account_time()
         if name == "set_output_suppressed":
             return self._set_output_suppressed(value, release_if_ready)
-        if self.suppressed:
+        if self.suppressed or self.scheduled_saver:
             return Outcome.UNAVAILABLE
         if name == "activity":
             return (

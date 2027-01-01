@@ -148,6 +148,10 @@ def test_preview_retirement(appliance, catalog, sources_ui, reason, monkeypatch)
 
         replace_operating_schedule(catalog[0], True, ())
         host.schedule_worker._tick(lambda: 15)
+        step("v.paused && v.muted")
+        assert visit.live and local.held
+        confirm(appliance, "return")
+        wait_for(lambda: host.playback_worker.status.output_suppressed, 10)
         assert host.playback_worker.status.output_suppressed
         assert not visit.live and not local.browser.profile.path
         return
@@ -257,3 +261,65 @@ def test_resume_acknowledged_draft_after_return(appliance, sources_ui, monkeypat
         """q('a[aria-label^="Resume Remote change"]').click();""",
     )
     step('q("#name")?.value === "Remote change"')
+
+
+@pytest.mark.parametrize("appliance", ["idle"], indirect=True)
+def test_edit_across_sleep_and_inactivity(appliance, monkeypatch):
+    from time import monotonic
+
+    from postcardscene.graphics.chromium import administration
+    from postcardscene.operating_schedule import (
+        replace_operating_schedule,
+        set_temporary_override,
+    )
+    from postcardscene.runtime import local_visit
+
+    host, local, keys, _ = appliance
+    worker = host.schedule_worker
+    step = enter(appliance, monkeypatch)
+    step("q(\"a[href='/local/settings']\")", "q(\"a[href='/local/settings']\").click()")
+    step(
+        'q("#timezone")',
+        """const f=q("#timezone");f.focus();f.value="Unsaved";f.setSelectionRange(1,4)""",
+    )
+    focused = 'd.activeElement===q("#timezone") && d.activeElement.value==="Unsaved" && d.activeElement.selectionStart===1 && d.activeElement.selectionEnd===4'
+    visit = local.visit
+    offset = 0
+
+    def clock():
+        return monotonic() + offset
+
+    monkeypatch.setattr(local_visit, "monotonic", clock)
+    monkeypatch.setattr(administration, "monotonic", clock)
+    replace_operating_schedule(worker.database, True, ())
+    for i in range(2):
+        if i:
+            set_temporary_override(worker.database, "sleep", 10)
+        worker._tick(lambda: 15)
+        assert worker.status.deferred
+        before = visit.deadline
+        offset += 500
+        wait_for(lambda: clock() - local.browser._page.last_poll < 1)
+        keys("-s", "100", "-k", "F2")
+        wait_for(lambda: visit.deadline > before + 490)
+        step(focused)
+    renewed = visit.deadline
+    with monkeypatch.context() as broken:
+        broken.setattr(worker, "_decision", lambda: 1 / 0)
+        worker._tick(lambda: 15)
+        assert worker.status.state == "degraded"
+        step(
+            focused,
+            'd.activeElement.dispatchEvent(new KeyboardEvent("keydown",{bubbles:true}))',
+        )
+    set_temporary_override(worker.database, "screensaver", 10)
+    worker._tick(lambda: 15)
+    assert (
+        worker._decision()[1].mode == "screensaver"
+        and worker.status.desired_mode == "screensaver"
+    )
+    step(focused)
+    assert visit.deadline == renewed
+    offset += 901
+    wait_for(lambda: not local.held and host.playback_worker.status.scheduled_saver, 12)
+    assert not visit.live

@@ -1,6 +1,7 @@
 """Drive the internal hold on the real host, schedule, SQLite and playback owner."""
 
 from threading import Event, Thread, current_thread
+from time import monotonic
 
 import pytest
 from test_runtime_schedule import (
@@ -29,7 +30,7 @@ from postcardscene.operating_schedule import (
 from postcardscene.runtime import Lifecycle
 from postcardscene.runtime.local_setup import LocalSetup
 from postcardscene.runtime.presentation import Outcome
-from postcardscene.settings import set_active_sequence
+from postcardscene.settings import set_active_sequence, set_timezone
 
 
 class Administration:
@@ -91,7 +92,7 @@ def setup(scheduled_host, endpoints, monkeypatch):
 def confirm(host, local, action):
     scope = host.playback_worker.local_snapshot()[2]
     offer = local.offer()
-    local.confirm(action, offer, scope)
+    local.confirm(action, offer, scope, monotonic())
     return offer, scope
 
 
@@ -103,6 +104,7 @@ def test_return_preserves_pause_dwell_and_rejects_stale_input(setup):
     machine = player._machine
     held, history = machine.current, machine.planner.history
     remaining, since = machine.remaining, machine.static.exposure.since
+    machine.failures, machine.retry_previous, machine.retry_at = 2, True, 0.5
     entry = confirm(host, local, TrustedAction.SETUP)
     assert admin.open.wait(2)
     assert player.submit("next").result(2) == Outcome.REJECTED
@@ -111,6 +113,11 @@ def test_return_preserves_pause_dwell_and_rejects_stale_input(setup):
     assert admin.closed.wait(2)
     wait_for(lambda: player.status.state == "paused")
     assert player.status == paused
+    assert (machine.failures, machine.retry_previous, machine.retry_at) == (
+        2,
+        True,
+        0.5,
+    )
     assert machine.current is held and machine.planner.history == history
     assert (machine.remaining, machine.static.exposure.since) == (remaining, since)
     local.confirm(TrustedAction.SETUP, *entry)
@@ -136,7 +143,9 @@ def test_inactivity_and_latest_selection(setup):
 
 
 @pytest.mark.parametrize("phase", ["entry", "open", "retiring"])
-def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkeypatch):
+def test_sleep_waits_for_return_without_intermediate_playback(
+    setup, phase, monkeypatch
+):
     host, local, admin = setup
     schedule = host.schedule_worker
     player = host.playback_worker
@@ -147,7 +156,12 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
         sleeping.set()
 
     if phase == "entry":
-        admin.launch = sleep
+
+        def during_entry():
+            sleep()
+            schedule._tick(lambda: 15)
+
+        admin.launch = during_entry
     if phase == "retiring":
         admin.retiring = sleep
     confirm(host, local, TrustedAction.SETUP)
@@ -155,9 +169,16 @@ def test_sleep_preempts_setup_without_intermediate_playback(setup, phase, monkey
         assert admin.open.wait(2)
     if phase == "open":
         sleep()
-    if phase == "retiring":
-        confirm(host, local, TrustedAction.RETURN)
-    assert sleeping.wait(2)
+    if phase != "retiring":
+        assert sleeping.wait(2)
+        if phase == "entry":
+            assert admin.open.wait(2)
+        schedule._tick(lambda: 15)
+        wait_for(lambda: local.live)
+        assert not admin.closed.is_set()
+    confirm(host, local, TrustedAction.RETURN)
+    assert admin.closed.wait(2)
+    wait_for(lambda: not local.in_setup)
     schedule._tick(lambda: 15)
     assert admin.closed.is_set() and player.status.output_suppressed
     assert not admin.web.url and schedule.status.applied_active is False
@@ -356,6 +377,7 @@ def test_uncertain_administration_stop_prevents_panel_sleep(
         confirm(host, local, TrustedAction.SETUP)
         assert admin.open.wait(2)
         replace_operating_schedule(schedule.database, True, ())
+        confirm(host, local, TrustedAction.RETURN)
 
     admin.retiring = fail
     schedule._wait = sleep_after_entry
@@ -364,3 +386,130 @@ def test_uncertain_administration_stop_prevents_panel_sleep(
     assert host.playback_worker.failure == "cleanup_failed"
     assert not admin.visit.live and local.held
     assert "off" not in signal.calls and not admin.web.url
+
+
+def test_scheduled_saver_preserves_visit_pause_and_panel(setup):
+    host, local, admin = setup
+    player = host.playback_worker
+    worker = host.schedule_worker
+    panel = host.panel_coordinator
+    initial = panel._generation
+    assert player.submit("pause").result(2) == Outcome.OK
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    for mode in ("screensaver", "presentation", "screensaver"):
+        set_temporary_override(worker.database, mode, 1)
+        worker._tick(lambda: 15)
+        assert worker.status.deferred
+        assert local.live and not admin.closed.is_set()
+    confirm(host, local, TrustedAction.RETURN)
+    assert admin.closed.wait(2)
+    wait_for(lambda: not local.in_setup)
+    worker._tick(lambda: 15)
+    wait_for(lambda: player.status.scheduled_saver and player.status.state == "paused")
+    assert player.submit("resume").result(2) == Outcome.REJECTED
+    assert panel._generation == initial
+    for mode in (
+        "presentation",
+        "screensaver",
+        "sleep",
+        "screensaver",
+        "presentation",
+        "sleep",
+        "presentation",
+    ):
+        set_temporary_override(worker.database, mode, 1)
+        worker._tick(lambda: 15)
+        assert worker.status.applied_mode == mode
+        if mode == "sleep":
+            assert player.status.output_suppressed
+        else:
+            wait_for(lambda: player.status.state == "paused")
+            assert player.status.scheduled_saver == (mode == "screensaver")
+
+
+def test_controls_navigation_defers_sleep_from_event_time(setup):
+    host, local, _ = setup
+    controls, worker = host.controls, host.schedule_worker
+    wait_for(lambda: controls._painted_offer is not None)
+    scope = controls._painted_scope
+    controls.reveal()
+    wait_for(lambda: controls._sent.keyboard)
+    controls.activity("pointer_move", scope=scope)
+    controls.activity("dismiss", scope=scope)  # focus loss
+    assert local.last_input is None
+    wait_for(lambda: not controls._sent.keyboard)
+    controls.reveal()
+    wait_for(lambda: controls._sent.keyboard)
+    when = monotonic() - 0.4
+    controls.activity("activity", scope=scope, when=when)
+    set_temporary_override(worker.database, "sleep", 10)
+    worker._tick(lambda: 15)
+    assert local.last_input == when and worker.status.deferred
+    assert not host.playback_worker.status.output_suppressed
+
+
+def test_sleep_wake_to_login(setup, monkeypatch, tmp_path):
+    import socket
+    from time import monotonic_ns
+
+    from postcardscene import playback_client
+    from postcardscene.runtime import wake
+
+    host, local, admin = setup
+    worker = host.schedule_worker
+    monkeypatch.setattr(playback_client, "SOCKET_PATH", host.playback_listener.path)
+    worker.wake = wake.WakeInput()
+    local.available = lambda: True
+    monkeypatch.setattr(wake, "session_id", lambda uid: "c1")
+    path = str(tmp_path / "arm")
+    monkeypatch.setattr(wake, "PATH", path)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        listener.bind(path)
+        listener.listen()
+        listener.settimeout(2)
+        set_timezone(worker.database, "UTC", inactivity_minutes=1)
+        local.last_input = monotonic() - 70
+        set_temporary_override(worker.database, "sleep", 10)
+        worker._tick(lambda: 15)
+        assert host.playback_worker.status.output_suppressed
+        for ready in (False, True):
+            wait_for(lambda: host.output_monitor.status.state == "suspended")
+            if ready:
+                set_timezone(worker.database, "UTC", inactivity_minutes=15)
+            local.available = lambda ready=ready: ready
+            peer, _ = listener.accept()
+            with peer:
+                nonce = peer.recv(128)[:32]
+                peer.sendall(wake.REQUEST.pack(nonce, monotonic_ns()))
+                worker.waking = worker.wake.wait(worker, 1)
+            assert worker.waking
+            worker._tick(lambda: 15)
+            if not ready:
+                assert not local.live and host.playback_worker.status.output_suppressed
+                assert worker.status.wake_input == "failed" and not admin.web.url
+                worker.waking = worker.wake.wait(worker, 1)
+                assert not worker.waking
+                worker._tick(lambda: 15)
+        assert admin.open.wait(2) and local.live
+        assert not admin.visit.allow_video and not admin.web.url
+        assert playback_client.read_status().code == "setup"
+        confirm(host, local, TrustedAction.RETURN)
+        assert admin.closed.wait(2)
+        wait_for(lambda: not local.in_setup)
+        worker.waking = False
+        worker._tick(lambda: 15)
+        assert worker.status.applied_mode == "sleep"
+        worker.wake.close()
+
+
+def test_visit_rejects_recovered_output_generation(setup):
+    host, local, admin = setup
+    confirm(host, local, TrustedAction.SETUP)
+    assert admin.open.wait(2)
+    monitor = host.output_monitor
+    with local.mailbox:
+        ready = monitor.status
+        monitor.status = type(ready)()
+        monitor.status = ready
+    assert admin.closed.wait(2)

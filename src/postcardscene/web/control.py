@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene import domain, playback_client
 from postcardscene.catalog import MediaCatalogState
+from postcardscene.operating_schedule import get_operating_schedule
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import read_playback_settings
 from postcardscene.status import dashboard_status
@@ -85,6 +86,15 @@ def _playback(database):
 @login_required
 def index():
     database = current_app.extensions["postcardscene.database"]
+    from postcardscene.web.schedule import summary, utc_now
+
+    try:
+        schedule = summary(get_operating_schedule(database), utc_now())
+    except (DatabaseError, SQLAlchemyError):
+        schedule = {}
     return render_template(
-        "index.html", status=dashboard_status(database), **_playback(database)
+        "index.html",
+        status=dashboard_status(database),
+        **schedule,
+        **_playback(database),
     )

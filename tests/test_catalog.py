@@ -416,7 +416,7 @@ def test_whole_catalog_invalidation_preserves_durable_tables(tmp_path):
             "INSERT INTO scene_placement(id,scene_id,widget_id,position,region) VALUES (1, 1, 1, 0, 'main')",
             "INSERT INTO sequence VALUES (1, 'Sequence', 'ordered', 1, lower(hex(randomblob(32))))",
             "INSERT INTO sequence_membership VALUES (1, 1, 1, 0, NULL)",
-            "INSERT INTO operating_window VALUES (1, 2, 300, 600)",
+            "INSERT INTO operating_window VALUES (1, 2, 300, 600, 'presentation')",
             "UPDATE application_settings SET timezone = 'Europe/Athens'",
             "UPDATE backup_policy SET destination_path = '/unavailable/backup'",
         ):

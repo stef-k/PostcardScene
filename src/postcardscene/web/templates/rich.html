@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block local_save %}Wait for “Draft saved” before leaving. Only acknowledged drafts are recoverable after signing in again.{% endblock %}
 {% block title %}Rich show{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static',filename='rich.css') }}">

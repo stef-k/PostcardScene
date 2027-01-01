@@ -22,6 +22,7 @@ def load_support(name):
 
 
 load_support("install_chrome")
+load_support("install_services")
 pf = load_support("install_preflight")
 
 
@@ -36,7 +37,7 @@ class FixtureHost:
     def __init__(self, distro="ubuntu", version="24.04", code="noble"):
         self.files = {
             "/etc/passwd": "root:x:0:0:root:/root:/bin/bash\n",
-            "/etc/group": "root:x:0:\n",
+            "/etc/group": "root:x:0:\ninput:x:101:\n",
             "/etc/os-release": f'ID={distro}\nVERSION_ID="{version}"\nVERSION_CODENAME={code}\n',
             "/proc/sys/kernel/osrelease": "6.8.0-linux",
             "/proc/1/comm": "systemd\n",

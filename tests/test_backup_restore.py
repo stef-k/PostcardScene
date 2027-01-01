@@ -42,6 +42,18 @@ def staging():
 def restorable(staging, built):
     scratch, path, _ = built
     database = Database(scratch / DB_NAME)
+    from postcardscene.operating_schedule import (
+        WeeklyWindow,
+        replace_operating_schedule,
+        set_temporary_override,
+    )
+
+    replace_operating_schedule(
+        database, True, (WeeklyWindow(6, 1320, 300, "screensaver"),)
+    )
+    set_temporary_override(
+        database, "sleep", 10, now=datetime(2026, 9, 10, tzinfo=timezone.utc)
+    )
     try:
         with database.transaction() as session:
             session.add(
@@ -138,6 +150,7 @@ def test_isolated_candidate_survives_destination_removal(
 @pytest.mark.parametrize(
     "damage",
     [
+        "trigger",
         "checksum",
         "archive",
         "member",
@@ -147,8 +160,15 @@ def test_isolated_candidate_survives_destination_removal(
         "application_id",
     ],
 )
-def test_corruption_rejects_and_cleans_local_candidate(restorable, staging, damage):
-    if damage == "checksum":
+def test_corruption_rejects_and_cleans_local_candidate(
+    restorable, staging, damage, built
+):
+    if damage == "trigger":
+        path = built[0] / DB_NAME
+        with Database(path).engine.begin() as conn:
+            conn.exec_driver_sql("DROP TRIGGER operating_window_limit")
+        replace_member(restorable, DB_NAME, path.read_bytes())
+    elif damage == "checksum":
         restorable.with_name(restorable.name + ".sha256").unlink()
     elif damage == "archive":
         with restorable.open("ab") as stream:

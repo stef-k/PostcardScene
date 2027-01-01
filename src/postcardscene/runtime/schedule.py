@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from time import monotonic, monotonic_ns
 from typing import Literal, Protocol
 
@@ -21,6 +21,7 @@ JOIN_SECONDS = 5.0
 
 
 class OperatingResult(StrEnum):
+    DEFERRED = "deferred"
     APPLIED = "applied"
     UNAVAILABLE = "unavailable"
     CLEANUP_FAILED = "cleanup_failed"
@@ -47,10 +48,23 @@ class ScheduleStatus:
         "starting"
     )
     observed_ns: int = field(default=0, compare=False, repr=False)
+    desired_mode: str | None = None
+    applied_mode: str | None = None
+    generation: int = 0
+    wake_input: str = "unchecked"
+    deferred: bool = False
     desired_active: bool | None = None
     applied_active: bool | None = None
     reason: Literal[
-        "schedule", "override", "schedule_disabled", "unavailable", "cleanup_failed"
+        "schedule",
+        "override",
+        "schedule_disabled",
+        "unavailable",
+        "cleanup_failed",
+        "panel",
+        "configuration",
+        "retirement",
+        "expiry",
     ] = "unavailable"
 
 
@@ -76,6 +90,9 @@ class ScheduleWorker:
         self._lock = Lock()
         self._status = ScheduleStatus()
         self._connection_epoch = 0
+        self.wake = None
+        self.changed = Event()
+        self.waking = False
         self._failure = None
         self._target_unsettled = False
         self._expired_override = None
@@ -143,7 +160,9 @@ class ScheduleWorker:
             raise RuntimeError("Schedule worker failed: " + self.failure)
 
     def _decision(self):
-        snapshot = get_operating_schedule(self.database, nowait=True)
+        # Opening a WAL reader can race the last connection closing after Return.
+        # Use the existing 200 ms budget only for reads. Writer fences never wait.
+        snapshot = get_operating_schedule(self.database, bounded=True)
         return snapshot, self._evaluate(snapshot)
 
     def _evaluate(self, snapshot):
@@ -154,11 +173,26 @@ class ScheduleWorker:
             == self._expired_override,
         )
 
-    def active_now(self):
+    def active_now(self, *, local=False):
         """Return the active snapshot for later comparison, without consuming it."""
+        if not local and not self.active:
+            return None
         try:
             snapshot, decision = self._decision()
-            return snapshot if decision.active and self.active else None
+            if (
+                local
+                and self.status.deferred
+                and self.status.state == "ready"
+                and decision.mode == "sleep"
+            ):
+                return snapshot
+            return (
+                snapshot
+                if decision.active
+                and self.active
+                and decision.mode == self.status.applied_mode
+                else None
+            )
         except Exception:
             return None
 
@@ -167,7 +201,9 @@ class ScheduleWorker:
         try:
             snapshot = read_operating_schedule(session)
             return (
-                snapshot == expected and self._evaluate(snapshot).active and self.active
+                snapshot == expected
+                and self._evaluate(snapshot).mode == self.status.applied_mode
+                and self.active
             )
         except Exception:
             return False
@@ -176,16 +212,41 @@ class ScheduleWorker:
     def active(self):
         return self.connection_epoch is not None
 
+    def fence(self, expected, mode, apply):
+        """Compare and issue only a nonblocking permission under the writer."""
+        with self.database.transaction(write=True, nowait=True) as session:
+            current = read_operating_schedule(session)
+            if (
+                current == expected
+                and self._evaluate(current).mode == mode
+                and not self.stop_event.is_set()
+            ):
+                return apply()
+        return False
+
     def _tick(self, remaining):
+        self._evaluate_pass(remaining)
+        if self.wake:
+            self._publish(wake_input=self.wake.state)
+
+    def _configuration_failed(self):
+        self._publish(
+            state="degraded",
+            reason="configuration",
+            desired_mode=None,
+            desired_active=None,
+        )
+
+    def _evaluate_pass(self, remaining):
         try:
             snapshot, decision = self._decision()
             revision = snapshot.override_revision
         except Exception:
-            self._publish(state="degraded", reason="unavailable")
+            self._configuration_failed()
             return
         # A backward clock correction does not revive this save during cleanup.
         self._expired_override = revision if decision.override_expired else None
-        self._publish(desired_active=decision.active)
+
         cleanup_unavailable = False
         if (
             decision.override_expired
@@ -199,27 +260,58 @@ class ScheduleWorker:
             else:
                 # Either cleared or replaced before the atomic update.
                 self._expired_override = None
+                try:
+                    snapshot, decision = self._decision()
+                except Exception:
+                    self._configuration_failed()
+                    return
+        previous = self.status
+        changed = previous.desired_mode != decision.mode
+        self._publish(
+            desired_active=decision.active,
+            desired_mode=decision.mode,
+            generation=previous.generation + int(changed),
+            reason=decision.reason,
+            state="starting" if changed else previous.state,
+        )
         if self.stop_event.is_set():
             return
-        if self._target_unsettled or self.status.applied_active != decision.active:
+        live = getattr(self.target, "converge", None)
+        if live or self._target_unsettled or self.status.applied_mode != decision.mode:
             # A partly applied transition can change an owner before failing.
             # Even a reversal to the last successful intent must reconcile it.
             self._target_unsettled = True
             try:
-                result = self.target(decision.active, self.stop_event.is_set, remaining)
+                if live:
+                    result = live(self, snapshot, decision.mode, remaining)
+                else:
+                    result = self.target(
+                        decision.active, self.stop_event.is_set, remaining
+                    )
             except Exception:
                 result = OperatingResult.UNAVAILABLE
             if result == OperatingResult.CLEANUP_FAILED:
                 self._fatal("cleanup_failed")
                 return
+            if result == OperatingResult.DEFERRED:
+                self._publish(
+                    state="ready", deferred=True, applied_mode=None, applied_active=None
+                )
+                return
             if result != OperatingResult.APPLIED:
-                self._publish(state="degraded", reason="unavailable")
+                self._publish(
+                    state="degraded", reason=getattr(self.target, "reason", "panel")
+                )
                 return
             self._target_unsettled = False
-            self._publish(applied_active=decision.active)
+            self._publish(
+                applied_active=decision.active,
+                applied_mode=decision.mode,
+                deferred=False,
+            )
         self._publish(
             state="degraded" if cleanup_unavailable else "ready",
-            reason="unavailable" if cleanup_unavailable else decision.reason,
+            reason="expiry" if cleanup_unavailable else decision.reason,
         )
 
     def _run(self):
@@ -233,8 +325,13 @@ class ScheduleWorker:
                 self._tick(remaining)
                 # Account for bounded operation time; never replay missed ticks.
                 if not self.stop_event.is_set():
-                    self._wait(remaining())
+                    if self.wake:
+                        self.waking = self.wake.wait(self, remaining())
+                    else:
+                        self._wait(remaining())
         except BaseException:
             self._fatal("worker_failed")
         finally:
+            if self.wake:
+                self.wake.close()
             self._publish(state="stopped")

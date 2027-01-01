@@ -178,6 +178,16 @@ def test_restored_cec_config_requires_local_enrollment_at_service_start(
         assert cli.main() == 0
     assert kernel.writes == [node] and adapter.role == 3
     assert config.read_bytes() == archived
+    from postcardscene.operating_schedule import WeeklyWindow, get_operating_schedule
+
+    restored = Database(capture.DATABASE)
+    try:
+        schedule = get_operating_schedule(restored)
+        assert schedule.enabled and schedule.weekly_revision == 1
+        assert schedule.windows == (WeeklyWindow(6, 1320, 300, "screensaver"),)
+        assert schedule.override == (1, "sleep", 1788999000)
+    finally:
+        restored.engine.dispose()
 
 
 @pytest.mark.parametrize("active", [True, False], ids=["active", "sleep"])

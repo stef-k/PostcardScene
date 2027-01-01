@@ -8,7 +8,7 @@ from time import monotonic
 
 from postcardscene.display_planner import DisplayPlanner
 from postcardscene.graphics.chromium import LaunchPending
-from postcardscene.runtime.playback_state import PlaybackState, valid_command
+from postcardscene.runtime.playback_state import PlaybackState
 from postcardscene.runtime.presentation import (
     Outcome,
     PlaybackStatus,
@@ -38,8 +38,29 @@ class RuntimeStop(Event):
             self.mailbox.notify_all()
 
 
+def valid_command(name, value):
+    if name in {
+        "activity",
+        "next",
+        "previous",
+        "pause",
+        "resume",
+        "toggle_pause",
+        "mute",
+        "unmute",
+    }:
+        return value is None
+    if name == "set_output_suppressed":
+        return type(value) is bool or value in ("hold", "screensaver")
+    if name == "set_volume":
+        return type(value) is int and 0 <= value <= 100
+    if name == "seek_relative":
+        return type(value) in (int, float) and abs(value) <= 3600
+    return False
+
+
 def _is_sleep(name, value):
-    return name == "set_output_suppressed" and value is True
+    return name == "set_output_suppressed" and (value is True or value == "hold")
 
 
 class PlaybackWorker:
@@ -207,6 +228,12 @@ class PlaybackWorker:
                 self._closed
                 or self.stop_event.is_set()
                 or (self.setup and self.setup.held and not _is_sleep(name, value))
+                or (self._status.scheduled_saver and name != "set_output_suppressed")
+                or (
+                    _is_sleep(name, value)
+                    and self.setup
+                    and (self.setup.in_setup or (value is True and self.setup.recent()))
+                )
                 or not valid_command(name, value)
                 or not self._admitted(scope)
                 or (scope is not _INTERNAL and name == "set_output_suppressed")
@@ -381,11 +408,20 @@ class PlaybackWorker:
             if self._pending_launch is None:
                 browser.cancel_pending()
 
+    def _unknown_policy(self):
+        if self.setup:
+            status = self.setup.host.schedule_worker.status
+            return status.state == "degraded" and status.desired_mode is None
+        return False
+
     def _loop(self):
         while not self.stop_event.is_set():
             if self.setup and self.setup.service():
                 continue
             with self._condition:
+                if self._unknown_policy() and not self._commands:
+                    self._condition.wait(0.2)
+                    continue
                 check_static = self._check_static
                 self._check_static = False
                 self._executing_local = False
@@ -401,7 +437,9 @@ class PlaybackWorker:
                 self._operation_cancel = token
 
             def cancelled():
-                return self.stop_event.is_set() or token.is_set()
+                return (
+                    self.stop_event.is_set() or token.is_set() or self._unknown_policy()
+                )
 
             if check_static:
                 self._machine.execute(self._machine.check_static_owner, cancelled)
@@ -429,7 +467,9 @@ class PlaybackWorker:
             with self._condition:
                 if (
                     not self._commands
-                    and not (self.setup and self.setup.pending)
+                    and not (
+                        self.setup and (self.setup.pending or self.setup.wake_snapshot)
+                    )
                     and not self._check_static
                     and not self.stop_event.is_set()
                 ):

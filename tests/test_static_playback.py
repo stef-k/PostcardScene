@@ -253,7 +253,13 @@ def test_saver_scope_is_checked_before_cancellation_and_after_queueing(
             worker.submit_local("next", None, scope=None, video_ticket=None).result()
             == Outcome.REJECTED
         )
+        deadline = state.retry_at
         assert worker.set_output_suppressed(False).result(3) == Outcome.OK
+        # The protective retry clock keeps running while output is suppressed.
+        with worker._condition:
+            assert state.retry_at == deadline > now[0]
+            now[0] = deadline
+            worker._condition.notify_all()
         wait_for(lambda: worker.local_snapshot()[2] is not None)
         assert targets(rendering) == [url, url] and worker.status.paused
         with worker._condition:
@@ -438,6 +444,40 @@ def test_web_dwell_uses_authority_from_successful_foreground_attempt(
     assert state.static.exposure.key == ("web_view", c if retry else b)
     assert state.planner.history == (first, state.current)
     assert state.remaining == 180
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_scheduled_return_honors_reverse_or_expired_pause(catalog, rendering, reverse):
+    db, _, _, policy = catalog
+    urls = tuple(f"https://example.test/{i}" for i in range(3))
+    web_sequence(db, urls)
+    now = [0.0]
+    state = machine_at(db, policy, rendering.surfaces, now)
+    for _ in urls:
+        assert action(state, "next") == Outcome.OK
+    history = state.planner.history
+    if reverse:
+        state.retry_previous = True
+        state.current = None
+    else:
+        assert action(state, "pause") == Outcome.OK
+    for target in ("hold", "screensaver"):
+        assert (
+            state.command("set_output_suppressed", target, lambda: False) == Outcome.OK
+        )
+    state.tick(lambda: False)
+    assert state.static.saver
+    now[0] = 2000
+    for target in ("hold", False):
+        assert (
+            state.command("set_output_suppressed", target, lambda: False) == Outcome.OK
+        )
+    state.tick(lambda: False)
+    assert state.planner.history == history
+    if reverse:
+        assert targets(rendering)[-1] == urls[1] and state.current is history[1]
+    else:
+        assert state.paused and state.static.saver and targets(rendering) == list(urls)
 
 
 def test_guarded_web_history_skips_backward_and_forward_without_appending(

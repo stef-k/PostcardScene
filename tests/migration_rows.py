@@ -12,3 +12,7 @@ def rich_defaults(connection, before):
     before["scene_placement"] = [
         (*row, *([None] * 6)) for row in before["scene_placement"]
     ]
+    if "operating_window" in before:
+        before["operating_window"] = [
+            (*row, "presentation") for row in before["operating_window"]
+        ]

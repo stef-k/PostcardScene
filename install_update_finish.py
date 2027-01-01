@@ -61,7 +61,10 @@ def recognize(target, preflight):
     coherent = assets.inspect_link(state)
     # Old bytes are needed only for unfinished asset convergence. Once every
     # asset and link is target-exact, interrupted retirement needs no old wheel.
-    all_target = all(host.read_regular(p) == b for p, b in target_assets.items())
+    all_target = all(
+        os.path.lexists(p) and host.read_regular(p) == b
+        for p, b in target_assets.items()
+    )
     if coherent and all_target and home_state != "ready":
         raise InstallError("managed_home_authority_invalid")
     old_assets = {}
@@ -71,6 +74,7 @@ def recognize(target, preflight):
         old_identity, old_wheel = update.stored_release(state.from_version)
         update.require_state_target(state, old_identity, target)
         old_assets = host.asset_bytes(old_wheel)
+    assets.obsolete_inputs(old_assets)
     for path, content in target_assets.items():
         assets.inspect_file(path, content, old_assets.get(path))
     for directory in host.DROPINS:
@@ -153,7 +157,7 @@ def finish_locked(state, target, preflight, run):
     for path, content in host.asset_bytes(target.wheel).items():
         assets.replace_file(path, content, old_assets.get(path))
     if not coherent:
-        run(("/usr/bin/systemctl", "daemon-reload"))
+        assets.retire_inputs(old_assets, preflight, run)
         run(("/usr/bin/systemd-tmpfiles", "--create", str(host.TMPFILES)))
     assets.replace_link(state)
     recognize(target, preflight)

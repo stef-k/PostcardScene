@@ -236,7 +236,13 @@ def test_retirement_orders(local, queued):
         pending = pool.submit(
             client.post,
             "/local/settings",
-            data=dict(csrf_token=csrf, timezone="Europe/Athens"),
+            data=dict(
+                csrf_token=csrf,
+                original_zone="UTC",
+                original_timeout="15",
+                inactivity_minutes="15",
+                timezone="Europe/Athens",
+            ),
         )
         try:
             assert entered.wait(3)
@@ -401,13 +407,11 @@ def test_single_window_recovery(local):
     )
     assert editor.request.path.startswith("/local/presentations/")
     assert 'target="_blank"' not in editor.text
-    assert "Return to presentation" in editor.text
+    assert "Return to frame" in editor.text and "Draft saved" in editor.text
     assert 'href="/local/login"' in editor.text
     assert 'src="/local/static/photo-editor.js"' in editor.text
     other = remote.get(editor.request.path.removeprefix("/local"))
-    assert (
-        'target="_blank"' in other.text and "Return to presentation" not in other.text
-    )
+    assert 'target="_blank"' in other.text and "Return to frame" not in other.text
     assert visit.live
 
 

@@ -17,6 +17,7 @@
       </p>
     {% endif %}
     <h3 class="h6">Observed by the player</h3>
+    {% include "mode_summary.html" %}
     {% if sample %}
     <div {% if sample.age_ns is not none %}data-sample-ms="{{ sample.remaining_ms }}"{% endif %}>
       <p class="mb-1"><strong>{{ state }}</strong>{% if sample.instance %} · {{ observed or 'Presentation missing from this list' }}{% endif %}</p>
@@ -44,10 +45,12 @@
       {% if sample.code in ('missing', 'stale') %}
         <p>Playback is unconfirmed. Refresh after startup. If this continues, ask the administrator to check the runtime service and playback settings.
           {% if not local_setup %}<a href="{{ docs }}operations/runtime.md#playback-worker-capability-89" rel="noreferrer">Check playback setup</a>{% endif %}</p>
+      {% elif sample.applied == 'screensaver' and sample.code in ('saver','paused_saver') %}
+        <p>Scheduled Screensaver is silent. Playback controls return with Presentation.</p>
       {% elif sample.code == 'sleep' %}
         <p>Playback is on hold. Check active hours and temporary overrides in <a href="{{ url_for('schedule.index') }}">Schedule</a>.</p>
       {% elif sample.code == 'setup' %}
-        <p>If setup is open on the appliance, choose Return to presentation. If you already left setup, check Schedule and Display status while playback resumes.</p>
+        <p>If setup is open on the appliance, choose Return to frame. If you already left setup, check Schedule and Display status while playback resumes.</p>
       {% elif sample.code in ('paused', 'paused_saver') %}
         <p>Use the controls on the appliance to resume playback.</p>
       {% elif sample.code == 'waiting' %}

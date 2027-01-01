@@ -12,6 +12,7 @@ from postcardscene.persistence import (
     Database,
     DatabaseError,
     check_integrity,
+    check_operating_schema,
 )
 
 
@@ -65,6 +66,10 @@ def upgrade_database(path):
             raw.close()
         with database.engine.begin() as connection:
             command.upgrade(migration_config(connection), "head")
+            check_operating_schema(connection)
+            from postcardscene.operating_schedule import read_operating_schedule
+
+            read_operating_schedule(connection)
         return database.check()
     finally:
         database.engine.dispose()

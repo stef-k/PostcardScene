@@ -47,6 +47,13 @@ def test_retirement_attempts_every_unit_after_failure(monkeypatch):
     assert calls[-1] == ("quiescent",)
 
 
+def test_missing_seat_service_blocks_restore_before_quiescence(monkeypatch):
+    monkeypatch.setattr(host.metadata, "identities", lambda: (100, 101, 100, 101))
+    monkeypatch.setattr(host, "state", lambda unit: {"ActiveState": "inactive"})
+    with pytest.raises(BackupError, match="restore_host_invalid"):
+        host.validate()
+
+
 def test_foreign_unit_rejected(monkeypatch):
     monkeypatch.setattr(
         host, "systemctl", lambda *args: "postcardscene-foreign.service enabled\n"

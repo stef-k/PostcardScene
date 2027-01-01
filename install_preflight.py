@@ -16,8 +16,10 @@ from pathlib import Path
 
 if __name__ == "postcardscene_install_preflight":
     import postcardscene_install_chrome as chrome
+    import postcardscene_install_services as services
 else:
     import install_chrome as chrome
+    import install_services as services
 
 ROOTS = (
     "/opt/postcardscene",
@@ -47,13 +49,7 @@ BASE_PACKAGES = tuple(p for p, _ in TOOLS) + (
     "libpam-systemd",
     "libseat1",
 )
-UNITS = (
-    "postcardscene-runtime.service",
-    "postcardscene-web.service",
-    "postcardscene-graphics.service",
-    "postcardscene-backup.service",
-    "postcardscene-backup.timer",
-)
+UNITS = services.SERVICES + services.AUXILIARY_UNITS
 UNIT_FILE_STATES = {
     "enabled",
     "disabled",
@@ -464,6 +460,8 @@ def unit_names(host):
 
 
 def service_check(host, seat, installation="clean"):
+    if error := services.wake_error(host, installation, service_state):
+        raise Rejected(error)
     for path in ("/etc/passwd", "/etc/group"):
         if installation == "clean" and any(
             line.split(":", 1)[0] in ("postcardscene", "postcardscene-web")
@@ -471,7 +469,7 @@ def service_check(host, seat, installation="clean"):
         ):
             raise Rejected("existing_installation_unrecognized")
     # systemd can retain inactive not-found entries after daemon-reload.
-    allowed = set(UNITS) if installation != "clean" else set()
+    allowed = set((*UNITS, *services.INPUT_UNITS)) if installation != "clean" else set()
     if unit_names(host) - allowed:
         raise Rejected("existing_service_unrecognized")
     for unit in UNITS:

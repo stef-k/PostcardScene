@@ -50,6 +50,18 @@ def identities():
     web = pwd.getpwnam("postcardscene-web")
     shared = grp.getgrnam("postcardscene").gr_gid
     private = grp.getgrnam("postcardscene-web").gr_gid
+    input_group = grp.getgrnam("input").gr_gid
+    if (
+        input_group <= 0
+        or input_group in (shared, private)
+        or input_group in os.getgrouplist(runtime.pw_name, shared)
+        or any(
+            line.startswith("psc-wake:")
+            for name in ("passwd", "group")
+            for line in Path("/etc", name).read_text().splitlines()
+        )
+    ):
+        raise ValueError("Invalid wake identity.")
     if (
         runtime.pw_uid == web.pw_uid
         or min(runtime.pw_uid, web.pw_uid) <= 0
@@ -102,7 +114,18 @@ def release():
     return (("version", version),)
 
 
+WAKE_UNITS = (
+    "postcardscene-wake.socket",
+    "postcardscene-wake.service",
+)
+
+
 def assets():
+    for unit in WAKE_UNITS:
+        path = Path("/etc/systemd/system") / unit
+        metadata(path, 0, 0, 0o644)
+        if read_regular(path) != read_regular(PACKAGE / "runtime/systemd" / unit):
+            raise ValueError("Invalid wake authority.")
     for name in ("graphics", "runtime", "web"):
         metadata(Path(f"/etc/systemd/system/postcardscene-{name}.service"), 0, 0, 0o644)
     metadata(Path("/etc/pam.d/postcardscene-graphics"), 0, 0, 0o644)

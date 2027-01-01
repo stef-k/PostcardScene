@@ -15,6 +15,9 @@ from pathlib import Path
 from postcardscene_install_command import ENV as ENV
 from postcardscene_install_command import command as command
 from postcardscene_install_services import (
+    ASSETS as ASSETS,
+)
+from postcardscene_install_services import (
     AUXILIARY_UNITS,
     SERVICES,
     InstallError,
@@ -23,20 +26,13 @@ from postcardscene_install_services import (
     service_authority,
     service_state,
     stop_auxiliary,
+    wheel_assets,
+)
+from postcardscene_install_services import (
+    WAKE_UNITS as WAKE_UNITS,
 )
 from postcardscene_install_services import require_stopped as require_stopped
 
-ASSETS = {
-    f"{name}/systemd/postcardscene-{name}.service": f"/etc/systemd/system/postcardscene-{name}.service"
-    for name in ("graphics", "runtime", "web")
-}
-ASSETS.update(
-    {
-        f"backup/systemd/{unit}": f"/etc/systemd/system/{unit}"
-        for unit in AUXILIARY_UNITS
-    }
-)
-ASSETS["graphics/pam.d/postcardscene-graphics"] = "/etc/pam.d/postcardscene-graphics"
 CONFIG = b"""# Managed initial configuration; trusted host Python, never web input.
 DATABASE_PATH = "/var/lib/postcardscene/postcardscene.sqlite3"
 SESSION_SECRET_PATH = "/var/lib/postcardscene-web/session.key"
@@ -402,7 +398,7 @@ def asset_bytes(wheel):
     with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
         assets = {
             Path(target): archive.read("postcardscene/" + source)
-            for source, target in ASSETS.items()
+            for source, target in wheel_assets(wheel, ASSETS).items()
         }
     assets.update({p / "permissions.conf": b"[Service]\nUMask=0007\n" for p in DROPINS})
     assets[TMPFILES] = b"d /run/postcardscene 0750 postcardscene postcardscene -\n"

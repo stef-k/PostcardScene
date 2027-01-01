@@ -29,7 +29,14 @@ from postcardscene.settings import set_active_sequence
 def listener(tmp_path, monkeypatch):
     panel = PanelControl(None, Event(), tmp_path / "panel.sock")
     owner = SimpleNamespace(status=PlaybackStatus(observed_ns=monotonic_ns()))
-    schedule = SimpleNamespace(status=ScheduleStatus())
+    schedule = SimpleNamespace(
+        status=ScheduleStatus(
+            state="ready",
+            desired_mode="presentation",
+            applied_mode="presentation",
+            reason="schedule",
+        )
+    )
     listener = PlaybackListener(owner, schedule, panel)
     monkeypatch.setattr(playback_client, "SOCKET_PATH", listener.path)
     panel.start()
@@ -128,13 +135,20 @@ def test_status_is_read_only_and_expires_without_reusing_held_identity(
     owner.status = replace(owner.status, output_suppressed=True)
     schedule.status = ScheduleStatus(
         state="ready",
+        desired_mode="sleep",
+        applied_mode="sleep",
         desired_active=False,
         applied_active=False,
         observed_ns=monotonic_ns(),
     )
     page = client.get("/").text
     assert "Sleep" in page and "/schedule" in page and "Playing" not in page
-    schedule.status = replace(schedule.status, desired_active=True)
+    schedule.status = replace(
+        schedule.status,
+        desired_active=True,
+        desired_mode="presentation",
+        state="starting",
+    )
     assert "Waiting" in client.get("/").text
 
 

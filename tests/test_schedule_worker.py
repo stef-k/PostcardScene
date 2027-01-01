@@ -126,7 +126,7 @@ def test_read_and_clock_failures_hold_state_and_retry(database, monkeypatch):
     assert calls == [True, False]
     assert [s.state for s in statuses] == ["ready", "degraded", "degraded", "ready"]
     assert statuses[1].applied_active is True
-    assert statuses[2].desired_active is True
+    assert statuses[2].desired_active is None
     assert "private" not in repr(statuses)
 
 

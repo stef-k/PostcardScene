@@ -308,10 +308,21 @@ def test_identity_separation_rejects_extra_groups_and_root(monkeypatch):
     monkeypatch.setattr(
         metadata.grp,
         "getgrnam",
-        lambda name: SimpleNamespace(gr_gid=2001 if name == "postcardscene" else 2002),
+        lambda name: SimpleNamespace(
+            gr_gid={"postcardscene": 2001, "postcardscene-web": 2002, "input": 44}[name]
+        ),
     )
     monkeypatch.setattr(metadata.os, "getgrouplist", lambda *args: [2001])
     assert metadata.identities() == (2001, 2002, 2001, 2002)
+    with monkeypatch.context() as missing:
+        missing.setattr(
+            metadata.grp,
+            "getgrnam",
+            lambda name: SimpleNamespace(
+                gr_gid={"postcardscene": 2001, "postcardscene-web": 2002}[name]
+            ),
+        )
+        assert metadata.inspect("identities").state == "fatal"
     monkeypatch.setattr(metadata.os, "getgrouplist", lambda *args: [2001, 44])
     assert metadata.inspect("identities").state == "fatal"
     monkeypatch.setattr(metadata.os, "getgrouplist", lambda *args: [2001])
@@ -473,7 +484,7 @@ def test_installed_assets_validate_dropin_directory_authority(
 @pytest.mark.parametrize(
     "enabled,zone,result,day,hour,state,reason",
     [
-        (False, "Missing/Zone", "failed", None, 3, "not_applicable", "backup_disabled"),
+        (False, "UTC", "failed", None, 3, "not_applicable", "backup_disabled"),
         (
             True,
             "Missing/Zone",
@@ -568,7 +579,8 @@ def test_backup_private_snapshot_mapping(
         monkeypatch.setattr(os, "stat", guarded_stat)
         check = data.database_check("backup", scratch)
         assert check == Check("backup", state, reason)
-        assert len(calls) == 1
+        # Invalid schedule timezone now fails the database check before backup.
+        assert len(calls) == (0 if zone == "Missing/Zone" else 1)
         assert installed_bytes(diagnostic_db) == before
         rendered = Report((check,)).render(structured=True)
         assert all(

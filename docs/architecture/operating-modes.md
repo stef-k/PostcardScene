@@ -1,6 +1,6 @@
 # Three-state operating schedule · V1 #331
 
-Proposed revision for independent design review and owner approval.
+Approved revision for #331.
 Read with the [architecture map](../architecture.md#architecture-map).
 This replaces the interruption and recovery rules of #339. The shipped
 V0 guides continue to describe their release.

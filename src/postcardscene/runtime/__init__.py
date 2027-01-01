@@ -163,6 +163,10 @@ class RuntimeHost:
         if self.schedule_worker and self.photos and "TRUSTED_HOSTS" in config:
             self._configure_setup(session, config)
 
+        if self.schedule_worker and self.local_setup is None:
+            # Publication must be guarded even without an administration origin.
+            LocalSetup(self, None)
+
     def _configure_setup(self, session, config):
         from postcardscene.graphics.chromium._managed import LAUNCHER
         from postcardscene.graphics.chromium.administration import AdministrationBrowser

@@ -60,9 +60,73 @@ class PlaybackListener(PrivateListener):
         try:
             if not self._authorized(client) or client.recv(len(REQUEST) + 1) != REQUEST:
                 return
-            observed, code = _sample(self.player.status, self.schedule.status)
+            schedule = self.schedule.status
+            status = self.player.status
+            observed, code = _sample(status, schedule)
+            setup = getattr(self.player, "setup", None)
+            desired = schedule.desired_mode or "-"
+            applied = schedule.applied_mode or "-"
+            phase = schedule.state
+            if (
+                status is not self.player.status
+                or schedule is not self.schedule.status
+                or (
+                    schedule.generation
+                    and (
+                        phase != "ready"
+                        or not self.schedule.target.admitted(
+                            schedule.generation, status.admission
+                        )
+                        or desired != applied
+                        or (desired == "screensaver") != status.scheduled_saver
+                        or (desired == "sleep") != status.output_suppressed
+                    )
+                )
+            ):
+                code = "waiting"
+                phase = "degraded" if phase == "degraded" else "starting"
+            if (
+                setup
+                and setup.visit_current(status)
+                and schedule is self.schedule.status
+            ):
+                phase = "degraded" if schedule.state == "degraded" else "deferred"
+                observed, code, applied = status.observed_ns, "setup", "-"
+            elif code == "setup":
+                phase, code = "starting", "waiting"
+            elif (
+                schedule.deferred
+                and desired == "sleep"
+                and schedule.state == "ready"
+                and setup
+                and setup.recent()
+                and not status.output_suppressed
+                and self.schedule.target.admitted(schedule.generation, status.admission)
+                and schedule is self.schedule.status
+                and status is self.player.status
+            ):
+                phase = "deferred"
+                applied = "screensaver" if status.scheduled_saver else "presentation"
+                observed, code = _sample(status, schedule)
+            worker = schedule.observed_ns or observed
+            if phase == "ready" and (desired == "-" or code == "waiting"):
+                phase = "starting"
+            if phase not in {"ready", "deferred"} and code != "setup":
+                code = "waiting"
+            if phase == "ready" and desired == "screensaver" and code == "idle":
+                code = "loading"
+            reason = schedule.reason
+            if phase == "ready" and status.state == "degraded":
+                reason = "renderer"
             if observed and not self.stop_event.is_set():
-                client.sendall(REQUEST + f" {observed} {code}".encode("ascii"))
+                packet = (
+                    REQUEST
+                    + f" {observed} {worker} {desired} {applied} {phase} {reason} {int(status.paused)} {schedule.wake_input} {code}".encode(
+                        "ascii"
+                    )
+                )
+                if len(packet) <= 256:
+                    client.sendall(packet)
         except (OSError, ValueError):
             pass
 

@@ -8,6 +8,16 @@ for published builds.
 
 ### Added
 
+- Schedule Presentation, silent Screensaver or Sleep in one weekly editor.
+  Enter overnight hours in one row and temporarily override any mode.
+  Existing active hours become Presentation. Gaps still sleep.
+- Local setup stays open while you work. Choose the inactivity timeout
+  in Settings (15 minutes by default). Return or inactivity applies the
+  current mode. Navigating visible controls with Tab also defers Sleep.
+  During Sleep use an attached USB keyboard or mouse button to request
+  sign-in without starting playback. Physical wake remains
+  unqualified. See [local wake and Return](https://github.com/stef-k/PostcardScene/blob/main/docs/operations/runtime.md#local-wake-and-return).
+
 - Choose up to four moving Clock, Date and Weather rows in Display.
   Preview the order, units and details before saving. Existing Weather
   selections carry over. Slow or interrupted Weather checks leave other locations

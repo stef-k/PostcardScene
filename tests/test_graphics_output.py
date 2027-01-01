@@ -40,7 +40,7 @@ def display(tmp_path, monkeypatch):
     monkeypatch.setattr(
         WaylandSession,
         "inspect",
-        lambda self: SessionStatus(True, "running", True, "ready"),
+        lambda self, **kwargs: SessionStatus(True, "running", True, "ready"),
     )
     environment = {"XDG_RUNTIME_DIR": "/private", "WAYLAND_DISPLAY": "wayland-0"}
     monkeypatch.setattr(WaylandSession, "client_environment", lambda self: environment)

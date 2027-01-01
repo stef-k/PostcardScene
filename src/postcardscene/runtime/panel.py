@@ -1,5 +1,6 @@
 """Single panel owner; no playback or scheduling policy."""
 
+import logging
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import replace
@@ -20,8 +21,10 @@ from postcardscene.runtime.panel_state import (
     Outcome,
     PanelStatus,
     WakeState,
+    intent_notification,
     matches,
     signal_readiness,
+    storage_reason,
 )
 from postcardscene.settings import get_display_power_settings, set_compatibility_handoff
 
@@ -138,11 +141,9 @@ class PanelCoordinator:
         # Under the intent lock: publish the new target and withdraw readiness
         # together. The last observation still describes the selected backend,
         # not convergence for a different target.
-        status = replace(self._status, state="starting", operating_active=active)
         if active != self._status.operating_active:
-            status = replace(status, reason=Reason.UNAVAILABLE)
             self._wake.transition(active, self._selected)
-        self._status = status
+        self._status = self._status.transition(active)
         self._wake.hold_signal_for_sleep(self._status)
         self._generation += 1
         self._settled = None
@@ -150,6 +151,12 @@ class PanelCoordinator:
         return previous
 
     def apply_operating(self, active: bool) -> Future[Outcome]:
+        result, notify = self.reserve_operating(active)
+        notify()
+        return result
+
+    def reserve_operating(self, active):
+        """Order intent now, wake the backend only after releasing the DB writer."""
         if type(active) is not bool:
             raise ValueError("Panel intent must be boolean")
         result = Future()
@@ -160,14 +167,10 @@ class PanelCoordinator:
             else:
                 previous = self._transition_intent(active, result)
                 outcome = None
-        # Future callbacks may reenter the coordinator; never run them under lock.
-        if outcome is not None:
-            result.set_result(outcome)
-        else:
-            if previous is not None:
-                previous.set_result(Outcome.SUPERSEDED)
-            self._changed.set()
-        return result
+
+        return result, intent_notification(
+            result, previous if outcome is None else None, outcome, self._changed
+        )
 
     def start(self):
         self.thread.start()
@@ -264,15 +267,7 @@ class PanelCoordinator:
 
     def _mark_pending(self, kind):
         # Called with the status lock before another probe or command can run.
-        self._status = replace(
-            self._status,
-            active_backend=kind,
-            state="starting",
-            reason=Reason.UNAVAILABLE,
-            physical=State.UNKNOWN,
-            signal=State.UNKNOWN,
-            evidence="none",
-        )
+        self._status = self._status.pending(kind)
 
     def _change_handoff(self, pending, wake=None, *, retry=False):
         if self._policy.compatibility_handoff == pending:
@@ -300,7 +295,9 @@ class PanelCoordinator:
                     self._wake.unused_reservation = self._wake.unused_probe(
                         self._selection_choice, self._command_issued
                     )
-            raise _HandoffUnavailable from error
+            raise _HandoffUnavailable(
+                storage_reason("acquire" if pending else "discharge", error)
+            ) from error
         self._policy = replace(self._policy, compatibility_handoff=int(pending))
         return not self._cancelled()
 
@@ -351,31 +348,14 @@ class PanelCoordinator:
         self._wake.hold_signal_for_sleep(self._status)
 
     def _can_replace(self, settings, result, active):
-        choice = settings.display_power_backend
         with self._lock:
-            if (
-                self._pass_cancelled(self._clock())
-                or self._wake.pending
-                or self._status.signal_sleep_owned
-            ):
-                return False
-            if settings.compatibility_handoff or (
-                not active and self._selection_choice == "signal_cec"
-            ):
-                return False
-            if result.backend == Kind.SIGNAL:
-                return self._wake.can_replace_signal(
-                    self._selection_choice, choice, result, active, self._command_issued
-                )
-            return (
-                not self._command_issued or (active and matches(result, True))
-            ) and (
-                choice != self._selection_choice
-                or (
-                    choice == "auto"
-                    and not self._command_issued
-                    and result.status == Status.UNAVAILABLE
-                )
+            return not self._pass_cancelled(self._clock()) and self._wake.can_replace(
+                self._status,
+                self._selection_choice,
+                self._command_issued,
+                settings,
+                result,
+                active,
             )
 
     def _observation_cancelled(self, result, active, now):
@@ -551,12 +531,11 @@ class PanelCoordinator:
             )
             return matched
 
-    def _settings_failed(self, generation):
+    def _settings_failed(self, generation, reason):
+        logging.getLogger(__name__).warning("Panel policy failure: %s", reason)
         with self._lock:
             self._wake.verified_at = None
-        self._publish(
-            generation=generation, state="degraded", reason="settings_unavailable"
-        )
+        self._publish(generation=generation, state="degraded", reason=reason)
         self._settle(generation, Outcome.DEGRADED)
 
     def _tick(self):
@@ -565,8 +544,8 @@ class PanelCoordinator:
             generation = self._generation
         try:
             settings = get_display_power_settings(self.database)
-        except Exception:
-            return self._settings_failed(generation)
+        except Exception as error:
+            return self._settings_failed(generation, storage_reason("settings", error))
         self._policy = settings
         self._publish(configured_backend=settings.display_power_backend)
         with self._lock:
@@ -590,8 +569,8 @@ class PanelCoordinator:
                 if self._provisioning is not None and self._cancelled()
                 else self._reconcile(active, settings)
             )
-        except _HandoffUnavailable:
-            return self._settings_failed(generation)
+        except _HandoffUnavailable as error:
+            return self._settings_failed(generation, str(error))
         if self._cancelled():
             if self._clock() >= self._deadline:
                 with self._lock:

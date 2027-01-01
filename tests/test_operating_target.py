@@ -18,10 +18,13 @@ from postcardscene.runtime.operating_target import ScheduleOperatingTarget
 from postcardscene.runtime.panel import Outcome as PanelOutcome
 from postcardscene.runtime.panel import PanelStatus
 from postcardscene.runtime.presentation import Outcome as PlaybackOutcome
+from postcardscene.runtime.presentation import PlaybackStatus
 from postcardscene.runtime.schedule import OperatingResult, ScheduleWorker
 
 
 class Playback:
+    status = PlaybackStatus()
+    setup = None
     failure = None
     outcome = PlaybackOutcome.OK
 
@@ -42,6 +45,9 @@ class Panel:
 
     def __init__(self, calls):
         self.calls = calls
+
+    def reserve_operating(self, active):
+        return self.apply_operating(active), lambda: None
 
     def apply_operating(self, active):
         self.calls.append(("panel", active))
@@ -67,7 +73,15 @@ def owners():
     target = ScheduleOperatingTarget(playback, panel, stop, initially_suppressed=False)
 
     def apply(active, cancelled, remaining=lambda: 15):
-        return target(active, cancelled, remaining)
+        from types import SimpleNamespace
+
+        worker = SimpleNamespace(
+            status=SimpleNamespace(generation=1),
+            fence=lambda snapshot, mode, apply: apply(),
+        )
+        return target.converge(
+            worker, None, "presentation" if active else "sleep", remaining
+        )
 
     return calls, stop, playback, panel, apply
 

@@ -247,10 +247,14 @@ class ChromiumController:
     ):
         self._navigate(BLACK_PAGE, Deadline(timeout_seconds, cancelled))
 
-    def navigate_frame(self, url, *, cancelled=None, timeout_seconds=10):
+    def navigate_frame(
+        self, url, *, cancelled=None, timeout_seconds=10, authorize=None
+    ):
         """Load the trusted frame document, independently of image transfers."""
         self._validate_frame_url(url)
-        self._navigate(url, Deadline(timeout_seconds, cancelled), frame=True)
+        self._navigate(
+            url, Deadline(timeout_seconds, cancelled), frame=True, authorize=authorize
+        )
 
     def check_frame(self, url, *, cancelled=None, timeout_seconds=10):
         """Check the existing frame target without launching or navigating."""
@@ -369,7 +373,9 @@ class ChromiumController:
     def show_utility(self, timezone, *, cancelled, authorize=None):
         if self.context != BrowserContext.TRUSTED_IMAGE:
             raise ChromiumError(Failure.INVALID_SPEC)
-        self._navigate(UTILITY_PAGE, Deadline(5, cancelled), frame=True)
+        self._navigate(
+            UTILITY_PAGE, Deadline(5, cancelled), frame=True, authorize=authorize
+        )
         self.update_utility(timezone, cancelled=cancelled, authorize=authorize)
 
     def update_utility(self, timezone, *, cancelled, authorize=None):
@@ -396,6 +402,8 @@ class ChromiumController:
     def _navigate(self, url, deadline, *, frame=False, authorize=None):
         try:
             self._start(deadline)
+            if authorize is not None:
+                authorize()
             if frame:
                 # The fixed frame HTML has no load-blocking subresources.
                 # Its images can outlive this document navigation deadline.
@@ -405,8 +413,6 @@ class ChromiumController:
                 if final_url != url:
                     raise ChromiumError(Failure.NAVIGATION_FAILED)
                 return
-            if authorize is not None:
-                authorize()
             final_url = self._control.navigate(url, deadline)
             if url != BLACK_PAGE:
                 try:

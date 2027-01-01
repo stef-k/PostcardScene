@@ -86,6 +86,7 @@ class Widget:
 def make_panel():
     css = []
     gtk = SimpleNamespace(
+        get_current_event=lambda: None,
         Window=Widget,
         Box=Widget,
         Button=Widget,
@@ -106,6 +107,7 @@ def make_panel():
             BUTTON_PRESS_MASK=2,
             TOUCH_MASK=4,
             POINTER_MOTION_MASK=8,
+            SCROLL_MASK=32,
         ),
         EventType=SimpleNamespace(
             ENTER_NOTIFY="enter",
@@ -237,6 +239,26 @@ def test_playback_remap_requires_release_of_all_held_keys():
     assert events == ["photo dismiss"]
 
 
+def test_focused_tab_reports_original_time_once_per_press():
+    panel, events, _, _ = make_panel()
+    panel.mapping_sync.keyboard = lambda window, enter: enter([])
+    panel.update(
+        ControlState(enabled=True, visible=True, keyboard=True, trusted="setup"),
+        "current",
+    )
+    window = panel.panel
+    window.has_toplevel_focus = lambda: True
+    tab = SimpleNamespace(
+        keyval=0xFF09, hardware_keycode=23, time=1234, send_event=False
+    )
+    press = window.signals["key-press-event"]
+    assert not press(window, tab)
+    press(window, tab)
+    window.signals["key-release-event"](window, tab)
+    window.signals["focus-out-event"](window)
+    assert events == ["current activity 1234", "current dismiss"]
+
+
 def test_overlapping_keys_cannot_rearm_on_focus_change_and_repeat():
     window = Widget()
     window.has_toplevel_focus = lambda: True
@@ -274,7 +296,13 @@ def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():
 
     def input_from(window, signal, kind, x=4, *, emulated=False):
         event = SimpleNamespace(
-            type=kind, x=x, y=1, button=1, get_pointer_emulated=lambda: emulated
+            type=kind,
+            time=121,
+            send_event=False,
+            x=x,
+            y=1,
+            button=1,
+            get_pointer_emulated=lambda: emulated,
         )
         assert window.signals[signal](window, event) is True
 
@@ -293,8 +321,8 @@ def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():
     assert events == [
         "first pointer_enter",
         "first pointer_move",
-        "first activity",
-        "first activity",
+        "first activity 121",
+        "first activity 121",
     ]
     panel.update(ControlState(enabled=True, visible=True), "shown")
     panel.update(ControlState(enabled=True), "remap")
@@ -313,7 +341,7 @@ def test_edge_distinguishes_parked_pointer_from_fresh_input_across_remap():
     input_from(edge, "leave-notify-event", "leave")
     input_from(edge, "enter-notify-event", "enter", x=5)
     input_from(old, "button-press-event", "press")
-    assert events[-2:] == ["remap pointer_enter", "first activity"]
+    assert events[-2:] == ["remap pointer_enter", "first activity 121"]
 
 
 def test_mapping_with_early_gtk_entry_or_unavailable_pointer():

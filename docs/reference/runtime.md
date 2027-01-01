@@ -206,12 +206,14 @@ Playback pauses while you work. Open **Presentations** to prepare photos or
 preview a recording. Video starts muted. Use its controls to unmute or seek.
 
 Wait for **Draft saved** before leaving. **Save inactive** preserves the
-selection. Reveal controls again and choose **Return to presentation** even
+selection. Reveal controls again and choose **Return to frame** even
 if the browser stops responding. A confirmed **Show on frame** ends setup.
 Saving a selection in Settings leaves setup open. Return uses the latest
 selection, including remote changes, subject to Sleep and media availability.
-A warning appears after 14½ minutes without local input. Choose Continue
-before 15 minutes to stay. Sleep and expiry can discard pending edits.
+In **Settings**, choose the local inactivity timeout in whole minutes.
+The default is 15 minutes. Typing, clicking or scrolling keeps setup open,
+even when Sleep is due. Choose **Continue** during the last 30 seconds to
+stay. Save before leaving. Return and inactivity discard unsaved changes.
 Return ends only this visit. Logout and password reset revoke all logins.
 
 If setup is missing, check managed playback, panel scheduling, approved
@@ -236,7 +238,7 @@ backend fallback. Restart both services after changing the origin.
 for the login screen. If the database is unavailable, you may still be signed
 in. Keep the device with you and use **Try again to log out all sessions**
 when storage is available. If the frame has already left setup, sign in
-again to retry. **Return to presentation** ends only the local visit.
+again to retry. **Return to frame** ends only the local visit.
 
 ### Login throttling
 
@@ -342,7 +344,7 @@ specific photo or a visible picture on the TV.
   Sequences** or choose another.
 - **Paused** waits for the appliance controls. A clock can replace still content
   or appear while items are unavailable. Leave local setup with **Return to
-  presentation**.
+  frame**.
 - For **Sleep** or a long wait, check [active hours and overrides](#weekly-schedule-and-temporary-overrides)
   and [Display status](display.md#troubleshoot-panel-status). Sleep holds
   playback even when the TV manages its own standby timer.

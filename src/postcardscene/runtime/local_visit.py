@@ -28,7 +28,10 @@ class LocalVisit(PrivateListener):
         )
         self.database = database
         self.proof = secrets.token_hex(32)
-        self.deadline = monotonic() + INACTIVITY_SECONDS
+        self.allow_video = True
+        self._last_activity = monotonic()
+        self.timeout = INACTIVITY_SECONDS
+        self.deadline = self._last_activity + self.timeout
         self.outcome = None
         self._show = None
         self._clients = set()
@@ -46,11 +49,15 @@ class LocalVisit(PrivateListener):
         """Only runtime-observed activity may extend a still-live visit."""
         with self._lock:
             now = monotonic()
-            if (
-                self._admitting
-                and self.deadline - INACTIVITY_SECONDS < when <= now < self.deadline
-            ):
-                self.deadline = when + INACTIVITY_SECONDS
+            if self._admitting and self._last_activity < when <= now < self.deadline:
+                self._last_activity = when
+                self.deadline = when + self.timeout
+
+    def configure(self, seconds):
+        with self._lock:
+            if seconds != self.timeout and monotonic() < self.deadline:
+                self.timeout = seconds
+                self.deadline = self._last_activity + seconds
 
     def cookie(self, origin):
         """Private supervision handoff for a resolved origin, before navigation."""
@@ -65,13 +72,14 @@ class LocalVisit(PrivateListener):
         )
 
     @contextmanager
-    def reader(self, token):
+    def reader(self, token, *, video=False):
         """Fence queued opens and keep retirement pending through reader cleanup."""
 
         def authorized():
             with self._lock:
                 return (
                     self._admitting
+                    and (not video or self.allow_video)
                     and token in self._media.values()
                     and monotonic() < self.deadline
                 )

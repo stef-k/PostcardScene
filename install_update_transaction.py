@@ -1,14 +1,24 @@
 """Internal recovery-locked forward transaction, ending at durable committed."""
 
 import json
+import os
 from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 
 import postcardscene_install_host as host
 import postcardscene_install_update as update
 import postcardscene_install_update_database as database
 import postcardscene_install_update_recovery as recovery
-from postcardscene_install_services import InstallError
+from postcardscene_install_services import INPUT_UNITS, InstallError
+
+
+def installed_inputs():
+    return [
+        unit
+        for unit in INPUT_UNITS
+        if os.path.lexists(Path("/etc/systemd/system") / unit)
+    ]
 
 
 def require_quiesced(preflight):
@@ -21,6 +31,9 @@ def require_quiesced(preflight):
             "UnitFileState": expected,
         }:
             raise InstallError("services_must_be_stopped")
+    for unit in installed_inputs():
+        if host.service_state(preflight, unit)["ActiveState"] != "inactive":
+            raise InstallError("input_services_must_be_stopped")
     host.require_no_processes(host.preserved_identities())
 
 
@@ -34,6 +47,7 @@ def quiesce(preflight, run):
         for unit in reversed(host.SERVICES)
         for action in ("stop", "disable")
     )
+    actions.extend(("stop", unit) for unit in installed_inputs())
     for action, unit in actions:
         try:
             run(("/usr/bin/systemctl", action, unit), timeout=45)

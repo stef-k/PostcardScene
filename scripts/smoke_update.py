@@ -129,7 +129,14 @@ def update_drill(
     invoke(target, destination)
     upgraded = json.loads(expected)
     # 0013 appends the override revision and 0014 the compatibility guard.
-    upgraded["application_settings"][0].extend((0, 0))
+    settings = upgraded["application_settings"][0]
+    settings.extend((0, 0))
+    # 0024 removes the seeded Sleep boolean, appends mode and weekly revision,
+    # and preserves every day-local interval as Presentation.
+    assert settings.pop(5) == 0
+    settings.extend(("sleep", 0, 15))
+    for window in upgraded["operating_window"]:
+        window.append("presentation")
     for widget in upgraded["widget"]:
         widget.append("whole")
     # 0019 preserves legacy execution and leaves all rich placement fields unset.
@@ -180,7 +187,7 @@ def main():
         source_entry, predecessor = extracted(artifacts / "predecessor", source)
         target_entry, candidate = extracted(artifacts / "candidate", target)
         assert predecessor["schema"]["alembic_head"] == "0012_backup_policy"
-        assert candidate["schema"]["alembic_head"] == "0023_saver"
+        assert candidate["schema"]["alembic_head"] == "0025_inactivity"
         version, _, wheel, _, preflight, host = target_entry.validate_inputs(target)
         # Existing install/restore smoke established ownership of this disposable host.
         # Normal removal precedes the existing test-only lost-host reset.

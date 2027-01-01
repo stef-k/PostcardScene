@@ -459,7 +459,7 @@ Scheduling has two related but distinct responsibilities.
 
 ### Display operating schedule
 
-See [#331](operating-modes.md) for the proposed V1 replacement of binary intent and its effects on setup, recovery and local controls.
+See [#331](operating-modes.md) for the approved V1 replacement of binary intent and its effects on setup, recovery and local controls.
 
 #101 implements the durable configuration and pure current-instant evaluator in
 `postcardscene.operating_schedule`. Migration `0010_operating_schedule` preserves
@@ -521,11 +521,13 @@ expired revision until compare-clear succeeds or the save changes, so a backward
 clock correction cannot revive it during retries. A new process has no such
 marker. If cleanup never committed, it evaluates the saved override against the
 current clock and can use it again if the clock has moved behind its expiry. Schedule
-reads and expiry cleanup opt out of SQLite lock waits from connection setup onward.
+reads use the existing bounded 200 ms connection budget to allow the last WAL
+connection to close during Return. Expiry cleanup and authority checks under
+the writer remain nonblocking from connection setup onward.
 A contended compare-clear degrades and retries without reversing the decision.
 Target cleanup uncertainty is fatal, sets the shared stop event, and prevents
 further transitions. Frozen lock-protected status contains lifecycle,
-desired/applied booleans and fixed reasons only. No runtime schedule status is persisted.
+desired and applied modes, deferral, wake availability and fixed reasons. No runtime schedule status is persisted.
 
 #103 exposes authenticated server-rendered schedule configuration using these
 persistence helpers and request-time pure evaluation. Draft Add/Remove never

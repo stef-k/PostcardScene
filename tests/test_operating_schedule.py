@@ -42,13 +42,35 @@ def database(tmp_path):
         (0, 0, 1441),
         (0, 0, 0),
         (0, 60, 60),
-        (0, 120, 60),
         (0, 0.5, 60),
     ],
 )
 def test_window_validation(values):
     with pytest.raises(ValueError):
         WeeklyWindow(*values)
+
+
+@pytest.mark.parametrize("damage", ["trigger", "constraint", "column"])
+def test_check_refuses_damaged_schedule_schema(database, damage):
+    with database.engine.begin() as conn:
+        if damage == "column":
+            conn.exec_driver_sql(
+                "ALTER TABLE application_settings RENAME COLUMN timezone TO old_timezone"
+            )
+        elif damage == "trigger":
+            conn.exec_driver_sql("DROP TRIGGER operating_window_limit")
+        else:
+            from alembic.migration import MigrationContext
+            from alembic.operations import Operations
+
+            with Operations(MigrationContext.configure(conn)).batch_alter_table(
+                "application_settings"
+            ) as batch:
+                batch.drop_constraint(
+                    "ck_application_settings_weekly_revision", type_="check"
+                )
+    with pytest.raises(DatabaseError):
+        database.check()
 
 
 def test_atomic_replacement_defaults_and_reopen(database):
@@ -70,7 +92,9 @@ def test_atomic_replacement_defaults_and_reopen(database):
     finally:
         other.engine.dispose()
     replace_operating_schedule(database, False, ())
-    assert get_operating_schedule(database) == OperatingSchedule("UTC")
+    assert get_operating_schedule(database) == OperatingSchedule(
+        "UTC", weekly_revision=2
+    )
 
 
 @pytest.mark.parametrize(
@@ -220,9 +244,9 @@ def test_naive_non_utc_and_invalid_snapshot_rejected(database):
         with pytest.raises(ValueError):
             set_temporary_override(database, True, 1, now=now)
     for values in (
-        {"override_active": True},
+        {"override_mode": True},
         {"override_until_utc": 100},
-        {"override_active": False, "override_until_utc": -1},
+        {"override_mode": False, "override_until_utc": -1},
         {"timezone": "Mars/Olympus"},
     ):
         with pytest.raises(ValueError):
@@ -233,9 +257,9 @@ def test_naive_non_utc_and_invalid_snapshot_rejected(database):
     "assignment",
     [
         "schedule_enabled=2",
-        "schedule_override_active=2, schedule_override_until_utc=10",
-        "schedule_override_active=1",
-        "schedule_override_active=0, schedule_override_until_utc=-1",
+        "schedule_override_mode=2, schedule_override_until_utc=10",
+        "schedule_override_mode=1",
+        "schedule_override_mode=0, schedule_override_until_utc=-1",
         "timezone='Mars/Olympus'",
     ],
 )
@@ -257,7 +281,6 @@ def test_malformed_persisted_settings_fail_closed(database, assignment):
         (0, 0, 1441),
         (0, 0, 0),
         (0, 60, 60),
-        (0, 120, 60),
         (0, 0.5, 60),
     ],
 )
@@ -275,11 +298,11 @@ def test_database_rejects_invalid_windows(database, values):
     [
         "schedule_enabled=2",
         "schedule_enabled=0.5",
-        "schedule_override_active=2, schedule_override_until_utc=10",
-        "schedule_override_active=1",
+        "schedule_override_mode=2, schedule_override_until_utc=10",
+        "schedule_override_mode=1",
         "schedule_override_until_utc=10",
-        "schedule_override_active=0, schedule_override_until_utc=-1",
-        "schedule_override_active=0, schedule_override_until_utc=1.5",
+        "schedule_override_mode=0, schedule_override_until_utc=-1",
+        "schedule_override_mode=0, schedule_override_until_utc=1.5",
     ],
 )
 def test_database_rejects_invalid_override_settings(database, assignment):
@@ -318,3 +341,131 @@ def test_missing_settings_and_damaged_window_fail_closed(database):
         connection.exec_driver_sql("DELETE FROM application_settings")
     with pytest.raises(DatabaseError, match="missing"):
         get_operating_schedule(database)
+
+
+def test_saver_wrap_conflict_and_stale_edits(database):
+    original = get_operating_schedule(database)
+    rows = (
+        WeeklyWindow(6, 1320, 300, "screensaver"),
+        WeeklyWindow(0, 300, 420, "sleep"),
+    )
+    replace_operating_schedule(database, True, rows, expected=original.week)
+    saved = get_operating_schedule(database)
+    assert (
+        evaluate_operating_schedule(saved, instant("2026-09-07T04:59")).mode
+        == "screensaver"
+    )
+    assert (
+        evaluate_operating_schedule(saved, instant("2026-09-07T05:00")).mode == "sleep"
+    )
+    with pytest.raises(ValueError, match="changed"):
+        replace_operating_schedule(database, False, (), expected=original.week)
+    with pytest.raises(ValueError, match="Monday"):
+        replace_operating_schedule(database, False, (*rows, WeeklyWindow(0, 290, 300)))
+    assert saved == get_operating_schedule(database)
+    set_temporary_override(database, "screensaver", 10, expected=saved.override)
+    with pytest.raises(ValueError, match="changed"):
+        clear_temporary_override(database, expected=saved.override)
+
+
+def test_next_change_across_athens_fold():
+    from postcardscene.operating_schedule import next_change
+
+    saved = OperatingSchedule(
+        "Europe/Athens", True, (WeeklyWindow(6, 195, 210, "screensaver"),)
+    )
+    for hour, offset in [(0, 3), (1, 2)]:
+        at, mode = next_change(saved, instant(f"2026-10-25T0{hour}:00"))
+        assert (at.hour, at.minute, at.utcoffset(), mode) == (
+            3,
+            15,
+            timedelta(hours=offset),
+            "screensaver",
+        )
+
+
+@pytest.mark.parametrize(
+    "enabled,count,active,until",
+    [(0, 0, None, None), (1, 0, 1, 1), (1, 64, 0, 2**63 - 1)],
+)
+def test_upgrade_retains_binary_authority(tmp_path, enabled, count, active, until):
+    from alembic import command
+
+    from postcardscene.schema import migration_config
+
+    db = Database(tmp_path / "legacy.sqlite3", create=True)
+    with db.engine.begin() as conn:
+        command.upgrade(migration_config(conn), "0023_saver")
+        conn.exec_driver_sql(
+            "UPDATE application_settings SET timezone='Europe/Athens', schedule_enabled=?, schedule_override_active=?, schedule_override_until_utc=?, schedule_override_revision=17",
+            (enabled, active, until),
+        )
+        for i in range(count):
+            conn.exec_driver_sql(
+                "INSERT INTO operating_window VALUES (?,6,195,210)", (i + 10,)
+            )
+    upgrade_database(db.path)
+    saved = get_operating_schedule(db)
+    mode = {None: None, 1: "presentation", 0: "sleep"}[active]
+    assert saved == OperatingSchedule(
+        "Europe/Athens",
+        bool(enabled),
+        (WeeklyWindow(6, 195, 210),) * count,
+        mode,
+        until,
+        17,
+        0,
+    )
+    if count:
+        with (
+            db.engine.begin() as conn,
+            pytest.raises(IntegrityError, match="64 operating"),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO operating_window VALUES (90,6,195,210,'presentation')"
+            )
+
+
+def test_existing_modes_upgrade_preserves_week_and_credential(tmp_path, monkeypatch):
+    import os
+
+    from alembic import command
+    from sqlalchemy.orm import Session
+    from test_connections_records import CONFIG
+
+    from postcardscene.connections import records
+    from postcardscene.schema import migration_config
+
+    key = os.urandom(32)
+    monkeypatch.setattr(records.files, "key", lambda: key)
+    connection = records.prepare(None, "First", True, CONFIG, b"synthetic-token")
+    db = Database(tmp_path / "dev346", create=True)
+    with db.engine.begin() as conn:
+        command.upgrade(migration_config(conn), "0024_modes")
+        conn.exec_driver_sql(
+            "UPDATE application_settings SET timezone='Europe/Athens', schedule_enabled=1, weekly_revision=42, schedule_override_mode='sleep', schedule_override_until_utc=2000000000, schedule_override_revision=17"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO operating_window VALUES (19,6,1320,300,'screensaver')"
+        )
+        with Session(conn) as session, session.begin():
+            records.save(session, None, connection)
+    upgrade_database(db.path)
+    assert get_operating_schedule(db) == OperatingSchedule(
+        "Europe/Athens",
+        True,
+        (WeeklyWindow(6, 1320, 300, "screensaver"),),
+        "sleep",
+        2000000000,
+        17,
+        42,
+        15,
+    )
+    with db.transaction() as session:
+        assert (
+            records.current(session, connection.instance, connection.revision)[
+                2
+            ].secret()
+            == b"synthetic-token"
+        )
+    db.engine.dispose()

@@ -1,10 +1,12 @@
 """Authenticated schedule configuration over real SQLite, sessions and CSRF."""
 
+import json
 import re
 from datetime import UTC, datetime
 from importlib import import_module
 
 import pytest
+from test_local_visit import local as local
 
 from postcardscene.operating_schedule import get_operating_schedule
 from postcardscene.settings import set_timezone
@@ -18,6 +20,11 @@ def schedule_ui(sources_ui):
     )[1]
 
     def post(path="/schedule", **data):
+        snapshot = get_operating_schedule(db)
+        if path == "/schedule":
+            data.setdefault("week", json.dumps(snapshot.week))
+        else:
+            data.setdefault("authority", json.dumps(snapshot.override))
         return client.post(
             path, data={"csrf_token": token, **data}, follow_redirects=True
         )
@@ -30,6 +37,7 @@ def windows(*rows, enabled=True):
     for index, (day, start, end) in enumerate(rows):
         data.update(
             {
+                f"windows-{index}-mode": "presentation",
                 f"windows-{index}-weekday": str(day),
                 f"windows-{index}-start": start,
                 f"windows-{index}-end": end,
@@ -45,10 +53,12 @@ def test_complete_save_drafts_and_no_runtime_work(schedule_ui, monkeypatch):
         pytest.fail("Schedule request started external or runtime work")
 
     monkeypatch.setattr("subprocess.Popen", forbidden)
-    monkeypatch.setattr("socket.socket.connect", forbidden)
+    monkeypatch.setattr(
+        "postcardscene.playback_client.SOCKET_PATH", db.path.parent / "missing.sock"
+    )
     monkeypatch.setattr("socket.getaddrinfo", forbidden)
     monkeypatch.setattr("threading.Thread.start", forbidden)
-    assert "Active — schedule disabled" in client.get("/schedule").text
+    assert "Presentation — schedule disabled" in client.get("/schedule").text
     assert "Schedule saved." in post().text
     assert not get_operating_schedule(db).enabled
     assert "Sleep — weekly schedule" in post(enabled="y").text
@@ -81,7 +91,6 @@ def test_complete_save_drafts_and_no_runtime_work(schedule_ui, monkeypatch):
         (0, "09:60", "10:00"),
         (0, "", "10:00"),
         (0, "09:00", "24:00"),
-        (0, "23:00", "01:00"),
         (0, "09:00", "09:00"),
     ],
 )
@@ -93,7 +102,7 @@ def test_invalid_row_preserves_complete_schedule(schedule_ui, day, start, end):
     assert 'aria-invalid="true"' in response.text
     assert get_operating_schedule(db) == before
     if start in ("23:00", "09:00") and end in ("01:00", "09:00"):
-        assert "two windows on adjacent days" in response.text
+        assert "Choose different times" in response.text
 
 
 def test_window_limit_and_draft_removal(schedule_ui):
@@ -111,6 +120,26 @@ def test_window_limit_and_draft_removal(schedule_ui):
     assert post(action="remove:999").status_code == 400
 
 
+def test_override_samples_after_writer_acquisition(schedule_ui, monkeypatch):
+    from postcardscene import operating_schedule
+
+    _, _, db, post = schedule_ui
+    now = datetime(2026, 9, 7, 21, 30, 59, tzinfo=UTC)
+    monkeypatch.setattr(
+        import_module("postcardscene.web.schedule"), "utc_now", lambda: now
+    )
+    compare = operating_schedule.check_revision
+
+    def delayed(actual, expected):
+        nonlocal now
+        compare(actual, expected)
+        now = now.replace(minute=31, second=0)
+
+    monkeypatch.setattr(operating_schedule, "check_revision", delayed)
+    post("/schedule/override", state="screensaver", duration_minutes=1)
+    assert get_operating_schedule(db).override_until_utc == int(now.timestamp()) + 60
+
+
 def test_timezone_decision_override_expiry_and_clear(schedule_ui, monkeypatch):
     _, client, db, post = schedule_ui
     now = datetime(2026, 9, 7, 21, 30, tzinfo=UTC)
@@ -119,13 +148,16 @@ def test_timezone_decision_override_expiry_and_clear(schedule_ui, monkeypatch):
     )
     set_timezone(db, "Europe/Athens")
     response = post(**windows((1, "00:00", "01:00")))
-    assert "Active — weekly schedule" in response.text
+    assert "Presentation — weekly schedule" in response.text
     assert "Europe/Athens" in response.text and 'href="/settings"' in response.text
     before = get_operating_schedule(db).windows
-    for state, label, duration in (("sleep", "Sleep", 1), ("active", "Active", 10080)):
+    for state, label, duration in (
+        ("sleep", "Sleep", 1),
+        ("presentation", "Presentation", 10080),
+    ):
         response = post("/schedule/override", state=state, duration_minutes=duration)
         saved = get_operating_schedule(db)
-        assert saved.override_active is (state == "active")
+        assert saved.override_active is (state == "presentation")
         assert saved.override_until_utc == int(now.timestamp()) + duration * 60
         assert saved.windows == before and saved.enabled
         assert f"{label} — temporary override" in response.text
@@ -141,8 +173,10 @@ def test_timezone_decision_override_expiry_and_clear(schedule_ui, monkeypatch):
     assert get_operating_schedule(db) == saved
     now = datetime(2026, 9, 14, 21, 30, tzinfo=UTC)
     response = client.get("/schedule")
-    assert "Expired" in response.text and "Active — weekly schedule" in response.text
-    assert "Active — temporary override" not in response.text
+    assert (
+        "Expired" in response.text and "Presentation — weekly schedule" in response.text
+    )
+    assert "Presentation — temporary override" not in response.text
     response = post("/schedule/resume")
     assert "Temporary override cleared." in response.text
     assert get_operating_schedule(db).override_active is None
@@ -154,7 +188,7 @@ def test_timezone_decision_override_expiry_and_clear(schedule_ui, monkeypatch):
     )
     assert not get_operating_schedule(db).enabled
     assert get_operating_schedule(db).windows == before
-    assert "Active — schedule disabled" in post("/schedule/resume").text
+    assert "Presentation — schedule disabled" in post("/schedule/resume").text
 
 
 def test_auth_csrf_and_sanitized_database_failure(schedule_ui, monkeypatch):

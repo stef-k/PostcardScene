@@ -57,7 +57,9 @@ class Browser:
             raise ChromiumError(Failure.CANCELLED)
         self.url = None
 
-    def navigate_frame(self, url, *, cancelled, timeout_seconds):
+    def navigate_frame(self, url, *, cancelled, timeout_seconds, authorize=None):
+        if authorize:
+            authorize()
         assert self.url is None
         self.url = url
         self.on_frame(url)

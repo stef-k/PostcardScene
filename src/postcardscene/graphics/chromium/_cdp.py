@@ -62,6 +62,22 @@ class _CDPConnection(ClientConnection):
 
 def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline):
     """Read only fresh browser-owned metadata; never discover via a public URL."""
+    started = time.monotonic()
+    diagnostic = ["metadata", 0]
+    try:
+        return _connect_browser(profile, process, deadline, diagnostic)
+    except ChromiumError as error:
+        if error.reason == Failure.CDP_STARTUP:
+            logging.getLogger(__name__).warning(
+                "Chromium startup failed at %s after %.3fs (%d timeouts)",
+                diagnostic[0],
+                time.monotonic() - started,
+                diagnostic[1],
+            )
+        raise
+
+
+def _connect_browser(profile, process, deadline, diagnostic):
     while True:
         pause = deadline.check(Failure.CDP_STARTUP)
         if process.exited():
@@ -89,6 +105,7 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
         connection = None
         try:
             pause = deadline.check(Failure.CDP_STARTUP, interval=0.25)
+            diagnostic[0] = "tcp"
             transport = socket.create_connection(
                 ("127.0.0.1", int(match[1])), timeout=pause
             )
@@ -98,6 +115,7 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
                 socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("ll", 0, 50000)
             )
             transport.settimeout(None)  # The library owns receive deadlines.
+            diagnostic[0] = "handshake"
             connection = connect(
                 endpoint,
                 sock=transport,
@@ -117,7 +135,7 @@ def connect_browser(profile: Profile, process: OwnedProcess, deadline: Deadline)
             # The installed browser can publish metadata and accept TCP
             # before its WebSocket handler responds. Stay inside the same
             # deadline and recheck cancellation and process ownership.
-            pass
+            diagnostic[1] += 1
         except (OSError, WebSocketException):
             raise ChromiumError(Failure.CDP_STARTUP) from None
         finally:

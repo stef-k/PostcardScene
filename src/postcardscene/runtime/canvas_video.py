@@ -143,6 +143,7 @@ class CanvasVideo:
                 browser.blank(cancelled=cancelled, timeout_seconds=_remaining(deadline))
                 browser.navigate_frame(
                     self._delivery.url,
+                    authorize=publication.authorize_resume if publication else None,
                     cancelled=cancelled,
                     timeout_seconds=_remaining(deadline),
                 )

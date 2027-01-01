@@ -1,0 +1,18 @@
+{% if snapshot %}
+<p>{{ local.strftime('%a %Y-%m-%d %H:%M %z') }} · {{ snapshot.timezone }}</p>
+<p>Baseline · {{ baseline.mode|title }} {% if not snapshot.enabled %}(disabled){% elif gap %}(gap){% else %}(matching window){% endif %}
+  · Target <strong>{{ decision.mode|title }}</strong>{% if decision.reason=='override' %} (temporary override until {{ expiry }} · {{ at_expiry|title if at_expiry else "check baseline" }} at expiry){% endif %}</p>
+<p>Next weekly change · {% if change %}{{ change[0].strftime('%a %Y-%m-%d %H:%M %z') }} {{ snapshot.timezone }} · {{ change[1]|title }}{% if masked %} · Skipped during override{% endif %}{% elif snapshot.enabled %}No change in next 15 days{% else %}No change while disabled{% endif %}</p>
+{% endif %}
+{% if sample and (sample.desired or sample.phase=="degraded") %}
+<div {% if sample.age_ns is not none %}data-sample-ms="{{ sample.remaining_ms }}"{% endif %}>
+<p>Runtime · Target {{ sample.desired|title if sample.desired else "unknown" }} ({{ sample.reason|replace('_',' ') }})
+{% if sample.code=='setup' %} · Local setup open · {{ sample.desired|title if sample.desired else 'Schedule' }} deferred until Return or inactivity
+{% elif sample.phase=='deferred' %} · {{ sample.applied|title }} · Sleep deferred during local use
+{% else %} · Last applied {{ sample.applied|title if sample.applied else "unknown" }} · {{ sample.phase }}{% endif %}
+{% if sample.code in ('saver','paused_saver') %} · {{ 'Scheduled' if sample.applied=='screensaver' else 'Protective' }} screensaver
+{% endif %}{% if sample.paused %} · Pause retained{% endif %}</p>
+<p>{% if sample.wake_input!='unchecked' %}USB wake · {{ sample.wake_input }}. {% if sample.wake_input!='armed' %}Check keyboard or mouse, TV power and input before trying again.{% endif %}{% endif %} Applied describes panel policy and playback admission. Check Display for physical evidence.</p>
+{% if sample.phase=='degraded' %}<p role="alert">Transition unconfirmed. Reload, check Display and HDMI, then check playback service health.</p>{% endif %}
+</div>
+{% endif %}

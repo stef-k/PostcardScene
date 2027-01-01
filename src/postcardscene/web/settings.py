@@ -12,14 +12,13 @@ from flask import (
 from flask_login import login_required
 from flask_wtf import FlaskForm
 from sqlalchemy.exc import SQLAlchemyError
-from wtforms import IntegerField, SelectField, StringField
+from wtforms import HiddenField, IntegerField, SelectField, StringField
 from wtforms.validators import InputRequired, NumberRange, ValidationError
 
 from postcardscene import domain as d
 from postcardscene.guided_photos import activate_option, selection_option
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import (
-    get_timezone,
     read_playback_settings,
     set_default_scene_dwell,
     set_timezone,
@@ -32,6 +31,12 @@ settings = Blueprint("settings", __name__)
 
 
 class SettingsForm(FlaskForm):
+    original_zone = HiddenField()
+    original_timeout = HiddenField()
+    inactivity_minutes = IntegerField(
+        "Local inactivity timeout (minutes)",
+        validators=[InputRequired(), NumberRange(min=1, max=35791394)],
+    )
     timezone = StringField(
         "Application timezone",
         validators=[
@@ -106,6 +111,7 @@ def index():
     dwell_form = DwellForm()
     error = None
     saved_timezone = None
+    saved_timeout = None
     playback = None
     try:
         book = drafts()
@@ -132,12 +138,29 @@ def index():
             flash("Fallback dwell saved.")
             return redirect(url_for("settings.index"))
         elif request.endpoint == "settings.index" and form.validate_on_submit():
-            set_timezone(database, form.timezone.data)
-            flash("Settings saved.")
-            return redirect(url_for("settings.index"))
-        saved_timezone = get_timezone(database)
+            try:
+                set_timezone(
+                    database,
+                    form.timezone.data,
+                    expected=form.original_zone.data or "",
+                    inactivity_minutes=form.inactivity_minutes.data,
+                    expected_timeout=form.original_timeout.data or "",
+                )
+            except ValueError as exc:
+                form.timezone.errors.append(str(exc))
+            else:
+                flash("Settings saved.")
+                return redirect(url_for("settings.index"))
+        from postcardscene.operating_schedule import get_operating_schedule
+
+        saved = get_operating_schedule(database)
+        saved_timezone = saved.timezone
+        saved_timeout = saved.inactivity_minutes
         if request.endpoint != "settings.index" or request.method == "GET":
             form.timezone.data = saved_timezone
+            form.original_zone.data = saved_timezone
+            form.inactivity_minutes.data = saved_timeout
+            form.original_timeout.data = str(saved_timeout)
         with database.transaction() as session:
             playback = read_playback_settings(session)
             active_form.populate_choices(book, session, playback.active_sequence_id)
@@ -150,6 +173,7 @@ def index():
     return render_template(
         "settings.html",
         saved_timezone=saved_timezone,
+        saved_timeout=saved_timeout,
         playback=playback,
         form=form,
         active_form=active_form,
