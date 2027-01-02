@@ -87,12 +87,15 @@ class WeatherEntry(Entry):
             (name for name in order[start:] if self.eligible(name, now) <= now), None
         )
 
-    def next_leg(self, now, epoch):
+    def record_leg(self, name, epoch):
         if self.round_epoch != epoch:
             self.tried.clear()
             self.round_epoch = epoch
+        self.tried.append(name)
+
+    def next_leg(self, now, epoch):
         if name := self.candidate(now, epoch):
-            self.tried.append(name)
+            self.record_leg(name, epoch)
             return name
         self.tried.clear()
         self.due = min(self.eligible(name, now) for name in self.members)

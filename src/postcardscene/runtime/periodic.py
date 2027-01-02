@@ -40,7 +40,8 @@ class Periodic:
         if (
             self.preference
             and self.preference != family
-            and now < (self.release_at or now) + 1
+            and self.release_at is not None
+            and now < self.release_at + 1
         ):
             return True
         return False
@@ -91,7 +92,6 @@ class Periodic:
     def reserve(self, saved, config, approved, token, epoch):
         now = time.monotonic()
         if (wait := self.limit(config, now, True)) > 0:
-            self.release()
             return dict(reason="limit", wait=ceil(wait))
         if (self.active and self.active.receipt) or (
             self.last_manual and self.oldest(now)
@@ -172,9 +172,9 @@ class Periodic:
             if isinstance(entry, Observation):
                 config = entry.request(now, time.time())
             if member:
-                self.budget.charge(member, now)
                 if entry:
-                    entry.next_leg(now, epoch)
+                    entry.record_leg(member, epoch)
+                self.budget.charge(member, now)
             elif not entry and config.get("kind") in data.KINDS:
                 self.holds.start(scope(config), now)
             if entry:

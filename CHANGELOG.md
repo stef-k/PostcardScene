@@ -92,6 +92,12 @@ for published builds.
 
 ### Fixed
 
+- Weather keeps the last forecast allowed by the request limit and resumes
+  automatic refresh when quota returns. A failed request still allows an
+  eligible backup provider to take over.
+- Repeated location searches that hit a request limit no longer prolong
+  the wait for Immich controls.
+
 - Weather Sources reopen with the saved primary and backup providers.
   If either uses Pirate Weather, you can replace or re-enter the API key
   without reselecting the provider.

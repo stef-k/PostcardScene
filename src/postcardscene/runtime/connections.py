@@ -215,13 +215,17 @@ class Connections(Periodic, TestAdmission, PrivateListener):
             self.family = "immich"
             self.launch("", saved, config, approved, token, epoch)
         else:
-            self.family = "periodic"
+            # A refused reservation never occupied the handle. Preserve the
+            # original release time for the other family's one-second wait.
             try:
-                if reply := self.reserve(saved, config, approved, token, epoch):
-                    return reply
+                reply = self.reserve(saved, config, approved, token, epoch)
             except (Fault, *DB_ERRORS):
-                self.release()
+                self.test = None
                 raise
+            if reply:
+                self.test = None
+                return reply
+            self.family = "periodic"
             self.preference = None
             if self.waiting:
                 return dict(handle=handle, reason="waiting")

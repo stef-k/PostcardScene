@@ -5,6 +5,7 @@ import pytest
 from test_canvas_video_browser import browser as browser
 
 from postcardscene.connections import records
+from postcardscene.connections import weather as w
 from postcardscene.connections.cache import Entry
 from postcardscene.persistence import Database
 from postcardscene.runtime.connections import Connections
@@ -372,7 +373,6 @@ def test_periodic_listener_sleep_and_wake(tmp_path, monkeypatch):
 def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
     from test_weather import CONFIG, START, observation
 
-    from postcardscene.connections import weather as w
     from postcardscene.runtime import connections
 
     db = catalog[0]
@@ -422,7 +422,6 @@ def test_search_between_saved_legs(catalog, monkeypatch):
 
     from test_weather import PLACE, observation
 
-    from postcardscene.connections import weather as w
     from postcardscene.connections.attempt import Attempt
 
     monkeypatch.setattr(records.files, "key", lambda: bytes(32))
@@ -512,3 +511,87 @@ def test_unconfirmed_final_drain_stops_admission(tmp_path, monkeypatch):
             os.close(read)
             os.close(write)
     assert owner.failure == "cleanup_failed" and len(children) == 1
+
+
+@pytest.mark.parametrize(
+    "providers,prior", [([w.PIRATE], 11), ([w.OPEN], 59), ([w.PIRATE, w.OPEN], 11)]
+)
+def test_last_saved_weather_start(catalog, monkeypatch, providers, prior):
+    from test_weather import PLACE, observation
+
+    from postcardscene.connections.attempt import Attempt
+
+    monkeypatch.setattr(records.files, "key", lambda: bytes(32))
+    config = w.configuration(PLACE, providers, 15)
+    token = b"synthetic" if w.PIRATE in providers else b""
+    saved = records.prepare(None, "Weather", True, config, token)
+    db = catalog[0]
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    now = 100
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    primary, supplier = providers[0], providers[-1]
+    for _ in range(prior):
+        owner.budget.charge(primary, now)
+
+    def start(job):
+        if job.member != supplier:
+            job.result = dict(reason="auth")
+        else:
+            job.result = dict(
+                reason="ok", weather=observation() | dict(supplier=supplier)
+            )
+
+    monkeypatch.setattr(Attempt, "start", start)
+    owner.scan(now)
+    for member in providers:
+        owner.dispatch(now)
+        assert owner.active and owner.active.member == member
+        owner.supervise()
+        owner.settle()
+    status = owner.local(saved.instance, saved.revision)
+    assert status["state"] == "fresh" and status["weather"]["supplier"] == supplier
+    assert status["members"][supplier]["reason"] == "ok"
+    if primary != supplier:
+        assert status["members"][primary]["reason"] == "auth"
+    assert len(owner.budget.starts) == prior + len(providers)
+    now += 900
+    owner.dispatch(now)
+    if providers == [w.PIRATE]:
+        assert owner.active is None
+        now += 2700
+        owner.dispatch(now)
+    assert owner.active and owner.active.member == supplier
+
+
+def test_refused_search_does_not_extend_immich_wait(catalog, monkeypatch):
+    from test_immich import prepare_immich
+
+    owner = Connections(catalog[0], threading.Event())
+    owner.grants = {}
+    monkeypatch.setattr(owner, "launch", lambda *args: None)
+    now = 100
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    settings = prepare_immich(monkeypatch).config
+    enroll = dict(
+        owner="visit",
+        instance="",
+        config=dict(settings=settings, approved=[], save=False),
+    )
+    search = dict(
+        owner="visit", instance="", config=dict(operation=w.SEARCH, query="Berlin")
+    )
+    assert owner.command("immich", enroll, b"fixture")["handle"]
+    with pytest.raises(records.Fault, match="busy"):
+        owner.command("test", search, b"")
+    owner.cancel_test()
+    owner.budget.hold(w.SEARCH, 200)
+    for now in (100.4, 100.8):
+        assert owner.command("test", search, b"")["reason"] == "limit"
+        assert owner.test is None and owner.active is None
+        with pytest.raises(records.Fault, match="busy"):
+            owner.command("immich", enroll, b"fixture")
+    now = 101
+    assert owner.command("immich", enroll, b"fixture")["handle"]
