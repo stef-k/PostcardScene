@@ -233,6 +233,8 @@ def test_render_and_revisit(catalog, browser):
             dict(reason="ok", content=content, validators={}), time.monotonic(), now
         )
 
+        owner.freeze(owner.entries[s.instance])
+
     for s in sources:
         publish(s)
     clock = [0.0]
@@ -247,7 +249,7 @@ def test_render_and_revisit(catalog, browser):
     labels = "Array.from(document.querySelectorAll('canvas'),c=>c.getAttribute('aria-label')).join(' ')"
     for i, expected in enumerate(["A1", "B1", "A2", "B2", "A1", "B2", "A2"]):
         if i == 5:
-            owner.entries[sources[0].instance].discard()
+            owner.withdraw(sources[0].instance)
         if i == 6:
             publish(sources[0])
         if i == 0:
@@ -289,10 +291,10 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
         import json
 
         calls.append(json.loads(packet)[0]["validators"])
-        job.receipt = time.monotonic(), time.time()
+        job.hold_until = time.monotonic() + result.get("delay", 0)
         job.result = result
 
-    monkeypatch.setattr(connections.Attempt, "run", run)
+    monkeypatch.setattr(connections.Attempt, "start", lambda job: run(job, job.packet))
     monkeypatch.setattr(time, "monotonic", lambda: minute * 60)
     fields = dict(instance=saved.instance, revision=saved.revision)
     for minute, result in [
@@ -303,25 +305,24 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
     ]:
         owner.dispatch(minute * 60)
         owner.dispatch(minute * 60)
-        owner.jobs[saved.instance].thread.join()
+        owner.supervise()
         if minute == 15:
             draft = dict(
                 fields, owner="user", config=dict(JSON, path="/other", fields=[])
             )
             assert owner.command("test", draft, b"") == dict(reason="limit", wait=2400)
-        owner.collect()
+        owner.settle()
         status = owner.read(saved)
         if minute == 15:
             assert status["state"] == "stale"
-            with pytest.raises(records.Fault, match="wait"):
-                owner.command("retry", fields, b"")
+            owner.command("retry", fields, b"")
             assert owner.command(
                 "test", dict(fields, config=dict(JSON, path="/other", fields=[])), b""
             ) == dict(reason="limit", wait=2400)
             minute = 45
             assert "content" not in owner.read(saved)
             owner.dispatch(54 * 60)
-            assert not owner.jobs
+            assert not owner.active
         elif minute == 70:
             assert "content" not in status
         else:
@@ -331,35 +332,39 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
 
 
 @pytest.mark.parametrize("force,peer", [(True, False), (False, True)])
-def test_refusal_between_headline_reads(force, peer):
+def test_refusal_at_send(catalog, force, peer):
     from unittest.mock import Mock
 
     from postcardscene.runtime.weather import VisibleWeather
 
-    owner = Connections(None, threading.Event())
+    db = catalog[0]
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
     a, b = [records.prepare(None, name, True, FEED, b"") for name in "AB"]
-    for source in (a, b):
-        entry = owner.entries[source.instance] = Observation(source, 0)
-        if source == a or peer:
-            content = headlines(feed((source.name, 1800000000)), FEED, 1800000000)
-            entry.complete(
-                dict(reason="ok", content=content, validators={}), 0, 1800000000
-            )
-
-    def read(instance, revision):
-        if instance == b.instance:
-            owner.entries[a.instance].complete(dict(reason="auth"), 1, 1800000001)
-        return owner.entries[instance].snapshot(1, 1800000001)
-
-    owner.local = read
+    with db.transaction(write=True) as session:
+        for source in (a, b):
+            records.save(session, None, source)
+    owner.scan(time.monotonic())
+    for source in (a, b) if peer else (a,):
+        now = time.time()
+        content = headlines(feed((source.name, now - 1)), FEED, now)
+        entry = owner.entries[source.instance]
+        entry.complete(
+            dict(reason="ok", content=content, validators={}), time.monotonic(), now
+        )
+        owner.freeze(entry)
     binding = ("headlines", a.instance + a.revision, b.instance + b.revision)
     view = VisibleWeather(owner, {0: binding}, Rotation({}, 1))
     browser = Mock()
     view.update(browser, "scene", lambda: False, force=force)
+    ready = browser.weather.call_args.args[1]
+    packet = ready()[0]
+    owner.withdraw(a.instance)
+    assert packet["weather"]["title"] == "A"
     if peer:
-        assert browser.weather.call_args.args[1][0]["weather"]["title"] == "B"
+        assert ready()[0]["weather"]["title"] == "B"
     else:
-        browser.weather.assert_not_called()
+        assert ready()[0] is None
 
 
 def response(status, body=b"", **headers):
@@ -439,20 +444,29 @@ def test_superseded_hold_before_collection(catalog, monkeypatch):
     now = time.monotonic()
     owner.scan(now)
 
-    def run(job, packet):
-        job.cancel.set()
-        job.receipt = now, time.time()
-        job.result = dict(reason="no_store", delay=2400)
+    import select
+    import subprocess
+    import sys
 
-    monkeypatch.setattr(Attempt, "run", run)
-    owner.dispatch_one(saved.instance, owner.entries[saved.instance], now, None)
-    owner.jobs[saved.instance].thread.join()
+    children = []
+
+    def spawn():
+        assert all(child.poll() is not None for child in children)
+        code = "import time,json;print('!'+json.dumps(dict(delay=2400)),flush=True);print('{',flush=True);time.sleep(10)"
+        child = subprocess.Popen(
+            [sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(Attempt, "spawn", staticmethod(spawn))
     owner.dispatch(now)
-    assert set(owner.jobs) == {saved.instance}
-    fields = dict(instance=None, owner="user", config=FEED)
-    assert owner.command("test", fields, b"")["reason"] == "limit"
-    fields["config"] = dict(FEED, origin="https://other.example:443")
-    assert "handle" in owner.command("test", fields, b"")
-    owner.jobs[""].thread.join()
-    owner.collect()
-    assert owner.entries[saved.instance].reason == "pending"
+    fields = dict(instance="", owner="user", config=FEED)
+    assert owner.command("test", fields, b"")["reason"] == "waiting"
+    assert select.select([children[0].stdout], [], [], 2)[0]
+    owner.active.cancel.set()
+    owner.supervise()
+    owner.settle()
+    owner.dispatch(time.monotonic())
+    assert len(children) == 1 and owner.test["result"]["reason"] == "limit"
+    assert all(entry.reason == "pending" for entry in owner.entries.values())

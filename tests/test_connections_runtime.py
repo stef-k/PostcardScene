@@ -36,8 +36,8 @@ def test_outage_and_recovery():
     entry.complete(dict(reason="ok", iid=43), 2900, 0)
     entry.complete(dict(reason="limit", delay=600), 3000, 0)
     entry.started = 3000
-    with pytest.raises(records.Fault, match="wait"):
-        entry.retry(3100)
+    entry.retry(3100)
+    assert entry.due == 3600
     entry.complete(dict(reason="auth"), 3600, 0)
     assert entry.snapshot(3600, 0)["iid"] is None
 
@@ -112,6 +112,7 @@ def test_disposable_read_during_photo_playback(catalog, browser, monkeypatch):
             entry.complete(result, start + seconds, 0)
         with monkeypatch.context() as patch:
             patch.setattr(connections.time, "monotonic", lambda: start + seconds)
+            owner.freeze(entry)
             seen = []
             layer.tick(owner, lambda: (state.current, 1), seen.append)
         for value in seen:
@@ -134,6 +135,7 @@ def test_completion_waiting_for_local_controls_rechecks_stop(catalog):
 
     db = catalog[0]
     waiting = threading.Event()
+    collector = None
 
     class Mailbox(threading.Condition):
         def __enter__(self):
@@ -148,11 +150,13 @@ def test_completion_waiting_for_local_controls_rechecks_stop(catalog):
     owner = Connections(db, stop, schedule)
     owner.grants = {}
     owner.command("test", dict(instance="", owner="test", config=CONFIG), b"")
-    job = owner.jobs[""]
-    job.thread.join(5)
+    job = owner.active
+    while not job.receipt:
+        owner.supervise()
+        time.sleep(0.01)
     assert job.result == {"reason": "destination"}
     draft = owner.test
-    collector = threading.Thread(target=owner.collect, daemon=True)
+    collector = threading.Thread(target=owner.settle, daemon=True)
 
     ready = SimpleNamespace(state="ready", operating_active=True)
     host = SimpleNamespace(
@@ -179,7 +183,7 @@ def test_completion_waiting_for_local_controls_rechecks_stop(catalog):
     controls.join(3)
     collector.join(3)
     assert not controls.is_alive() and not collector.is_alive()
-    assert stop.is_set() and not owner.jobs
+    assert stop.is_set() and not owner.active
     assert draft["result"] is None and owner.test is None
 
 

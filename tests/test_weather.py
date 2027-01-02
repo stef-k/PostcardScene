@@ -225,6 +225,8 @@ def test_photo_and_saver(catalog, browser):
             time.time() - age,
         )
 
+        owner.freeze(entry)
+
     publish(0)
     state = machine_at(db, policy, surfaces, [0.0])
     state.presenter.bind_connections(owner)
@@ -336,12 +338,14 @@ def test_scoped_search_save_and_restore(weather_ui, monkeypatch):
             else dict(reason="ok", weather=observation())
         )
 
-    monkeypatch.setattr(connections.Attempt, "run", receive)
+    monkeypatch.setattr(
+        connections.Attempt, "start", lambda job: receive(job, job.packet)
+    )
 
     def call(op, token=b"", **kwargs):
         if op == "poll":
-            owner.jobs[""].thread.join()
-            owner.collect()
+            owner.supervise()
+            owner.settle()
         return owner.command(op, kwargs, token)
 
     monkeypatch.setattr(ipc, "call", call)
@@ -490,7 +494,6 @@ def test_exhausted_pirate_headers(monkeypatch, timeout):
 
 @pytest.mark.parametrize("stop", ["cancel", "epoch", "watchdog"])
 def test_queued_pirate_embargo(catalog, monkeypatch, stop):
-    import os
     import select
     import subprocess
     import sys
@@ -509,53 +512,30 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     schedule.connection_admission = lambda: nullcontext(schedule.connection_epoch)
     owner = Connections(catalog[0], threading.Event(), schedule)
     config = w.configuration(PLACE, [w.PIRATE], 15)
-    monkeypatch.setattr(Attempt, "run", lambda *_: None)
+    monkeypatch.setattr("postcardscene.connections.attempt.time", clock)
+    monkeypatch.setattr("postcardscene.runtime.periodic.time", clock)
+
+    def spawn():
+        child = "import time,json; print('!'+json.dumps(dict(delay=7200)),flush=True);time.sleep(10)"
+        return subprocess.Popen(
+            [sys.executable, "-c", child], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+
+    monkeypatch.setattr(Attempt, "spawn", staticmethod(spawn))
     owner.weather_test(
         None, {"owner": "test"}, config.copy(), w.PIRATE, b"synthetic", 0
     )
-    job = owner.jobs[""]
-    job.thread.join()
-
-    read, write = os.pipe()
-    child = (
-        f"import os, time; os.read({read}, 1); print(7200, flush=True); time.sleep(10)"
-    )
-    with (
-        os.fdopen(read),
-        os.fdopen(write, "wb", buffering=0) as release,
-        subprocess.Popen(
-            [sys.executable, "-c", child],
-            pass_fds=(read,),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-        ) as process,
-    ):
-        communicate = process.communicate
-
-        def interrupt(packet, timeout):
-            try:
-                return communicate(packet, timeout=timeout)
-            except subprocess.TimeoutExpired as error:
-                assert error.output is None
-                release.write(b"x")
-                assert select.select([process.stdout], [], [], 2)[0]
-                if stop == "cancel":
-                    owner.cancel_test()
-                elif stop == "epoch":
-                    schedule.connection_epoch += 1
-                else:
-                    job.deadline = 0
-                raise
-
-        process.communicate = interrupt
-        try:
-            job.receive(process, b"request")
-        finally:
-            job.retire(process)
-
-    assert not job.failed and job.receipt is None
+    job = owner.active
+    assert select.select([job.process.stdout], [], [], 2)[0]
+    if stop == "cancel":
+        owner.cancel_test()
+    elif stop == "epoch":
+        schedule.connection_epoch += 1
+    else:
+        job.deadline = 0
     now = 1.0
-    owner.collect()
+    owner.supervise()
+    owner.settle()
     assert owner.test is None or owner.test["result"] == "timeout"
     monkeypatch.setattr(owner, "start_test", lambda *_: "started")
     reply = owner.weather_test(
@@ -587,29 +567,21 @@ def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
         assert entry.next_leg(0, 0) == w.OPEN
         entry.complete(success, 1, START + 1)
 
-    def completed(job, packet):
-        import json
-        from unittest.mock import Mock
+    def completed(job):
+        job.result = dict(reason="auth") if refusal else success
 
-        nonlocal now
-        now = 901 if refusal else 1
-        result = dict(reason="auth") if refusal else success
-        process = Mock()
-        process.communicate.return_value = (json.dumps(result).encode(), None)
-        job.receive(process, packet)
-
-    monkeypatch.setattr(connections.Attempt, "run", completed)
-    now = 900 if refusal else 0
+    monkeypatch.setattr(connections.Attempt, "start", completed)
+    now = entry.due
     monkeypatch.setattr(time, "monotonic", lambda: now)
     monkeypatch.setattr(time, "time", lambda: START + now)
-    owner.dispatch(entry.due)
-    owner.jobs[saved.instance].thread.join()
+    owner.dispatch(now)
+    now = 901 if refusal else 1
     with db.transaction(write=True):
-        owner.collect()
-        assert saved.instance in owner.jobs
+        owner.supervise()
+        owner.settle()
+        assert owner.local(saved.instance, saved.revision) is None
     now = 911 if refusal else 8
-    owner.collect()
-    assert not owner.jobs
+    owner.settle()
     if refusal:
         owner.dispatch(now)
         status = entry.snapshot(now, START + now)

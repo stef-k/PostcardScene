@@ -275,7 +275,7 @@ class RichCanvas(CanvasVideo):
                     timeout_seconds=_remaining(deadline),
                 )
                 admission.finish_probe()
-                status = self._prepare_layers(browser, target, deadline)
+                status = self._prepare_layers(browser, target, deadline, step)
                 actual, key = survivors(
                     config, target, step, status, paused, self.layers
                 )
@@ -322,11 +322,13 @@ class RichCanvas(CanvasVideo):
         finally:
             admission.close()
 
-    def _prepare_layers(self, browser, target, deadline):
+    def _prepare_layers(self, browser, target, deadline, step):
         status = self._settle(browser, deadline)
         self._delivery.finish_stills()
         self.remote.close()
-        self.weather = VisibleWeather(self.connections, target.bindings, self.rotation)
+        self.weather = VisibleWeather(
+            self.connections, target.bindings, self.rotation, step
+        )
         if target.bindings:
             self.weather.update(browser, self.url, deadline.cancelled)
         if self.remote.pins:

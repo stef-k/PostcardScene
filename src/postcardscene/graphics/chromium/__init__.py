@@ -312,18 +312,40 @@ class ChromiumController:
         deadline = Deadline(1, cancelled)
         evaluate = self._control.evaluate_frame
         failure = Failure.CDP_FAILED
-        sample = evaluate(url, "performance.now()", deadline, failure)
-        if type(sample) not in (int, float) or not isfinite(sample):
-            raise ChromiumError(failure)
-        base = sample - 1000 * (monotonic() - started) - 1
-        data = json.dumps(packets, allow_nan=False)
-        if (
-            len(data) > 65536
-            or evaluate(
-                url, f"window.postcardWeather?.({data},{base})", deadline, failure
+        if callable(packets):
+            sample = evaluate(
+                url, "window.postcardPublicationSample?.()", deadline, failure
             )
-            is not True
-        ):
+            received = monotonic()
+            if (
+                not isinstance(sample, list)
+                or len(sample) != 2
+                or not isinstance(sample[0], str)
+                or type(sample[1]) not in (int, float)
+                or not isfinite(sample[1])
+            ):
+                raise ChromiumError(failure)
+            nonce, clock = sample
+
+            def expression():
+                began = monotonic()
+                view = packets()
+                base = clock + 1000 * (began - received) - 1
+                data = json.dumps(view, allow_nan=False)
+                if len(data) > 65536 or monotonic() >= deadline.end:
+                    raise ChromiumError(failure)
+                return f"window.postcardPublicationSample?.()[0]==={json.dumps(nonce)} && window.postcardWeather?.({data},{base})"
+        else:
+            # Immich transfer leases keep their own start and retirement clocks.
+            sample = evaluate(url, "performance.now()", deadline, failure)
+            if type(sample) not in (int, float) or not isfinite(sample):
+                raise ChromiumError(failure)
+            base = sample - 1000 * (monotonic() - started) - 1
+            data = json.dumps(packets, allow_nan=False)
+            if len(data) > 65536:
+                raise ChromiumError(failure)
+            expression = f"window.postcardWeather?.({data},{base})"
+        if evaluate(url, expression, deadline, failure) is not True:
             raise ChromiumError(failure)
 
     def publish_frame(self, url, publication, *, cancelled):

@@ -78,7 +78,7 @@ window.postcardWeather = (packets, base) => {
     return true;
   }
   for (const [index, packet] of Object.entries(packets))
-    readers[index](packet, base);
+    readers[index](packet && { ...packet, remaining: Math.min(2, packet.remaining) }, base);
   return true;
 };
 function settle() {

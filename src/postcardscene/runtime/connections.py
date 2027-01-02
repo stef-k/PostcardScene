@@ -7,7 +7,7 @@ import threading
 import time
 from concurrent.futures import Future
 from contextlib import nullcontext
-from queue import Empty, Queue, Full
+from queue import Empty, Full, Queue
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError

@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import select
 import socket
 import struct
 import time
@@ -24,23 +25,40 @@ class _CDPConnection(ClientConnection):
     """Use the sync reader, but own the deadline of each CDP frame write."""
 
     def send_command(self, wire, deadline, failure):
-        payload = wire.encode()
         # Connection.send() acquires this mutex without a timeout. Wait
         # in deadline-bounded slices and recheck cancellation on acquisition.
         while not self.protocol_mutex.acquire(timeout=deadline.check(failure)):
             pass
         try:
-            deadline.check(failure)
-            self.protocol.send_text(payload)
-            frames = self.protocol.data_to_send()
-            if len(frames) != 1 or not frames[0]:
-                raise OSError("expected a single CDP frame")
-            (frame,) = frames
-            # Nothing remains queued to flush if this call is cancelled here.
-            deadline.check(failure)
-            written = self.socket.send(frame, socket.MSG_DONTWAIT)
-            if written != len(frame):
-                raise OSError("incomplete CDP frame")
+            while True:
+                deadline.check(failure)
+                if callable(wire):
+                    if not select.select(
+                        [], [self.socket], [], deadline.check(failure)
+                    )[1]:
+                        continue
+                    deadline.check(failure)
+                    payload = wire().encode()
+                else:
+                    payload = wire.encode()
+                self.protocol.send_text(payload)
+                frames = self.protocol.data_to_send()
+                if len(frames) != 1 or not frames[0]:
+                    raise OSError("expected a single CDP frame")
+                (frame,) = frames
+                if not callable(wire):
+                    deadline.check(failure)
+                try:
+                    written = self.socket.send(frame, socket.MSG_DONTWAIT)
+                except BlockingIOError:
+                    # No bytes committed and compression is disabled. Readmit the
+                    # entire update after the next writable notification.
+                    if callable(wire):
+                        continue
+                    raise
+                if written != len(frame):
+                    raise OSError("incomplete CDP frame")
+                break
         except OSError:
             # A partial frame cannot be followed by another command.
             with suppress(OSError):
@@ -305,7 +323,14 @@ class PageControl:
         session = None if browser else self._session
         if session is not None:
             message["sessionId"] = session
-        wire = json.dumps(message)
+        expression = params.get("expression")
+
+        def admitted():
+            return json.dumps(
+                message | dict(params=params | dict(expression=expression()))
+            )
+
+        wire = admitted if callable(expression) else json.dumps(message)
         try:
             self.connection.send_command(wire, deadline, failure)
         except (OSError, WebSocketException):
