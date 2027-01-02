@@ -36,7 +36,9 @@ MESSAGES = {
     "approval": "Ask the host administrator to approve this exact private service. Review and save the current addresses.",
     "conflict": "Settings changed. Reload before editing again.",
     "capacity": "All 32 connection slots are used. Remove an unused connection first.",
-    "busy": "Another test is in progress. Try again shortly.",
+    "busy": "Busy. Finish the current operation or retry shortly.",
+    "saved_busy": "Busy. Retry after the saved refresh.",
+    "waiting": "Waiting for the current refresh…",
     "pending": "Unverified. Waiting for the runtime.",
     "sleep": "Asleep · retry after wake.",
     "offline": "Runtime unavailable. Check frame status and try again.",
@@ -131,7 +133,7 @@ def summary(data, zone):
     if "members" in data:
         from postcardscene.connections.weather import NAMES
 
-        b = data["weather"]
+        b = data.get("weather")
         value = "No data available"
         if b:
             value = f"{b['place']} · {b['temperature']}°C · {b['condition'] or 'Conditions unknown'} · {NAMES[b['supplier']]}"
@@ -163,4 +165,8 @@ def summary(data, zone):
     elif data["running"]:
         when = "Refreshing…"
     reason = "" if data["reason"] == "ok" else MESSAGES[data["reason"]]
+    if data.get("age") is not None:
+        value += f" · {int(data['age'])} s old"
+    if data.get("overdue"):
+        value += f" · {int(data['overdue'])} s overdue"
     return f"{state.title()} · {value}\nLast success {stamp(data['success'])} · Last attempt {stamp(data['attempt'])}\nNext refresh · {when}\n{reason}".strip()

@@ -1,5 +1,6 @@
 """Local observations and origin-wide quota holds for news and public data."""
 
+import json
 import secrets
 from dataclasses import dataclass, field
 
@@ -125,3 +126,42 @@ class Holds:
     def hold(self, url, now, delay):
         due, test = self.origins.get(url, (0, 0))
         self.origins[url] = (max(due, now + delay), test)
+
+
+@dataclass(frozen=True)
+class Published:
+    """Immutable wire-safe values. Each projection owns its decoded containers."""
+
+    revision: str
+    made: float
+    effective: float
+    payload: bytes
+
+    def project(self, saved, now, utc):
+        value = json.loads(self.payload)
+        elapsed = max(0, now - self.made)
+        if value["age"] is None:
+            return value
+        value["age"] += elapsed
+        left = value["remaining"] - elapsed
+        if left <= 0:
+            value.pop("content", None)
+            value.pop("weather", None)
+            value.update(remaining=0, state="unavailable", iid=None)
+            return value
+        if value["age"] >= saved.config["minutes"] * 60:
+            value["state"] = "stale"
+        if "fresh" in value:
+            value["fresh"] = max(0, value["fresh"] - elapsed)
+        content = value.get("content", {})
+        if content.get("titles") and saved.config["days"]:
+            clock = max(utc, self.effective + elapsed)
+            age = saved.config["days"] * 86400
+            titles = content["titles"]
+            live = [t for t in titles if t["date"] + age > clock]
+            content["expired"] += len(titles) - len(live)
+            content["titles"] = live
+            if live:
+                left = min(left, min(t["date"] for t in live) + age - clock)
+        value["remaining"] = left
+        return value

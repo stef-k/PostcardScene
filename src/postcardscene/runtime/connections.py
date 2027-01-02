@@ -5,13 +5,15 @@ import logging
 import secrets
 import threading
 import time
+from concurrent.futures import Future
 from contextlib import nullcontext
+from queue import Empty, Queue, Full
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from postcardscene.connections import data as external
-from postcardscene.connections import files, ipc, weather
+from postcardscene.connections import files, ipc
 from postcardscene.connections.attempt import Attempt
 from postcardscene.connections.cache import Entry
 from postcardscene.connections.observations import Holds, Observation
@@ -31,11 +33,12 @@ from postcardscene.persistence import DatabaseError
 from postcardscene.runtime.private_listener import PrivateListener
 
 from .connection_tests import TestAdmission
+from .periodic import Periodic
 
 DB_ERRORS = (DatabaseError, SQLAlchemyError)
 
 
-class Connections(TestAdmission, PrivateListener):
+class Connections(Periodic, TestAdmission, PrivateListener):
     def __init__(self, database, stop, schedule=None, owner=None, *, policy=None):
         path = owner.path.with_name("connections.sock") if owner else ipc.PATH
         super().__init__(stop, path, name="connection-control", directory_owner=owner)
@@ -50,7 +53,11 @@ class Connections(TestAdmission, PrivateListener):
         self.review = None
         self.widgets = {}
         self.entries = {}
-        self.jobs = {}
+        self.jobs = {}  # Immich only
+        self.commands = Queue(maxsize=1)
+        self.publications = {}
+        self.observations = threading.Lock()
+        self.family = None
         self.browse = None
         self.test = None
         self.poller = threading.Thread(target=self.run, name="connections", daemon=True)
@@ -69,7 +76,7 @@ class Connections(TestAdmission, PrivateListener):
         self.poller.start()
 
     def join(self):
-        self.poller.join(2)
+        self.poller.join(3)
         self.stop()
         if self.poller.is_alive():
             raise RuntimeError("Connection shutdown failed.")
@@ -88,11 +95,20 @@ class Connections(TestAdmission, PrivateListener):
                 return
             try:
                 op, fields, token = ipc.unpack(client.recv(ipc.LIMIT + 1))
-                with self.lock:
-                    reply = self.command(op, fields, token)
+                if op in ("test", "retry"):
+                    reply_future = Future()
+                    self.commands.put_nowait((reply_future, op, fields, token))
+                    try:
+                        reply = reply_future.result(0.4)
+                    except TimeoutError:
+                        reply_future.cancel()
+                        raise Fault("offline") from None
+                else:
+                    with self.lock:
+                        reply = self.command(op, fields, token)
             except Fault as error:
                 reply = dict(error=str(error))
-            except DB_ERRORS:
+            except (Full, *DB_ERRORS):
                 reply = dict(error="offline")
             except (TypeError, KeyError, ValueError, RecursionError):
                 reply = dict(error="configuration")
@@ -120,6 +136,8 @@ class Connections(TestAdmission, PrivateListener):
         if op in ("poll", "cancel"):
             return self.poll(op, fields)
         saved = self.saved(fields) if fields["instance"] else None
+        if op in ("preview", "browse", "immich") and self.occupied("immich"):
+            raise Fault("busy")
         if op == "preview":
             from postcardscene.immich.preview import begin
 
@@ -154,76 +172,28 @@ class Connections(TestAdmission, PrivateListener):
         entry = self.entries.get(saved.instance)
         if not entry or entry.saved != saved:
             raise Fault("pending")
-        if saved.instance not in self.jobs:
-            if isinstance(entry, Observation) and self.holds.wait(
-                saved.config["origin"], time.monotonic()
-            ):
-                raise Fault("wait")
+        if saved.instance not in self.jobs and (
+            not self.active or self.active.key != saved.instance
+        ):
             entry.retry(time.monotonic())
+            if isinstance(entry, Entry):
+                self.freeze(entry)
         return dict(reason="queued")
 
-    def read(self, saved, *, session=None):
-        if not saved:
-            raise Fault("conflict")
-        if not saved.enabled:
+    def read(self, saved):
+        if not saved or not saved.enabled:
             raise Fault("disabled")
         entry = self.entries.get(saved.instance)
-        if not entry or entry.saved != saved:
+        if isinstance(entry, Schedule) and entry.saved == saved:
+            saved.secret()
+            return entry.status(time.monotonic())
+        packet = self.local(saved.instance, saved.revision)
+        if packet is None:
             raise Fault("pending")
-        try:
-            if "providers" not in saved.config or (
-                getattr(entry, "weather", None)
-                and entry.weather["supplier"] == weather.PIRATE
-            ):
-                saved.secret()
-        except Fault:
-            entry.discard()
-            if isinstance(entry, WeatherEntry):
-                entry.complete(dict(reason="credential"), time.monotonic(), time.time())
-            raise
-        with (
-            nullcontext(session)
-            if session is not None
-            else self.database.transaction(nowait=True)
-        ) as db:
-            if current(db, saved.instance, saved.revision)[2] != saved:
-                raise Fault("conflict")
-            if isinstance(entry, Schedule):
-                return entry.status(time.monotonic())
-            now, utc = time.monotonic(), time.time()
-            status = entry.snapshot(now, utc)
-            if isinstance(entry, Observation) and status["next"] is not None:
-                wait = self.holds.wait(saved.config["origin"], now)
-                if wait:
-                    status.update(next=max(status["next"], utc + wait), reason="limit")
-            return status | dict(
-                asleep=self.epoch() is None, running=saved.instance in self.jobs
-            )
-
-    def local(self, instance, revision, *, session=None):
-        """One local snapshot for the current trusted placement. Fail closed on contention."""
-        if not self.lock.acquire(False):
-            if session is not None:
-                raise BlockingIOError
-            return None
-        try:
-            saved = (
-                current(session, instance, revision)[2]
-                if session is not None
-                else self.saved(dict(instance=instance, revision=revision))
-            )
-            saved.authorize(self.grants)
-            if self.stop_event.is_set():
-                return None
-            return self.read(saved, session=session)
-        except Fault:
-            return None
-        except DB_ERRORS:
-            if session is not None:
-                raise BlockingIOError from None
-            return None
-        finally:
-            self.lock.release()
+        return packet | dict(
+            asleep=self.epoch() is None,
+            running=bool(self.active and self.active.key == saved.instance),
+        )
 
     def start_test(self, saved, fields, config, approved, token, epoch):
         if saved and self.saved(fields) != saved:
@@ -237,39 +207,31 @@ class Connections(TestAdmission, PrivateListener):
             result=None,
             saved=saved,
         )
-        self.launch("", saved, config, approved, token, epoch)
+        self.preference = None
+        if config.get("kind") == "immich":
+            self.family = "immich"
+            self.launch("", saved, config, approved, token, epoch)
+        else:
+            self.family = "periodic"
+            try:
+                if reply := self.reserve(saved, config, approved, token, epoch):
+                    return reply
+            except (Fault, *DB_ERRORS):
+                self.release()
+                raise
+            if self.waiting:
+                return dict(handle=handle, reason="waiting")
         return dict(handle=handle)
 
     def launch(self, key, saved, config, approved, token, epoch):
-        member = config.get("operation")
-        if member:
-            self.budget.charge(member, time.monotonic())
-        origin = config["origin"] if config.get("kind") in external.KINDS else None
-
-        def notify(now, delay):
-            # Serialize quota with admission even when publication is cancelled.
-            with self.lock:
-                self.holds.hold(origin, now, delay)
-
-        if origin:
-            self.holds.start(origin, time.monotonic(), not key)
-        job = Attempt(
-            saved,
-            config,
-            approved,
-            token,
-            epoch,
-            self.epoch,
-            notify=notify if origin else None,
-        )
-        job.origin = origin
-        job.member = member
-        self.jobs[key] = job
+        self.jobs[key] = Attempt(saved, config, approved, token, epoch, self.epoch)
 
     def cancel_test(self):
         if "" in self.jobs:
             self.jobs[""].cancel.set()
-        self.test = None
+        if self.active and not self.active.key:
+            self.active.cancel.set()
+        self.release()
 
     def poll(self, op, fields):
         if not self.test or any(self.test[k] != v for k, v in fields.items()):
@@ -299,23 +261,37 @@ class Connections(TestAdmission, PrivateListener):
             if "discovery" in self.test:
                 from postcardscene.immich.discovery import complete
 
-                test, self.test = self.test, None
+                test = self.test
+                self.release()
                 return complete(self, test)
             if "enroll" in self.test:
                 from postcardscene.immich.enrollment import consume
 
-                test, self.test = self.test, None
+                test = self.test
+                self.release()
                 return consume(self, test)
             reason = self.test["result"]
-            self.test = None
+            self.release()
             return reason if isinstance(reason, dict) else dict(reason=reason)
         self.test["expires"] = time.monotonic() + 3
-        return dict(reason="testing")
+        return dict(reason="waiting" if self.waiting else "testing")
+
+    def take_command(self):
+        try:
+            future, op, fields, token = self.commands.get_nowait()
+        except Empty:
+            return
+        if future.set_running_or_notify_cancel():
+            try:
+                future.set_result(self.command(op, fields, token))
+            except Exception as error:
+                future.set_exception(error)
 
     def run(self):
         next_scan = 0
         try:
             while not self.stop_event.is_set():
+                self.supervise()
                 with self.lock:
                     now = time.monotonic()
                     if self.test and (
@@ -337,17 +313,30 @@ class Connections(TestAdmission, PrivateListener):
                             if isinstance(entry, Schedule):
                                 entry.discard()
                                 del self.entries[key]
+                    self.settle()
+                    self.take_command()
                     activation.maintain(self)
                     self.collect()
                     if self.epoch() is not None:
                         self.dispatch(now)
-                self.stop_event.wait(0.05)
+                self.stop_event.wait(0.025)
         except Exception:
-            self.failure = "refresh_failed"
+            self.failure = (
+                "cleanup_failed"
+                if self.active and self.active.failed
+                else "refresh_failed"
+            )
             self.stop_event.set()
         finally:
             for job in self.jobs.values():
                 job.cancel.set()
+            self.cancel_test()
+            if self.active:
+                try:
+                    self.active.retire_periodic()
+                    self.apply_hold(self.active)
+                except Exception:
+                    self.failure = "cleanup_failed"
             end = time.monotonic() + 1.1
             for job in self.jobs.values():
                 job.thread.join(max(0, end - time.monotonic()))
@@ -355,6 +344,21 @@ class Connections(TestAdmission, PrivateListener):
                     self.failure = "cleanup_failed"
 
     def scan(self, now):
+        for entry in self.entries.values():
+            if isinstance(entry, Entry):
+                if isinstance(entry, Observation):
+                    entry.expire(now, time.time())
+                elif (
+                    entry.observed is not None
+                    and now - entry.observed >= 3 * entry.interval
+                ):
+                    entry.discard()
+                if not (
+                    self.active
+                    and self.active.key == entry.saved.instance
+                    and self.active.receipt
+                ):
+                    self.freeze(entry)
         try:
             with self.database.transaction(nowait=True) as db:
                 rows = {}
@@ -418,17 +422,21 @@ class Connections(TestAdmission, PrivateListener):
                     if saved.config.get("kind") in external.KINDS
                     else Entry(saved, now)
                 )
-            if (
-                entry.observed is not None
-                and now - entry.observed >= 3 * entry.interval
-            ):
-                entry.discard()
+                self.freeze(entry)
             entries[key] = entry
         for key, prior in self.entries.items():
             if isinstance(prior, Schedule) and entries.get(key) is not prior:
                 prior.discard()
                 if key in self.jobs:
                     self.jobs[key].cancel.set()
+        if (
+            self.active
+            and self.active.saved
+            and rows.get(self.active.saved.instance) != self.active.saved
+        ):
+            self.active.cancel.set()
+        for key in self.entries.keys() - entries.keys():
+            self.withdraw(key)
         self.entries = entries
         if self.test and self.test["saved"]:
             target = self.test["saved"]
@@ -436,7 +444,8 @@ class Connections(TestAdmission, PrivateListener):
                 self.cancel_test()
 
     def dispatch(self, now):
-        entries = dict(self.entries)
+        self.next_turn(now)
+        entries = {k: e for k, e in self.entries.items() if isinstance(e, Schedule)}
         if self.review and self.review.alive() and self.review.state == "checking":
             entries.update(
                 {
@@ -448,7 +457,11 @@ class Connections(TestAdmission, PrivateListener):
         for key, entry in sorted(
             entries.items(), key=lambda item: (item[1].due, item[0])
         ):
-            if len(self.jobs.keys() - {""}) >= 2 or entry.due > now:
+            if (
+                len(self.jobs.keys() - {""}) + bool(self.active and self.active.key)
+                >= 2
+                or entry.due > now
+            ):
                 return
             instance = key.removeprefix("@")
             if (
@@ -471,25 +484,10 @@ class Connections(TestAdmission, PrivateListener):
             saved.authorize(self.grants)
             if self.saved(vars(saved)) != saved:
                 return
-            if isinstance(entry, Observation):
-                if self.holds.wait(config["origin"], now):
-                    return
-                token = saved.secret()
-                config = entry.request(now, time.time())
-            elif isinstance(entry, Schedule):
-                token = saved.secret()
-                config = entry.turn(now)
-                if config is None:
-                    return
-            elif isinstance(entry, WeatherEntry):
-                member = entry.next_leg(now, epoch)
-                if not member:
-                    return
-                config = config | dict(operation=member)
-                approved = []
-                token = saved.secret() if member == weather.PIRATE else b""
-            else:
-                token = saved.secret()
+            token = saved.secret()
+            config = entry.turn(now)
+            if config is None:
+                return
         except Fault as error:
             self.finish(key, entry, dict(reason=str(error)), now, time.time())
             return
@@ -500,8 +498,7 @@ class Connections(TestAdmission, PrivateListener):
         entry.started = now
         entry.attempted = time.time()
         self.launch(key, saved, config, approved, token, epoch)
-        if isinstance(entry, Schedule):
-            self.jobs[key].schedule = entry
+        self.jobs[key].schedule = entry
         if isinstance(peer, Schedule) and peer.saved == saved and peer.due <= now:
             if reservation := peer.join(config, now):
                 self.jobs[key].joined = (peer, reservation)
@@ -522,12 +519,6 @@ class Connections(TestAdmission, PrivateListener):
                 continue
             if job.receipt is None:
                 job.receipt = time.monotonic(), time.time()
-            if getattr(job, "member", None):
-                self.budget.finish(job.member, job.result, job.receipt[0])
-                job.member = None
-            if getattr(job, "origin", None):
-                self.holds.finish(job.origin)
-                job.origin = None
             if job.failed:
                 raise RuntimeError("Worker retirement failed.")
             try:
@@ -569,9 +560,6 @@ class Connections(TestAdmission, PrivateListener):
                 yield key, entry
 
     def finish(self, key, entry, result, now, utc):
-        if not isinstance(entry, Schedule):
-            entry.complete(result, now, utc)
-            return
         finish_turn(self, key, entry, result, now, utc)
 
     def publish(self, key, job):

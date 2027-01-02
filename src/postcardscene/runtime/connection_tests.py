@@ -11,7 +11,7 @@ from postcardscene.connections.records import Fault, validate, validate_token
 
 class TestAdmission:
     def begin(self, saved, fields, token, epoch):
-        if self.test or "" in self.jobs:
+        if self.occupied("periodic"):
             raise Fault("busy")
         config = dict(fields["config"])
         if config.get("kind") == "immich":
@@ -75,8 +75,6 @@ class TestAdmission:
             if not token and saved and saved.aad() == replace(saved, config=c).aad():
                 token = saved.secret()
             validate_token(token)
-            if self.budget.busy:
-                raise Fault("busy")
         elif token:
             raise Fault("token")
         now = time.monotonic()

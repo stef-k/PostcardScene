@@ -200,10 +200,12 @@ async function run(op) {
   }
   handle = result.handle;
   while (handle && id === generation) {
+    if (["waiting", "testing"].includes(result.reason))
+      report(result);
     await new Promise((resolve) => setTimeout(resolve, 1000));
     if (id !== generation) return;
     result = await send("poll", { handle });
-    if (result.reason !== "testing") break;
+    if (!["waiting", "testing"].includes(result.reason)) break;
   }
   if (id !== generation) return;
   handle = null;

@@ -79,15 +79,22 @@ class WeatherEntry(Entry):
         m = self.members[name]
         return max(m.retry_at, m.hold, self.budget.eligible(name, now))
 
+    def candidate(self, now, epoch):
+        order = list(self.members)
+        start = (
+            order.index(self.tried[-1]) + 1
+            if self.tried and epoch == self.round_epoch
+            else 0
+        )
+        return next(
+            (name for name in order[start:] if self.eligible(name, now) <= now), None
+        )
+
     def next_leg(self, now, epoch):
         if self.round_epoch != epoch:
             self.tried.clear()
             self.round_epoch = epoch
-        order = list(self.members)
-        start = order.index(self.tried[-1]) + 1 if self.tried else 0
-        for name in order[start:]:
-            if self.eligible(name, now) > now:
-                continue
+        if name := self.candidate(now, epoch):
             self.tried.append(name)
             return name
         self.tried.clear()
