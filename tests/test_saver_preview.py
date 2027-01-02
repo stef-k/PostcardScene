@@ -1,7 +1,6 @@
 """Authenticated Display in Chrome with controlled local cache replies."""
 
 import json
-from threading import Event
 from urllib.parse import urlsplit
 
 import pytest
@@ -42,49 +41,34 @@ def display(page, journey):
 
 
 def test_interrupted_sample_body(page, display, journey, monkeypatch):
-    body = json.dumps(dict(weather=observation(), fresh=60, remaining=90)).encode()
-    release = Event()
-
-    def interrupted():
-        yield body[:55]
-        release.wait(5)
+    attempts = iter(["short", "ok", "invalid", "ok"])
 
     def sample():
-        if request.form["binding"] != display:
-            return Response(body, mimetype="application/json")
-        return next(athens)
+        keys = request.form["bindings"].split()
+        assert len(keys) == 2 and keys[0] == display
+        body = json.dumps(
+            dict(
+                packets={
+                    key: dict(weather=observation(), fresh=60, remaining=90)
+                    for key in keys
+                }
+            )
+        ).encode()
+        attempt = next(attempts)
+        if attempt == "short":
+            response = Response(iter([body[:55]]), mimetype="application/json")
+            response.content_length = len(body)
+            return response
+        return Response(
+            b"{" if attempt == "invalid" else body, mimetype="application/json"
+        )
 
-    # Real HTTP 200 headers, then a short stream and invalid JSON on separate rounds.
-    short = Response(interrupted(), mimetype="application/json")
-    short.content_length = len(body)
-    athens = iter(
-        [
-            short,
-            Response(body, mimetype="application/json"),
-            Response(b"{", mimetype="application/json"),
-            Response(body, mimetype="application/json"),
-        ]
-    )
     monkeypatch.setitem(
         journey[0].application.view_functions, "connections.command", sample
     )
     cards = page.locator("#motion canvas")
     with page.expect_event("requestfailed") as failure:
         page.evaluate("document.querySelector('#preview').click()")
-        try:
-            browser.expect(cards).to_have_count(1)
-            label = cards.get_attribute("aria-label")
-            assert label.startswith("Berlin, DE")
-            assert (
-                "Forecast · open-meteo.com · creativecommons.org/licenses/by/4.0/"
-                in label
-            )
-            assert (
-                "adapted · Place · open-meteo.com / GeoNames · geonames.org/export/"
-                in label
-            )
-        finally:
-            release.set()
     assert "ERR_CONTENT_LENGTH_MISMATCH" in failure.value.failure
     for attempt in range(2):
         if attempt:
@@ -93,10 +77,18 @@ def test_interrupted_sample_body(page, display, journey, monkeypatch):
             "cache check failed"
         )
         assert page.is_visible("#projection") and page.is_enabled("#save-saver")
-        assert cards.get_attribute("aria-label") == label
+        assert cards.count() == 0
         page.clock.run_for(1000)
         browser.expect(cards).to_have_count(2)
-        assert cards.first.get_attribute("aria-label").startswith("Athens, GR")
+        label = cards.first.get_attribute("aria-label")
+        assert label.startswith("Athens, GR")
+        assert (
+            "Forecast · open-meteo.com · creativecommons.org/licenses/by/4.0/" in label
+        )
+        assert (
+            "adapted · Place · open-meteo.com / GeoNames · geonames.org/export/"
+            in label
+        )
 
 
 def test_independent_observations(page, display):
@@ -105,12 +97,12 @@ def test_independent_observations(page, display):
         """([athens, weather]) => {
         let round = 0;
         window.fetch = async (_, {body}) => {
-            if (body.get("binding") === athens) {
-                round++;
-                if (round === 4) throw new TypeError("Failed to fetch");
-                if (round > 1) await new Promise(resolve => setTimeout(resolve,1300));
-            } else if (round === 2) return Response.json({reason:"auth"});
-            return Response.json({weather, fresh:60, remaining:90});
+            const berlin=body.get("bindings").split(" ").find(k=>k!==athens);
+            const ok={weather,fresh:60,remaining:90};
+            round++;
+            if(round===4) throw new TypeError("Failed to fetch");
+            if(round===3) await new Promise(resolve=>setTimeout(resolve,1300));
+            return Response.json({packets:{[athens]:ok,[berlin]:round===2?{reason:"auth"}:ok}});
         };
         document.querySelector('#preview').click();
     }""",
@@ -123,17 +115,13 @@ def test_independent_observations(page, display):
     assert cards.count() == 1 and cards.get_attribute("aria-label").startswith(
         "Athens, GR"
     )
-    page.clock.run_for(1100)
-    assert "overdue" in page.inner_text("#observation-0")
-    assert cards.count() == 1 and cards.get_attribute("aria-label").startswith(
-        "Berlin, DE"
-    )
-    page.clock.run_for(1100)
+    page.clock.run_for(2100)
+    assert cards.count() == 0
     assert "cache check failed" in page.inner_text("#observation-0")
     page.clock.run_for(1000)
     page.evaluate("document.querySelector('#rows button:nth-of-type(2)').click()")
     page.clock.run_for(950)
-    assert cards.count() == 1 and "Fresh" in page.inner_text("#observation-0")
+    assert cards.count() == 2 and "Fresh" in page.inner_text("#observation-0")
     page.evaluate("document.querySelector('#close-preview').click()")
     page.clock.run_for(1500)
     assert not cards.count()
@@ -182,10 +170,10 @@ def test_weather_only_fallback(page, display):
         """([athens, weather]) => {
             let expired = true;
             window.fetch = async (_, {body}) => {
-                if (body.get("binding") !== athens) return Response.json({reason:"auth"});
-                if (!expired) return Response.json({weather, fresh:60, remaining:90});
-                expired = false;
-                return Response.json({success:1});
+                const berlin=body.get("bindings").split(" ").find(k=>k!==athens);
+                const a=expired?{success:1}:{weather,fresh:60,remaining:90};
+                expired=false;
+                return Response.json({packets:{[athens]:a,[berlin]:{reason:"auth"}}});
             };
             document.querySelector('#preview').click();
         }""",

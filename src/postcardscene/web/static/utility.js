@@ -205,7 +205,6 @@ const Utility = (() => {
       let delay = 1000;
       const live = rows.map(({ packet, ...row }) => {
         if (!packet?.weather) return row;
-        // Preview can retain packets from different rounds while checks finish.
         const elapsed = now - (packet.checkedAt ?? base);
         const remaining = Math.min(2000, packet.remaining * 1000) - elapsed;
         if (!(remaining > 0)) return row;

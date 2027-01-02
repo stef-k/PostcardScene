@@ -79,6 +79,10 @@ for published builds.
 
 ### Changed
 
+- Weather, news, JSON and project refreshes now run one request at a time.
+  A slow provider can delay other refreshes. Test and Search show when
+  they are waiting and can be cancelled. Visible panels clear after two
+  seconds without renewed local authorization.
 - On small screens, open **Menu** or the current section beside **Presentations**.
   Jump between tasks in Settings, Schedule, Display and Backup. After a
   rejected change, focus moves to the first problem so you can correct it.

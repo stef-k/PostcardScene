@@ -7,7 +7,7 @@ from math import ceil
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from postcardscene.connections import data, weather
+from postcardscene.connections import data, ipc, weather
 from postcardscene.connections.attempt import Attempt
 from postcardscene.connections.cache import Entry
 from postcardscene.connections.observations import Observation, Published
@@ -285,3 +285,28 @@ class Periodic:
                 return self.batch(db, [key]).get(key)
         except DB_ERRORS:
             return None
+
+    def preview_batch(self, client, bindings):
+        keys = json.loads(bindings)
+        if (
+            not isinstance(keys, list)
+            or not 1 <= len(keys) <= 4
+            or any(not isinstance(key, str) or len(key) != 96 for key in keys)
+            or len(set(keys)) != len(keys)
+        ):
+            raise Fault("configuration")
+        with (
+            self.database.transaction(write=True, nowait=True) as db,
+            self.observations,
+        ):
+            packets = self.batch(db, keys)
+        end = time.monotonic() + 0.2
+        for key in keys:
+            value = packets.get(key, dict(error="pending"))
+            part = json.dumps(
+                {key: value}, ensure_ascii=False, separators=(",", ":")
+            ).encode()
+            if len(part) > ipc.LIMIT:
+                part = json.dumps({key: dict(reason="size")}).encode()
+            client.settimeout(max(0, end - time.monotonic()))
+            client.sendall(part)

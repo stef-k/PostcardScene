@@ -37,6 +37,7 @@ FIELDS = {
     },
     "poll": {"handle", "owner"},
     "cancel": {"handle", "owner"},
+    "observations": {"bindings"},
     "status": {"instance", "revision"},
     "retry": {"instance", "revision"},
     "test": {"instance", "revision", "config", "owner"},
@@ -95,10 +96,22 @@ def call(op, token=b"", **fields):
             client.settimeout(max(0, end - time.monotonic()))
             client.sendall(packet)
             client.settimeout(max(0, end - time.monotonic()))
-            data = client.recv(LIMIT + 1)
-            if len(data) > LIMIT:
+            result = {}
+            for _ in range(4 if op == "observations" else 1):
+                client.settimeout(max(0, end - time.monotonic()))
+                data = client.recv(LIMIT + 1)
+                if len(data) > LIMIT:
+                    raise ValueError
+                part = json.loads(data)
+                result.update(part)
+                if (
+                    op != "observations"
+                    or "error" in result
+                    or len(result) == len(json.loads(fields["bindings"]))
+                ):
+                    break
+            else:
                 raise ValueError
-            result = json.loads(data)
     except (OSError, ValueError, KeyError):
         raise Fault("offline") from None
     if "error" in result:

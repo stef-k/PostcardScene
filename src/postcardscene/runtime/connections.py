@@ -95,6 +95,9 @@ class Connections(Periodic, TestAdmission, PrivateListener):
                 return
             try:
                 op, fields, token = ipc.unpack(client.recv(ipc.LIMIT + 1))
+                if op == "observations":
+                    self.preview_batch(client, fields["bindings"])
+                    return
                 if op in ("test", "retry"):
                     reply_future = Future()
                     self.commands.put_nowait((reply_future, op, fields, token))
