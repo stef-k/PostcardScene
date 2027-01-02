@@ -366,3 +366,107 @@ def test_periodic_listener_sleep_and_wake(tmp_path, monkeypatch):
         stop.set()
         owner.join()
     assert all(child.poll() is not None for child in children)
+
+
+@pytest.mark.parametrize("refusal", [False, True])
+def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
+    from test_weather import CONFIG, START, observation
+
+    from postcardscene.connections import weather as w
+    from postcardscene.runtime import connections
+
+    db = catalog[0]
+    saved = records.prepare(None, "Weather", True, CONFIG, b"")
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    owner.scan(0)
+    entry = owner.entries[saved.instance]
+    success = dict(reason="ok", weather=observation())
+    if refusal:
+        assert entry.next_leg(0, 0) == w.OPEN
+        entry.complete(success, 1, START + 1)
+
+    def completed(job):
+        job.result = dict(reason="auth") if refusal else success
+
+    monkeypatch.setattr(connections.Attempt, "start", completed)
+    now = entry.due
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    monkeypatch.setattr(time, "time", lambda: START + now)
+    owner.dispatch(now)
+    now = 901 if refusal else 1
+    with db.transaction(write=True):
+        owner.supervise()
+        owner.settle()
+        assert owner.local(saved.instance, saved.revision) is None
+    now = 911 if refusal else 8
+    owner.settle()
+    if refusal:
+        owner.dispatch(now)
+        status = entry.snapshot(now, START + now)
+        assert (status["reason"], status["state"], status["next"]) == (
+            "auth",
+            "unavailable",
+            None,
+        )
+    else:
+        status = entry.snapshot(2701, START + 2701)
+        assert status["remaining"] == 0
+        assert status["success"] == START + 1 and entry.due == 901
+
+
+def test_search_between_saved_legs(catalog, monkeypatch):
+    import json
+
+    from test_weather import PLACE, observation
+
+    from postcardscene.connections import weather as w
+    from postcardscene.connections.attempt import Attempt
+
+    monkeypatch.setattr(records.files, "key", lambda: bytes(32))
+    config = w.configuration(PLACE, [w.OPEN, w.PIRATE], 15)
+    saved = records.prepare(None, "Weather", True, config, b"synthetic")
+    db = catalog[0]
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    seen = []
+
+    def start(job):
+        member = json.loads(job.packet.partition(b"\n")[0])[0]["operation"]
+        seen.append(member)
+        job.result = {
+            w.OPEN: dict(reason="timeout"),
+            w.SEARCH: dict(reason="ok", choices=[PLACE]),
+            w.PIRATE: dict(
+                reason="ok",
+                weather=observation() | dict(supplier=w.PIRATE, backup=True),
+            ),
+        }[member]
+
+    monkeypatch.setattr(Attempt, "start", start)
+    owner.scan(time.monotonic())
+    owner.dispatch(time.monotonic())
+    fields = dict(
+        owner="visit", instance="", config=dict(operation=w.SEARCH, query="Berlin")
+    )
+    waiting = owner.command("test", fields, b"")
+    assert waiting["reason"] == "waiting" and seen == [w.OPEN]
+    owner.supervise()
+    owner.settle()
+    owner.dispatch(time.monotonic())
+    owner.supervise()
+    owner.settle()
+    assert owner.poll("poll", dict(owner="visit", handle=waiting["handle"]))[
+        "choices"
+    ] == [PLACE]
+    with pytest.raises(records.Fault, match="saved_busy"):
+        owner.command("test", fields, b"")
+    owner.dispatch(time.monotonic())
+    owner.supervise()
+    owner.settle()
+    assert seen == [w.OPEN, w.SEARCH, w.PIRATE]
+    assert owner.read(saved)["weather"]["supplier"] == w.PIRATE

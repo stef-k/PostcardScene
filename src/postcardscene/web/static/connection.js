@@ -114,9 +114,9 @@ function stop() {
   handle = null;
   test.textContent = panel?.label || "Test connection";
   if (weather) {
-    byId("search").textContent = "Find places";
-    if (byId("places").textContent === "Finding places…")
+    if (byId("search").textContent === "Cancel search")
       byId("places").replaceChildren();
+    byId("search").textContent = "Find places";
   }
 }
 function report(result, prefix = "") {
@@ -200,8 +200,16 @@ async function run(op) {
   }
   handle = result.handle;
   while (handle && id === generation) {
-    if (["waiting", "testing"].includes(result.reason))
-      report(result);
+    if (["waiting", "testing"].includes(result.reason)) {
+      if (op === "search") {
+        const places = byId("places");
+        const message = result.reason === "waiting" ? result.message : "Finding places…";
+        if (places.textContent !== message) {
+          places.textContent = message;
+          places.scrollIntoView({ block: "nearest" });
+        }
+      } else feedback.textContent = result.message;
+    }
     await new Promise((resolve) => setTimeout(resolve, 1000));
     if (id !== generation) return;
     result = await send("poll", { handle });

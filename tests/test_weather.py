@@ -129,7 +129,7 @@ def test_ordered_recovery(monkeypatch, recovery):
                 )
             else:
                 result = dict(reason="ok", weather=dict(supplier=member))
-            entry.budget.finish(member, result, now)
+            entry.budget.hold(member, now + result.get("delay", 0))
             entry.complete(result, now, now)
         assert entry.snapshot(now, now)["weather"]["supplier"] == member
     expected = [(0, w.OPEN), (0, w.PIRATE), (15, w.PIRATE)]
@@ -147,10 +147,9 @@ def test_weather_quotas():
     budget = Budget()
     for i in range(12):
         budget.charge(w.PIRATE, i)
-        budget.finish(w.PIRATE, dict(reason="ok"), i)
     assert budget.eligible(w.PIRATE, 12, True) == 3602
     assert budget.eligible(w.PIRATE, 12) == 3600
-    budget.finish(w.PIRATE, dict(reason="limit", delay=7200), 12)
+    budget.hold(w.PIRATE, 7212)
     assert budget.eligible(w.PIRATE, 3600) == 7212
 
 
@@ -464,7 +463,7 @@ def test_last_allowed_pirate_read_and_refusal(monkeypatch):
     monkeypatch.setattr(fetch, "result", lambda *args: final.copy())
     answer = fetch.weather_result(response, dict(operation=w.PIRATE), 0)
     assert entry.next_leg(0, 0) == w.PIRATE
-    entry.budget.finish(w.PIRATE, answer, 0)
+    entry.budget.hold(w.PIRATE, answer["delay"])
     entry.complete(answer, 0, 0)
     assert entry.snapshot(0, 0)["weather"] == final["weather"]
     assert entry.budget.eligible(w.PIRATE, 900, True) == 7200
@@ -519,7 +518,7 @@ def test_exhausted_pirate_headers(monkeypatch, timeout):
     budget.charge(w.PIRATE, 0)
     answer = fetch.weather_result(response, config, START, report)
     assert observed == [7200]
-    budget.finish(w.PIRATE, answer, 1)
+    budget.hold(w.PIRATE, 1 + observed[0])
     assert answer["reason"] == ("timeout" if timeout else "ok")
     if not timeout:
         assert answer["weather"]["supplier"] == w.PIRATE
@@ -584,100 +583,3 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     )
     assert entry.next_leg(now + 7199, owner.epoch()) is None
     assert entry.next_leg(now + 7200, owner.epoch()) == w.PIRATE
-
-
-@pytest.mark.parametrize("refusal", [False, True])
-def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
-    from postcardscene.runtime import connections
-
-    db = catalog[0]
-    saved = records.prepare(None, "Weather", True, CONFIG, b"")
-    with db.transaction(write=True) as session:
-        records.save(session, None, saved)
-    owner = Connections(db, threading.Event())
-    owner.grants = {}
-    owner.scan(0)
-    entry = owner.entries[saved.instance]
-    success = dict(reason="ok", weather=observation())
-    if refusal:
-        assert entry.next_leg(0, 0) == w.OPEN
-        entry.complete(success, 1, START + 1)
-
-    def completed(job):
-        job.result = dict(reason="auth") if refusal else success
-
-    monkeypatch.setattr(connections.Attempt, "start", completed)
-    now = entry.due
-    monkeypatch.setattr(time, "monotonic", lambda: now)
-    monkeypatch.setattr(time, "time", lambda: START + now)
-    owner.dispatch(now)
-    now = 901 if refusal else 1
-    with db.transaction(write=True):
-        owner.supervise()
-        owner.settle()
-        assert owner.local(saved.instance, saved.revision) is None
-    now = 911 if refusal else 8
-    owner.settle()
-    if refusal:
-        owner.dispatch(now)
-        status = entry.snapshot(now, START + now)
-        assert (status["reason"], status["state"], status["next"]) == (
-            "auth",
-            "unavailable",
-            None,
-        )
-    else:
-        status = entry.snapshot(2701, START + 2701)
-        assert status["remaining"] == 0
-        assert status["success"] == START + 1 and entry.due == 901
-
-
-def test_search_between_saved_legs(catalog, monkeypatch):
-    import json
-    from postcardscene.connections.attempt import Attempt
-
-    monkeypatch.setattr(records.files, "key", lambda: bytes(32))
-    config = w.configuration(PLACE, [w.OPEN, w.PIRATE], 15)
-    saved = records.prepare(None, "Weather", True, config, b"synthetic")
-    db = catalog[0]
-    with db.transaction(write=True) as session:
-        records.save(session, None, saved)
-    owner = Connections(db, threading.Event())
-    owner.grants = {}
-    seen = []
-
-    def start(job):
-        member = json.loads(job.packet.partition(b"\n")[0])[0]["operation"]
-        seen.append(member)
-        job.result = {
-            w.OPEN: dict(reason="timeout"),
-            w.SEARCH: dict(reason="ok", choices=[PLACE]),
-            w.PIRATE: dict(
-                reason="ok",
-                weather=observation() | dict(supplier=w.PIRATE, backup=True),
-            ),
-        }[member]
-
-    monkeypatch.setattr(Attempt, "start", start)
-    owner.scan(time.monotonic())
-    owner.dispatch(time.monotonic())
-    fields = dict(
-        owner="visit", instance="", config=dict(operation=w.SEARCH, query="Berlin")
-    )
-    waiting = owner.command("test", fields, b"")
-    assert waiting["reason"] == "waiting" and seen == [w.OPEN]
-    owner.supervise()
-    owner.settle()
-    owner.dispatch(time.monotonic())
-    owner.supervise()
-    owner.settle()
-    assert owner.poll("poll", dict(owner="visit", handle=waiting["handle"]))[
-        "choices"
-    ] == [PLACE]
-    with pytest.raises(records.Fault, match="saved_busy"):
-        owner.command("test", fields, b"")
-    owner.dispatch(time.monotonic())
-    owner.supervise()
-    owner.settle()
-    assert seen == [w.OPEN, w.SEARCH, w.PIRATE]
-    assert owner.read(saved)["weather"]["supplier"] == w.PIRATE

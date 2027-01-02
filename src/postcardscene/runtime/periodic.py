@@ -98,12 +98,8 @@ class Periodic:
         ):
             raise Fault("saved_busy")
         if self.active:
-            self.waiting = (
-                config,
-                approved,
-                token,
-                min(now + 11, self.active.deadline + 1),
-            )
+            self.test["wait_end"] = min(now + 11, self.active.deadline + 1)
+            self.waiting = config, approved, token
         else:
             self.start_turn(None, saved, config, approved, token, epoch)
 
@@ -112,9 +108,9 @@ class Periodic:
             return
         entry = self.oldest(now)
         if self.waiting:
-            config, approved, token, end = self.waiting
+            config, approved, token = self.waiting
             wait = self.limit(config, now, True)
-            if now >= end or wait > 0 or (entry and self.last_manual):
+            if now >= self.test["wait_end"] or wait > 0 or (entry and self.last_manual):
                 self.refuse(wait)
             elif not self.active:
                 self.waiting = None
@@ -166,6 +162,11 @@ class Periodic:
                 data.headers(config, token)
         with self.authority(saved, epoch):
             now = time.monotonic()
+            if not entry and (
+                self.test["expires"] <= now
+                or now >= self.test.get("wait_end", float("inf"))
+            ):
+                raise Fault("expired")
             if isinstance(entry, Observation):
                 config = entry.request(now, time.time())
             if member:
@@ -202,8 +203,7 @@ class Periodic:
     def apply_hold(self, job):
         if job.hold_until:
             if job.member:
-                blocks = self.budget.blocked
-                blocks[job.member] = max(blocks.get(job.member, 0), job.hold_until)
+                self.budget.hold(job.member, job.hold_until)
             else:
                 self.holds.hold(job.scope, job.hold_until)
             job.hold_until = 0
@@ -211,6 +211,8 @@ class Periodic:
     def settle(self):
         job = self.active
         if not job or not job.receipt:
+            return
+        if job.valid() and time.monotonic() < job.retry_at:
             return
         entry = self.entries.get(job.key)
         if job.valid():
@@ -225,6 +227,7 @@ class Periodic:
                         self.publish("", job)
             except DB_ERRORS:
                 if job.key:
+                    job.retry_at = time.monotonic() + 1
                     self.withdraw(job.key)
                     if self.waiting:
                         self.refuse()

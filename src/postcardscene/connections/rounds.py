@@ -36,9 +36,8 @@ class Budget:
         if member == PIRATE:
             self.pirate.append(now)
 
-    def finish(self, member, result, now):
-        delay = max(result.get("delay", 0), 60 if result["reason"] == "limit" else 0)
-        self.blocked[member] = max(self.blocked.get(member, 0), now + delay)
+    def hold(self, member, until):
+        self.blocked[member] = max(self.blocked.get(member, 0), until)
 
 
 @dataclass

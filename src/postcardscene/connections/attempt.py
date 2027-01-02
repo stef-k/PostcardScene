@@ -39,6 +39,8 @@ class Attempt:
             self.output = bytearray()
             self.hold_until = 0
             self.process = None
+            self.retry_at = 0
+            self.terminating = None
             self.result = dict(reason="network")
             return
         self.thread = threading.Thread(target=self.run, args=(packet,), daemon=True)
@@ -137,8 +139,7 @@ class Attempt:
             return True
         if not self.valid() or time.monotonic() >= self.deadline:
             self.result = dict(reason="timeout")
-            self.retire_periodic()
-            return True
+            return self.retire_periodic()
         if self.packet:
             try:
                 self.packet = self.packet[os.write(child.stdin.fileno(), self.packet) :]
@@ -188,17 +189,23 @@ class Attempt:
     def retire_periodic(self):
         child = self.process
         if child is None:
-            return
+            return True
         self.packet = b""
         self.failed = True
-        try:
-            if child.poll() is None:
+        if child.poll() is None:
+            if self.terminating is None:
+                self.terminating = time.monotonic()
                 child.terminate()
-                try:
-                    child.wait(timeout=0.5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait(timeout=0.47)
+            elapsed = time.monotonic() - self.terminating
+            if elapsed >= 0.5:
+                child.kill()
+            try:
+                child.wait(timeout=min(0.025, max(0, 0.98 - elapsed)))
+            except subprocess.TimeoutExpired:
+                if time.monotonic() - self.terminating < 0.98:
+                    return False
+                raise
+        try:
             if not self.drain():
                 raise RuntimeError("Incomplete final drain")
         finally:
@@ -206,3 +213,4 @@ class Attempt:
             child.stdout.close()
             self.process = None
         self.failed = False
+        return True

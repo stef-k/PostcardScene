@@ -291,6 +291,16 @@ class Connections(Periodic, TestAdmission, PrivateListener):
             except Exception as error:
                 future.set_exception(error)
 
+    def expire_handles(self, now):
+        if self.test and (
+            self.test["expires"] <= now or self.test["epoch"] != self.epoch()
+        ):
+            self.cancel_test()
+        if self.browse and (
+            self.browse.expires <= now or self.browse.epoch != self.epoch()
+        ):
+            self.browse = None
+
     def run(self):
         next_scan = 0
         try:
@@ -300,15 +310,7 @@ class Connections(Periodic, TestAdmission, PrivateListener):
                     continue
                 try:
                     now = time.monotonic()
-                    if self.test and (
-                        self.test["expires"] <= now
-                        or self.test["epoch"] != self.epoch()
-                    ):
-                        self.cancel_test()
-                    if self.browse and (
-                        self.browse.expires <= now or self.browse.epoch != self.epoch()
-                    ):
-                        self.browse = None
+                    self.expire_handles(now)
                     if now >= next_scan:
                         next_scan = now + 1
                         self.scan(now)
@@ -341,7 +343,8 @@ class Connections(Periodic, TestAdmission, PrivateListener):
             self.cancel_test()
             if self.active:
                 try:
-                    self.active.retire_periodic()
+                    while not self.active.retire_periodic():
+                        pass
                     self.apply_hold(self.active)
                 except Exception:
                     self.failure = "cleanup_failed"
@@ -351,8 +354,7 @@ class Connections(Periodic, TestAdmission, PrivateListener):
                 if job.thread.is_alive() or job.failed:
                     self.failure = "cleanup_failed"
 
-    def scan(self, now):
-        self.age(now)
+    def configuration(self):
         try:
             with self.database.transaction(nowait=True) as db:
                 rows = {}
@@ -375,7 +377,15 @@ class Connections(Periodic, TestAdmission, PrivateListener):
                 except ValueError:
                     widgets = {}
         except DB_ERRORS:
+            return None
+        return rows, widgets
+
+    def scan(self, now):
+        self.age(now)
+        config = self.configuration()
+        if config is None:
             return
+        rows, widgets = config
         self.embargoes = {
             k: v for k, v in self.embargoes.items() if k in rows and v > now
         }
