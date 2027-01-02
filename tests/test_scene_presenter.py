@@ -98,7 +98,10 @@ class Browser:
         return self.dead
 
     def weather(self, url, packets, started, *, cancelled):
-        assert self.url == "utility" and url is None and "rows" in packets
+        assert self.url == "utility" and url is None
+        if cancelled():
+            raise ChromiumError(Failure.CANCELLED)
+        assert "rows" in packets()
 
     def show_utility(self, timezone, *, cancelled, authorize=None):
         assert self.url is None
