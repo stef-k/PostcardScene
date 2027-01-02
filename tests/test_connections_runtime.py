@@ -253,3 +253,116 @@ def test_show_completion_with_schedule_and_sleep(catalog, monkeypatch, first):
     schedule._publish(desired_active=True)
     with pytest.raises(records.Fault, match="expired"):
         owner.command("show", fields, b"")
+
+
+def test_saved_capacity_released_to_periodic_first(catalog, monkeypatch):
+    from test_immich import ALBUM, prepare_immich
+
+    from postcardscene.connections.attempt import Attempt
+    from postcardscene.immich.schedule import Schedule
+    from postcardscene.immich.selection import Selection
+
+    db = catalog[0]
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    one = prepare_immich(monkeypatch)
+    two = records.prepare(None, "Gallery", True, one.config, b"fixture")
+    project = records.prepare(None, "Issues", True, CONFIG, b"")
+    with db.transaction(write=True) as session:
+        for saved in (one, two, project):
+            records.save(session, None, saved)
+    owner.scan(0)
+    owner.entries[project.instance].due = 1
+    for saved in (one, two):
+        item = Selection(saved.instance, "IMAGE", "album", album=ALBUM)
+        owner.entries[saved.instance] = Schedule(saved, [item], owner.pages, 0)
+    starts = []
+
+    def start(job):
+        starts.append(job.saved.name)
+        job.result = dict(reason="timeout")
+
+    monkeypatch.setattr(Attempt, "start", start)
+    release = threading.Event()
+
+    def immich(job, packet):
+        start(job)
+        if job.saved == one:
+            release.wait(3)
+
+    monkeypatch.setattr(Attempt, "run", immich)
+    owner.dispatch(0)
+    try:
+        owner.jobs[two.instance].thread.join(1)
+        owner.dispatch(1)
+        assert sorted(starts) == ["Gallery", "Photos"]
+        owner.collect()
+        owner.dispatch(time.monotonic() + 120)
+        assert starts[-1] == "Issues" and len(starts) == 3
+    finally:
+        release.set()
+        owner.jobs[one.instance].thread.join(1)
+
+
+def test_periodic_listener_sleep_and_wake(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import sys
+
+    from postcardscene.connections import ipc
+    from postcardscene.connections.attempt import Attempt
+    from postcardscene.runtime.schedule import ScheduleWorker
+
+    db = Database(tmp_path / "db")
+    upgrade_database(db.path)
+    saved = records.prepare(None, "Issues", True, CONFIG, b"")
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    children = []
+    launch = threading.Event()
+
+    def spawn():
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(20)"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        children.append(child)
+        launch.set()
+        return child
+
+    monkeypatch.setattr(Attempt, "spawn", staticmethod(spawn))
+    monkeypatch.setattr(ipc, "peer", lambda *_: True)
+    monkeypatch.setattr(ipc, "PATH", tmp_path / "test.sock")
+    stop = threading.Event()
+    schedule = ScheduleWorker(db, None, stop)
+    schedule._publish(state="ready", desired_active=True, applied_active=True)
+    owner = Connections(db, stop, schedule)
+    owner.start()
+    try:
+        assert launch.wait(3)
+        launch.clear()
+        draft = dict(owner="login", config=CONFIG, instance="", revision="")
+        with db.transaction(write=True):
+            for _ in range(2):
+                reply = ipc.call("test", **draft)
+                assert reply["reason"] == "waiting"
+                if not _:
+                    with pytest.raises(records.Fault, match="expired"):
+                        ipc.call("cancel", handle=reply["handle"], owner="login")
+            schedule._publish(desired_active=False)
+            with pytest.raises(records.Fault, match="sleep"):
+                ipc.call("poll", handle=reply["handle"], owner="login")
+            children[0].wait(timeout=1)
+        schedule._publish(desired_active=True)
+        assert launch.wait(2)
+        key = saved.instance + saved.revision
+        assert (
+            ipc.call("observations", bindings=json.dumps([key]))[key]["state"]
+            == "unavailable"
+        )
+        assert len(children) == 2
+    finally:
+        stop.set()
+        owner.join()
+    assert all(child.poll() is not None for child in children)
