@@ -78,32 +78,11 @@ class Observation(Entry):
                 if data["state"] == "fresh"
                 else 0
             )
-            remaining = data["remaining"]
-            content = self.content
-            if content.get("titles") and self.saved.config["days"]:
-                effective = max(utc, self.age_utc + max(0, now - self.age_clock))
-                titles = [
-                    t
-                    for t in content["titles"]
-                    if t["date"] + self.saved.config["days"] * 86400 > effective
-                ]
-                content = content | dict(
-                    titles=titles,
-                    expired=content["expired"] + len(content["titles"]) - len(titles),
-                )
-                if titles:
-                    remaining = min(
-                        remaining,
-                        min(t["date"] for t in titles)
-                        + self.saved.config["days"] * 86400
-                        - effective,
-                    )
             data.update(
-                content=content,
+                content=self.content,
                 credit=self.saved.config["credit"],
                 receipt=self.receipt,
                 fresh=fresh,
-                remaining=remaining,
             )
         return data
 
@@ -119,13 +98,13 @@ class Holds:
         due, test = self.origins.get(url, (0, 0))
         return max(0, due - now, test - now if testing else 0)
 
-    def start(self, url, now, testing):
+    def start(self, url, now):
         due, test = self.origins.get(url, (0, 0))
-        self.origins[url] = (due, max(test, now + 60) if testing else test)
+        self.origins[url] = (due, max(test, now + 60))
 
-    def hold(self, url, now, delay):
+    def hold(self, url, until):
         due, test = self.origins.get(url, (0, 0))
-        self.origins[url] = (max(due, now + delay), test)
+        self.origins[url] = (max(due, until), test)
 
 
 @dataclass(frozen=True)

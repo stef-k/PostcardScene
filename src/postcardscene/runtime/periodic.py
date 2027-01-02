@@ -90,13 +90,13 @@ class Periodic:
 
     def reserve(self, saved, config, approved, token, epoch):
         now = time.monotonic()
-        if self.active and self.active.receipt:
-            raise Fault("saved_busy")
-        if self.last_manual and self.oldest(now):
-            raise Fault("saved_busy")
         if (wait := self.limit(config, now, True)) > 0:
             self.release()
             return dict(reason="limit", wait=ceil(wait))
+        if (self.active and self.active.receipt) or (
+            self.last_manual and self.oldest(now)
+        ):
+            raise Fault("saved_busy")
         if self.active:
             self.waiting = (
                 config,
@@ -108,6 +108,8 @@ class Periodic:
             self.start_turn(None, saved, config, approved, token, epoch)
 
     def next_turn(self, now):
+        if self.active and not self.waiting:
+            return
         entry = self.oldest(now)
         if self.waiting:
             config, approved, token, end = self.waiting
@@ -157,6 +159,11 @@ class Periodic:
 
     def start_turn(self, entry, saved, config, approved, token, epoch):
         member = config.get("operation")
+        stored = token is None or bool(entry and token)
+        if token is None:
+            token = saved.secret()
+            if config.get("kind") in data.KINDS:
+                data.headers(config, token)
         with self.authority(saved, epoch):
             now = time.monotonic()
             if isinstance(entry, Observation):
@@ -165,8 +172,8 @@ class Periodic:
                 self.budget.charge(member, now)
                 if entry:
                     entry.next_leg(now, epoch)
-            elif config.get("kind") in data.KINDS:
-                self.holds.start(scope(config), now, not entry)
+            elif not entry and config.get("kind") in data.KINDS:
+                self.holds.start(scope(config), now)
             if entry:
                 entry.started = now
                 entry.attempted = time.time()
@@ -174,6 +181,7 @@ class Periodic:
                 saved, config, approved, token, epoch, self.epoch, periodic=True
             )
             job.key = saved.instance if entry else ""
+            job.stored = stored
             job.member = member
             job.scope = None if member else scope(config)
             self.active = job
@@ -184,13 +192,12 @@ class Periodic:
         job = self.active
         if not job or job.receipt:
             return
-        if not job.advance():
+        done = job.advance()
+        self.apply_hold(job)
+        if not done:
             return
         if not job.receipt:
             job.receipt = time.monotonic(), time.time()
-        if job.member:
-            self.budget.finish(job.member, job.result, job.receipt[0])
-        self.apply_hold(job)
 
     def apply_hold(self, job):
         if job.hold_until:
@@ -198,19 +205,18 @@ class Periodic:
                 blocks = self.budget.blocked
                 blocks[job.member] = max(blocks.get(job.member, 0), job.hold_until)
             else:
-                self.holds.hold(job.scope, job.hold_until, 0)
+                self.holds.hold(job.scope, job.hold_until)
             job.hold_until = 0
 
     def settle(self):
         job = self.active
-        if not job:
-            return
-        self.apply_hold(job)
-        if not job.receipt:
+        if not job or not job.receipt:
             return
         entry = self.entries.get(job.key)
         if job.valid():
             try:
+                if job.stored:
+                    job.saved.secret()
                 with self.authority(job.saved, job.epoch):
                     if job.key and entry and entry.saved == job.saved:
                         entry.complete(job.result, *job.receipt)
@@ -225,18 +231,52 @@ class Periodic:
                     return
                 if self.test:
                     self.refuse()
-            except Fault:
+            except Fault as error:
+                if (
+                    job.key
+                    and entry
+                    and entry.saved == job.saved
+                    and str(error) == "credential"
+                ):
+                    entry.complete(dict(reason="credential"), *job.receipt)
+                    self.withdraw(job.key)
                 job.cancel.set()
         if not job.key and not job.valid():
             self.cancel_test()
         self.active = None
 
+    def age(self, now):
+        for entry in self.entries.values():
+            if not isinstance(entry, Entry):
+                continue
+            if isinstance(entry, Observation):
+                entry.expire(now, time.time())
+            elif (
+                entry.observed is not None
+                and now - entry.observed >= 3 * entry.interval
+            ):
+                entry.discard()
+            if (
+                self.active
+                and self.active.key == entry.saved.instance
+                and self.active.receipt
+            ):
+                continue
+            if entry.observed is not None:
+                try:
+                    if (
+                        not isinstance(entry, WeatherEntry)
+                        or entry.weather["supplier"] == weather.PIRATE
+                    ):
+                        entry.saved.secret()
+                except Fault:
+                    entry.complete(dict(reason="credential"), now, time.time())
+            self.freeze(entry)
+
     def freeze(self, entry):
         now, utc = time.monotonic(), time.time()
         saved = entry.saved
         status = entry.snapshot(now, utc)
-        if isinstance(entry, Observation) and entry.observed is not None:
-            status["remaining"] = max(0, 3 * entry.interval + entry.observed - now)
         if not isinstance(entry, WeatherEntry) and status["next"] is not None:
             wait = self.limit(saved.config, now, False)
             if wait > 0:

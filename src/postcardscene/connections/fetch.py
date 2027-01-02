@@ -137,6 +137,8 @@ def weather_result(response, c, start, report_delay=None):
     cooldown = pirate_delay(response) if c["operation"] == weather.PIRATE else 0
     if response.status_code in (429, 503):
         cooldown = max(cooldown, delay(response.headers.get("Retry-After", "")))
+    if response.status_code == 429:
+        cooldown = max(60, cooldown)
     if cooldown and report_delay:
         # The owner can retire this process during a stalled body read.
         report_delay(cooldown)

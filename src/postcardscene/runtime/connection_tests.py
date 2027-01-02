@@ -1,8 +1,6 @@
 """Validate isolated Test reads before charging the shared slot."""
 
-import time
 from dataclasses import replace
-from math import ceil
 
 from postcardscene.connections import data as external
 from postcardscene.connections import weather
@@ -36,7 +34,7 @@ class TestAdmission:
                 for k in ("project", "origin", "network", "auth")
             ):
                 raise Fault("token")
-            token = saved.secret()
+            token = None
         return self.start_test(saved, fields, config, approved, token, epoch)
 
     def data_test(self, saved, fields, c, approved, token, epoch):
@@ -48,14 +46,12 @@ class TestAdmission:
                 and saved
                 and saved.aad() == replace(saved, config=c, approved=approved).aad()
             ):
-                token = saved.secret()
-            validate_token(token)
-            external.headers(c, token)
+                token = None
+            if token is not None:
+                validate_token(token)
+                external.headers(c, token)
         elif token:
             raise Fault("clear")
-        wait = self.holds.wait(c["origin"], time.monotonic(), True)
-        if wait:
-            return dict(reason="limit", wait=ceil(wait))
         return self.start_test(
             saved, fields, c | dict(inspect=True), approved, token, epoch
         )
@@ -73,13 +69,10 @@ class TestAdmission:
                 raise Fault("configuration")
         if member == weather.PIRATE:
             if not token and saved and saved.aad() == replace(saved, config=c).aad():
-                token = saved.secret()
-            validate_token(token)
+                token = None
+            if token is not None:
+                validate_token(token)
         elif token:
             raise Fault("token")
-        now = time.monotonic()
-        wait = self.budget.eligible(member, now, True) - now
-        if wait > 0:
-            return dict(reason="limit", wait=ceil(wait))
         c["operation"] = member
         return self.start_test(saved, fields, c, [], token, epoch)

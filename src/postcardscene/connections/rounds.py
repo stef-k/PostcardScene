@@ -24,10 +24,8 @@ class Budget:
         ]:
             if history is self.pirate and member != PIRATE:
                 continue
-            if len(history) >= cap:
-                due = max(
-                    due, history[-cap] + seconds if history[-cap] + seconds > now else 0
-                )
+            if len(history) >= cap and history[-cap] + seconds > now:
+                due = max(due, history[-cap] + seconds)
         return due
 
     def charge(self, member, now):
@@ -123,11 +121,12 @@ class WeatherEntry(Entry):
             self.succeeded = utc
             self.due = now + self.interval
             m.failures = m.retry_at = 0
-            primary = next(iter(self.members))
-            if name == primary:
-                m.hold = 0
-            elif not self.members[primary].hold or primary in self.tried:
-                self.members[primary].hold = now + 2 * self.interval
+            m.hold = 0
+            for preferred, state in self.members.items():
+                if preferred == name:
+                    break
+                if not state.hold or preferred in self.tried:
+                    state.hold = now + 2 * self.interval
             self.tried.clear()
         elif self.reason in TRANSIENT:
             m.retry_at = now + min(self.interval, 60 << min(m.failures, 6))

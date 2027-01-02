@@ -317,7 +317,9 @@ def test_shared_quota_and_unconditional_recovery(catalog, monkeypatch):
             assert status["state"] == "stale"
             owner.command("retry", fields, b"")
             assert owner.command(
-                "test", dict(fields, config=dict(JSON, path="/other", fields=[])), b""
+                "test",
+                dict(fields, owner="user", config=dict(JSON, path="/other", fields=[])),
+                b"",
             ) == dict(reason="limit", wait=2400)
             minute = 45
             assert "content" not in owner.read(saved)

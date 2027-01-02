@@ -210,8 +210,8 @@ class Connections(Periodic, TestAdmission, PrivateListener):
             result=None,
             saved=saved,
         )
-        self.preference = None
         if config.get("kind") == "immich":
+            self.preference = None
             self.family = "immich"
             self.launch("", saved, config, approved, token, epoch)
         else:
@@ -222,6 +222,7 @@ class Connections(Periodic, TestAdmission, PrivateListener):
             except (Fault, *DB_ERRORS):
                 self.release()
                 raise
+            self.preference = None
             if self.waiting:
                 return dict(handle=handle, reason="waiting")
         return dict(handle=handle)
@@ -295,7 +296,9 @@ class Connections(Periodic, TestAdmission, PrivateListener):
         try:
             while not self.stop_event.is_set():
                 self.supervise()
-                with self.lock:
+                if not self.lock.acquire(timeout=0.025):
+                    continue
+                try:
                     now = time.monotonic()
                     if self.test and (
                         self.test["expires"] <= now
@@ -322,6 +325,8 @@ class Connections(Periodic, TestAdmission, PrivateListener):
                     self.collect()
                     if self.epoch() is not None:
                         self.dispatch(now)
+                finally:
+                    self.lock.release()
                 self.stop_event.wait(0.025)
         except Exception:
             self.failure = (
@@ -347,21 +352,7 @@ class Connections(Periodic, TestAdmission, PrivateListener):
                     self.failure = "cleanup_failed"
 
     def scan(self, now):
-        for entry in self.entries.values():
-            if isinstance(entry, Entry):
-                if isinstance(entry, Observation):
-                    entry.expire(now, time.time())
-                elif (
-                    entry.observed is not None
-                    and now - entry.observed >= 3 * entry.interval
-                ):
-                    entry.discard()
-                if not (
-                    self.active
-                    and self.active.key == entry.saved.instance
-                    and self.active.receipt
-                ):
-                    self.freeze(entry)
+        self.age(now)
         try:
             with self.database.transaction(nowait=True) as db:
                 rows = {}

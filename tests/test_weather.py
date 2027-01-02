@@ -154,7 +154,7 @@ def test_weather_quotas():
     assert budget.eligible(w.PIRATE, 3600) == 7212
 
 
-def test_photo_and_saver(catalog, browser):
+def test_photo_and_saver(catalog, browser, monkeypatch):
     controller, surfaces, _ = browser
     db, policy, _ = fit_pair(catalog)
     saved = records.prepare(None, "Weather", True, CONFIG, b"")
@@ -254,6 +254,43 @@ def test_photo_and_saver(catalog, browser):
             state.planner.history,
             state.static.exposure.starts,
         )
+    # Exercise the actual frame writer. On EAGAIN the retry must reselect
+    # after withdrawal, even if the earlier packet was already encoded.
+    from test_trusted_reveal_shutdown import SocketProbe
+
+    connection = controller._control.connection
+    socket = connection.socket
+    send_text = connection.protocol.send_text
+    frames = []
+
+    def record(payload):
+        if b"window.postcardWeather?." in payload:
+            frames.append(payload)
+        send_text(payload)
+
+    def defer(frame, flags):
+        if len(frames) == 1:
+            owner.withdraw(saved.instance)
+            raise BlockingIOError
+        return socket.send(frame, flags)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(connection.protocol, "send_text", record)
+        patch.setattr(connection, "socket", SocketProbe(socket, defer))
+        state.presenter._rich.weather.poll_at = 0
+        state.presenter.snapshot(cancelled=lambda: False)
+    assert len(frames) == 2 and b"Berlin" in frames[0] and b"Berlin" not in frames[1]
+    assert not evaluate(controller, label)
+    publish(0)
+    for _ in range(2):
+        state.presenter._rich.weather.poll_at = 0
+        state.presenter.snapshot(cancelled=lambda: False)
+        assert "-3°C" in evaluate(controller, label)
+        time.sleep(1.1)
+    assert "-3°C" in evaluate(controller, label)
+    time.sleep(1.1)
+    assert not evaluate(controller, label)
+    assert evaluate(controller, "photo===document.images[0] && photo.complete")
     state.presenter.show_saver("UTC", cancelled=lambda: False)
     state.presenter.poll_saver(cancelled=lambda: False)
     assert "28°F" in evaluate(controller, label)
@@ -507,7 +544,6 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     now = 0.0
     clock = SimpleNamespace(monotonic=lambda: now, time=time.time)
     monkeypatch.setattr(connections, "time", clock)
-    monkeypatch.setattr("postcardscene.runtime.connection_tests.time", clock)
     schedule = SimpleNamespace(connection_epoch=0)
     schedule.connection_admission = lambda: nullcontext(schedule.connection_epoch)
     owner = Connections(catalog[0], threading.Event(), schedule)
@@ -537,9 +573,9 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     owner.supervise()
     owner.settle()
     assert owner.test is None or owner.test["result"] == "timeout"
-    monkeypatch.setattr(owner, "start_test", lambda *_: "started")
+    owner.cancel_test()
     reply = owner.weather_test(
-        None, {}, config.copy(), w.PIRATE, b"synthetic", owner.epoch()
+        None, {"owner": "test"}, config.copy(), w.PIRATE, b"synthetic", owner.epoch()
     )
     entry = WeatherEntry(SimpleNamespace(config=config), now, budget=owner.budget)
     assert (reply, entry.next_leg(now, owner.epoch())) == (
@@ -594,3 +630,54 @@ def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
         status = entry.snapshot(2701, START + 2701)
         assert status["remaining"] == 0
         assert status["success"] == START + 1 and entry.due == 901
+
+
+def test_search_between_saved_legs(catalog, monkeypatch):
+    import json
+    from postcardscene.connections.attempt import Attempt
+
+    monkeypatch.setattr(records.files, "key", lambda: bytes(32))
+    config = w.configuration(PLACE, [w.OPEN, w.PIRATE], 15)
+    saved = records.prepare(None, "Weather", True, config, b"synthetic")
+    db = catalog[0]
+    with db.transaction(write=True) as session:
+        records.save(session, None, saved)
+    owner = Connections(db, threading.Event())
+    owner.grants = {}
+    seen = []
+
+    def start(job):
+        member = json.loads(job.packet.partition(b"\n")[0])[0]["operation"]
+        seen.append(member)
+        job.result = {
+            w.OPEN: dict(reason="timeout"),
+            w.SEARCH: dict(reason="ok", choices=[PLACE]),
+            w.PIRATE: dict(
+                reason="ok",
+                weather=observation() | dict(supplier=w.PIRATE, backup=True),
+            ),
+        }[member]
+
+    monkeypatch.setattr(Attempt, "start", start)
+    owner.scan(time.monotonic())
+    owner.dispatch(time.monotonic())
+    fields = dict(
+        owner="visit", instance="", config=dict(operation=w.SEARCH, query="Berlin")
+    )
+    waiting = owner.command("test", fields, b"")
+    assert waiting["reason"] == "waiting" and seen == [w.OPEN]
+    owner.supervise()
+    owner.settle()
+    owner.dispatch(time.monotonic())
+    owner.supervise()
+    owner.settle()
+    assert owner.poll("poll", dict(owner="visit", handle=waiting["handle"]))[
+        "choices"
+    ] == [PLACE]
+    with pytest.raises(records.Fault, match="saved_busy"):
+        owner.command("test", fields, b"")
+    owner.dispatch(time.monotonic())
+    owner.supervise()
+    owner.settle()
+    assert seen == [w.OPEN, w.SEARCH, w.PIRATE]
+    assert owner.read(saved)["weather"]["supplier"] == w.PIRATE
