@@ -8,6 +8,13 @@ for published builds.
 
 ### Added
 
+- Show rotating RSS or Atom headlines and labelled values from JSON
+  endpoints in Rich Scenes. Pick fields from a test result, format numbers
+  and repair changed fields without rebuilding the Scene. The utility
+  screensaver can also show the first eligible headline or a mapped value.
+  Access and storage refusals withdraw affected content. Test and refresh
+  share provider retry limits. An oversized number leaves other fields usable.
+
 - Schedule Presentation, silent Screensaver or Sleep in one weekly editor.
   Enter overnight hours in one row and temporarily override any mode.
   Existing active hours become Presentation. Gaps still sleep.
@@ -72,6 +79,10 @@ for published builds.
 
 ### Changed
 
+- Weather, news, JSON and project refreshes now run one request at a time.
+  A slow provider can delay other refreshes. Test and Search show when
+  they are waiting and can be cancelled. Visible panels clear after two
+  seconds without renewed local authorization.
 - On small screens, open **Menu** or the current section beside **Presentations**.
   Jump between tasks in Settings, Schedule, Display and Backup. After a
   rejected change, focus moves to the first problem so you can correct it.
@@ -80,6 +91,12 @@ for published builds.
   arrangements from **Saved** with a direct link to **Advanced → Sequences**.
 
 ### Fixed
+
+- Weather keeps the last forecast allowed by the request limit and resumes
+  automatic refresh when quota returns. A failed request still allows an
+  eligible backup provider to take over.
+- Repeated location searches that hit a request limit no longer prolong
+  the wait for Immich controls.
 
 - Weather Sources reopen with the saved primary and backup providers.
   If either uses Pirate Weather, you can replace or re-enter the API key

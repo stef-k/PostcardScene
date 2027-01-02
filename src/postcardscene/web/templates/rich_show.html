@@ -7,7 +7,7 @@
 <ol>{% for scene,plan in plans %}
 <li class="text-break">{{ scene.name }} · {{ scene.override or scene.seconds or 'Inherited' }} · {{ scene.transition }}
 {% set scene_number = loop.index %}
-<ul>{% for layer in scene.layers %}<li>{{ layer.widget.name }} · {{ layer.widget.kind }} · {{ layer.opacity }}%{% if layer.widget.kind=='weather' %} · °{{ layer.widget.configuration.units }} · Missing or expired Weather is omitted. Weather alone can lead to the screensaver.{% endif %}{% if layer.widget.configuration.immich %}
+<ul>{% for layer in scene.layers %}<li>{{ layer.widget.name }} · {{ layer.widget.kind }} · {{ layer.opacity }}%{% if layer.widget.kind in ('headlines','mapped_value') %} · Missing or expired values are omitted. Check the Source before activation.{% endif %}{% if layer.widget.kind=='weather' %} · °{{ layer.widget.configuration.units }} · Missing or expired Weather is omitted. Weather alone can lead to the screensaver.{% endif %}{% if layer.widget.configuration.immich %}
 <span data-immich="{{ layer.widget.configuration.immich|tojson|forceescape }}" data-position="{{ scene_number }}/{{ loop.index }}"></span>
 {% elif plan[loop.index0] %} · {{ plan[loop.index0][0] or "Catalog ready" }}{% endif %}</li>{% endfor %}</ul></li>
 {% endfor %}</ol>

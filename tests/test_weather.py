@@ -129,7 +129,7 @@ def test_ordered_recovery(monkeypatch, recovery):
                 )
             else:
                 result = dict(reason="ok", weather=dict(supplier=member))
-            entry.budget.finish(member, result, now)
+            entry.budget.hold(member, now + result.get("delay", 0))
             entry.complete(result, now, now)
         assert entry.snapshot(now, now)["weather"]["supplier"] == member
     expected = [(0, w.OPEN), (0, w.PIRATE), (15, w.PIRATE)]
@@ -147,14 +147,13 @@ def test_weather_quotas():
     budget = Budget()
     for i in range(12):
         budget.charge(w.PIRATE, i)
-        budget.finish(w.PIRATE, dict(reason="ok"), i)
     assert budget.eligible(w.PIRATE, 12, True) == 3602
     assert budget.eligible(w.PIRATE, 12) == 3600
-    budget.finish(w.PIRATE, dict(reason="limit", delay=7200), 12)
+    budget.hold(w.PIRATE, 7212)
     assert budget.eligible(w.PIRATE, 3600) == 7212
 
 
-def test_photo_and_saver(catalog, browser):
+def test_photo_and_saver(catalog, browser, monkeypatch):
     controller, surfaces, _ = browser
     db, policy, _ = fit_pair(catalog)
     saved = records.prepare(None, "Weather", True, CONFIG, b"")
@@ -225,6 +224,8 @@ def test_photo_and_saver(catalog, browser):
             time.time() - age,
         )
 
+        owner.freeze(entry)
+
     publish(0)
     state = machine_at(db, policy, surfaces, [0.0])
     state.presenter.bind_connections(owner)
@@ -252,6 +253,43 @@ def test_photo_and_saver(catalog, browser):
             state.planner.history,
             state.static.exposure.starts,
         )
+    # Exercise the actual frame writer. On EAGAIN the retry must reselect
+    # after withdrawal, even if the earlier packet was already encoded.
+    from test_trusted_reveal_shutdown import SocketProbe
+
+    connection = controller._control.connection
+    socket = connection.socket
+    send_text = connection.protocol.send_text
+    frames = []
+
+    def record(payload):
+        if b"window.postcardWeather?." in payload:
+            frames.append(payload)
+        send_text(payload)
+
+    def defer(frame, flags):
+        if len(frames) == 1:
+            owner.withdraw(saved.instance)
+            raise BlockingIOError
+        return socket.send(frame, flags)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(connection.protocol, "send_text", record)
+        patch.setattr(connection, "socket", SocketProbe(socket, defer))
+        state.presenter._rich.weather.poll_at = 0
+        state.presenter.snapshot(cancelled=lambda: False)
+    assert len(frames) == 2 and b"Berlin" in frames[0] and b"Berlin" not in frames[1]
+    assert not evaluate(controller, label)
+    publish(0)
+    for _ in range(2):
+        state.presenter._rich.weather.poll_at = 0
+        state.presenter.snapshot(cancelled=lambda: False)
+        assert "-3°C" in evaluate(controller, label)
+        time.sleep(1.1)
+    assert "-3°C" in evaluate(controller, label)
+    time.sleep(1.1)
+    assert not evaluate(controller, label)
+    assert evaluate(controller, "photo===document.images[0] && photo.complete")
     state.presenter.show_saver("UTC", cancelled=lambda: False)
     state.presenter.poll_saver(cancelled=lambda: False)
     assert "28°F" in evaluate(controller, label)
@@ -336,12 +374,14 @@ def test_scoped_search_save_and_restore(weather_ui, monkeypatch):
             else dict(reason="ok", weather=observation())
         )
 
-    monkeypatch.setattr(connections.Attempt, "run", receive)
+    monkeypatch.setattr(
+        connections.Attempt, "start", lambda job: receive(job, job.packet)
+    )
 
     def call(op, token=b"", **kwargs):
         if op == "poll":
-            owner.jobs[""].thread.join()
-            owner.collect()
+            owner.supervise()
+            owner.settle()
         return owner.command(op, kwargs, token)
 
     monkeypatch.setattr(ipc, "call", call)
@@ -423,7 +463,7 @@ def test_last_allowed_pirate_read_and_refusal(monkeypatch):
     monkeypatch.setattr(fetch, "result", lambda *args: final.copy())
     answer = fetch.weather_result(response, dict(operation=w.PIRATE), 0)
     assert entry.next_leg(0, 0) == w.PIRATE
-    entry.budget.finish(w.PIRATE, answer, 0)
+    entry.budget.hold(w.PIRATE, answer["delay"])
     entry.complete(answer, 0, 0)
     assert entry.snapshot(0, 0)["weather"] == final["weather"]
     assert entry.budget.eligible(w.PIRATE, 900, True) == 7200
@@ -478,7 +518,7 @@ def test_exhausted_pirate_headers(monkeypatch, timeout):
     budget.charge(w.PIRATE, 0)
     answer = fetch.weather_result(response, config, START, report)
     assert observed == [7200]
-    budget.finish(w.PIRATE, answer, 1)
+    budget.hold(w.PIRATE, 1 + observed[0])
     assert answer["reason"] == ("timeout" if timeout else "ok")
     if not timeout:
         assert answer["weather"]["supplier"] == w.PIRATE
@@ -490,7 +530,6 @@ def test_exhausted_pirate_headers(monkeypatch, timeout):
 
 @pytest.mark.parametrize("stop", ["cancel", "epoch", "watchdog"])
 def test_queued_pirate_embargo(catalog, monkeypatch, stop):
-    import os
     import select
     import subprocess
     import sys
@@ -508,57 +547,34 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     schedule.connection_admission = lambda: nullcontext(schedule.connection_epoch)
     owner = Connections(catalog[0], threading.Event(), schedule)
     config = w.configuration(PLACE, [w.PIRATE], 15)
-    monkeypatch.setattr(Attempt, "run", lambda *_: None)
+    monkeypatch.setattr("postcardscene.connections.attempt.time", clock)
+    monkeypatch.setattr("postcardscene.runtime.periodic.time", clock)
+
+    def spawn():
+        child = "import time,json; print('!'+json.dumps(dict(delay=7200)),flush=True);time.sleep(10)"
+        return subprocess.Popen(
+            [sys.executable, "-c", child], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+
+    monkeypatch.setattr(Attempt, "spawn", staticmethod(spawn))
     owner.weather_test(
         None, {"owner": "test"}, config.copy(), w.PIRATE, b"synthetic", 0
     )
-    job = owner.jobs[""]
-    job.thread.join()
-
-    read, write = os.pipe()
-    child = (
-        f"import os, time; os.read({read}, 1); print(7200, flush=True); time.sleep(10)"
-    )
-    with (
-        os.fdopen(read),
-        os.fdopen(write, "wb", buffering=0) as release,
-        subprocess.Popen(
-            [sys.executable, "-c", child],
-            pass_fds=(read,),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-        ) as process,
-    ):
-        communicate = process.communicate
-
-        def interrupt(packet, timeout):
-            try:
-                return communicate(packet, timeout=timeout)
-            except subprocess.TimeoutExpired as error:
-                assert error.output is None
-                release.write(b"x")
-                assert select.select([process.stdout], [], [], 2)[0]
-                if stop == "cancel":
-                    owner.cancel_test()
-                elif stop == "epoch":
-                    schedule.connection_epoch += 1
-                else:
-                    job.deadline = 0
-                raise
-
-        process.communicate = interrupt
-        try:
-            job.receive(process, b"request")
-        finally:
-            job.retire(process)
-
-    assert not job.failed and job.receipt is None
+    job = owner.active
+    assert select.select([job.process.stdout], [], [], 2)[0]
+    if stop == "cancel":
+        owner.cancel_test()
+    elif stop == "epoch":
+        schedule.connection_epoch += 1
+    else:
+        job.deadline = 0
     now = 1.0
-    owner.collect()
+    owner.supervise()
+    owner.settle()
     assert owner.test is None or owner.test["result"] == "timeout"
-    monkeypatch.setattr(owner, "start_test", lambda *_: "started")
+    owner.cancel_test()
     reply = owner.weather_test(
-        None, {}, config.copy(), w.PIRATE, b"synthetic", owner.epoch()
+        None, {"owner": "test"}, config.copy(), w.PIRATE, b"synthetic", owner.epoch()
     )
     entry = WeatherEntry(SimpleNamespace(config=config), now, budget=owner.budget)
     assert (reply, entry.next_leg(now, owner.epoch())) == (
@@ -567,57 +583,3 @@ def test_queued_pirate_embargo(catalog, monkeypatch, stop):
     )
     assert entry.next_leg(now + 7199, owner.epoch()) is None
     assert entry.next_leg(now + 7200, owner.epoch()) == w.PIRATE
-
-
-@pytest.mark.parametrize("refusal", [False, True])
-def test_completed_weather_behind_writer(catalog, monkeypatch, refusal):
-    from postcardscene.runtime import connections
-
-    db = catalog[0]
-    saved = records.prepare(None, "Weather", True, CONFIG, b"")
-    with db.transaction(write=True) as session:
-        records.save(session, None, saved)
-    owner = Connections(db, threading.Event())
-    owner.grants = {}
-    owner.scan(0)
-    entry = owner.entries[saved.instance]
-    success = dict(reason="ok", weather=observation())
-    if refusal:
-        assert entry.next_leg(0, 0) == w.OPEN
-        entry.complete(success, 1, START + 1)
-
-    def completed(job, packet):
-        import json
-        from unittest.mock import Mock
-
-        nonlocal now
-        now = 901 if refusal else 1
-        result = dict(reason="auth") if refusal else success
-        process = Mock()
-        process.communicate.return_value = (json.dumps(result).encode(), None)
-        job.receive(process, packet)
-
-    monkeypatch.setattr(connections.Attempt, "run", completed)
-    now = 900 if refusal else 0
-    monkeypatch.setattr(time, "monotonic", lambda: now)
-    monkeypatch.setattr(time, "time", lambda: START + now)
-    owner.dispatch(entry.due)
-    owner.jobs[saved.instance].thread.join()
-    with db.transaction(write=True):
-        owner.collect()
-        assert saved.instance in owner.jobs
-    now = 911 if refusal else 8
-    owner.collect()
-    assert not owner.jobs
-    if refusal:
-        owner.dispatch(now)
-        status = entry.snapshot(now, START + now)
-        assert (status["reason"], status["state"], status["next"]) == (
-            "auth",
-            "unavailable",
-            None,
-        )
-    else:
-        status = entry.snapshot(2701, START + 2701)
-        assert status["remaining"] == 0
-        assert status["success"] == START + 1 and entry.due == 901

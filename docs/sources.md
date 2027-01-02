@@ -7,6 +7,35 @@ show, [Presentations](composition.md#prepare-a-photo-presentation) sets up
 the Sources for you. Open **Advanced → Sources** to manage them, add videos
 or websites and check folder scans. Your files stay where they are.
 
+## News and data
+
+Open **Sources** over HTTPS or in local setup. Choose an endpoint that
+allows the frame to retain and display public information with a short
+credit. Check the suggested name and credit. Enabled Sources refresh even
+off screen while Presentation or Screensaver is running. Each Test also
+uses provider quota. Leave secrets out of addresses and field names.
+
+- For **News feed**, paste the final HTTPS RSS 2.0 or Atom 1.0 address.
+  Choose the age limit and number of titles, then **Test and preview**.
+  If the publisher omits dates, choose no age limit.
+- For **Mapped JSON**, enter the final HTTPS address and, if required,
+  the provider's X-Api-Key in the protected key field. Use **Test and
+  inspect** and select a field such as rates → USD. Give it a label
+  such as “1 EUR”, choose Number, four decimal places and the unit USD.
+  Array positions follow row numbers even if the publisher reorders rows.
+
+Save the Source. In a Rich Scene add **Headlines** and choose up to two
+feeds, or add **Mapped value** and choose a field. Check the preview
+before showing the presentation. Test results are separate from saved
+refreshes. Allow time for the first successful refresh.
+
+If a field disappears, switch away from any selected show using the
+Source and remove its screensaver rows. Inspect again and use **Replace
+field** to choose a replacement of the same type. Check units and affected
+uses before confirming. For a different type, add a new field and update
+the Widgets. Reopen drafts to refresh changed selections. After restore,
+review the destination and re-enter any required key before resuming.
+
 ## Before adding a filesystem Source
 
 On the appliance, use `sudoedit /etc/postcardscene/config.py` to approve

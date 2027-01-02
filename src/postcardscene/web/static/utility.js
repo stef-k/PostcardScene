@@ -107,11 +107,11 @@ const Utility = (() => {
       used = 0;
     let cards = [];
     rows.forEach((row, i) => {
-      if (row.kind !== "weather") {
+      if (["clock", "date"].includes(row.kind)) {
         const item = fixed(row.kind);
         stack.set(i, item.node);
         used += item.height;
-      } else if (row.weather && names[i]) cards.push(i);
+      } else if (row.weather && (names[i] || row.weather.panel)) cards.push(i);
       else if (row.weather) notes[i] = "Missing or ambiguous location.";
     });
     while (cards.length) {
@@ -205,7 +205,6 @@ const Utility = (() => {
       let delay = 1000;
       const live = rows.map(({ packet, ...row }) => {
         if (!packet?.weather) return row;
-        // Preview can retain packets from different rounds while checks finish.
         const elapsed = now - (packet.checkedAt ?? base);
         const remaining = Math.min(2000, packet.remaining * 1000) - elapsed;
         if (!(remaining > 0)) return row;
@@ -214,7 +213,7 @@ const Utility = (() => {
         return {
           ...row,
           weather: { ...packet.weather, stale: !(fresh > 0) },
-          day: WeatherCard.today(packet.weather.zone),
+          day: !packet.weather.panel && WeatherCard.today(packet.weather.zone),
         };
       });
       const next = JSON.stringify([

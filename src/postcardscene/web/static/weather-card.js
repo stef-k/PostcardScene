@@ -134,6 +134,47 @@ const WeatherCard = (() => {
         y = Math.max(y + px * 1.25, baseline + m.actualBoundingBoxDescent);
         return y <= h - pad;
       }
+      if (info.panel) {
+        if (!row(info.label)) return null;
+        if (info.title) {
+          ctx.font = font(large, true);
+          const parts = Array.from(
+            new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+              info.title,
+            ),
+            (s) => s.segment,
+          );
+          for (let n = 0; parts.length && n < info.limit; n++) {
+            let line = "";
+            while (parts.length && fits(line + parts[0], space))
+              line += parts.shift();
+            if (parts.length && n === info.limit - 1) {
+              if (!ellipsis) return null;
+              const letters = Array.from(
+                new Intl.Segmenter().segment(line),
+                (s) => s.segment,
+              );
+              while (letters.length && !fits(letters.join("") + "…", space))
+                letters.pop();
+              if (!letters.join("").trim()) return null;
+              line = letters.join("") + "…";
+              truncated = true;
+            }
+            if (!line.trim() || !row(line.trim(), true)) return null;
+            if (truncated) break;
+          }
+        } else if (!row(info.value, true)) return null;
+        ctx.font = font(size, false);
+        for (const line of wrap(info.credit)) if (!row(line)) return null;
+        if (
+          above.some(
+            ([a, b, c, d]) =>
+              a < w - pad && a + c > pad && b < y && b + d > pad,
+          )
+        )
+          return null;
+        return { output, truncated };
+      }
       if (info.place && !row(info.place)) {
         if (!ellipsis || output.length) return null;
         let place = "";
@@ -196,7 +237,13 @@ const WeatherCard = (() => {
       short,
       higher.map(([a, b, c, d]) => [a - x, b - y, c, d]),
     );
-    const info = lines(b, layer.configuration || defaults),
+    const info = b.panel
+        ? {
+            ...b,
+            limit: layer.muted ? 2 : 3,
+            credit: (b.stale ? "Stale · " : "") + b.credit,
+          }
+        : lines(b, layer.configuration || defaults),
       omitted = [];
     for (const drop of [
       "humidity",
@@ -210,7 +257,7 @@ const WeatherCard = (() => {
       if (drop === "place" && layer.mandatory) continue;
       if (drop && !info[drop]) continue;
       for (const ellipsis of [false, true]) {
-        if (ellipsis && (layer.mandatory || !info.place)) break;
+        if (ellipsis && !info.title && (layer.mandatory || !info.place)) break;
         const min = Math.ceil(short * 0.02),
           max = Math.ceil(short * 0.03);
         for (
@@ -222,14 +269,22 @@ const WeatherCard = (() => {
             min,
             max - Math.ceil((Math.ceil(short * 0.06) - large) / 2),
           );
-          const plan = fit(info, size, large, ellipsis);
+          if (info.panel && ellipsis && large > Math.ceil(short * 0.04))
+            continue;
+          const plan = fit(
+            info,
+            size,
+            layer.muted && info.panel ? size : large,
+            ellipsis,
+          );
           if (!plan) continue;
           ctx.fillStyle = layer.muted ? "#888" : "white";
           for (const [font, text, left, baseline] of plan.output) {
             ctx.font = font;
             ctx.fillText(text, left, baseline);
           }
-          if (plan.truncated) omitted.push("full place name");
+          if (plan.truncated)
+            omitted.push(info.title ? "end of headline" : "full place name");
           if (omitted.length)
             layer.warning =
               "Omitted " + omitted.join(", ") + ". Resize or reorder.";
@@ -242,15 +297,18 @@ const WeatherCard = (() => {
           return "ready";
         }
       }
+      if (info.panel) break;
       if (drop) {
         omitted.push(drop === "daily" ? "daily condition" : drop);
         info[drop] = null;
       }
     }
     canvas.width = 0;
-    layer.warning = layer.mandatory
-      ? "Full location, temperature and credits cannot fit."
-      : "Weather or credit cannot fit. Resize or reorder.";
+    layer.warning = b.panel
+      ? "Panel or credit cannot fit. Resize or reorder."
+      : layer.mandatory
+        ? "Full location, temperature and credits cannot fit."
+        : "Weather or credit cannot fit. Resize or reorder.";
     return "unavailable";
   }
   // A monotonic deadline belongs to this receipt, even for an identical forecast.
@@ -270,7 +328,11 @@ const WeatherCard = (() => {
           remaining > 0 && packet.weather
             ? { ...packet.weather, stale: !(fresh > 0) }
             : null;
-        const key = JSON.stringify([b, b && today(b.zone), packet?.units]);
+        const key = JSON.stringify([
+          b,
+          b && !b.panel && today(b.zone),
+          packet?.units,
+        ]);
         if (signature !== key) {
           signature = key;
           repaint(b, packet);

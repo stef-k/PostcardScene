@@ -82,6 +82,9 @@ def index():
             with database.transaction() as db:
                 saver = utility.snapshot(db)
                 saver["zone"] = db.get(ApplicationSettings, 1).timezone
+                from .data_sources import options
+
+                saver["panels"] = options(db)
                 saver["choices"] = [
                     item
                     for source in db.scalars(

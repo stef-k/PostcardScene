@@ -6,13 +6,13 @@ from dataclasses import dataclass, field, replace
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import JSON, ForeignKey, String, func, select
+from sqlalchemy import JSON, ForeignKey, Index, String, func, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from postcardscene import domain
 from postcardscene.persistence import Base
 
-from . import files, weather
+from . import data, files, weather
 from .destination import KIND, origin
 from .response import MAX
 
@@ -48,6 +48,21 @@ class Saved:
 
     def aad(self):
         c = self.config
+        if c.get("kind") in data.KINDS:
+            return json.dumps(
+                [
+                    1,
+                    self.instance,
+                    c["kind"],
+                    c["network"],
+                    self.approved,
+                    c["origin"],
+                    c["path"],
+                    c["auth"],
+                    "X-Api-Key",
+                ],
+                separators=(",", ":"),
+            ).encode()
         if c.get("kind") == "immich":
             return json.dumps(
                 [
@@ -108,12 +123,14 @@ def validate_token(token):
 
 
 def provider(c):
+    if c.get("kind") in data.KINDS:
+        return c["kind"]
     if c.get("kind") == "immich":
         return "immich"
     return "weather" if "providers" in c else KIND
 
 
-def validate(c, grants, *, enrolling=False):
+def validate(c, grants, *, enrolling=False, testing=False):
     if isinstance(c, dict) and "providers" in c:
         try:
             return weather.authority(c)
@@ -123,7 +140,13 @@ def validate(c, grants, *, enrolling=False):
         raise Fault("configuration")
     immich = provider(c) == "immich"
     specific = {"kind", "account", "originals"} if immich else {"project"}
-    if set(c) != {"version", "network", "minutes", "origin", "auth"} | specific:
+    external = provider(c) in data.KINDS
+    if external:
+        try:
+            data.validate(c, testing)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise Fault("configuration") from None
+    elif set(c) != {"version", "network", "minutes", "origin", "auth"} | specific:
         raise Fault("configuration")
     if immich:
         from postcardscene.immich.selection import identity
@@ -142,7 +165,11 @@ def validate(c, grants, *, enrolling=False):
         or c["network"] not in ("public", "private")
     ):
         raise Fault("configuration")
-    if not immich and (type(c["project"]) is not int or not 1 <= c["project"] <= MAX):
+    if (
+        not external
+        and not immich
+        and (type(c["project"]) is not int or not 1 <= c["project"] <= MAX)
+    ):
         raise Fault("project")
     if type(c["minutes"]) is not int or not 5 <= c["minutes"] <= 1440:
         raise Fault("minutes")
@@ -156,7 +183,7 @@ def validate(c, grants, *, enrolling=False):
         if target.port != 443:
             raise Fault("origin")
         return []
-    key = "immich " + target.url if immich else target.url
+    key = provider(c) + " " + target.url if immich or external else target.url
     if not grants.get(key):
         raise Fault("approval")
     return grants[key]
@@ -243,6 +270,8 @@ def prepare(old, name, enabled, config, token, *, clear=False, confirmed=False):
         envelope = old.envelope
     else:
         validate_token(token)
+        if provider(config) in data.KINDS:
+            data.headers(config, token)
         nonce = secrets.token_bytes(12)
         try:
             envelope = (
@@ -269,6 +298,13 @@ def save(session, old, draft):
             draft.envelope,
         ):
             domain.guard_dependency(session, domain.Source, source.id)
+            if source.kind == "mapped_json":
+                valid = {f["id"] for f in draft.config["fields"]}
+                for widget in session.scalars(
+                    select(domain.Widget).where(domain.Widget.source_id == source.id)
+                ):
+                    if widget.configuration.get("mapping") not in valid:
+                        raise Fault("used")
     else:
         if session.scalar(select(func.count()).select_from(Binding)) >= 32:
             raise Fault("capacity")
@@ -315,12 +351,29 @@ class UtilitySettings(Base):
 
 class Component(Base):
     __tablename__ = "utility_component"
+    __table_args__ = (
+        Index(
+            "single_source_id",
+            "source_id",
+            unique=True,
+            sqlite_where=text("mapping_id IS NULL"),
+        ),
+        Index(
+            "single_instance",
+            "instance",
+            unique=True,
+            sqlite_where=text("mapping_id IS NULL"),
+        ),
+        Index("mapped_source_id", "source_id", "mapping_id", unique=True),
+        Index("mapped_instance", "instance", "mapping_id", unique=True),
+    )
     position: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     kind: Mapped[str] = mapped_column(String(8))
-    instance: Mapped[str | None] = mapped_column(String(64), unique=True)
+    instance: Mapped[str | None] = mapped_column(String(64))
+    mapping_id: Mapped[str | None] = mapped_column(String(32))
     options: Mapped[dict] = mapped_column(JSON)
     source_id: Mapped[int | None] = mapped_column(
-        ForeignKey("source.id", ondelete="RESTRICT"), unique=True
+        ForeignKey("source.id", ondelete="RESTRICT")
     )
 
 
@@ -330,3 +383,51 @@ def weather_source(session, source):
     saved = snapshot(source, session.get(Binding, source.id))
     saved.authorize({})
     return saved
+
+
+def data_source(session, source, kind, mapping=None):
+    if (
+        not source
+        or not source.enabled
+        or source.kind != kind
+        or kind not in data.KINDS
+    ):
+        raise Fault("disabled")
+    saved = snapshot(source, session.get(Binding, source.id))
+    saved.authorize(files.available() if saved.config["network"] == "private" else {})
+    saved.secret()
+    if (
+        kind == "mapped_json"
+        and mapping is not None
+        and not any(f["id"] == mapping for f in saved.config["fields"])
+    ):
+        raise Fault("conflict")
+    return saved
+
+
+class SecondFeed(Base):
+    __tablename__ = "second_feed"
+    widget_id: Mapped[int] = mapped_column(
+        ForeignKey("widget.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_id: Mapped[int] = mapped_column(ForeignKey("source.id", ondelete="RESTRICT"))
+
+
+def references(source_id):
+    return (domain.Widget.source_id == source_id) | domain.Widget.id.in_(
+        select(SecondFeed.widget_id).where(SecondFeed.source_id == source_id)
+    )
+
+
+def validate_panel(session, source, fields):
+    if fields["kind"] in ("mapped_value", "headlines"):
+        kind = "feed" if fields["kind"] == "headlines" else "mapped_json"
+        try:
+            mapping = fields["configuration"].get("mapping")
+            if kind == "mapped_json" and not mapping:
+                raise ValueError
+            data_source(session, source, kind, mapping)
+        except ValueError:
+            raise domain.DomainError("Choose a reviewed Source and field.") from None
+    elif source and source.kind in ("mapped_json", "feed"):
+        raise domain.DomainError("Use a data panel for this Source.")

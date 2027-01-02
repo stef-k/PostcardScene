@@ -14,12 +14,8 @@ class Budget:
         self.starts = deque()
         self.pirate = deque()
         self.blocked = {}
-        self.busy = False
 
     def eligible(self, member, now, interactive=False):
-        for history in self.starts, self.pirate:
-            while history and history[0] <= now - 3600:
-                history.popleft()
         due = self.blocked.get(member, 0)
         for history, cap, seconds in [
             (self.starts, 50 if interactive else 60, 60),
@@ -28,21 +24,20 @@ class Budget:
         ]:
             if history is self.pirate and member != PIRATE:
                 continue
-            if len(history) >= cap:
+            if len(history) >= cap and history[-cap] + seconds > now:
                 due = max(due, history[-cap] + seconds)
         return due
 
     def charge(self, member, now):
+        for history in self.starts, self.pirate:
+            while history and history[0] <= now - 3600:
+                history.popleft()
         self.starts.append(now)
         if member == PIRATE:
-            self.busy = True
             self.pirate.append(now)
 
-    def finish(self, member, result, now):
-        if member == PIRATE:
-            self.busy = False
-        delay = max(result.get("delay", 0), 60 if result["reason"] == "limit" else 0)
-        self.blocked[member] = max(self.blocked.get(member, 0), now + delay)
+    def hold(self, member, until):
+        self.blocked[member] = max(self.blocked.get(member, 0), until)
 
 
 @dataclass
@@ -81,18 +76,26 @@ class WeatherEntry(Entry):
         m = self.members[name]
         return max(m.retry_at, m.hold, self.budget.eligible(name, now))
 
-    def next_leg(self, now, epoch):
+    def candidate(self, now, epoch):
+        order = list(self.members)
+        start = (
+            order.index(self.tried[-1]) + 1
+            if self.tried and epoch == self.round_epoch
+            else 0
+        )
+        return next(
+            (name for name in order[start:] if self.eligible(name, now) <= now), None
+        )
+
+    def record_leg(self, name, epoch):
         if self.round_epoch != epoch:
             self.tried.clear()
             self.round_epoch = epoch
-        order = list(self.members)
-        start = order.index(self.tried[-1]) + 1 if self.tried else 0
-        for name in order[start:]:
-            if self.eligible(name, now) > now:
-                continue
-            if name == PIRATE and self.budget.busy:
-                return None
-            self.tried.append(name)
+        self.tried.append(name)
+
+    def next_leg(self, now, epoch):
+        if name := self.candidate(now, epoch):
+            self.record_leg(name, epoch)
             return name
         self.tried.clear()
         self.due = min(self.eligible(name, now) for name in self.members)
@@ -120,11 +123,12 @@ class WeatherEntry(Entry):
             self.succeeded = utc
             self.due = now + self.interval
             m.failures = m.retry_at = 0
-            primary = next(iter(self.members))
-            if name == primary:
-                m.hold = 0
-            elif not self.members[primary].hold or primary in self.tried:
-                self.members[primary].hold = now + 2 * self.interval
+            m.hold = 0
+            for preferred, state in self.members.items():
+                if preferred == name:
+                    break
+                if not state.hold or preferred in self.tried:
+                    state.hold = now + 2 * self.interval
             self.tried.clear()
         elif self.reason in TRANSIENT:
             m.retry_at = now + min(self.interval, 60 << min(m.failures, 6))
@@ -133,23 +137,6 @@ class WeatherEntry(Entry):
             m.retry_at = inf
             if self.weather and self.weather["supplier"] == name:
                 self.discard()
-
-    def confirm(self, revision, packet):
-        """Reject a superseded local receipt even if the temperature is identical."""
-        if (
-            self.saved.revision != revision
-            or self.observed != packet["receipt"]
-            or self.weather != packet["weather"]
-        ):
-            return False
-        if self.weather["supplier"] == PIRATE:
-            try:
-                self.saved.secret()
-            except Fault:
-                return False
-        if self.reason != "ok":
-            packet["fresh"] = 0
-        return True
 
     def snapshot(self, now, utc):
         data = super().snapshot(now, utc)
@@ -162,7 +149,7 @@ class WeatherEntry(Entry):
         due = utc + max(0, next_at - now)
         data["next"] = due if due < 253402214400 else None
         return data | dict(
-            weather=self.weather,
+            weather=self.weather if data["remaining"] else None,
             receipt=self.observed,
             fresh=max(0, data["remaining"] - 2 * self.interval)
             if data["state"] == "fresh"

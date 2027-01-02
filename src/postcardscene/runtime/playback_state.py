@@ -169,6 +169,8 @@ class PlaybackState:
     def discard_stale_epoch(self):
         if self.epoch is self.planner.epoch:
             return False
+        if reset := getattr(self.presenter, "reset_panels", None):
+            reset()
         if self.content is not None or (self.static and self.static.saver):
             self.clear()
         if self.static:
@@ -442,7 +444,9 @@ class PlaybackState:
         if not self.paused and self.remaining == 0:
             self.advance("next", cancelled, automatic=True)
             return 0.0
-        weather = any(k == "weather" for k, _ in self.content.layers)
+        from . import panels
+
+        weather = any(k in panels.KINDS for k, _ in self.content.layers)
         remote = any(
             layer.media and isinstance(layer.media[0][0], str)
             for layer in self.current.layers
@@ -458,12 +462,8 @@ class PlaybackState:
             self.poll_at = self.clock() + (VIDEO_POLL_SECONDS if video or remote else 1)
             if content is not None:
                 self.accept_content(content)
-                if self.static and any(
-                    k == "weather" and s != "unavailable" for k, s in content.layers
-                ):
-                    exposure = self.static.exposure
-                    if ("weather",) not in exposure.starts:
-                        exposure.ready(frozenset(exposure.starts) | {("weather",)})
+                if self.static:
+                    panels.track(self.static.exposure, content.layers)
                 if self.content.ended:
                     # Canvas has retired the video. Revoke its ticket and
                     # observation before cancellation or planning can delay us.

@@ -57,7 +57,13 @@ def plan(book, session, scene, *, mixed=False):
     sources = {rich.binding(s): s for s in d.list_sources(session) if s.enabled}
     for layer in scene["layers"]:
         widget = layer["widget"]
-        if not widget or widget["kind"] in ("text_panel", "web_view", "weather"):
+        if not widget or widget["kind"] in (
+            "text_panel",
+            "web_view",
+            "weather",
+            "mapped_value",
+            "headlines",
+        ):
             result.append(None)
             continue
         source = sources.get(widget["source"])

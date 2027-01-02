@@ -371,6 +371,16 @@ def test_observed_occurrence_and_layer_repairs(sources_ui, player):
             ),
             "+Ae7",
         ),
+        ("playing", (("mapped_value", "ready"), ("headlines", "covered")), "!?"),
+        (
+            "paused",
+            (
+                ("headlines", "ready"),
+                ("photo_strip", "partial_mixed_upscaled"),
+                ("mapped_value", "partial"),
+            ),
+            "+(9#",
+        ),
     ],
 )
 def test_provider_playback_status(sources_ui, player, state, layers, codes):
@@ -402,7 +412,7 @@ def test_provider_playback_status(sources_ui, player, state, layers, codes):
         assert "weather · Degraded · partial" in page
 
 
-@pytest.mark.parametrize("codes", ["Ae", "+A", "A[", "AZZZZ"])
+@pytest.mark.parametrize("codes", ["Ae", "+A", "A[", "AZZZZ", "+!?", "!e"])
 def test_invalid_layer_reply_is_rejected(player, monkeypatch, codes):
     owner, _ = player
     owner.status = PlaybackStatus(

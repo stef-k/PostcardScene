@@ -1,7 +1,8 @@
 import { selectionSummary } from "./immich-selection.js";
 import { remoteSamples } from "./immich-preview.js";
-import { guided, sourceControls } from "./rich-sources.js";
+import { guided, sourceControls, resumeSource } from "./rich-sources.js";
 import { showFolder } from "./rich-picker.js";
+import { panelOptions } from "./panel-options.js";
 import { snapshots, weatherKeys } from "./weather-preview.js";
 import { preview } from "./rich-preview.js";
 import { geometry, protectBounds } from "./rich-geometry.js";
@@ -158,7 +159,8 @@ function render() {
     w = widget(),
     web = w?.kind === "web_view",
     text = w?.kind === "text_panel",
-    forecast = w?.kind === "weather";
+    panel = ["mapped_value", "headlines"].includes(w?.kind),
+    forecast = panel || w?.kind === "weather";
   const reason = state.pending[item().key];
   $("adoption").hidden = !reason;
   $("adoption").firstElementChild.textContent = reason || "";
@@ -193,7 +195,11 @@ function render() {
     $("source").replaceChildren(
       new Option("Choose a saved Source", ""),
       ...state.sources
-        .filter((s) => s.web === web && !!s.weather === forecast)
+        .filter((s) =>
+          panel
+            ? s.panel === w.kind
+            : !s.panel && s.web === web && !!s.weather === forecast,
+        )
         .map((s) => new Option(s.name, s.key)),
     );
     $("source").value = w.source || "";
@@ -203,8 +209,9 @@ function render() {
       );
     $("folder").hidden = text;
     $("newSource").textContent = forecast ? "Add Weather Source" : "Add Source";
-    $("weatherOptions").hidden = !forecast;
-    if (forecast)
+    panelOptions(w, state, weather, change, draw);
+    $("weatherOptions").hidden = panel || !forecast;
+    if (forecast && !panel)
       for (const id of Object.keys(WeatherCard.defaults))
         $(id)[id === "units" ? "value" : "checked"] = w.configuration[id];
     $("bodyLabel").hidden = !text;
@@ -213,8 +220,7 @@ function render() {
     if ($("addImmich")) $("addImmich").hidden = web || forecast;
     $("remoteMedia").hidden = !remote;
     $("video").hidden = remote;
-    $("remoteSummary").textContent =
-      selectionSummary(w.configuration.immich);
+    $("remoteSummary").textContent = selectionSummary(w.configuration.immich);
     $("photos").hidden = remote || forecast || web || w.kind === "video";
     $("body").value = w.configuration.body || "";
     $("chosen").textContent = w.picks
@@ -396,13 +402,17 @@ async function replace() {
     web = kind === "web_view",
     old = widget();
   const config =
-    kind === "weather"
-      ? { ...WeatherCard.defaults }
-      : text
-        ? { body: "" }
-        : kind === "video"
-          ? { audio_enabled: false, volume: 50 }
-          : {};
+    kind === "headlines"
+      ? { second: null }
+      : kind === "mapped_value"
+        ? { mapping: null }
+        : kind === "weather"
+          ? { ...WeatherCard.defaults }
+          : text
+            ? { body: "" }
+            : kind === "video"
+              ? { audio_enabled: false, volume: 50 }
+              : {};
   layer().widget = copied
     ? structuredClone(copied)
     : {
@@ -412,14 +422,15 @@ async function replace() {
         source: null,
         picks: null,
       };
-  const media = !text && !web && kind !== "weather";
+  const media =
+    !text && !web && !["weather", "headlines", "mapped_value"].includes(kind);
   layer().fit = media
     ? (old && layer().fit) ||
       layer().widget.configuration.fit ||
       (kind === "photo_strip" ? "cover" : layer().fit || "contain")
     : null;
   layer().opacity =
-    text || kind === "weather"
+    text || ["weather", "headlines", "mapped_value"].includes(kind)
       ? 85
       : web || !old || old.kind === "text_panel"
         ? 100
@@ -568,22 +579,4 @@ render();
 guided(show, query);
 editor.disabled = false;
 notify("Draft loaded");
-const returned = query.get("weather");
-const fromImmich = query.get("immich");
-if (
-  fromImmich &&
-  widget() &&
-  state.sources.some((s) => s.immich && s.key === fromImmich)
-) {
-  $("source").value = fromImmich;
-  $("source").dispatchEvent(new Event("change"));
-  $("browseImmich").focus();
-}
-if (
-  returned &&
-  widget()?.kind === "weather" &&
-  state.sources.some((s) => s.weather && s.key === returned)
-) {
-  widget().source = returned;
-  change();
-} else refresh();
+resumeSource(query, state, widget, change, refresh);

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from .records import Fault, Saved
+from .records import Saved
 
 TRANSIENT = {"timeout", "network", "server", "dns", "limit", "invalid", "size", "type"}
 
@@ -25,9 +25,8 @@ class Entry:
         return self.saved.config["minutes"] * 60
 
     def retry(self, now):
-        if self.started is not None and now < max(self.embargo, self.started + 60):
-            raise Fault("wait")
-        self.due = min(self.due, now)
+        earliest = now if self.started is None else max(now, self.started + 60)
+        self.due = min(self.due, max(self.embargo, earliest))
 
     def complete(self, result, now, utc):
         self.reason = result["reason"]
@@ -57,16 +56,16 @@ class Entry:
         if self.observed is not None:
             age = now - self.observed
             remaining = max(0, 3 * self.interval - age)
-            if not remaining:
-                self.discard()
-            else:
+            if remaining:
                 state = (
                     "fresh" if age < self.interval and self.reason == "ok" else "stale"
                 )
         due = utc + max(0, self.due - now)
         return dict(
             state=state,
-            iid=self.iid,
+            iid=self.iid if remaining else None,
+            age=None if self.observed is None else now - self.observed,
+            overdue=max(0, now - self.due),
             remaining=remaining,
             reason=self.reason,
             attempt=self.attempted,

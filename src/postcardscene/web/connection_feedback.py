@@ -3,6 +3,13 @@
 from datetime import datetime
 
 MESSAGES = {
+    "credit": "Enter a display credit of up to 64 characters.",
+    "shared": "Confirm changes to all listed uses.",
+    "mapping": "Check field types, distinct labels, decimals and units. Currency needs a three-letter uppercase code.",
+    "repair": "Confirm the replacement path.",
+    "rights": "Confirm permission and credit before saving.",
+    "endpoint": "Use a final HTTPS URL without secret parameters or escapes.",
+    "no_store": "Storage prohibited. Choose an endpoint that allows caching.",
     "short_sample": "No further eligible sample for this layout.",
     "no_matches": "No matching media.",
     "missing": "Media missing or access withdrawn. Check the selection.",
@@ -29,7 +36,9 @@ MESSAGES = {
     "approval": "Ask the host administrator to approve this exact private service. Review and save the current addresses.",
     "conflict": "Settings changed. Reload before editing again.",
     "capacity": "All 32 connection slots are used. Remove an unused connection first.",
-    "busy": "Another test is in progress. Try again shortly.",
+    "busy": "Busy. Finish the current operation or retry shortly.",
+    "saved_busy": "Busy. Retry after the saved refresh.",
+    "waiting": "Waiting for the current refresh…",
     "pending": "Unverified. Waiting for the runtime.",
     "sleep": "Asleep · retry after wake.",
     "offline": "Runtime unavailable. Check frame status and try again.",
@@ -48,13 +57,13 @@ MESSAGES = {
     "tls": "Certificate verification failed. Ask the host administrator to repair HTTPS.",
     "limit": "Request limit reached. Wait before retrying.",
     "server": "Service unavailable. Try again later.",
-    "type": "Expected JSON. Check the service.",
+    "type": "Unexpected content type. Check the service.",
     "size": "Response too large. Check the service.",
     "invalid": "Invalid response. Check the service.",
     "http": "Unexpected server status. Check the service and project.",
     "ok": "Connected successfully.",
     "empty": "No open issues visible. Check the project and access.",
-    "used": "Switch away from the selected show and detach dependent Widgets before changing access or removing.",
+    "used": "Switch away from the selected show and detach screensaver rows before changing access. Remove dependent Widgets before deleting.",
     "storage": "Could not confirm the change. Reload to check saved settings before trying again.",
 }
 
@@ -109,10 +118,22 @@ def summary(data, zone):
         if state == "unavailable"
         else (f"Latest open issue #{data['iid']}" if data["iid"] else MESSAGES["empty"])
     )
+    if "content" in data:
+        content = data["content"]
+        if "titles" in content:
+            value = (
+                f"{len(content['titles'])} eligible headlines"
+                if content["titles"]
+                else "No eligible headlines. Check URL and age."
+            )
+        else:
+            value = " · ".join(
+                item.get("error", "Available") for item in content["values"].values()
+            )
     if "members" in data:
         from postcardscene.connections.weather import NAMES
 
-        b = data["weather"]
+        b = data.get("weather")
         value = "No data available"
         if b:
             value = f"{b['place']} · {b['temperature']}°C · {b['condition'] or 'Conditions unknown'} · {NAMES[b['supplier']]}"
@@ -144,4 +165,8 @@ def summary(data, zone):
     elif data["running"]:
         when = "Refreshing…"
     reason = "" if data["reason"] == "ok" else MESSAGES[data["reason"]]
+    if data.get("age") is not None:
+        value += f" · {int(data['age'])} s old"
+    if data.get("overdue"):
+        value += f" · {int(data['overdue'])} s overdue"
     return f"{state.title()} · {value}\nLast success {stamp(data['success'])} · Last attempt {stamp(data['attempt'])}\nNext refresh · {when}\n{reason}".strip()

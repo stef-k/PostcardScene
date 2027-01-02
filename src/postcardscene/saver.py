@@ -21,13 +21,22 @@ def validate(rows):
     for row in rows:
         kind = row.get("kind") if isinstance(row, dict) else None
         identity = kind
-        if kind == "weather":
+        if kind in ("weather", "feed", "mapped"):
             fields(row, "kind binding options")
-            weather_options(row["options"])
+            if kind == "weather":
+                weather_options(row["options"])
+            elif kind == "feed":
+                fields(row["options"], "")
+            else:
+                fields(row["options"], "mapping")
+                if not isinstance(row["options"]["mapping"], str) or not re.fullmatch(
+                    "[a-f0-9]{32}", row["options"]["mapping"]
+                ):
+                    raise Fault("configuration")
             key = row["binding"]
             if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{96}", key):
                 raise Fault("conflict")
-            identity = key[:64]
+            identity = (key[:64], row["options"].get("mapping"))
         elif kind in ("clock", "date"):
             fields(row, "kind")
         else:
@@ -49,7 +58,19 @@ def replace(db, revision, rows):
         )
         if key := row.get("binding"):
             source, _, _ = records.current(db, key[:64], key[64:])
-            saved = records.weather_source(db, source)
+            component.mapping_id = component.options.get("mapping")
+            saved = (
+                records.weather_source(db, source)
+                if row["kind"] == "weather"
+                else records.data_source(
+                    db,
+                    source,
+                    "mapped_json" if row["kind"] == "mapped" else "feed",
+                    component.mapping_id,
+                )
+            )
+            if component.mapping_id:
+                component.options = {}
             saved.secret()
             component.source_id = source.id
             component.instance = saved.instance
@@ -98,7 +119,27 @@ def snapshot(db):
         if i != c.position or i >= 4:
             raise Fault("configuration")
         row = dict(kind=c.kind)
-        if c.kind == "weather":
+        if c.kind in ("feed", "mapped"):
+            source = db.get(Source, c.source_id)
+            row.update(
+                options=dict(mapping=c.mapping_id) if c.kind == "mapped" else {},
+                binding="",
+                name="Missing Source",
+            )
+            try:
+                if not source or source.instance != c.instance or c.options != {}:
+                    raise Fault("conflict")
+                row["name"] = source.name
+                saved = records.data_source(
+                    db,
+                    source,
+                    "mapped_json" if c.kind == "mapped" else "feed",
+                    c.mapping_id,
+                )
+                row["binding"] = saved.instance + saved.revision
+            except Fault as error:
+                row["error"] = str(error)
+        elif c.kind == "weather":
             source = db.get(Source, c.source_id)
             if source and source.instance == c.instance and source.kind == "weather":
                 row.update(describe(db, source))

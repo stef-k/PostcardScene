@@ -28,7 +28,7 @@ from postcardscene.connections.records import Fault
 from postcardscene.persistence import DatabaseError
 from postcardscene.settings import get_timezone, read_playback_settings
 
-from . import immich, weather
+from . import data_sources, immich, weather
 from .connection_feedback import MESSAGES, summary
 from .sources import database, return_to_editor
 
@@ -92,7 +92,7 @@ def protect():
 def uses(db, source):
     selected = read_playback_settings(db).active_sequence_id
     query = (
-        select(d.Widget.name, d.Sequence.name, d.Sequence.id)
+        select(d.Widget.name, d.Sequence.name, d.Sequence.id, d.Widget.configuration)
         .select_from(d.Widget)
         .outerjoin(d.ScenePlacement)
         .outerjoin(
@@ -100,13 +100,23 @@ def uses(db, source):
             d.ScenePlacement.scene_id == d.SequenceMembership.scene_id,
         )
         .outerjoin(d.Sequence)
-        .where(d.Widget.source_id == source.id)
+        .where(records.references(source.id))
         .distinct()
     )
-    return [
-        (widget, show, bool(identity and identity == selected))
-        for widget, show, identity in db.execute(query)
-    ]
+    labels = (
+        {
+            field["id"]: field["label"]
+            for field in source.configuration.get("fields", [])
+        }
+        if source.kind == "mapped_json"
+        else {}
+    )
+    result = []
+    for widget, show, identity, config in db.execute(query):
+        if label := labels.get(config.get("mapping")):
+            widget = f"{widget} · {label}"
+        result.append((widget, show, bool(identity and identity == selected)))
+    return result
 
 
 @connections.get("/<instance>")
@@ -120,18 +130,41 @@ def edit(instance):
         with database().transaction() as db:
             return weather.page(db, None, [], Form(), authority())
     is_immich = instance == "immich"
-    if instance not in ("new", "immich"):
+    provider = instance if instance in ("feed", "mapped_json") else None
+    if instance not in ("new", "immich", "feed", "mapped_json"):
         with database().transaction() as db:
             source = db.scalar(
                 select(d.Source).where(
                     d.Source.instance == instance,
-                    d.Source.kind.in_(("project_issues", "weather", "immich")),
+                    d.Source.kind.in_(d.CONNECTION_KINDS),
                 )
             )
             if not source:
                 abort(404)
             saved = records.snapshot(source, db.get(records.Binding, source.id))
             links = uses(db, source)
+            if source.kind in ("feed", "mapped_json"):
+                provider = source.kind
+                for c in db.scalars(
+                    select(records.Component).where(
+                        records.Component.source_id == source.id
+                    )
+                ):
+                    label = next(
+                        (
+                            f["label"]
+                            for f in saved.config.get("fields", [])
+                            if f["id"] == c.mapping_id
+                        ),
+                        source.name,
+                    )
+                    links.append(
+                        (
+                            f"Screensaver row {c.position + 1} · {label} · detach in Display",
+                            None,
+                            True,
+                        )
+                    )
             is_immich = source.kind == "immich"
             if source.kind == "weather":
                 return weather.page(
@@ -147,23 +180,36 @@ def edit(instance):
             blocked = True
     data = dict(saved.config, name=saved.name, enabled=saved.enabled) if saved else {}
     form = Form(data=data)
+    if provider:
+        form.origin.label.text = "Feed URL" if provider == "feed" else "JSON endpoint"
+        form.origin.render_kw = {
+            "maxlength": 2048,
+            "autocomplete": "off",
+            "placeholder": "https://example.org/news",
+        }
+        form.origin.data = (
+            saved.config["origin"] + saved.config["path"] if saved else ""
+        )
+        form.token.label.text = "API key"
+        form.auth.choices = [("anonymous", "Anonymous"), ("token", "X-Api-Key")]
     if is_immich:
         form.token.label.text = "API key"
         form.origin.render_kw = {
             "placeholder": "https://photos.example.org",
             "autocomplete": "off",
         }
-    prefix = "immich " if is_immich else ""
+    prefix = provider + " " if provider else "immich " if is_immich else ""
     grants = {
         k.removeprefix(prefix): v
         for k, v in grants.items()
-        if k.startswith("immich ") == is_immich
+        if k.startswith(prefix or "https://")
     }
     return render_template(
         "connection.html",
         immich=is_immich,
+        provider=provider,
         back_to_draft=return_to_editor()
-        if is_immich and request.args.get("draft")
+        if (is_immich or provider) and request.args.get("draft")
         else "",
         form=form,
         saved=saved,
@@ -210,6 +256,15 @@ def mutate(old, draft):
         ):
             abort(403)
         if draft:
+            if old and old.config.get("kind") in ("feed", "mapped_json"):
+                source = records.current(db, old.instance, old.revision)[0]
+                if (
+                    uses(db, source)
+                    and request.form.get("shared") != "yes"
+                    and (old.config, old.enabled, old.envelope)
+                    != (draft.config, draft.enabled, draft.envelope)
+                ):
+                    raise Fault("shared")
             records.save(db, old, draft)
         elif old:
             source, _, _ = records.current(db, old.instance, old.revision)
@@ -291,6 +346,12 @@ def execute(op):
         return ipc.call(op, **identity)
     if op == "remove" and old and raw.get("confirm") == old.name:
         return mutate(old, None)
+    if (
+        raw.get("provider") in ("feed", "mapped_json")
+        or old
+        and old.config.get("kind") in ("feed", "mapped_json")
+    ):
+        return data_sources.submit(op, old, owner, identity, mutate)
     if raw.get("provider") == "immich" or (
         old and records.provider(old.config) == "immich"
     ):

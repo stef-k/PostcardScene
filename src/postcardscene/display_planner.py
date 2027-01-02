@@ -295,7 +295,8 @@ class DisplayPlanner:
                 try:
                     choice = (
                         layer
-                        if layer.kind in ("text_panel", "weather")
+                        if layer.kind
+                        in ("text_panel", "weather", "mapped_value", "headlines")
                         else self._plan_media(layer)
                     )
                 except ValueError:

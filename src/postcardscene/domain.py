@@ -30,17 +30,13 @@ from postcardscene.photo_picks import MAX_MEMBERS, validate_picks
 from postcardscene.selected_graph import guard_dependency
 
 SOURCE_KINDS = frozenset({"local_directory", "mounted_directory", "web_url"})
-WIDGET_KINDS = frozenset(
-    {
-        "image",
-        "portrait_image_pair",
-        "video",
-        "web_view",
-        "text_panel",
-        "photo_strip",
-        "weather",
-    }
+CONNECTION_KINDS = frozenset(
+    {"project_issues", "weather", "immich", "feed", "mapped_json"}
 )
+RICH_ONLY = frozenset(
+    {"text_panel", "photo_strip", "weather", "headlines", "mapped_value"}
+)
+WIDGET_KINDS = RICH_ONLY.union({"image", "portrait_image_pair", "video", "web_view"})
 MAX_NAME_LENGTH = 128
 MAX_CONFIGURATION_BYTES = 16 * 1024
 
@@ -222,6 +218,9 @@ def _widget_source(session, source_id, fields):
         if type(source_id) is not int or source_id < 1:
             raise DomainError("Source identity must be a positive integer or None.")
         source = get_source(session, source_id)
+    from .connections.records import validate_panel
+
+    validate_panel(session, source, fields)
     validate_binding(source, fields)
 
 
@@ -277,7 +276,7 @@ def create_source(session, *, name, kind, configuration, enabled=True):
 def update_source(session, source_id, *, name, kind, configuration, enabled):
     fields = _validated_fields(name, kind, configuration, enabled, SOURCE_KINDS)
     source = get_source(session, source_id)
-    if source.kind in ("project_issues", "weather", "immich"):
+    if source.kind in CONNECTION_KINDS:
         raise DomainError("Edit connections in Sources.")
     if _changes(source, fields):
         guard_dependency(session, Source, source_id)
@@ -338,10 +337,12 @@ def update_widget(session, widget_id, *, name, kind, configuration, enabled, sou
 
 
 def remove_source(session, source_id):
+    from .connections.records import references
+
     source = get_source(session, source_id)
     guard_dependency(session, Source, source_id)
     if (
-        session.scalar(select(Widget.id).where(Widget.source_id == source_id).limit(1))
+        session.scalar(select(Widget.id).where(references(source_id)).limit(1))
         is not None
     ):
         raise DomainError(
@@ -455,11 +456,7 @@ def _validated_scene(session, name, layout, placements, duration_seconds, enable
             raise DomainError("Widget identity must be a positive integer.")
         if widget_id in by_region.values():
             raise DomainError("A Widget may appear only once within a Scene.")
-        if get_widget(session, widget_id).kind in (
-            "text_panel",
-            "photo_strip",
-            "weather",
-        ):
+        if get_widget(session, widget_id).kind in RICH_ONLY:
             raise DomainError("Use the rich editor for this Widget.")
         by_region[region] = widget_id
     rows = [
@@ -549,7 +546,7 @@ class Sequence(Base):
 def _assign_instance(mapper, connection, target):
     if (
         isinstance(target, Source)
-        and target.kind in ("project_issues", "weather", "immich")
+        and target.kind in CONNECTION_KINDS
         and target.instance
     ):
         return

@@ -138,6 +138,41 @@ def test_pinned_request(tmp_path, monkeypatch, address):
                 assert fetch.fetch(config, *args[1:]) == dict(reason="destination")
                 monkeypatch.setattr(destination, "answers", lambda name: {ip})
 
+            # Exercise the actual verified transport for both Test and ordinary refresh.
+            from test_data_panels import FIELD, JSON
+
+            config = dict(
+                JSON,
+                origin="https://git.example:443",
+                path="/rates?base=EUR",
+                auth="token",
+                fields=[dict(FIELD, path="/rate", parents="o", type="number")],
+            )
+            for inspect in (True, False):
+                for literal in (b"3.75", b"123456"):
+                    body = b'{"rate":' + literal + b"}"
+                    content = (
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                        + str(len(body)).encode()
+                        + b"\r\n\r\n"
+                        + body
+                    )
+                    thread = threading.Thread(target=record)
+                    thread.start()
+                    reply = fetch.fetch(
+                        dict(config, inspect=inspect),
+                        [],
+                        b"123456",
+                        time.monotonic() + 10,
+                    )
+                    thread.join()
+                    assert seen[-1].startswith(b"GET /rates?base=EUR HTTP/1.1")
+                    assert b"X-Api-Key: 123456\r\n" in seen[-1]
+                    if literal == b"123456":
+                        assert reply == dict(reason="invalid")
+                    else:
+                        assert "3.75" in str(reply["content"])
+
             def reject():
                 try:
                     with context.wrap_socket(

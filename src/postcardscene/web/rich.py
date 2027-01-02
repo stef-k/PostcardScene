@@ -61,6 +61,7 @@ def options(session):
         except ValueError:
             continue
     from .connections import secure
+    from .data_sources import options as data_options
     from .weather import options as weather_options
 
     return dict(
@@ -84,6 +85,7 @@ def options(session):
                 dict(name=s["name"], key=s["key"], web=False, weather=True)
                 for s in weather_options(session)
             ]
+            + data_options(session)
             if secure()
             else []
         ),

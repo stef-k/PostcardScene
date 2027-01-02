@@ -22,13 +22,15 @@ def guard_dependency(session, model, identity):
         if session.scalar(query.where(Scene.execution != "legacy").limit(1)):
             raise PhotoAuthorityError("Edit a rich copy in Presentations.")
     elif model is Source:
-        from postcardscene.connections.records import Component
+        from postcardscene.connections.records import Component, references
 
         if session.scalar(
             select(Component.source_id).where(Component.source_id == identity)
         ):
-            raise PhotoAuthorityError("Detach Weather in Display first.")
-        query = query.where(Widget.source_id == identity)
+            raise PhotoAuthorityError(
+                "Detach the Source from the screensaver in Display first."
+            )
+        query = query.where(references(identity))
     else:
         query = query.where(Scene.id == identity)
     if (

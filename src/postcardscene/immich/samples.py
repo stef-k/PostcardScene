@@ -73,7 +73,7 @@ def chunk(runtime, fields):
     test["offset"] += len(part)
     test["handle"] = secrets.token_hex(16)
     if test["offset"] == len(data):
-        runtime.test = None
+        runtime.release()
     return dict(
         part=base64.b64encode(part).decode("ascii"),
         width=test["result"].get("width"),
@@ -89,7 +89,7 @@ def chunk(runtime, fields):
 def first(runtime):
     test = runtime.test
     if test["result"]["reason"] != "ok":
-        runtime.test = None
+        runtime.release()
         return test["result"]
     test["bytes"] = base64.b64decode(test["result"].pop("jpeg"), validate=True)
     test["offset"] = 0

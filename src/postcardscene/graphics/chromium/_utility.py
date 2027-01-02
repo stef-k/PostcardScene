@@ -16,6 +16,8 @@ _SCRIPT = (
     + (_STATIC / "utility.js").read_text()
     + """
 (() => {
+    const identity=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    window.postcardPublicationSample=()=>[identity,performance.now()];
     const group=document.querySelector("section");
     const surface=Utility.mount(group);
     let rows=[],zone,base=0;

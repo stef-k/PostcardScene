@@ -58,7 +58,8 @@ def test_upgrade_preserves_foundation_state(tmp_path):
         ),
         (
             d.Widget,
-            d.WIDGET_KINDS,
+            # Data panels require a reviewed Source even at creation.
+            d.WIDGET_KINDS - {"headlines", "mapped_value"},
             d.create_widget,
             d.get_widget,
             d.update_widget,
@@ -69,6 +70,10 @@ def test_upgrade_preserves_foundation_state(tmp_path):
 def test_round_trip_and_replacement(
     database, entity, kinds, create, get, update, list_all
 ):
+    if entity is d.Widget:
+        for kind in ("headlines", "mapped_value"):
+            with database.transaction() as session, pytest.raises(d.DomainError):
+                create(session, name="Unbound", kind=kind, configuration={})
     configuration = {"nested": [None, True, 3, 1.5, {"label": "Αθήνα"}]}
     with database.transaction() as session:
         records = [

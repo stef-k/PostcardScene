@@ -5,6 +5,7 @@ import json
 import unicodedata
 
 from postcardscene import domain as d
+from postcardscene.connections.records import SecondFeed
 from postcardscene.image_selection import validate_image_configuration
 from postcardscene.photo_picks import validate_picks
 from postcardscene.video_selection import validate_video_configuration
@@ -31,7 +32,7 @@ def digest(value):
 
 
 def binding(source):
-    if source.kind in ("weather", "immich"):
+    if source.kind in ("weather", "immich", "feed", "mapped_json"):
         from sqlalchemy.orm import object_session
 
         from postcardscene.connections.records import Binding
@@ -113,10 +114,10 @@ def validate_layer(layer, complete):
         kind = widget["kind"]
         d._validate_name_enabled(widget["name"], True)
         validate_content(widget, complete)
-    low = 80 if kind in ("text_panel", "weather") else 10
+    low = 80 if kind in ("text_panel", "weather", "mapped_value", "headlines") else 10
     if not number(layer["opacity"], low, 100):
         raise ValueError(f"Opacity must be {low}–100%.")
-    if kind in ("web_view", "text_panel", "weather"):
+    if kind in ("web_view", "text_panel", "weather", "mapped_value", "headlines"):
         if layer["fit"] is not None:
             raise ValueError("Fit applies only to photos and video.")
     elif layer["fit"] not in ("contain", "cover"):
@@ -146,7 +147,10 @@ def validate_content(widget, complete):
         remote = isinstance(config, dict) and "immich" in config
         if (source is not None or complete) and (
             type(source) is not str
-            or len(source) != (96 if kind == "weather" or remote else 64)
+            or len(source)
+            != (
+                96 if kind in ("weather", "headlines", "mapped_value") or remote else 64
+            )
             or any(c not in "0123456789abcdef" for c in source)
         ):
             raise ValueError("Choose a saved Source.")
@@ -159,7 +163,23 @@ def validate_content(widget, complete):
                 widget_selection(config, kind, source[:64])
                 d.validate_configuration(config)
             config = {k: v for k, v in config.items() if k != "immich"}
-        if kind == "weather":
+        if kind == "headlines":
+            fields(config, "second")
+            second = config["second"]
+            if second is not None and (
+                not isinstance(second, str)
+                or len(second) != 96
+                or any(c not in "0123456789abcdef" for c in second)
+                or second[:64] == (source or "")[:64]
+            ):
+                raise ValueError("Choose two distinct feeds.")
+        elif kind == "mapped_value":
+            fields(config, "mapping")
+            if (complete or config["mapping"] is not None) and (
+                not isinstance(config["mapping"], str) or len(config["mapping"]) != 32
+            ):
+                raise ValueError("Choose a mapped field.")
+        elif kind == "weather":
             weather_options(config)
         elif kind in STILLS:
             validate_image_configuration(kind, config)
@@ -221,11 +241,17 @@ def region(layout, position):
 
 def copy_widget(session, widget):
     source = session.get(d.Source, widget.source_id) if widget.source_id else None
+    config = widget.configuration.copy()
+    if widget.kind == "headlines":
+        link = session.get(SecondFeed, widget.id)
+        config["second"] = (
+            binding(d.get_source(session, link.source_id)) if link else None
+        )
     picks = d.photo_picks(session, widget)
     return dict(
         name=widget.name,
         kind=widget.kind,
-        configuration=widget.configuration.copy(),
+        configuration=config,
         source=binding(source) if source else None,
         picks=list(picks) if picks is not None else None,
     )
@@ -286,7 +312,22 @@ def resolve_sources(session, scenes):
                 )
             if source.kind == "immich" and "immich" in widget["configuration"]:
                 continue
-            if widget["kind"] == "weather":
+            if widget["kind"] in ("headlines", "mapped_value"):
+                from postcardscene.connections.records import data_source
+
+                config = widget["configuration"]
+                try:
+                    if widget["kind"] == "headlines":
+                        data_source(session, source, "feed")
+                        if config["second"]:
+                            data_source(session, sources.get(config["second"]), "feed")
+                    else:
+                        data_source(session, source, "mapped_json", config["mapping"])
+                except ValueError:
+                    raise ValueError(
+                        "Choose enabled, reviewed feeds or a current mapped field."
+                    ) from None
+            elif widget["kind"] == "weather":
                 from postcardscene.connections.records import weather_source
 
                 try:
@@ -330,8 +371,10 @@ def insert_scene(session, scene, sources):
             name=spec["name"],
             kind=spec["kind"],
             source_id=source.id if source else None,
-            configuration=spec["configuration"],
+            configuration={} if spec["kind"] == "headlines" else spec["configuration"],
         )
+        if spec["kind"] == "headlines" and (second := spec["configuration"]["second"]):
+            session.add(SecondFeed(widget_id=widget.id, source_id=sources[second].id))
         if spec["picks"] is not None:
             d.set_photo_picks(session, widget.id, spec["picks"], recursive=True)
         x, y, w, h = layer["box"]

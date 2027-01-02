@@ -450,7 +450,15 @@ def test_existing_modes_upgrade_preserves_week_and_credential(tmp_path, monkeypa
         )
         with Session(conn) as session, session.begin():
             records.save(session, None, connection)
+        conn.exec_driver_sql(
+            "UPDATE utility_component SET position=3 WHERE kind='clock'"
+        )
+        rows = "SELECT revision,position,kind,source_id,instance,options FROM utility_settings CROSS JOIN utility_component ORDER BY position"
+        previous = conn.exec_driver_sql(rows).all()
     upgrade_database(db.path)
+    with db.engine.connect() as conn:
+        assert conn.exec_driver_sql(rows).all() == previous
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
     assert get_operating_schedule(db) == OperatingSchedule(
         "Europe/Athens",
         True,

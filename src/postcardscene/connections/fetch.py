@@ -13,7 +13,7 @@ import dns.exception
 import requests
 import urllib3
 
-from . import weather
+from . import data, weather
 from .destination import Refused, destination, origin
 from .response import MAX, Oversize, delay, result
 
@@ -69,7 +69,12 @@ def fetch(config, approved, token, deadline, report_delay=None):
             "Accept-Encoding": "identity",
             "Connection": "close",
         }
-        if "operation" in config:
+        external = config.get("kind") in data.KINDS
+        if external:
+            target = origin(config["origin"])
+            path = config["path"]
+            headers.update(data.headers(config, token))
+        elif "operation" in config:
             url, path, extra = weather.request(config, token)
             headers.update(extra)
             target = origin(url)
@@ -81,6 +86,8 @@ def fetch(config, approved, token, deadline, report_delay=None):
                 headers["PRIVATE-TOKEN"] = token
         address = destination(target, approved)
         request = requests.Request("GET", target.url + path, headers=headers).prepare()
+        if external and request.path_url != path:
+            raise Refused
         timeout = min(3, deadline - time.monotonic())
         if timeout <= 0:
             return dict(reason="timeout")
@@ -88,8 +95,13 @@ def fetch(config, approved, token, deadline, report_delay=None):
             closing(Pinned(address)) as adapter,
             adapter.send(request, stream=True, verify=CA, timeout=timeout) as response,
         ):
+            if external:
+                return data.receive(response, config, token, report_delay)
             if "operation" not in config:
-                return result(response)
+                reply = result(response)
+                if report_delay and reply.get("delay"):
+                    report_delay(reply["delay"])
+                return reply
             return weather_result(response, config, start, report_delay)
     except Refused:
         reason = "destination"
@@ -123,8 +135,12 @@ def pirate_delay(response):
 
 def weather_result(response, c, start, report_delay=None):
     cooldown = pirate_delay(response) if c["operation"] == weather.PIRATE else 0
+    if response.status_code in (429, 503):
+        cooldown = max(cooldown, delay(response.headers.get("Retry-After", "")))
+    if response.status_code == 429:
+        cooldown = max(60, cooldown)
     if cooldown and report_delay:
-        # The watchdog can retire this process during a stalled body read.
+        # The owner can retire this process during a stalled body read.
         report_delay(cooldown)
     try:
         reply = result(response, c, start)
@@ -152,5 +168,19 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     config, approved, deadline = json.loads(sys.stdin.buffer.readline(16384))
     token = sys.stdin.buffer.read(513)
-    reply = fetch(config, approved, token, deadline, lambda n: print(n, flush=True))
-    print(json.dumps(reply))
+    if config.get("kind") in data.KINDS:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
+    reply = fetch(
+        config,
+        approved,
+        token,
+        deadline,
+        lambda n: print("!" + json.dumps(dict(delay=n)), flush=True),
+    )
+    if config.get("kind") not in data.KINDS:
+        print(json.dumps(reply))
+        sys.exit()
+    packet = json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode()
+    sys.stdout.buffer.write(packet if len(packet) <= 16384 else b'{"reason":"size"}')

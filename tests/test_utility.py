@@ -215,6 +215,7 @@ def test_saver_rechecks_pending_receipts_and_never_renews_a_busy_lease(
     entry.complete(
         dict(reason="ok", weather=observation()), time.monotonic(), time.time()
     )
+    owner.freeze(entry)
     view = delivery.UtilityView(db, owner)
     now = 0
     monkeypatch.setattr(delivery, "monotonic", lambda: now)
@@ -222,45 +223,24 @@ def test_saver_rechecks_pending_receipts_and_never_renews_a_busy_lease(
 
     class Screen:
         def weather(self, url, packet, started, *, cancelled):
-            frames.append(packet["rows"])
+            frames.append(packet()["rows"])
 
     screen = Screen()
     view.update(screen, lambda: False)
     assert frames[0][0]["packet"]["weather"]
     now = 1
-    with owner.lock:
+    with owner.observations:
         view.update(screen, lambda: False)
-        assert len(frames) == 1
-    now = view.poll_at
+        assert frames[-1][0]["packet"] is None
+    now = 2
     view.update(screen, lambda: False)
     assert frames[-1][0]["packet"]["weather"]
     with db.transaction(write=True) as session:
         saver.replace(
             session, saver.snapshot(session)["revision"], [{"kind": "date"}, row]
         )
-    with owner.lock:
-        for _ in range(2):
-            now = view.poll_at
-            count = len(frames)
-            view.update(screen, lambda: False)
-            assert len(frames) == count
-            now += 0.34
-            view.update(screen, lambda: False)
-            date, unavailable = frames[-1]
-            assert date["kind"] == "date"
-            assert unavailable["kind"] == "weather" and unavailable["packet"] is None
-    now = view.poll_at
+    owner.withdraw(saved.instance)
+    now = 3
     view.update(screen, lambda: False)
-    assert frames[-1][1]["packet"]["weather"]
-    local = owner.local
-
-    def detach(*args, **kwargs):
-        packet = local(*args, **kwargs)
-        with db.transaction(write=True) as session:
-            saver.replace(session, saver.snapshot(session)["revision"], [])
-        return packet
-
-    monkeypatch.setattr(owner, "local", detach)
-    now = view.poll_at
-    view.update(screen, lambda: False)
-    assert frames[-1] == [] and not owner.jobs
+    date, unavailable = frames[-1]
+    assert date["kind"] == "date" and unavailable["packet"] is None

@@ -163,7 +163,8 @@ def check_user(db):
         raise Fault("expired")
 
 
-def sample(database, key, revision):
+def sample(database, keys, revision):
+    import json
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
@@ -176,23 +177,42 @@ def sample(database, key, revision):
             and db.get(records.UtilitySettings, 1).revision != revision
         ):
             raise Fault("conflict")
-        if key:
-            source, _, _ = records.current(db, key[:64], key[64:])
-            records.weather_source(db, source)
 
+    if len(keys) > 4 or any(len(key) != 96 for key in keys):
+        raise Fault("configuration")
     with database.transaction() as db:
         check(db)
-    data = ipc.call("status", instance=key[:64], revision=key[64:]) if key else {}
+    try:
+        if revision is None and len(keys) == 1:
+            key = keys[0]
+            packets = {key: ipc.call("status", instance=key[:64], revision=key[64:])}
+        else:
+            packets = (
+                ipc.call("observations", bindings=json.dumps(keys)) if keys else {}
+            )
+    except Fault:
+        packets = {}
     with database.transaction() as db:
         check(db)
         zone = db.get(ApplicationSettings, 1).timezone
-        if data.get("weather", {}) and data["weather"]["supplier"] == w.PIRATE:
-            records.current(db, key[:64], key[64:])[2].secret()
-    if data.get("success"):
-        data["last"] = datetime.fromtimestamp(data["success"], ZoneInfo(zone)).strftime(
-            "%d %b %H:%M %Z"
-        )
-    return data | dict(zone=zone)
+        for key in keys:
+            data = packets.setdefault(key, dict(error="pending"))
+            try:
+                source, _, _ = records.current(db, key[:64], key[64:])
+                if source.kind in ("feed", "mapped_json"):
+                    records.data_source(db, source, source.kind)
+                else:
+                    saved = records.weather_source(db, source)
+                    if (data.get("weather") or {}).get("supplier") == w.PIRATE:
+                        saved.secret()
+            except Fault as error:
+                packets[key] = dict(error=str(error))
+                continue
+            if data.get("success"):
+                data["last"] = datetime.fromtimestamp(
+                    data["success"], ZoneInfo(zone)
+                ).strftime("%d %b %H:%M %Z")
+    return dict(packets=packets, zone=zone)
 
 
 def utility(op, database):
@@ -202,7 +222,11 @@ def utility(op, database):
 
     raw = request.form
     if op == "sample":
-        return sample(database, raw.get("binding", ""), raw.get("revision"))
+        if "bindings" in raw:
+            return sample(database, raw["bindings"].split(), raw.get("revision"))
+        key = raw.get("binding", "")
+        result = sample(database, [key] if key else [], raw.get("revision"))
+        return result["packets"].get(key, {}) | dict(zone=result["zone"])
     with database.transaction(write=True) as db:
         check_user(db)
         if raw.get("confirm") != "yes":

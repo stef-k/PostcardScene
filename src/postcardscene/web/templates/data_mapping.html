@@ -1,0 +1,10 @@
+<div id="dataInspection" class="my-3 text-break" role="status"></div>
+{% if provider=='mapped_json' %}
+<h3 class="h5">Fields to display</h3>
+<p>Inspect the endpoint to select 1–8 fields. A recent check does not guarantee a current quote.</p>
+<input type="hidden" name="definitions" value="{{ (saved.config.fields if saved else [])|tojson|forceescape }}">
+<div id="definitions"></div>
+<label id="confirmRepair" hidden><input type="checkbox" name="repair" value="yes"> Replace the selected paths in all uses of these fields.</label>
+{% endif %}
+<label class="d-block my-2"><input type="checkbox" name="permission" value="yes"> I have permission to retain and display these public fields with this credit.</label><div id="permission-error" role="alert" class="text-danger-emphasis"></div>
+{% if links %}<label><input type="checkbox" name="shared" value="yes"> Apply changes to the uses listed above.</label>{% endif %}

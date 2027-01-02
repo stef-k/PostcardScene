@@ -102,7 +102,17 @@ def index():
             list(
                 session.execute(
                     select(Source.instance, Source.name, Source.enabled, Source.kind)
-                    .where(Source.kind.in_(("project_issues", "weather", "immich")))
+                    .where(
+                        Source.kind.in_(
+                            (
+                                "project_issues",
+                                "weather",
+                                "immich",
+                                "feed",
+                                "mapped_json",
+                            )
+                        )
+                    )
                     .order_by(Source.id)
                 )
             )
