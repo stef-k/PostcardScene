@@ -470,3 +470,45 @@ def test_search_between_saved_legs(catalog, monkeypatch):
     owner.settle()
     assert seen == [w.OPEN, w.SEARCH, w.PIRATE]
     assert owner.read(saved)["weather"]["supplier"] == w.PIRATE
+
+
+def test_unconfirmed_final_drain_stops_admission(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    from postcardscene.connections.attempt import Attempt
+
+    db = Database(tmp_path / "db")
+    upgrade_database(db.path)
+    with db.transaction(write=True) as session:
+        for name in ("One", "Two"):
+            records.save(session, None, records.prepare(None, name, True, CONFIG, b""))
+    # Another open writer prevents EOF even after the helper has exited.
+    read, write = os.pipe()
+    children = []
+
+    def spawn():
+        child = subprocess.Popen(
+            [sys.executable, "-c", "pass"], stdin=subprocess.PIPE, stdout=write
+        )
+        child.stdout = os.fdopen(os.dup(read), "rb")
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(Attempt, "spawn", staticmethod(spawn))
+    stop = threading.Event()
+    owner = Connections(db, stop)
+    owner.path = tmp_path / "test.sock"
+    try:
+        owner.start()
+        assert stop.wait(3)
+    finally:
+        stop.set()
+        try:
+            with pytest.raises(RuntimeError):
+                owner.join()
+        finally:
+            os.close(read)
+            os.close(write)
+    assert owner.failure == "cleanup_failed" and len(children) == 1

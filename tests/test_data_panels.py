@@ -150,6 +150,11 @@ def test_unconditional_due_after_date_change(future):
         entry.complete(dict(reason="unchanged"), 902, now + 902)
         assert not entry.snapshot(902, now + 902)["content"]["titles"]
     due = entry.due
+    # Owner aging without a viewer survives wall-clock rollback and failures.
+    entry.expire(due, now + due)
+    assert not entry.request(due, now - 3600)["validators"]
+    entry.complete(dict(reason="network"), due, now - 3600)
+    due = entry.due
     assert not entry.request(due, now + due)["validators"]
     publish(due)
     sample = entry.snapshot(due, now + due)
@@ -466,9 +471,17 @@ def test_superseded_hold_before_collection(catalog, monkeypatch):
     fields = dict(instance="", owner="user", config=FEED)
     assert owner.command("test", fields, b"")["reason"] == "waiting"
     assert select.select([children[0].stdout], [], [], 2)[0]
-    owner.active.cancel.set()
+    owner.supervise()
+    owner.dispatch(time.monotonic())
+    assert owner.test["result"]["reason"] == "limit"
+    assert children[0].poll() is None
+    old = min((saved, peer), key=lambda source: source.instance)
+    edited = records.prepare(old, "Changed", True, old.config, b"")
+    with db.transaction(write=True) as db_session:
+        records.save(db_session, old, edited)
+    owner.scan(time.monotonic())
     owner.supervise()
     owner.settle()
     owner.dispatch(time.monotonic())
-    assert len(children) == 1 and owner.test["result"]["reason"] == "limit"
+    assert len(children) == 1 and children[0].poll() is not None
     assert all(entry.reason == "pending" for entry in owner.entries.values())
