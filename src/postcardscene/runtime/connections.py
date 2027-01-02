@@ -240,14 +240,6 @@ class Connections(Periodic, TestAdmission, PrivateListener):
     def poll(self, op, fields):
         if not self.test or any(self.test[k] != v for k, v in fields.items()):
             raise Fault("expired")
-        saved = self.test["saved"]
-        if saved:
-            try:
-                if self.saved(vars(saved)) != saved:
-                    raise Fault("conflict")
-            except Fault:
-                self.cancel_test()
-                raise
         if (
             op == "cancel"
             or self.test["epoch"] != self.epoch()
@@ -255,6 +247,16 @@ class Connections(Periodic, TestAdmission, PrivateListener):
         ):
             self.cancel_test()
             raise Fault("expired")
+        saved = self.test["saved"]
+        if saved:
+            try:
+                if self.saved(vars(saved)) != saved:
+                    raise Fault("conflict")
+                if self.test.get("stored"):
+                    saved.secret()
+            except Fault:
+                self.cancel_test()
+                raise
         if self.test["result"]:
             if "sample" in self.test:
                 from postcardscene.immich.samples import first

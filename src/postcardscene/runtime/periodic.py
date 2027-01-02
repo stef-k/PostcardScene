@@ -123,8 +123,10 @@ class Periodic:
                         token,
                         self.test["epoch"],
                     )
-                except (Fault, *DB_ERRORS):
-                    self.refuse()
+                except Fault as error:
+                    self.refuse(reason=str(error))
+                except DB_ERRORS:
+                    self.refuse(reason="offline")
                 return
         if self.active or not entry or len(self.jobs.keys() - {""}) >= 2:
             return
@@ -146,10 +148,10 @@ class Periodic:
                 entry.complete(dict(reason=str(error)), now, time.time())
                 self.freeze(entry)
 
-    def refuse(self, wait=0):
+    def refuse(self, wait=0, *, reason="saved_busy"):
         self.waiting = None
         self.test.update(
-            result=dict(reason="limit", wait=ceil(wait)) if wait > 0 else "saved_busy",
+            result=dict(reason="limit", wait=ceil(wait)) if wait > 0 else reason,
             expires=time.monotonic() + 30,
         )
 
@@ -183,6 +185,8 @@ class Periodic:
             )
             job.key = saved.instance if entry else ""
             job.stored = stored
+            if not entry:
+                self.test["stored"] = stored
             job.member = member
             job.scope = None if member else scope(config)
             self.active = job
@@ -212,10 +216,10 @@ class Periodic:
         job = self.active
         if not job or not job.receipt:
             return
-        if job.valid() and time.monotonic() < job.retry_at:
-            return
         entry = self.entries.get(job.key)
         if job.valid():
+            if time.monotonic() < job.retry_at:
+                return
             try:
                 if job.stored:
                     job.saved.secret()
@@ -233,7 +237,7 @@ class Periodic:
                         self.refuse()
                     return
                 if self.test:
-                    self.refuse()
+                    self.refuse(reason="offline")
             except Fault as error:
                 if (
                     job.key
@@ -322,6 +326,8 @@ class Periodic:
         return packets
 
     def local(self, instance, revision):
+        if self.stop_event.is_set():
+            return None
         key = instance + revision
         try:
             with self.database.transaction(nowait=True) as db, self.observations:
