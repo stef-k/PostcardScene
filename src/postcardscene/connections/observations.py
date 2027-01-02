@@ -70,24 +70,35 @@ class Observation(Entry):
         self.expire(now, utc)
 
     def snapshot(self, now, utc):
-        self.expire(now, utc)
         data = super().snapshot(now, utc)
-        if self.content is not None:
+        if self.content is not None and data["remaining"]:
             fresh = (
                 max(0, self.interval - (now - self.observed))
                 if data["state"] == "fresh"
                 else 0
             )
             remaining = data["remaining"]
-            if self.content.get("titles") and self.saved.config["days"]:
-                remaining = min(
-                    remaining,
-                    min(t["date"] for t in self.content["titles"])
-                    + self.saved.config["days"] * 86400
-                    - self.age_utc,
+            content = self.content
+            if content.get("titles") and self.saved.config["days"]:
+                effective = max(utc, self.age_utc + max(0, now - self.age_clock))
+                titles = [
+                    t
+                    for t in content["titles"]
+                    if t["date"] + self.saved.config["days"] * 86400 > effective
+                ]
+                content = content | dict(
+                    titles=titles,
+                    expired=content["expired"] + len(content["titles"]) - len(titles),
                 )
+                if titles:
+                    remaining = min(
+                        remaining,
+                        min(t["date"] for t in titles)
+                        + self.saved.config["days"] * 86400
+                        - effective,
+                    )
             data.update(
-                content=self.content,
+                content=content,
                 credit=self.saved.config["credit"],
                 receipt=self.receipt,
                 fresh=fresh,
@@ -95,23 +106,13 @@ class Observation(Entry):
             )
         return data
 
-    def confirm(self, revision, packet):
-        return (
-            self.saved.revision == revision
-            and self.content is not None
-            and self.receipt == packet["receipt"]
-        )
-
 
 class Holds:
     def __init__(self):
         self.origins = {}
-        self.active = {}
 
     def wait(self, url, now, testing=False):
-        self.origins = {
-            k: v for k, v in self.origins.items() if max(v) > now or k in self.active
-        }
+        self.origins = {k: v for k, v in self.origins.items() if max(v) > now}
         if url not in self.origins and len(self.origins) >= 64:
             return 60
         due, test = self.origins.get(url, (0, 0))
@@ -119,14 +120,8 @@ class Holds:
 
     def start(self, url, now, testing):
         due, test = self.origins.get(url, (0, 0))
-        self.active[url] = self.active.get(url, 0) + 1
         self.origins[url] = (due, max(test, now + 60) if testing else test)
 
     def hold(self, url, now, delay):
         due, test = self.origins.get(url, (0, 0))
         self.origins[url] = (max(due, now + delay), test)
-
-    def finish(self, url):
-        self.active[url] -= 1
-        if not self.active[url]:
-            del self.active[url]

@@ -98,7 +98,10 @@ def fetch(config, approved, token, deadline, report_delay=None):
             if external:
                 return data.receive(response, config, token, report_delay)
             if "operation" not in config:
-                return result(response)
+                reply = result(response)
+                if report_delay and reply.get("delay"):
+                    report_delay(reply["delay"])
+                return reply
             return weather_result(response, config, start, report_delay)
     except Refused:
         reason = "destination"
@@ -132,8 +135,10 @@ def pirate_delay(response):
 
 def weather_result(response, c, start, report_delay=None):
     cooldown = pirate_delay(response) if c["operation"] == weather.PIRATE else 0
+    if response.status_code in (429, 503):
+        cooldown = max(cooldown, delay(response.headers.get("Retry-After", "")))
     if cooldown and report_delay:
-        # The watchdog can retire this process during a stalled body read.
+        # The owner can retire this process during a stalled body read.
         report_delay(cooldown)
     try:
         reply = result(response, c, start)
@@ -165,7 +170,13 @@ if __name__ == "__main__":
         import resource
 
         resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
-    reply = fetch(config, approved, token, deadline, lambda n: print(n, flush=True))
+    reply = fetch(
+        config,
+        approved,
+        token,
+        deadline,
+        lambda n: print("!" + json.dumps(dict(delay=n)), flush=True),
+    )
     if config.get("kind") not in data.KINDS:
         print(json.dumps(reply))
         sys.exit()
