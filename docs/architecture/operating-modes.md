@@ -198,9 +198,15 @@ consume history or clear newer output.
 Keep the utility's live settings, shared cache, offline clock/date and
 movement. Scheduled Screensaver excludes transport and automatic media
 recovery even over Idle. Replace protective input authority on entry.
-Restore controls only on fresh acknowledged output. Preserve Connections
-admission for settled awake modes, cancellation on Sleep, cache aging and
-coalesced refresh. Scheduling starts no new provider work.
+Restore controls only on fresh acknowledged output. The existing schedule owner supplies
+settled awake intent and epoch to [Connections](connections.md#work-and-cancellation).
+Presentation and Screensaver admit background work. Sleep intent closes
+dispatch and result acceptance before panel waits, cancels active and
+waiting operations and invalidates late replies even across a quick wake.
+Connections retains quota restrictions, ages eligible data through Sleep
+and coalesces overdue work on wake. The schedule never starts provider
+requests. Apply the same current policy at [display admission](connections.md#display-admission)
+and retain independent reveal and retirement checks.
 
 ### Return to Presentation
 
